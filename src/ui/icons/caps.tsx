@@ -266,6 +266,36 @@ export const CapPaket = glyph(
   </>,
 );
 
+/** Tasten-Sticker: a round sticker for a button, its play arrow on it and one edge lifted off. */
+export const CapRundsticker = glyph(
+  'rundsticker',
+  <>
+    <path d="M17.6 5.2 C15.9 3.9 13.9 3.3 11.9 3.4 C7 3.6 3.4 7.4 3.5 12.2 C3.6 17 7.4 20.6 12.2 20.5 C16.9 20.4 20.6 16.6 20.5 11.9 C20.5 10.4 20.1 9 19.4 7.8" stroke-width="2.3" />
+    <path d="M17.6 5.2 C18.6 6.2 19.6 6.9 19.4 7.8 C17.9 8.3 16.9 7.4 17.6 5.2 Z" fill="currentColor" stroke-width="1.6" />
+    <path d="M9.8 8.3 L15.6 12 L9.9 15.8 Z" fill="currentColor" stroke-width="1.6" />
+  </>,
+);
+
+/** Viele Karten auf einmal: three cards fanned out, the front one with its sticker. */
+export const CapKartenstapel = glyph(
+  'kartenstapel',
+  <>
+    <path d="M8.6 3.3 L18.4 3.6 L18.1 6.4" stroke-width="2.1" />
+    <path d="M6.3 5.9 L16.2 6.1 L15.9 8.8" stroke-width="2.1" />
+    <path d="M3.8 8.6 L15.6 8.8 L15.3 20.6 L3.6 20.4 Z" stroke-width="2.4" />
+    <path d="M6.4 11.4 L10.9 11.5 L10.8 15.9 L6.3 15.8 Z" fill="currentColor" stroke-width="1.4" />
+  </>,
+);
+
+/** Das Forum: two speech bubbles. */
+export const CapSprechblasen = glyph(
+  'sprechblasen',
+  <>
+    <path d="M3.4 4.2 L14.8 4 L14.9 11.8 L8.6 11.9 L5.6 14.8 L5.7 11.9 L3.5 11.9 Z" stroke-width="2.3" />
+    <path d="M17.6 8.2 L20.6 8.3 L20.5 16.2 L18.6 16.2 L18.7 19.2 L15.6 16.2 L9.6 16.1 L9.6 14.4" stroke-width="2.3" />
+  </>,
+);
+
 /** Mit dem Handy: a phone, its button at the bottom. */
 export const CapHandy = glyph(
   'handy',

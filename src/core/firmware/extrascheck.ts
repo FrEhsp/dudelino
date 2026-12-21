@@ -119,11 +119,11 @@ export function extrasLostProblem(lost: ExtraId[], before: FirmwareExtras): Flas
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`;
   return {
     code: 'extras-lost',
-    title: names.length === 1 ? `Der neuen Firmware fehlt „${list}“` : 'Der neuen Firmware fehlen Extras deiner Box',
-    explanation: `Die Firmware auf deiner Box hat ${list}, die neue nicht. Nach dem Update ginge ${names.length === 1 ? 'das' : 'das alles'} nicht mehr. Ich hab noch nichts geschrieben, die Box ist wie vorher.`,
+    title: names.length === 1 ? `Der neuen Firmware fehlt „${list}“` : 'Der neuen Firmware fehlen Extras der Box',
+    explanation: `Die Firmware auf der Box hat ${list}, die neue nicht. Nach dem Update ginge ${names.length === 1 ? 'das' : 'das alles'} nicht mehr. Noch ist nichts geschrieben, die Box ist wie vorher.`,
     steps: [
-      before.build ? 'Nimm „Extras übernehmen“, dann wähle ich dieselben Extras für die neue Firmware.' : 'Wähle unter „Extras“ dieselben Extras für die neue Firmware.',
-      'Weißt du, dass die Box die Extras nicht braucht? Dann nimm „Trotzdem aufspielen“.',
+      before.build ? '„Extras übernehmen“ wählt dieselben Extras für die neue Firmware.' : 'Unter „Extras“ dieselben Extras für die neue Firmware wählen.',
+      'Braucht die Box die Extras sicher nicht? Dann „Trotzdem aufspielen“.',
     ],
     technical: before.build ? `on box: Baukasten build ${before.build.id} (${choiceSummary(extrasChoiceOf(before.build))})` : `on box: texts for ${[...before.has].join(', ')}`,
   };

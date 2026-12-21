@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { describeCard, foldersInRowAfter, specialSummary, modifierNeeds, modifiersFor, modifierUnsupportedFor, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
+import { CONTENT_KINDS } from '../../src/core/tonuino/catalog';
+import { MODES, describeCard, foldersInRowAfter, specialSummary, modifierNeeds, modifiersFor, modifierUnsupportedFor, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
 
 describe('describeCard', () => {
   it('Hörbuch over several folders is a random folder, not a continuation', () => {
     // TNG tonuino.cpp: random(folder, folder + special2 + 1), preferring a started folder.
-    expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 2 })).toBe('Hörbuch: zufällig einer der Ordner 05 bis 07.');
-    expect(describeCard({ folder: 3, mode: 10, special: 1, special2: 2 })).toBe('Hörbuch Stück für Stück: zufällig einer der Ordner 03 bis 05, 2 Titel pro Auflegen.');
-    expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 0 })).toBe('Hörbuch: Ordner 05.');
+    expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 2 })).toBe('Hörbuch: zufällig eine der Nummern 05 bis 07.');
+    expect(describeCard({ folder: 3, mode: 10, special: 1, special2: 2 })).toBe('Hörbuch einzeln: zufällig eine der Nummern 03 bis 05, 2 Titel pro Auflegen.');
+    expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 0 })).toBe('Hörbuch: Nr. 05.');
   });
 });
 
@@ -68,5 +69,15 @@ describe('foldersInRowAfter', () => {
     const all = new Set(Array.from({ length: 99 }, (_, i) => i + 1));
     expect(foldersInRowAfter(1, all)).toBe(20);
     expect(foldersInRowAfter(95, all)).toBe(4);
+  });
+});
+
+describe('the line under „Was ist drin?“', () => {
+  it('reads as a whole sentence after „Die Karte“ for every kind (audit 1b M4)', () => {
+    for (const k of CONTENT_KINDS) {
+      const tagline = MODES.find((m) => m.code === k.defaultMode)?.tagline;
+      expect(tagline, k.id).toMatch(/^Spielt /);
+    }
+    expect(MODES.find((m) => m.code === 5)?.tagline).toBe('Spielt der Reihe nach und merkt sich den Titel.');
   });
 });

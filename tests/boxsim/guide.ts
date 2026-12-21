@@ -87,7 +87,7 @@ export async function follow(sim: BoxSim, steps: readonly BoxStep[], opts: Follo
   for (const step of steps) {
     if (step.optional && opts.skipOptional) continue;
     let from = sim.events.length;
-    if (step.kind === 'card' && !cardOn && /\bLege\b/.test(step.text)) {
+    if (step.kind === 'card' && !cardOn && /\bLege\b|\bauflegen\b/.test(step.text) && !/^Admin-Menü öffnen/.test(step.text)) {
       await sim.do(`card ${opts.card ?? 'classic'}`);
       cardOn = true;
     } else if (!step.presses?.length && !(step.kind === 'menu' && step.hear)) {
@@ -98,7 +98,7 @@ export async function follow(sim: BoxSim, steps: readonly BoxStep[], opts: Follo
     for (const [i, p] of presses.entries()) {
       const key = p.key === 'all' ? (opts.all ?? 'pause+up+down') : p.key;
       // menuStep(): "Drücke …, bis die Box „x“ sagt. Dann kurz die Play/Pause-Taste."
-      const confirm = i === presses.length - 1 && i > 0 && p.key === 'pause' && !p.long && p.times === 1 && /Dann kurz die Play\/Pause-Taste/.test(step.text);
+      const confirm = i === presses.length - 1 && i > 0 && p.key === 'pause' && !p.long && p.times === 1 && /Dann kurz (die )?Play\/Pause(-Taste)?\./.test(step.text);
       if (confirm) {
         // What the box said last before the confirming press is what gets chosen.
         await sim.do('wait 0.6');
@@ -108,7 +108,7 @@ export async function follow(sim: BoxSim, steps: readonly BoxStep[], opts: Follo
     }
     if (!presses.length && step.kind === 'menu' && step.hear) {
       // "Drück Vor oder Zurück, bis die Box … sagt": step towards the value it should say.
-      const firstUp = /Drücke zuerst einmal kurz Vor/.test(step.text);
+      const firstUp = /Drücke zuerst einmal kurz Vor|Erst einmal kurz Vor/.test(step.text);
       if (firstUp) await press(sim, 'up', false);
       const target = norm(step.hear);
       for (let n = 0; n < 40; n++) {

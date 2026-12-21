@@ -1,4 +1,4 @@
-import type { Catalog, CatalogFolder } from '../../core/tonuino/catalog';
+import { emptyEntry, type Catalog } from '../../core/tonuino/catalog';
 import { folderName } from '../../core/tonuino/sd';
 
 /** A track row as the folder page shows it (see trackRows). */
@@ -8,10 +8,7 @@ export interface ShownRow {
   durationSec?: number;
 }
 
-export function emptyEntry(n: number): CatalogFolder {
-  const now = Date.now();
-  return { title: `Ordner ${folderName(n)}`, tracks: [], addedAt: now, updatedAt: now };
-}
+export { emptyEntry };
 
 /**
  * Notes the rows shown now in the catalog. New tracks get the title and

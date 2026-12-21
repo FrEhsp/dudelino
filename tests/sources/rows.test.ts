@@ -74,7 +74,8 @@ describe('the rows while browsing', () => {
     const shelves = browseShelves(hits);
     expect(shelves.map((s) => s.key)).toEqual([...hits.filter((h) => h.entry.single).map((h) => h.entry.id), 'quellen']);
     const last = shelves[shelves.length - 1];
-    expect(last.kind === 'sources' && last.hits.map((h) => h.entry.id)).toEqual(['album']);
+    expect(last.kind === 'sources' && last.hits.map((h) => h.entry.id)).toEqual(hits.filter((h) => !h.entry.single).map((h) => h.entry.id));
+    expect(last.kind === 'sources' && last.hits.map((h) => h.entry.id)).toContain('album');
     // Every story is in its row once.
     const mumins = shelves.find((s) => s.key === 'wdr-mumins')!;
     expect(mumins.kind !== 'sources' && mumins.stories.map((s) => s.title)).toEqual(storyGroups(byId('wdr-mumins').items).map((s) => s.title));

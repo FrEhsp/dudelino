@@ -79,7 +79,7 @@ describe('system sounds installer', () => {
 
   it('says in plain words when the download fails without a network', async () => {
     const fetchFn = () => Promise.reject(new TypeError('Failed to fetch'));
-    await expect(downloadWithProgress(fetchFn, 'https://example.invalid/x.zip')).rejects.toThrow('Prüfe die Internetverbindung');
+    await expect(downloadWithProgress(fetchFn, 'https://example.invalid/x.zip')).rejects.toThrow('Keine Internetverbindung?');
   });
 
   it('lets a cancelled download stay a cancel', async () => {

@@ -8,7 +8,7 @@ const SPECIAL: readonly [RegExp, string][] = [
   [/schlummer/i, 'schlafen'],
   [/stopptanz/i, 'tanzen'],
   [/feuer, wasser/i, 'Feuer'],
-  [/krabbel/i, 'Baby'],
+  [/krabbe?l/i, 'Baby'],
   [/kita/i, 'Kindergarten'],
   [/wiederholen|nochmal/i, 'wiederholen'],
   [/jukebox/i, 'Musik'],

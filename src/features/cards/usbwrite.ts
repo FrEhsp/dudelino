@@ -250,7 +250,7 @@ export function problemText(problem: UsbProblem, detail?: string): { title: stri
     case 'no-answer':
       return {
         title: 'Die Box hat nicht reagiert',
-        text: 'Sie nimmt den Auftrag nur, wenn keine Musik läuft und keine Karte auf ihr liegt. Halte die Musik mit Play/Pause an, nimm die Karte runter und versuche es noch einmal.',
+        text: 'Sie nimmt den Auftrag nur, wenn keine Musik läuft und keine Karte auf ihr liegt. Die Musik mit Play/Pause anhalten, die Karte herunternehmen und noch einmal versuchen.',
       };
     case 'refused':
       return { title: 'Die Box hat die Karte abgelehnt', text: 'Ordner, Titel oder Bereich passen für die Box nicht. Prüfe die Karte in der Liste oben.' };

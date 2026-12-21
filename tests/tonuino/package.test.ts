@@ -217,7 +217,7 @@ describe('buildPackageBlob', () => {
     copy.children[0] = { kind: 'file', name: '002.mp3', blob: gone };
     await (await ov.root.dir('02')).write('003.mp3', enc.encode('drei'));
     await expect(buildPackageBlob(packageContent(plan(), ov.tree, 'changes'))).rejects.toThrow(
-      'Die Datei „02/002.mp3“ auf der Karte ließ sich nicht lesen. Steckt die Karte noch? Lies die Karte neu ein und versuche es noch einmal.',
+      'Die Datei „02/002.mp3“ auf der SD-Karte ließ sich nicht lesen. Steckt die SD-Karte noch? Die SD-Karte neu einlesen und noch einmal versuchen.',
     );
   });
 

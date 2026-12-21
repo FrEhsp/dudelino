@@ -57,6 +57,8 @@ export interface SheetPdfOptions {
   title: string;
   /** Small hint under the labels when the margin has room. Default true. */
   footer?: boolean;
+  /** A source the stickers' pictures must name (ARASAAC pictograms): in the hint under the labels, not on the stickers. */
+  credit?: string;
   /** Deflate content streams. Default true; tests turn it off to read the drawing commands. */
   compress?: boolean;
   /**
@@ -155,13 +157,13 @@ export function printClip(template: LabelTemplate, slot: SlotRect, bleedMm: numb
 export function planSheet(template: LabelTemplate, page: readonly (StickerBitmap | null)[], bleedMm: number): Placement[] {
   const rects = slotRects(template);
   if (page.length > rects.length) {
-    throw new Error(`Auf einen Bogen passen nur ${rects.length} Sticker, hier sind es ${page.length}. Verteile sie auf mehrere Bögen.`);
+    throw new Error(`Auf ein Blatt passen nur ${rects.length} Sticker, hier sind es ${page.length}.`);
   }
   const out: Placement[] = [];
   page.forEach((bitmap, i) => {
     if (!bitmap) return;
     if (!(bitmap.widthPx > 0) || !(bitmap.heightPx > 0) || !(bitmap.bleedMm >= 0)) {
-      throw new Error(`Sticker ${i + 1} hat keine gültige Bildgröße. Erstelle die Sticker neu.`);
+      throw new Error(`Sticker ${i + 1} hat keine gültige Bildgröße. Die Sticker neu erstellen.`);
     }
     const slot = rects[i];
     const target = growRect(slot, bitmap.bleedMm);
@@ -387,7 +389,7 @@ function entryDistance(shape: PrintClip, x0: number, y0: number, dx: number, dy:
  * to print at actual size.
  */
 export async function buildSheetPdf(options: SheetPdfOptions): Promise<Blob> {
-  if (options.pages.length === 0) throw new Error('Es gibt nichts zu drucken. Wähle mindestens einen Sticker aus.');
+  if (options.pages.length === 0) throw new Error('Es gibt nichts zu drucken. Mindestens einen Sticker auswählen.');
   const bleed = Math.max(0, options.bleedMm ?? options.template.defaultBleedMm);
   const template = templateForBleed(options.template, bleed);
   const tf = calibrationTransform(options.calibration, template.page);
@@ -428,7 +430,7 @@ export async function buildSheetPdf(options: SheetPdfOptions): Promise<Blob> {
       doc.setDrawColor(0, 0, 0);
       for (const s of [...cropMarkSegments(template, printed, bleed), ...gapMarks]) doc.line(tf.x(s.x1), tf.y(s.y1), tf.x(s.x2), tf.y(s.y2));
     }
-    if (options.footer ?? true) drawFooter(doc, template, tf, bleed, options.title, p, options.pages.length);
+    if (options.footer ?? true) drawFooter(doc, template, tf, bleed, options.title, p, options.pages.length, undefined, options.credit);
     if (options.backs) {
       // Every sheet gets its back page, also an empty one: else the fronts and backs after it would not pair up.
       addPdfPage(doc, template.page);
@@ -459,7 +461,7 @@ class ImageCache {
       entry = imageBytes(bitmap.image).then((data) => {
         const type = sniffImageType(data);
         if (type !== 'image/jpeg' && type !== 'image/png') {
-          throw new Error(`Das Bild für Etikett ${slotIndex + 1} ist kein JPEG oder PNG. Erstelle den Sticker neu.`);
+          throw new Error(`Das Bild für Etikett ${slotIndex + 1} ist kein JPEG oder PNG. Den Sticker neu erstellen.`);
         }
         return { alias, data, format: type === 'image/png' ? 'PNG' : 'JPEG' };
       });
@@ -471,7 +473,7 @@ class ImageCache {
 
 async function imageBytes(image: Blob | Uint8Array | string): Promise<Uint8Array> {
   if (typeof image === 'string') {
-    if (!image.startsWith('data:')) throw new Error('Das Stickerbild fehlt. Erstelle den Sticker neu.');
+    if (!image.startsWith('data:')) throw new Error('Das Stickerbild fehlt. Den Sticker neu erstellen.');
     return dataUrlToBytes(image).bytes;
   }
   if (image instanceof Uint8Array) return image;
@@ -517,17 +519,20 @@ function drawFooter(
   pageIndex: number,
   pageCount: number,
   how = 'mit „Tatsächliche Größe“ (100 %) drucken',
+  credit?: string,
 ): void {
   if (template.kind === 'single' || template.kind === 'photo') return;
   const rects = slotRects(template);
   const lowest = Math.max(...rects.map((r) => r.y + r.height)) + bleed + 1;
   const free = template.page.heightMm - lowest;
   if (free < 9) return;
-  const y = Math.min(template.page.heightMm - 5, lowest + free / 2);
+  const middle = Math.min(template.page.heightMm - 5, lowest + free / 2);
+  // With a source to name, two lines: the hint, and the source under it.
+  const y = credit ? middle - 1.3 : middle;
   // The standard font only knows WinAnsi characters (see toWinAnsi); a title of emoji alone drops out.
   const parts = [
     title,
-    pageCount > 1 ? `Bogen ${pageIndex + 1} von ${pageCount}` : '',
+    pageCount > 1 ? `Blatt ${pageIndex + 1} von ${pageCount}` : '',
     template.name,
     how,
   ]
@@ -545,6 +550,10 @@ function drawFooter(
   }
   doc.setTextColor(FOOTER_GREY, FOOTER_GREY, FOOTER_GREY);
   doc.text(text, tf.x(template.page.widthMm / 2), tf.y(y), { align: 'center', baseline: 'middle', maxWidth });
+  if (credit) {
+    doc.setFontSize(Math.min(size, FOOTER_PT));
+    doc.text(toWinAnsi(credit), tf.x(template.page.widthMm / 2), tf.y(y + 2.6), { align: 'center', baseline: 'middle', maxWidth });
+  }
   doc.setTextColor(0, 0, 0);
 }
 

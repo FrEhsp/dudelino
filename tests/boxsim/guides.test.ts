@@ -95,14 +95,14 @@ describe.skipIf(!canSimulate)('Box einstellen', () => {
     if (!r2.ok) throw new Error(r2.reason);
     expect(r2.guide.steps.some((st) => /PIN/.test(st.text))).toBe(true);
     // The guide says which keys; the person types the PIN known from the Steckbrief.
-    const steps = r2.guide.steps.map((st) => (/Gib deine PIN ein/.test(st.text) ? { ...st, presses: pin.map((key) => ({ key, times: 1 })) } : st));
+    const steps = r2.guide.steps.map((st) => (/Gib deine PIN ein|^PIN eingeben/.test(st.text) ? { ...st, presses: pin.map((key) => ({ key, times: 1 })) } : st));
     await run(s, steps);
     after = await settingsAfterRestart(s);
     expect(after.eq).toBe(6);
 
     const r3 = settingsGuide('tng', { reset: true }, after, { buttons: 3 });
     if (!r3.ok) throw new Error(r3.reason);
-    const steps3 = r3.guide.steps.map((st) => (/Gib deine PIN ein/.test(st.text) ? { ...st, presses: pin.map((key) => ({ key, times: 1 })) } : st));
+    const steps3 = r3.guide.steps.map((st) => (/Gib deine PIN ein|^PIN eingeben/.test(st.text) ? { ...st, presses: pin.map((key) => ({ key, times: 1 })) } : st));
     await run(s, steps3);
     after = await settingsAfterRestart(s);
     expect(after).toMatchObject(factory);
@@ -181,7 +181,7 @@ describe.skipIf(!canSimulate)('Karte an der Box anlernen', () => {
     // when the box asks for it, as the step says.
     let mark = s.events.length;
     await run(s, [...steps.slice(0, cardAt), { ...steps[cardAt], kind: 'done' }]);
-    expect(steps[cardAt].text).toContain('„Bitte lege nun die Karte auf!“ Lege erst dann');
+    expect(steps[cardAt].text).toContain('„Bitte lege nun die Karte auf!“ Erst dann');
     for (const uid of ['ba7c0001', 'ba7c0002', 'ba7c0003']) {
       expect(await listen(s, mark, '„Bitte lege nun die Karte auf!“'), s.dump(30)).toBe(true);
       mark = s.events.length;

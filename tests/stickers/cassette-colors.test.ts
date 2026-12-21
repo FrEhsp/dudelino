@@ -1,6 +1,6 @@
 /** Which colours of a cover go where on a "Kassette" sticker (final audit 17.10.2026). */
 import { describe, expect, it } from 'vitest';
-import { colorDistance, contrast, fromHex, luminance, mix, paperOf, WHITE, type Palette, type RGB } from '../../src/core/stickers/color';
+import { colorDistance, colourfulness, contrast, fromHex, luminance, paperOf, WHITE, type Palette, type RGB } from '../../src/core/stickers/color';
 import { cassetteColors } from '../../src/features/stickers/tape';
 
 const palette = (dominant: RGB, swatches: [string, number][]): Palette => ({
@@ -13,13 +13,12 @@ const palette = (dominant: RGB, swatches: [string, number][]): Palette => ({
 });
 
 describe('the colours of a cassette sticker', () => {
-  it('sets a light tint of the cover colour beside a busy edge, with the title dark enough to read', () => {
+  it("prints the label in the cover's main colour, the spine a shade of it (Frank 17.11.2026)", () => {
     const magenta = fromHex('#e2007a');
     const c = cassetteColors({ palette: palette(fromHex('#f0c060'), [['#e2007a', 0.3], ['#f0c060', 0.2], ['#3a7bd5', 0.1]]) });
-    expect(c.band).toEqual(magenta);
-    expect(c.field).toEqual(mix(magenta, WHITE, 0.8));
-    expect(contrast(c.onPaper, c.field)).toBeGreaterThanOrEqual(4.5);
-    expect(colorDistance(c.onPaper, magenta)).toBeLessThan(0.25);
+    expect(colorDistance(c.field, magenta)).toBeLessThan(0.1);
+    expect(colorDistance(c.band, c.field)).toBeGreaterThanOrEqual(0.1);
+    expect(contrast(c.onPaper, c.field)).toBeGreaterThanOrEqual(3);
   });
 
   it('gives the spine the strongest other colour beside a coloured ground, not a soft one', () => {
@@ -30,9 +29,9 @@ describe('the colours of a cassette sticker', () => {
     expect(contrast(c.onPaper, yellow)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('keeps a dark cover dark and writes light on it', () => {
+  it('gives a dark cover without strong colour a dark label, as a black CD (Fable 17.11.2026)', () => {
     const c = cassetteColors({ palette: palette(fromHex('#2a2620'), [['#2a2620', 0.6], ['#5a5040', 0.3]]) });
-    expect(luminance(c.field)).toBeLessThan(0.1);
+    expect(luminance(c.field)).toBeLessThan(0.06);
     expect(contrast(c.onPaper, c.field)).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -50,5 +49,35 @@ describe('a pale cover edge as paper', () => {
     expect(paperOf(fromHex('#faf6ea'))).toEqual(WHITE);
     expect(paperOf(fromHex('#feed02'))).toEqual(fromHex('#feed02'));
     expect(paperOf(fromHex('#3a7bd5'))).toEqual(fromHex('#3a7bd5'));
+  });
+});
+
+describe('Fable 17.11.2026: clear fields and the cover\'s own ground', () => {
+  const ok = (h: string) => fromHex(h);
+  it("does not run a middle-tone edge on, but prints the cover's colour clearly", () => {
+    const purple = ok('#8a4f9e');
+    const c = cassetteColors({ palette: palette(purple, [['#8a4f9e', 0.25], ['#3a7bd5', 0.2], ['#888888', 0.5]]), calm: purple });
+    expect(colourfulness(c.field)).toBeGreaterThanOrEqual(0.1);
+    expect(contrast(c.onPaper, c.field)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('gives a cover of one strong colour a label in that colour, as modern CDs (Frank 17.11.2026)', () => {
+    const red = ok('#d8262c');
+    const c = cassetteColors({ palette: palette(red, [['#d8262c', 0.5], ['#3a7bd5', 0.2]]), calm: red });
+    expect(colorDistance(c.field, red)).toBeLessThan(0.08);
+    expect(colorDistance(c.band, c.field)).toBeGreaterThanOrEqual(0.1);
+    expect(contrast(c.onPaper, c.field)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps a light or a dark edge running on', () => {
+    const pink = ok('#f6d4e4');
+    expect(cassetteColors({ palette: palette(pink, [['#e2007a', 0.3], ['#f6d4e4', 0.5]]), calm: pink }).field).toEqual(pink);
+  });
+
+  it('takes a ground of a quarter of the cover over a small loud accent (Pumuckl: red stocking on green)', () => {
+    const c = cassetteColors({ palette: palette(ok('#1f8a50'), [['#1f8a50', 0.55], ['#e0201c', 0.09]]) });
+    // A green label with a darker green spine, not the red accent.
+    expect(colorDistance(c.field, ok('#1f8a50'))).toBeLessThan(0.08);
+    expect(colorDistance(c.band, ok('#e0201c'))).toBeGreaterThan(0.2);
   });
 });

@@ -29,6 +29,7 @@
  */
 import { factsKey, recognize, type FolderFacts } from '../covers/recognize';
 import type { FontChoice, Recipe, Recognition } from '../covers/recipe';
+import { MORE_WORKS } from './works-mehr';
 
 /** The colours of one work. Hex colours as "#rrggbb". */
 export interface WorkScheme {
@@ -74,7 +75,8 @@ const typed = (font: FontChoice, s: WorkScheme): WorkScheme => ({ ...s, font });
 /** Band "cover": the band follows each cover, the work only brings plate and digits. */
 const COVER = 'cover';
 
-export const WORKS: readonly WorkScheme[] = [
+/** Picked by hand, 0.5 to 0.7.1. */
+const BY_HAND: readonly WorkScheme[] = [
   /* ---------------------------------------------------------------- detective and adventure series */
   // Black covers, the logo's question marks in white, red and blue.
   { ...serie('die-drei-fragezeichen', 'Die drei ???', ['Die drei ???', 'Die drei Fragezeichen'], ['#141414', '#ffffff', '#d7141a'], { nicht: ['kids'] }), font: 'detective' },
@@ -145,7 +147,7 @@ export const WORKS: readonly WorkScheme[] = [
   serie('bobo-siebenschlaefer', 'Bobo Siebenschläfer', ['Bobo Siebenschläfer'], ['#2f78c4', '#ffffff', '#e2001a']),
   serie('leo-lausemaus', 'Leo Lausemaus', ['Leo Lausemaus'], ['#e2381b', '#ffffff', '#c22d14']),
   serie('rabe-socke', 'Der kleine Rabe Socke', ['Rabe Socke'], ['#3b8c2e', '#ffffff', '#d0202a']),
-  serie('der-kleine-eisbaer', 'Der kleine Eisbär', ['Der kleine Eisbär', 'kleine Eisbär'], ['#2a78bf', '#ffffff', '#2a78bf']),
+  serie('der-kleine-eisbaer', 'Der kleine Eisbär', ['Der kleine Eisbär', 'kleine Eisbär', 'Kleiner Eisbär'], ['#2a78bf', '#ffffff', '#2a78bf']),
   typed('comic', serie('die-schluempfe', 'Die Schlümpfe', ['Schlümpfe', 'Schlumpf'], ['#2a8fd6', '#ffffff', '#e2001a'])),
   serie('der-kleine-maulwurf', 'Der kleine Maulwurf', ['kleine Maulwurf'], ['#3b8f3a', '#ffffff', '#1a1a1a']),
   serie('barbapapa', 'Barbapapa', ['Barbapapa'], ['#e57fae', '#ffffff', '#1a1a1a']),
@@ -198,6 +200,96 @@ export const WORKS: readonly WorkScheme[] = [
   // The tiger duck and the banana crate "Panama": yellow, orange and black.
   typed('storybook', titel('oh-wie-schoen-ist-panama', 'Oh, wie schön ist Panama', ['Oh wie schön ist Panama', 'wie schön ist Panama'], ['#ee9a00', '#fff8dc', '#1a1a1a'])),
   typed('storybook', kuenstler('janosch', 'Janosch', ['Janosch'], ['#ee9a00', '#fff8dc', '#1a1a1a'], ['Tigerente'])),
+
+  /* ---------------------------------------------------------------- the most loved children's audio, 0.7.1 (Frank, 3.11.2026: "die Top 100") */
+  // Colours as on the well-known covers and logos; series whose covers change from episode to episode keep the band of each cover.
+  serie('der-kleine-ritter-trenk', 'Der kleine Ritter Trenk', ['Ritter Trenk'], ['#1d4f91', '#ffe8a3', '#b3121d']),
+  typed('comic', serie('ritter-rost', 'Ritter Rost', ['Ritter Rost'], ['#8a3b12', '#ffd84d', '#1a1a1a'])),
+  typed('storybook', serie('urmel', 'Urmel aus dem Eis', ['Urmel'], ['#3a8fc8', '#e8f6ff', '#1d3f73'])),
+  typed('storybook', serie('petronella-apfelmus', 'Petronella Apfelmus', ['Petronella Apfelmus'], ['#c8202e', '#fff1c8', '#1f6b2c'])),
+  serie('kommissar-kugelblitz', 'Kommissar Kugelblitz', ['Kommissar Kugelblitz'], ['#1a1a1a', '#ffd200', '#c4161c']),
+  typed('comic', serie('die-teufelskicker', 'Die Teufelskicker', ['Die Teufelskicker', 'Teufelskicker'], ['#c4161c', '#ffffff', '#1a1a1a'])),
+  { ...serie('die-fuchsbande', 'Die Fuchsbande', ['Die Fuchsbande', 'Fuchsbande'], ['#e05a0c', '#ffffff', '#1a1a1a']), font: 'detective' },
+  serie('die-punkies', 'Die Punkies', ['Die Punkies'], ['#e6007e', '#ffffff', '#1a1a1a']),
+  typed('comic', serie('ninjago', 'LEGO Ninjago', ['Ninjago'], ['#b3121d', '#ffd200', '#1a1a1a'])),
+  serie('lego-friends', 'LEGO Friends', ['LEGO Friends'], ['#a8327c', '#ffffff', '#5a1a48']),
+  serie('mia-and-me', 'Mia and me', ['Mia and me', 'Mia & me'], ['#7a3fa0', '#fbeaff', '#5a1f7a']),
+  typed('comic', serie('miraculous', 'Miraculous', ['Miraculous', 'Ladybug und Cat Noir', 'Ladybug & Cat Noir'], ['#d7141a', '#ffffff', '#1a1a1a'])),
+  serie('bob-der-baumeister', 'Bob der Baumeister', ['Bob der Baumeister'], ['#1d5fb0', '#ffd400', '#1a1a1a']),
+  serie('thomas-und-seine-freunde', 'Thomas & seine Freunde', ['Thomas und seine Freunde', 'Thomas & seine Freunde', 'Thomas die kleine Lokomotive'], ['#1f5fae', '#ffffff', '#c4161c']),
+  serie('mascha-und-der-baer', 'Mascha und der Bär', ['Mascha und der Bär', 'Mascha & der Bär'], ['#d6336c', '#fff0f5', '#1a1a1a']),
+  typed('comic', serie('spongebob', 'SpongeBob', ['SpongeBob', 'Spongebob Schwammkopf'], ['#1d8fd1', '#ffe94d', '#1a1a1a'])),
+  typed('comic', serie('pokemon', 'Pokémon', ['Pokemon', 'Pokémon'], ['#2a5caa', '#ffcb05', '#1a1a1a'])),
+  serie('shaun-das-schaf', 'Shaun das Schaf', ['Shaun das Schaf'], ['#2e7d32', '#ffffff', '#1a1a1a']),
+  serie('sesamstrasse', 'Sesamstraße', ['Sesamstraße', 'Sesamstrasse'], ['#2e8b3c', '#fff36b', '#c4161c']),
+  serie('tabaluga', 'Tabaluga', ['Tabaluga'], ['#2e8b3c', '#ffe066', '#b3121d']),
+  serie('die-gummibaerenbande', 'Die Gummibärenbande', ['Gummibärenbande', 'Gummibären-Bande'], ['#6a3fa0', '#fff3b0', '#5a1f7a']),
+  typed('comic', serie('asterix', 'Asterix', ['Asterix'], ['#d7141a', '#ffe8a3', '#1a1a1a'])),
+  serie('tim-und-struppi', 'Tim und Struppi', ['Tim und Struppi', 'Tim & Struppi'], ['#1d5fb0', '#ffffff', '#c4161c']),
+  serie('alfred-j-kwak', 'Alfred J. Kwak', ['Alfred J Kwak', 'Alfred Jodocus Kwak'], ['#1d6fb8', '#fff3a8', '#c4161c']),
+  serie('kasperle', 'Kasperle', ['Kasperle', 'Kasperl'], ['#c4161c', '#ffe066', '#1a1a1a']),
+  serie('rasmus-klump', 'Rasmus Klump', ['Rasmus Klump', 'Petzi'], ['#1d5fb0', '#ffffff', '#c4161c']),
+  serie('die-kinder-vom-moewenweg', 'Die Kinder vom Möwenweg', ['Kinder vom Möwenweg'], ['#2f8ad3', '#fff6d6', '#c4161c']),
+  serie('checker-tobi', 'Checker Tobi', ['Checker Tobi'], ['#e4002b', '#ffffff', '#1a1a1a']),
+  serie('pixi-hoeren', 'Pixi Hören', ['Pixi Hören', 'Pixi Hörbuch'], [COVER, '#ffffff', '#d7141a']),
+  serie('die-haferhorde', 'Die Haferhorde', ['Haferhorde'], ['#8a5a2b', '#fff1c8', '#3a2a1a']),
+  serie('woodwalkers', 'Woodwalkers', ['Woodwalkers'], ['#1f4d3a', '#e6f2d8', '#1f4d3a']),
+  serie('die-wolf-gaeng', 'Die Wolf-Gäng', ['Wolf-Gäng', 'Wolf Gäng'], ['#5a2d82', '#ffe9a8', '#1a1a1a']),
+  serie('die-vampirschwestern', 'Die Vampirschwestern', ['Vampirschwestern'], ['#3a1f4d', '#f7dbe8', '#a3155b']),
+  serie('die-duftapotheke', 'Die Duftapotheke', ['Duftapotheke'], ['#5b2a6e', '#f3e6ff', '#5b2a6e']),
+  serie('alea-aquarius', 'Alea Aquarius', ['Alea Aquarius'], ['#0e5c8a', '#dff4ff', '#0e3c5a']),
+  serie('rico-und-oskar', 'Rico und Oskar', ['Rico Oskar'], ['#e05a0c', '#fff1d6', '#1a1a1a']),
+  typed('hand', serie('tom-gates', 'Tom Gates', ['Tom Gates'], ['#1a1a1a', '#ffffff', '#c4161c'])),
+  typed('hand', serie('dork-diaries', 'Dork Diaries', ['Dork Diaries'], ['#e6007e', '#ffffff', '#5a1a48'])),
+  serie('spirit', 'Spirit', ['Spirit wild und frei', 'Spirit - wild und frei', 'Spirit Riding Free'], ['#8a4b1f', '#fff1d6', '#3a2a1a']),
+  serie('mullewapp', 'Mullewapp', ['Mullewapp'], ['#2e8b3c', '#fff6c8', '#c4161c']),
+  serie('nulli-und-priesemut', 'Nulli & Priesemut', ['Nulli und Priesemut', 'Nulli & Priesemut'], ['#4a8a2a', '#fff6d6', '#8a3b12']),
+  serie('der-kleine-koenig', 'Der kleine König', ['Der kleine König'], ['#c4161c', '#ffe066', '#1a1a1a']),
+  serie('tilda-apfelkern', 'Tilda Apfelkern', ['Tilda Apfelkern'], ['#c8202e', '#fff6e6', '#2e6b2a']),
+  serie('wilma-wochenwurm', 'Wilma Wochenwurm', ['Wilma Wochenwurm'], ['#e86a1c', '#fff6d6', '#2e6b2a']),
+  serie('paddington', 'Paddington', ['Paddington'], ['#1d4f91', '#ffe8a3', '#b3121d']),
+  serie('winnie-puuh', 'Winnie Puuh', ['Winnie Puuh', 'Winnie the Pooh', 'Pu der Bär'], ['#c8202e', '#fff1b0', '#1a1a1a']),
+  serie('micky-maus', 'Micky Maus', ['Micky Maus', 'Mickey Mouse', 'Micky und die flinken Flitzer'], ['#d7141a', '#ffffff', '#1a1a1a']),
+  serie('die-gluecksbaerchis', 'Die Glücksbärchis', ['Glücksbärchis'], ['#d6336c', '#fff0f8', '#5a1a48']),
+
+  // Single works and film soundtracks: long titles, or the author for short ones.
+  typed('storybook', titel('die-kinder-aus-bullerbue', 'Die Kinder aus Bullerbü', ['Die Kinder aus Bullerbü', 'Wir Kinder aus Bullerbü'], [COVER, '#fff6e0', '#b3121d'], { kuenstler: ['Astrid Lindgren'] })),
+  typed('storybook', titel('madita', 'Madita', ['Madita'], [COVER, '#fff6e0', '#2a2a2a'], { kuenstler: ['Astrid Lindgren'] })),
+  typed('book', titel('mio-mein-mio', 'Mio, mein Mio', ['Mio mein Mio'], [COVER, '#f5e9c8', '#3a2a1a'], { kuenstler: ['Astrid Lindgren'] })),
+  typed('book', titel('die-brueder-loewenherz', 'Die Brüder Löwenherz', ['Die Brüder Löwenherz'], [COVER, '#f5e1b0', '#3a2a1a'], { kuenstler: ['Astrid Lindgren'] })),
+  typed('book', titel('das-doppelte-lottchen', 'Das doppelte Lottchen', ['Das doppelte Lottchen'], [COVER, '#fff6e0', '#1a1a1a'], { kuenstler: ['Erich Kästner'] })),
+  typed('book', titel('puenktchen-und-anton', 'Pünktchen und Anton', ['Pünktchen und Anton'], [COVER, '#fff6e0', '#1a1a1a'], { kuenstler: ['Erich Kästner'] })),
+  typed('book', titel('das-fliegende-klassenzimmer', 'Das fliegende Klassenzimmer', ['Das fliegende Klassenzimmer'], [COVER, '#fff6e0', '#1a1a1a'], { kuenstler: ['Erich Kästner'] })),
+  typed('book', titel('hilfe-die-herdmanns-kommen', 'Hilfe, die Herdmanns kommen', ['Hilfe die Herdmanns kommen', 'Herdmanns'], [COVER, '#fff6e0', '#b3121d'])),
+  typed('storybook', titel('das-kleine-ich-bin-ich', 'Das kleine Ich bin ich', ['Das kleine Ich bin ich'], [COVER, '#fff6e0', '#2a2a2a'], { kuenstler: ['Mira Lobe'] })),
+  typed('storybook', titel('der-dachs-hat-heute-schlechte-laune', 'Der Dachs hat heute schlechte Laune', ['Der Dachs hat heute schlechte Laune'], [COVER, '#fff6e0', '#2a2a2a'])),
+  typed('storybook', titel('der-zauberer-von-oz', 'Der Zauberer von Oz', ['Der Zauberer von Oz', 'Der Zauberer der Smaragdenstadt'], [COVER, '#e8f6e0', '#1f5a2c'])),
+  typed('storybook', titel('alice-im-wunderland', 'Alice im Wunderland', ['Alice im Wunderland'], [COVER, '#f2ecff', '#2a2a5a'])),
+  typed('storybook', titel('grimms-maerchen', 'Grimms Märchen', ['Grimms Märchen', 'Märchen der Brüder Grimm', 'Brüder Grimm'], [COVER, '#fff1d6', '#7a1f1f'])),
+  titel('toy-story', 'Toy Story', ['Toy Story'], [COVER, '#ffffff', '#1d5fb0'], { kuenstler: ['Disney', 'Pixar'] }),
+  titel('cars', 'Cars', ['Cars'], ['#c4161c', '#ffe066', '#1a1a1a'], { kuenstler: ['Disney', 'Pixar'] }),
+  titel('findet-nemo', 'Findet Nemo', ['Findet Nemo', 'Findet Dorie'], ['#0e7ac4', '#fff1d6', '#e05a0c']),
+  titel('vaiana', 'Vaiana', ['Vaiana'], [COVER, '#fff6e0', '#0e5c8a'], { kuenstler: ['Disney'] }),
+  titel('encanto', 'Encanto', ['Encanto'], [COVER, '#fff6e0', '#6a1f7a'], { kuenstler: ['Disney'] }),
+  titel('rapunzel', 'Rapunzel – Neu verföhnt', ['Rapunzel neu verföhnt'], [COVER, '#f6ecff', '#5a1f7a']),
+  titel('arielle', 'Arielle, die Meerjungfrau', ['Arielle die Meerjungfrau', 'Arielle'], [COVER, '#e6f6ff', '#0e5c8a'], { kuenstler: ['Disney'] }),
+  titel('die-schoene-und-das-biest', 'Die Schöne und das Biest', ['Die Schöne und das Biest'], [COVER, '#fff6d6', '#1d3f73']),
+  titel('zoomania', 'Zoomania', ['Zoomania'], [COVER, '#ffffff', '#1d5fb0']),
+  titel('bambi', 'Bambi', ['Bambi'], [COVER, '#fff6e0', '#5a3a1a'], { kuenstler: ['Disney', 'Felix Salten'] }),
+  titel('kung-fu-panda', 'Kung Fu Panda', ['Kung Fu Panda'], ['#1a1a1a', '#ffe066', '#b3121d']),
+  titel('ich-einfach-unverbesserlich', 'Ich – Einfach unverbesserlich', ['Ich einfach unverbesserlich', 'Minions'], ['#1d5fb0', '#ffe94d', '#1a1a1a']),
+
+  // Children's songs: every album its own picture.
+  kuenstler('detlev-joecker', 'Detlev Jöcker', ['Detlev Jöcker'], [COVER, '#fff6d6', '#c4161c']),
+  kuenstler('fredrik-vahle', 'Fredrik Vahle', ['Fredrik Vahle'], [COVER, '#fff6d6', '#1f5a9c']),
+  kuenstler('volker-rosin', 'Volker Rosin', ['Volker Rosin'], [COVER, '#fff6d6', '#c4161c']),
+  kuenstler('bummelkasten', 'Bummelkasten', ['Bummelkasten'], [COVER, '#ffffff', '#1a1a1a']),
+  kuenstler('lichterkinder', 'Lichterkinder', ['Lichterkinder'], [COVER, '#fff6d6', '#c4161c']),
+  kuenstler('suli-puschban', 'Suli Puschban', ['Suli Puschban'], [COVER, '#ffffff', '#c4161c']),
+  kuenstler('herr-h', 'Herr H', ['Herr H', 'herrH'], [COVER, '#ffffff', '#1a1a1a']),
+  kuenstler('matthias-meyer-goellner', 'Matthias Meyer-Göllner', ['Matthias Meyer-Göllner'], [COVER, '#fff6d6', '#1f5a9c']),
+  kuenstler('donikkl', 'Donikkl', ['Donikkl'], [COVER, '#ffffff', '#c4161c']),
+  kuenstler('kinderliederbande', 'Die Kinderliederbande', ['Kinderliederbande'], [COVER, '#ffffff', '#1d5fb0']),
 
   /* ---------------------------------------------------------------- music */
   // Every album its own picture: the band from each cover, a warm plate with Rolf's red.
@@ -256,12 +348,15 @@ export const WORKS: readonly WorkScheme[] = [
   typed('clear', serie('ard-hoerspielklassiker', 'Hörspielklassiker für Kinder', ['Hörspielklassiker für Kinder'], [COVER, '#ffffff', '#00305e'], { entdecken: ['ard-hoerspielklassiker'] })),
   // The little desert fox: sand and its reddish brown.
   serie('mucks-wuestenfuchs', 'Mucks Wüstenfuchs', ['Mucks Wüstenfuchs'], [COVER, '#fff4dc', '#9a4a1a'], { entdecken: ['hr-mucks-wuestenfuchs'] }),
-  typed('clear', serie('die-mumins', 'Die Mumins', ['Mumins', 'Mumintal', 'Mumin'], [COVER, '#ffffff', '#1f5a9c'], { entdecken: ['wdr-mumins'] })),
+  typed('clear', serie('die-mumins', 'Die Mumins', ['Mumins', 'Mumintal', 'Mumin', 'Moomins'], [COVER, '#ffffff', '#1f5a9c'], { entdecken: ['wdr-mumins'] })),
   // A detective gang: the narrow type of the detective series.
   typed('detective', serie('die-pfefferkoerner', 'Die Pfefferkörner', ['Pfefferkörner'], [COVER, '#ffffff', '#1a1a1a'], { entdecken: ['ndr-pfefferkoerner'] })),
   // The brown bear.
   serie('dr-brumm', 'Dr. Brumm', ['Dr Brumm', 'Doktor Brumm'], [COVER, '#fff4dc', '#7a3b12'], { entdecken: ['rbb-dr-brumm'] }),
 ];
+
+/** Every known work: the hand-picked ones first, then the measured ones of 0.7.2 (works-mehr.ts). */
+export const WORKS: readonly WorkScheme[] = [...BY_HAND, ...MORE_WORKS];
 
 /** The scheme of a folder or a picture, or null when it is no work the app knows. */
 export function recognizeWork(f: FolderFacts): WorkScheme | null {

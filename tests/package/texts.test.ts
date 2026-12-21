@@ -100,14 +100,14 @@ describe('what waits for the card', () => {
 
 describe('a reading of the card that did not work', () => {
   it('says what to do', () => {
-    expect(problemText({ kind: 'not-a-folder' }, 'chooser')).toBe('Das war keine Ordnerauswahl. Wähle die SD-Karte selbst aus, nicht eine Datei darauf.');
-    expect(problemText({ kind: 'not-a-folder' }, 'drop')).toBe('Ziehe die ganze SD-Karte hierher, nicht einzelne Dateien.');
-    expect(problemText({ kind: 'several-items' }, 'drop')).toBe('Ziehe nur die SD-Karte hierher, nicht mehrere Dinge auf einmal.');
+    expect(problemText({ kind: 'not-a-folder' }, 'chooser')).toBe('Das war keine Ordnerauswahl. Die SD-Karte selbst auswählen, nicht eine Datei darauf.');
+    expect(problemText({ kind: 'not-a-folder' }, 'drop')).toBe('Die ganze SD-Karte hierher ziehen, nicht einzelne Dateien.');
+    expect(problemText({ kind: 'several-items' }, 'drop')).toBe('Nur die SD-Karte hierher ziehen, nicht mehrere Dinge auf einmal.');
     expect(problemText({ kind: 'read-failed', path: '05/003.mp3', message: 'x' }, 'drop')).toBe(
-      'Die Karte ließ sich nicht ganz lesen (bei „05/003.mp3“). Lies sie noch einmal ein. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.',
+      'Die Karte ließ sich nicht ganz lesen (bei „05/003.mp3“). Noch einmal einlesen. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.',
     );
     expect(problemText({ kind: 'read-failed', path: '', message: 'x' }, 'chooser')).toBe(
-      'Die Karte ließ sich nicht ganz lesen. Lies sie noch einmal ein. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.',
+      'Die Karte ließ sich nicht ganz lesen. Noch einmal einlesen. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.',
     );
   });
 });
@@ -116,44 +116,44 @@ describe('what the check found', () => {
   const text = (f: CheckFinding) => findingText(f, 'NO NAME').text;
 
   it('has a sentence with a way out for each finding', () => {
-    expect(text({ kind: 'picked-subfolder', name: '05' })).toBe('Du hast den Ordner „05“ gewählt. Wähle die ganze SD-Karte aus, also den Ordner darüber.');
+    expect(text({ kind: 'picked-subfolder', name: '05' })).toBe('Gewählt ist der Ordner „05“. Nötig ist die ganze SD-Karte, also der Ordner darüber.');
     expect(text({ kind: 'nested', folder: 'TonUINO-Paket-0610-1432-7KQ' })).toBe(
-      'Die Dateien sind in einem eigenen Ordner „TonUINO-Paket-0610-1432-7KQ“ gelandet statt direkt auf der Karte. Lösche diesen Ordner auf der Karte und entpacke das Paket noch einmal. Wähle dabei die Karte selbst als Ziel.',
+      'Die Dateien sind in einem eigenen Ordner „TonUINO-Paket-0610-1432-7KQ“ gelandet statt direkt auf der Karte. Abhilfe: diesen Ordner auf der Karte löschen und das Paket noch einmal entpacken, mit der Karte selbst als Ziel.',
     );
-    expect(text({ kind: 'not-a-card' })).toBe('Das sieht nicht nach der SD-Karte aus. Wähle das Laufwerk der Karte aus (zum Beispiel „TONUINO“).');
+    expect(text({ kind: 'not-a-card' })).toBe('Das sieht nicht nach der SD-Karte aus. Gesucht ist das Laufwerk der Karte (zum Beispiel „TONUINO“).');
     expect(text({ kind: 'nothing-arrived' })).toBe(
-      'Auf der Karte ist noch nichts aus dem Paket. Hast du in einen anderen Ordner entpackt? Entpacke noch einmal und wähle dabei die Karte als Ziel.',
+      'Auf der Karte ist noch nichts aus dem Paket. Vielleicht in einen anderen Ordner entpackt? Dann noch einmal entpacken, mit der Karte als Ziel.',
     );
     expect(text({ kind: 'missing', paths: ['05/011.mp3', ...Array.from({ length: 11 }, (_, i) => `05/0${20 + i}.mp3`)] })).toBe(
-      'Es fehlen noch 12 Dateien, zum Beispiel „05/011.mp3“. Ist die Karte voll? Sonst entpacke das Paket noch einmal.',
+      'Es fehlen noch 12 Dateien, zum Beispiel „05/011.mp3“. Ist die SD-Karte voll? Sonst das Paket noch einmal entpacken.',
     );
-    expect(text({ kind: 'missing', paths: ['05/011.mp3'] })).toBe('Es fehlt noch eine Datei: „05/011.mp3“. Ist die Karte voll? Sonst entpacke das Paket noch einmal.');
+    expect(text({ kind: 'missing', paths: ['05/011.mp3'] })).toBe('Es fehlt noch eine Datei: „05/011.mp3“. Ist die SD-Karte voll? Sonst das Paket noch einmal entpacken.');
     expect(text({ kind: 'incomplete', paths: ['05/002.mp3', '05/003.mp3', '05/004.mp3'] })).toBe(
-      '3 Dateien sind nicht vollständig, zum Beispiel „05/002.mp3“. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.',
+      '3 Dateien sind nicht vollständig, zum Beispiel „05/002.mp3“. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.',
     );
-    expect(text({ kind: 'incomplete', paths: ['05/002.mp3'] })).toBe('Die Datei „05/002.mp3“ ist nicht vollständig. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.');
+    expect(text({ kind: 'incomplete', paths: ['05/002.mp3'] })).toBe('Die Datei „05/002.mp3“ ist nicht vollständig. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.');
     expect(text({ kind: 'leftovers', folder: '05', paths: ['016.mp3'], added: false })).toBe(
-      'In Ordner 05 liegen noch alte Dateien (zum Beispiel „016.mp3“). Lösche den Ordner 05 auf der Karte und entpacke das Paket noch einmal.',
+      'In Ordner 05 liegen noch alte Dateien (zum Beispiel „016.mp3“). Abhilfe: den Ordner 05 auf der Karte löschen und das Paket noch einmal entpacken.',
     );
     // A folder that was new in the Paket: what else is in it was there before, so nothing is to be deleted blindly.
     expect(text({ kind: 'leftovers', folder: '03', paths: ['004.mp3'], added: true })).toBe(
-      'In Ordner 03 lagen schon Dateien, bevor du das Paket entpackt hast (zum Beispiel „004.mp3“). Vielleicht von einem anderen Paket. Lösche sie nicht einfach: Übernimm die Karte so, wie sie ist, und sieh dir Ordner 03 in der App an.',
+      'In Ordner 03 lagen schon Dateien, bevor das Paket entpackt wurde (zum Beispiel „004.mp3“). Vielleicht von einem anderen Paket. Nicht einfach löschen: die Karte so übernehmen, wie sie ist, und Ordner 03 in der App ansehen.',
     );
     expect(text({ kind: 'outdated', paths: ['tonuino-studio.json'] })).toBe(
-      'Die Datei „tonuino-studio.json“ auf der Karte ist nicht die aus dem Paket. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.',
+      'Die Datei „tonuino-studio.json“ auf der Karte ist nicht die aus dem Paket. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.',
     );
     expect(text({ kind: 'outdated', paths: ['tonuino-studio.json', 'tonuino-studio-covers.zip'] })).toBe(
-      '2 Dateien auf der Karte sind nicht die aus dem Paket, zum Beispiel „tonuino-studio.json“. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.',
+      '2 Dateien auf der Karte sind nicht die aus dem Paket, zum Beispiel „tonuino-studio.json“. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.',
     );
-    expect(text({ kind: 'not-deleted', names: ['09'] })).toBe('Der Ordner 09 sollte weg sein, ist aber noch auf der Karte. Lösche ihn.');
-    expect(text({ kind: 'not-deleted', names: ['09', '11'] })).toBe('Die Ordner 09 und 11 sollten weg sein, sind aber noch auf der Karte. Lösche sie.');
-    expect(text({ kind: 'not-deleted', names: ['Musik'] })).toBe('„Musik“ sollte weg sein, ist aber noch auf der Karte. Lösche es.');
+    expect(text({ kind: 'not-deleted', names: ['09'] })).toBe('Der Ordner 09 sollte weg sein, ist aber noch auf der Karte. Abhilfe: ihn löschen.');
+    expect(text({ kind: 'not-deleted', names: ['09', '11'] })).toBe('Die Ordner 09 und 11 sollten weg sein, sind aber noch auf der Karte. Abhilfe: sie löschen.');
+    expect(text({ kind: 'not-deleted', names: ['Musik'] })).toBe('„Musik“ sollte weg sein, ist aber noch auf der Karte. Abhilfe: es löschen.');
     expect(findingText({ kind: 'appledouble', count: 4 }, 'NO NAME')).toEqual({
-      text: 'Auf der Karte liegen versteckte Mac-Dateien („._“). Sie bringen die Box durcheinander. Tippe im Terminal:',
+      text: 'Auf der Karte liegen versteckte Mac-Dateien („._“). Sie bringen die Box durcheinander. Abhilfe im Terminal:',
       command: "dot_clean -m '/Volumes/NO NAME'",
     });
     expect(text({ kind: 'package-on-card', name: 'TonUINO-Paket-0610-1432-7KQ.zip' })).toBe(
-      'Das Paket selbst liegt auch auf der Karte. Lösche die Datei „TonUINO-Paket-0610-1432-7KQ.zip“ von der Karte.',
+      'Das Paket selbst liegt auch auf der Karte. Abhilfe: die Datei „TonUINO-Paket-0610-1432-7KQ.zip“ von der Karte löschen.',
     );
     expect(findingText({ kind: 'not-formatted', names: ['Musik'] }, 'X')).toEqual({
       text: 'Auf der Karte liegen noch Dinge, die nicht im Paket sind: „Musik“. Wurde die Karte vorher formatiert?',
@@ -163,21 +163,21 @@ describe('what the check found', () => {
 
   it('names files that differ or do not play', () => {
     expect(crcMismatchText(['05/003.mp3', '05/004.mp3'])).toBe(
-      '2 Dateien sind auf der Karte anders als im Paket, zum Beispiel „05/003.mp3“. Die Karte könnte kaputt sein. Entpacke noch einmal, und nimm eine andere Karte, wenn es wieder passiert.',
+      '2 Dateien sind auf der Karte anders als im Paket, zum Beispiel „05/003.mp3“. Die Karte könnte kaputt sein. Abhilfe: noch einmal entpacken, und eine andere Karte nehmen, wenn es wieder passiert.',
     );
     expect(crcMismatchText(['05/003.mp3'])).toMatch(/^Die Datei „05\/003.mp3“ ist auf der Karte anders als im Paket\./);
-    expect(decodeFailedText(['05/003.mp3'])).toBe('„05/003.mp3“ lässt sich nicht abspielen. Entpacke das Paket noch einmal.');
-    expect(decodeFailedText(['05/003.mp3', '05/004.mp3'])).toBe('2 Titel lassen sich nicht abspielen, zum Beispiel „05/003.mp3“. Entpacke das Paket noch einmal.');
+    expect(decodeFailedText(['05/003.mp3'])).toBe('„05/003.mp3“ lässt sich nicht abspielen. Abhilfe: das Paket noch einmal entpacken.');
+    expect(decodeFailedText(['05/003.mp3', '05/004.mp3'])).toBe('2 Titel lassen sich nicht abspielen, zum Beispiel „05/003.mp3“. Abhilfe: das Paket noch einmal entpacken.');
   });
 
   it('answers "Paket prüfen"', () => {
     const name = 'TonUINO-Paket-0610-1432-7KQ.zip';
     expect(packageCheckText({ ok: true }, name)).toBe('Das Paket ist vollständig.');
     expect(packageCheckText({ ok: false, reason: 'not-finished' }, name)).toBe(
-      'Das Paket ist noch nicht fertig heruntergeladen. Warte noch etwas und versuche es dann noch einmal.',
+      'Das Paket ist noch nicht fertig heruntergeladen. Etwas warten und dann noch einmal versuchen.',
     );
-    expect(packageCheckText({ ok: false, reason: 'other-package' }, name)).toBe(`Das ist ein anderes Paket. Wähle „${name}“.`);
-    expect(packageCheckText({ ok: false, reason: 'not-zip' }, name)).toBe(`Das ist keine ZIP-Datei. Wähle „${name}“.`);
+    expect(packageCheckText({ ok: false, reason: 'other-package' }, name)).toBe(`Das ist ein anderes Paket. Gesucht ist „${name}“.`);
+    expect(packageCheckText({ ok: false, reason: 'not-zip' }, name)).toBe(`Das ist keine ZIP-Datei. Gesucht ist „${name}“.`);
   });
 });
 
@@ -185,15 +185,15 @@ describe('a Paket from elsewhere while own changes wait', () => {
   it('says what happened, why the own changes no longer fit, and what to do', () => {
     expect(changedElsewhereText({ packageName: 'TonUINO-Paket-oma.zip', pending: 3 })).toEqual([
       'Auf der Karte ist jetzt das Paket „TonUINO-Paket-oma.zip“.',
-      'Deine eigenen Änderungen hab ich aber für die Karte von vorher geplant. So passen sie nicht mehr sicher dazu.',
-      'Übernimm die Karte, wie sie jetzt ist. Deine Änderungen gehen dabei verloren. Mache sie danach einfach noch einmal.',
+      'Die eigenen Änderungen sind aber für die Karte von vorher geplant. So passen sie nicht mehr sicher dazu.',
+      'Abhilfe: die Karte übernehmen, wie sie jetzt ist. Die Änderungen gehen dabei verloren und lassen sich danach einfach noch einmal machen.',
     ]);
-    expect(changedElsewhereText({ packageName: 'p.zip', pending: 1 })[1]).toBe('Deine eigene Änderung hab ich aber für die Karte von vorher geplant. So passt sie nicht mehr sicher dazu.');
-    expect(changedElsewhereText({ packageName: 'p.zip', pending: 1 })[2]).toMatch(/^Übernimm die Karte, wie sie jetzt ist\. Deine Änderung geht dabei verloren\./);
+    expect(changedElsewhereText({ packageName: 'p.zip', pending: 1 })[1]).toBe('Die eigene Änderung ist aber für die Karte von vorher geplant. So passt sie nicht mehr sicher dazu.');
+    expect(changedElsewhereText({ packageName: 'p.zip', pending: 1 })[2]).toMatch(/^Abhilfe: die Karte übernehmen, wie sie jetzt ist\. Die Änderung geht dabei verloren/);
   });
 
   it('tells not to unpack an own Paket any more', () => {
     const at = new Date(2026, 9, 6, 14, 2).getTime();
-    expect(changedElsewhereText({ packageName: 'p.zip', pending: 2, ownPackageAt: at })[1]).toMatch(/^Dein eigenes Paket (von 14:02|vom 6\.10\.) hab ich aber für die Karte von vorher gepackt\. Entpacke es nicht mehr/);
+    expect(changedElsewhereText({ packageName: 'p.zip', pending: 2, ownPackageAt: at })[1]).toMatch(/^Das eigene Paket (von 14:02|vom 6\.10\.) ist aber für die Karte von vorher gepackt\. Es nicht mehr entpacken/);
   });
 });

@@ -15,6 +15,7 @@ import type { AlbumGain, FileError, PreparedAlbum, ProcessOptions, TrackJob } fr
 import {
   addSources,
   cancelImport,
+  doubles,
   problems,
   resetImport,
   resumeImport,
@@ -193,6 +194,16 @@ describe('a transfer that stops', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('does not call the start of the album, which is on the SD card already, a gap (audit 1b M5)', async () => {
+    const files = [1, 2, 3, 4].map((n) => file(`Lied ${n}.mp3`));
+    await addSources(files, { hints: new Map(files.map((f, i) => [f, { title: `Lied ${i + 1}`, album: 'Waldlieder', albumArtist: 'Die Waldmäuse', trackNo: i + 1 }])) });
+    stopAt(1);
+    await runImport();
+    expect(session.value.result?.rest?.[0].tracks.map((t) => t.title)).toEqual(['Lied 2', 'Lied 3', 'Lied 4']);
+    resumeImport();
+    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toEqual([]);
+  });
+
   it('goes on inside a cut file with the parts that are missing', async () => {
     fake.parts.set('Teil B', 4);
     review([album([draft('Teil A'), draft('Teil B', 7200), draft('Teil C')])]);
@@ -229,7 +240,7 @@ describe('a transfer that stops', () => {
     fake.parts.set('Teil B', 5);
     resumeImport();
     await runImport();
-    expect(session.value.result?.error).toMatch(/^„Teil B“ lässt sich nicht mehr genauso teilen wie vorhin\. Lösche die Teile in Ordner 01/);
+    expect(session.value.result?.error).toMatch(/^„Teil B“ lässt sich nicht mehr genauso teilen wie vorhin\. Die Teile in Ordner 01 löschen/);
     expect((await folderFiles('01'))?.map(([name]) => name)).toEqual(['001.mp3', '002.mp3']);
   });
 

@@ -185,7 +185,7 @@ export function SpecialCardDialog({ onClose }: { onClose: () => void }) {
               {prof === 'tng' ? (
                 <Switch checked={atEnd} onChange={setAtEnd} label="Erst am Ende des Titels ausschalten" hint="Kein Abbruch mitten im Satz." />
               ) : (
-                <p class="soft small">Mit TonUINO 2.1 hält die Box nach der Zeit nur an. Ganz aus geht sie dann mit dem Ausschalt-Timer.</p>
+                <p class="soft small">Mit TonUINO 2.1 hält die Box nach der Zeit nur an. Ganz aus geht sie dann mit dem Standby-Timer.</p>
               )}
             </div>
           ) : null}

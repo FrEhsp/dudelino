@@ -72,17 +72,17 @@ export function soundsSummary(scan: SdScan, profile: FirmwareProfile, installed?
   if (september) facts.push({ label: 'Für TNG ab 17.09.2026 zusätzlich', value: plural(september, 'Ansage fehlt', 'Ansagen fehlen') });
   if (installed) {
     const what = installed.version === 'eigene' ? 'eigene Ansagen' : `Version ${installed.version}`;
-    facts.push({ label: 'Installiert', value: `${what}, am ${new Date(installed.installedAt).toLocaleDateString('de-DE')}` });
+    facts.push({ label: 'Aufgespielt', value: `${what}, am ${new Date(installed.installedAt).toLocaleDateString('de-DE')}` });
   }
 
   const doubled = [...st.duplicates.mp3.map((n) => `mp3/${String(n).padStart(4, '0')}`), ...st.duplicates.advert.map((n) => `advert/${String(n).padStart(4, '0')}`)];
   const duplicates = doubled.length
-    ? `Manche Nummern gibt es doppelt, zum Beispiel ${doubled[0]}. Dann spielt die Box vielleicht die falsche Ansage. Neu installieren räumt das auf.`
+    ? `Manche Nummern gibt es doppelt, zum Beispiel ${doubled[0]}. Dann spielt die Box vielleicht die falsche Ansage. Neu aufspielen räumt das auf.`
     : undefined;
 
   const big = DIRS.flatMap((n) => st.oversized[n].map((t) => `${scan.system[n]!.dirName}/${t.name}`));
   const oversized = big.length
-    ? `${big.length === 1 ? 'Eine Ansage ist' : `${big.length} Ansagen sind`} viel zu groß, zum Beispiel ${big[0]}. Vermutlich liegt dort ein Hörspiel oder Lied, und die Box wirkt dort wie eingefroren. Brauchst du die Datei noch, kopiere sie zuerst auf deinen Computer. Neu installieren ersetzt sie.`
+    ? `${big.length === 1 ? 'Eine Ansage ist' : `${big.length} Ansagen sind`} viel zu groß, zum Beispiel ${big[0]}. Vermutlich liegt dort ein langer Titel, und die Box wirkt dort wie eingefroren. Wird die Datei noch gebraucht: zuerst auf den Computer kopieren. Neu aufspielen ersetzt sie.`
     : undefined;
 
   const emptyText = empty.length
@@ -95,17 +95,17 @@ export function soundsSummary(scan: SdScan, profile: FirmwareProfile, installed?
       ...base,
       state: 'empty',
       title: 'Manche Ansagen sind leer',
-      text: `${emptyText}${missing ? ` Außerdem ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, die neuere Versionen von TonUINO TNG brauchen.` : ''} Neu installieren ersetzt sie.`,
-      action: 'Ansagen neu installieren',
+      text: `${emptyText}${missing ? ` Außerdem ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, die neuere Versionen von TonUINO TNG brauchen.` : ''} Neu aufspielen ersetzt sie.`,
+      action: 'Ansagen neu aufspielen',
     };
   }
   switch (st.state) {
     case 'missing':
       return {
         ...base,
-        title: 'Auf der Karte fehlen die Ansagen',
+        title: 'Auf der SD-Karte fehlen die Ansagen',
         text: `${folderList(DIRS.filter((n) => !st.present[n]))}. Dann schweigt die Box an vielen Stellen, auch bei den Titelnummern.`,
-        action: 'Ansagen installieren',
+        action: 'Ansagen aufspielen',
       };
     case 'incomplete': {
       const core = st.coreMissing.mp3.length + st.coreMissing.advert.length;
@@ -114,21 +114,21 @@ export function soundsSummary(scan: SdScan, profile: FirmwareProfile, installed?
       // Forum 12980: only the start tone is gone. Its own sentence, with what else is missing after it.
       if (startTone && core === 1) {
         const more = missing > 1 ? ` Außerdem ${missing - 1 === 1 ? 'fehlt eine Ansage' : `fehlen ${missing - 1} Ansagen`}, die neuere Versionen von TonUINO TNG brauchen.` : '';
-        return { ...base, title: 'Eine wichtige Ansage fehlt', text: `Es fehlt ${START_TONE_TEXT}${more}${also}`, action: 'Ansagen installieren' };
+        return { ...base, title: 'Eine wichtige Ansage fehlt', text: `Es fehlt ${START_TONE_TEXT}${more}${also}`, action: 'Ansagen aufspielen' };
       }
       // One number in the sentence, the rest under "Mehr" (SoundsTool): two counts side by side seemed to disagree (audit 0.4 #19).
       return {
         ...base,
         title: 'Wichtige Ansagen fehlen',
-        text: `Es ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, auch welche, die die Box oft braucht, zum Beispiel im Admin-Menü. Der Knopf unten spielt sie auf.${startTone ? ` Darunter ist auch ${START_TONE_TEXT}` : ''}${also}`,
-        action: 'Ansagen installieren',
+        text: `Es ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, auch welche, die die Box oft braucht, zum Beispiel im Admin-Menü.${startTone ? ` Darunter ist auch ${START_TONE_TEXT}` : ''}${also}`,
+        action: 'Ansagen aufspielen',
       };
     }
     case 'outdated':
       return {
         ...base,
         title: 'Die Ansagen sind älter als die Firmware',
-        text: `Es ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, die neuere Versionen von TonUINO TNG brauchen. Der Knopf unten spielt sie auf.`,
+        text: `Es ${missing === 1 ? 'fehlt eine Ansage' : `fehlen ${missing} Ansagen`}, die neuere Versionen von TonUINO TNG brauchen.`,
         action: 'Ansagen erneuern',
       };
     case 'ok':
@@ -143,7 +143,7 @@ export function soundsSummary(scan: SdScan, profile: FirmwareProfile, installed?
         ...base,
         title: 'Alle Ansagen sind da',
         text: tng && box.release !== 'older' ? `Die Box findet alle Ansagen, die TonUINO TNG ${TNG_SEPTEMBER_2026} braucht.` : 'Die Box findet alle Ansagen, die sie braucht.',
-        action: 'Ansagen neu installieren',
+        action: 'Ansagen neu aufspielen',
       };
   }
 }

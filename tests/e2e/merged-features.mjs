@@ -70,8 +70,8 @@ export async function mergedFeatures(browser) {
     '_tonuino-studio-temp-01': { '002.mp3': MP3 },
   });
   await readCard(helperCard);
-  await page.getByRole('button', { name: 'Ansehen und reparieren' }).click();
-  const issue = dialog().locator('.issue', { has: page.getByText('Eine Reparatur wurde unterbrochen') });
+  await openHealth(page);
+  const issue = dialog().locator('.issue', { has: page.getByText('Eine Änderung wurde unterbrochen') });
   await issue.waitFor();
   await issue.getByRole('button', { name: 'Dateien zurücklegen' }).click();
   await dialog().getByRole('button', { name: 'Reparatur planen' }).click();
@@ -127,7 +127,7 @@ export async function mergedFeatures(browser) {
   await page.getByRole('heading', { name: 'Systemansagen', exact: true }).waitFor();
   await page.locator('#ws-sounds-title').waitFor();
   await page.locator('.ws-page').getByRole('button').filter({ has: page.locator('svg') }).filter({ hasText: /Ansagen|installieren|erneuern/ }).first().click();
-  await dialog().getByText('Systemansagen installieren').first().waitFor();
+  await dialog().getByText('Systemansagen aufspielen').first().waitFor();
   check(await dialog().getByText(/lege sie ins Paket für die Karte/).isVisible(), 'sounds: the dialog says they go into the Paket');
   check(await dialog().getByText('Die neuen Ansagen kommen ins Paket.', { exact: false }).isVisible(), 'sounds: the dialog warns that mp3 and advert get replaced');
   await chooseFiles(page, [sounds], dialog().getByRole('button', { name: 'ZIP-Datei auswählen …' }));
@@ -264,4 +264,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await browser.close();
   }
   process.exit(failed() ? 1 : 0);
+}
+
+/** 0.8: the health check opens from the menu „…“ beside the box's name (no banner on the shelf any more). */
+async function openHealth(page) {
+  await page.getByRole('button', { name: 'Mehr für die Karte' }).first().click();
+  await page.getByRole('menuitem', { name: 'Karte prüfen …' }).click();
 }

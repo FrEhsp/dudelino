@@ -15,7 +15,7 @@ import { folderName } from '../../core/tonuino/sd';
 import { boxScan, catalog, profile, settings } from '../../app/state';
 import { cardItems } from '../cards/items';
 import type { StickerItem } from './content';
-import { design, printSetup, template } from './design';
+import { design, designFor, printSetup, template } from './design';
 import { pictogramKnown } from './pictograms';
 import { PICTOGRAM_CREDIT } from '../../core/stickers/arasaac';
 import { isCompact } from '../../core/stickers/layout';
@@ -51,7 +51,7 @@ export function backContentFor(item: StickerItem): BackContent | undefined {
 
 /** The front shows an ARASAAC pictogram: style "Bildkarte" on a label that is not round or square, the card without a picture. */
 function showsPictogram(item: StickerItem): boolean {
-  if (!item.pictogram || item.picture || design.value.style !== 'bild') return false;
+  if (!item.pictogram || item.picture || designFor(item, design.value).style !== 'bild') return false;
   const l = template.value.label;
   return !isCompact({ widthMm: l.widthMm, heightMm: l.heightMm, bleedMm: 0, safeMm: 0, shape: l.shape }) && pictogramKnown(item.pictogram) !== false;
 }
@@ -299,7 +299,7 @@ function drawQr(pen: Pen, content: BackContent, tracks: BackTrack[], body: Box) 
     }
   }
   const x = body.x + side + Math.min(2, body.width * 0.03);
-  const say = `${tracks.length === 1 ? '1 Titel' : `${tracks.length} Titel`}. Halte die Handy-Kamera auf den Code, dann zeigt sie die Liste.`;
+  const say = `${tracks.length === 1 ? '1 Titel' : `${tracks.length} Titel`}. Handy-Kamera auf den Code halten, dann erscheint die Liste.`;
   drawParagraph(pen, say, { x, y: body.y, width: body.x + body.width - x, height: body.height });
 }
 

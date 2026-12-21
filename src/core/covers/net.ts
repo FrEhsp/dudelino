@@ -302,7 +302,7 @@ export function webFilterHint(services: readonly Service[] = unreachableServices
   const names = list.map((s) => SERVICE_NAME[s]);
   const who = names.length === 1 ? `${names[0]} hat` : `${names.slice(0, -1).join(', ')} und ${names.at(-1)} haben`;
   const hosts = list.flatMap((s) => SERVICE_HOSTS[s]);
-  return `${who} nicht geantwortet. Ich suche ohne ${list.length === 1 ? 'diesen Dienst' : 'diese Dienste'} weiter. Nutzt du einen Webfilter? Dann gib dort diese Adressen frei: ${hosts.join(', ')}.`;
+  return `${who} nicht geantwortet. Die Suche läuft ohne ${list.length === 1 ? 'diesen Dienst' : 'diese Dienste'} weiter. Ist ein Webfilter im Spiel? Dann dort diese Adressen freigeben: ${hosts.join(', ')}.`;
 }
 
 /** Forgets what is known about the services (tests, or the user asks again on purpose). */

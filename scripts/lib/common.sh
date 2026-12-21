@@ -147,8 +147,8 @@ install_and_build_frontend() {
   [[ -z "$map" ]] || die "dist/ enthält trotz --sourcemap false noch Source Maps, zum Beispiel $map"
   # The app has no downloader for video sites, and no release may bring one
   # back by accident (tests/build/webBuild.test.ts checks the same).
-  if grep -rqsiE 'yt-dlp|ytdlp|youtube' dist; then
-    die "dist/ enthält Teile eines Downloads von Videoseiten: $(grep -rlsiE 'yt-dlp|ytdlp|youtube' dist | head -3 | tr '\n' ' ')"
+  if grep -rqsiE 'yt-dlp|ytdlp|youtube-dl|spotdl' dist; then
+    die "dist/ enthält Teile eines Downloads von Videoseiten: $(grep -rlsiE 'yt-dlp|ytdlp|youtube-dl|spotdl' dist | head -3 | tr '\n' ' ')"
   fi
 }
 

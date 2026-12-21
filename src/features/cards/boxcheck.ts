@@ -41,7 +41,7 @@ export interface SoundsWarning {
 
 const PREFIX = 'system-';
 const SOUNDS_TOOL = '#/werkstatt/ansagen';
-const REPAIR: SoundsAction = { kind: 'health', label: 'Ansehen und reparieren' };
+const REPAIR: SoundsAction = { kind: 'health', label: 'SD-Karte prüfen' };
 /** Order among issues of the same severity: what silences the most comes first. */
 const RANK: Record<SoundsProblem, number> = { missing: 0, broken: 1, outdated: 2, oversized: 3, other: 4 };
 
@@ -98,9 +98,9 @@ function wording(issue: Issue, problem: SoundsProblem): { text: string; action: 
       return {
         // The menus at the box speak from mp3/ only; health.ts names the missing folders in the title.
         text: onlyAdvertMissing(issue)
-          ? 'Auf dieser SD-Karte fehlt der Ordner advert mit Systemansagen. Ohne ihn kann die Box zum Beispiel keine Titelnummern ansagen.'
-          : 'Auf dieser SD-Karte fehlen die Systemansagen. Ohne sie sagt die Box beim Anlernen nichts, auch nicht „Oh, eine neue Karte!“.',
-        action: { kind: 'link', href: SOUNDS_TOOL, label: 'Systemansagen installieren' },
+          ? 'Ordner advert mit Systemansagen fehlt. Die Box sagt keine Titelnummern an.'
+          : 'Systemansagen fehlen. Die Box sagt beim Anlernen nichts, auch nicht „Oh, eine neue Karte!“.',
+        action: { kind: 'link', href: SOUNDS_TOOL, label: 'Systemansagen aufspielen' },
       };
     case 'broken':
       return { text: 'Einige Systemansagen fehlen oder heißen falsch. Dann bleibt die Box im Menü an manchen Stellen stumm oder sagt etwas Falsches.', action: REPAIR };
@@ -149,7 +149,7 @@ export type SoundsNotice =
   | null;
 
 export const SOUNDS_PENDING =
-  'Die Systemansagen sind im Paket für die Karte, aber noch nicht auf der Karte. Bringe erst das Paket auf die Karte. Sonst bleibt die Box beim Anlernen stumm.';
+  'Die Systemansagen sind erst im Paket, noch nicht auf der SD-Karte. Bis dahin bleibt die Box beim Anlernen stumm.';
 
 /**
  * What the guide at the box says about the announcements. The health check
@@ -180,7 +180,7 @@ const CARD_HELP = { label: 'Eine Karte wird nicht erkannt', href: '#/hilfe/karte
 /** „Auth failed“ with every card points at the reader in the box (forum 13422#11, 14719#1). */
 const READER = 'Steht das bei jeder Karte, ist vielleicht der Kartenleser in der Box defekt oder falsch angeschlossen.';
 /** The installer names announcements by their number alone (with the default setting „Nur Nummern als Dateinamen“). */
-const PURE_NUMBERS = 'Spiele die Systemansagen mit der App neu auf, dann heißen sie nur nach ihrer Nummer.';
+const PURE_NUMBERS = 'Systemansagen mit der App neu auf die SD-Karte spielen, dann heißen sie nur nach ihrer Nummer.';
 
 /**
  * What goes wrong most often while a card is taught at the box, from the
@@ -194,27 +194,27 @@ export function boxTrouble(profile: FirmwareProfile): TroubleCase[] {
     {
       title: 'Die Box sagt nichts',
       // TNG starts the menu only for a blank card, 2.1 for any card that is not a TonUINO card.
-      text: `Ohne Systemansagen auf der SD-Karte bleibt die Box stumm. Sagt sie nur beim Auflegen nicht „Oh, eine neue Karte!“, ist die Karte schon ${tng ? '' : 'für TonUINO '}beschrieben oder die Box kann sie nicht lesen. Für eine beschriebene Karte stellst du oben „schon benutzt“ ein.`,
+      text: `Ohne Systemansagen auf der SD-Karte bleibt die Box stumm. Sagt sie nur beim Auflegen nicht „Oh, eine neue Karte!“, ist die Karte schon ${tng ? '' : 'für TonUINO '}beschrieben oder die Box kann sie nicht lesen. Für eine beschriebene Karte oben „schon benutzt“ einstellen.`,
       link: CARD_HELP,
     },
     {
       title: 'Die Box bricht sofort ab',
       // A held Pause key aborts every menu. TNG logs each key as "btn/cmd", except on the original AiO board.
-      text: `Sagt die Box gleich „OK, ich habe den Vorgang abgebrochen.“, hält sie wahrscheinlich eine Taste für gedrückt. Vielleicht klemmt eine Taste, oder die Tasten sind falsch angeschlossen.${tng ? ' Im Box-Logbuch siehst du bei den meisten Boxen jeden Tastendruck.' : ''}`,
+      text: `Sagt die Box gleich „OK, ich habe den Vorgang abgebrochen.“, hält sie wahrscheinlich eine Taste für gedrückt. Vielleicht klemmt eine Taste, oder die Tasten sind falsch angeschlossen.${tng ? ' Das Box-Logbuch zeigt bei den meisten Boxen jeden Tastendruck.' : ''}`,
       link: tng ? { label: 'Box-Logbuch öffnen', href: '#/werkstatt/logbuch' } : MORE,
     },
     {
       title: 'Die Box sagt nur den ersten Modus an',
       text: tng
-        ? `Das kommt vor allem bei MP3-Playern mit dem nachgebauten Chip MH2024K-24SS vor. Manche MP3-Player in der Box spielen nur Ansagen, die reine Nummern heißen. ${PURE_NUMBERS} Hilft das nicht, braucht die Box eine eigens für diesen Chip eingestellte Firmware. Frage dafür im TonUINO-Forum.`
-        : `Manche MP3-Player in der Box spielen nur Ansagen, die reine Nummern heißen. ${PURE_NUMBERS} Hilft das nicht, frage im TonUINO-Forum.`,
+        ? `Das kommt vor allem bei MP3-Playern mit dem nachgebauten Chip MH2024K-24SS vor. Manche MP3-Player in der Box spielen nur Ansagen, die reine Nummern heißen. ${PURE_NUMBERS} Hilft das nicht, braucht die Box eine eigens für diesen Chip eingestellte Firmware. Dafür im TonUINO-Forum fragen.`
+        : `Manche MP3-Player in der Box spielen nur Ansagen, die reine Nummern heißen. ${PURE_NUMBERS} Hilft das nicht, im TonUINO-Forum fragen.`,
       link: MORE,
     },
     tng
       ? {
           title: 'Im Box-Logbuch steht „Auth failed“',
           // Writing right after „Oh, eine neue Karte!“ failed in 13518; through the admin menu the box asks for the card first.
-          text: `Die Box konnte die Karte nicht entsperren. Lerne sie über das Admin-Menü an: Stelle oben „schon benutzt“ ein, auch wenn die Karte neu ist. Dann legst du sie erst auf, wenn die Box darum bittet. Klappt es mit einer Karte nie, nimm eine andere. ${READER}`,
+          text: `Die Box konnte die Karte nicht entsperren. Abhilfe: sie über das Admin-Menü anlernen. Dafür oben „schon benutzt“ einstellen, auch wenn die Karte neu ist, und sie erst auflegen, wenn die Box darum bittet. Klappt es mit einer Karte nie, eine andere nehmen. ${READER}`,
           link: CARD_HELP,
         }
       : {
@@ -225,7 +225,7 @@ export function boxTrouble(profile: FirmwareProfile): TroubleCase[] {
     {
       title: 'Admin-Menü gesperrt, PIN vergessen',
       // Both firmwares open the menu for an admin card without asking, and a new card starts its menu despite the lock.
-      text: 'Die Admin-Karte öffnet das Menü immer, auch wenn es gesperrt ist. Füge sie oben mit „Spezialkarte hinzufügen“ hinzu und lerne sie mit einer neuen, leeren Karte an. Dafür braucht die Box das Admin-Menü nicht.',
+      text: 'Die Admin-Karte öffnet das Menü immer, auch wenn es gesperrt ist. Sie steht bei den Spezialkarten und wird mit einer neuen, leeren Karte angelernt. Dafür braucht die Box das Admin-Menü nicht.',
       link: MORE,
     },
     {

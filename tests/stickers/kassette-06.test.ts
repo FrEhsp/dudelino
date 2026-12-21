@@ -156,7 +156,8 @@ describe('a cassette sticker drawn', () => {
     const work = workColorsByTitle('Benjamin Blümchen')!;
     const r = draw({ title: 'Benjamin Blümchen - Geburtstag im Zoo', work }, [[fromHex('#2f8ad3'), 1]]);
     const all = r.texts.map((t) => t.text);
-    expect(all).toContain('Benjamin Blümchen');
+    // In capitals on the spine, as on a real tape.
+    expect(all.map((t) => t.toLowerCase())).toContain('benjamin blümchen');
     expect(all.join(' ')).toContain('Geburtstag');
     expect(all.some((t) => t.includes('Blümchen -'))).toBe(false);
   });

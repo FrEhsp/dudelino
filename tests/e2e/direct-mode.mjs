@@ -62,10 +62,10 @@ export async function directMode(browser) {
   // A hidden Mac file in folder 01, for the repair below.
   await fillCard(page, { mp3: { '0001.mp3': mp3 }, '01': { '001.mp3': mp3, '._001.mp3': btoa('mac') } });
 
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
   check((await page.getByRole('button', { name: 'SD-Karte einlesen' }).count()) === 0, 'no "einlesen" in Chrome');
   check((await page.getByText('geht alles direkt').filter({ visible: true }).count()) === 0, 'no note about other browsers');
-  await page.getByRole('button', { name: 'SD-Karte auswählen' }).first().click();
+  await page.getByRole('button', { name: /^SD-Karte (auswählen|öffnen)$/ }).first().click();
   await shown(page).locator('.page-header h1').waitFor();
   check(!/eingelesen um/.test((await shown(page).locator('.page-header p').first().textContent()) ?? ''), 'the shelf has no "eingelesen um"');
   check((await page.getByRole('button', { name: 'Neu einlesen' }).count()) === 0, 'no "Neu einlesen"');
@@ -87,7 +87,7 @@ export async function directMode(browser) {
 
   // Repair: straight on the card, as before.
   await page.goto(page.url().replace(/#.*$/, '#/'));
-  await page.getByRole('button', { name: 'Ansehen und reparieren' }).click();
+  await openHealth(page);
   const health = page.getByRole('dialog');
   const junk = health.locator('.issue', { has: page.getByText('01/._001.mp3', { exact: true }) });
   await junk.getByRole('button').click();
@@ -113,7 +113,7 @@ export async function directMode(browser) {
   check(!(await listCard(page)).some((f) => f.startsWith('02/')), 'delete: folder 02 is gone from the card');
 
   await page.goto(page.url().replace(/#.*$/, '#/werkstatt'));
-  await page.getByRole('heading', { name: 'Werkstatt' }).waitFor();
+  await page.getByRole('heading', { name: 'Für Bastler' }).waitFor();
   check((await page.getByRole('link', { name: /Paket auf die Karte bringen/ }).count()) === 0, 'no Paket tool in the Werkstatt');
 
   // Chrome shows its USB chooser right away: no word about what the browser asks (that is for Firefox's add-on).
@@ -135,4 +135,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await browser.close();
   }
   process.exit(failed() ? 1 : 0);
+}
+
+/** 0.8: the health check opens from the menu „…“ beside the box's name (no banner on the shelf any more). */
+async function openHealth(page) {
+  await page.getByRole('button', { name: 'Mehr für die Karte' }).first().click();
+  await page.getByRole('menuitem', { name: 'Karte prüfen …' }).click();
 }

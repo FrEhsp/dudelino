@@ -19,37 +19,37 @@ export type AudioErrorCode =
 
 const MESSAGES: Record<AudioErrorCode, string> = {
   'not-mp3':
-    'In dieser Datei ist kein abspielbarer MP3-Ton. Vermutlich ist sie beschädigt oder gar keine MP3-Datei. Nimm eine andere Kopie der Datei oder wandle sie zuerst in MP3 um.',
+    'In dieser Datei ist kein abspielbarer MP3-Ton. Vermutlich ist sie beschädigt oder gar keine MP3-Datei.',
   'free-format':
-    'Diese MP3-Datei ist in einer seltenen Sonderform gespeichert, die wir nicht direkt bearbeiten können. Wandle sie neu in MP3 um, dann klappt es.',
+    'Diese MP3-Datei ist in einer seltenen Sonderform gespeichert, die sich nicht direkt bearbeiten lässt. Nach dem Umwandeln in MP3 klappt es.',
   'unsupported-layer':
-    'Diese Datei ist eine ältere Variante (MP1 oder MP2) und keine richtige MP3. Wandle sie zuerst in MP3 um.',
+    'Diese Datei ist eine ältere Variante (MP1 oder MP2) und keine richtige MP3. Sie muss zuerst in MP3 umgewandelt werden.',
   'mixed-format':
-    'Diese MP3-Datei wechselt mittendrin ihr Format (zum Beispiel von Mono zu Stereo), meist weil sie aus mehreren Dateien zusammengefügt wurde. So können wir sie nicht direkt bearbeiten. Wandle sie neu in MP3 um, dann klappt es.',
+    'Diese MP3-Datei wechselt mittendrin ihr Format (zum Beispiel von Mono zu Stereo), meist weil sie aus mehreren Dateien zusammengefügt wurde. So lässt sie sich nicht direkt bearbeiten, erst nach neuem Umwandeln.',
   'unsupported-format':
-    'Dieses Dateiformat kann der Browser nicht öffnen. Wandle die Datei mit einem anderen Programm in MP3 um oder nutze die Desktop-App.',
+    'Dieses Dateiformat kann der Browser nicht öffnen. Abhilfe: die Datei mit einem anderen Programm in MP3 umwandeln oder die Desktop-App nutzen.',
   'too-long':
-    'Diese Datei ist zu lang, um sie im Browser zu öffnen (über 45 Minuten). Nutze die Desktop-App oder wandle die Datei vorher in MP3 um.',
+    'Diese Datei ist zu lang, um sie im Browser zu öffnen (über 45 Minuten).',
   'too-big':
-    'Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, speichere zuerst nur seinen Ton als eigene Datei, zum Beispiel als M4A. Oder nutze die Desktop-App.',
+    'Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, zuerst nur seinen Ton als eigene Datei speichern, zum Beispiel als M4A. Oder die Desktop-App nutzen.',
   'decode-failed':
-    'Die Datei ließ sich nicht abspielen. Vielleicht ist sie beschädigt. Versuche es mit einer anderen Kopie der Datei.',
+    'Die Datei ließ sich nicht abspielen. Vielleicht ist sie beschädigt.',
   'read-failed':
-    'Die Datei konnte nicht gelesen werden. Prüfe, ob sie noch da ist, und versuche es noch einmal.',
-  'no-audio': 'In dieser Datei ist kein Ton. Wähle eine andere Datei.',
+    'Die Datei konnte nicht gelesen werden.',
+  'no-audio': 'In dieser Datei ist kein Ton.',
   'drm-protected':
-    'Diese Datei ist kopiergeschützt (zum Beispiel von Audible oder iTunes). Solche Dateien können wir nicht öffnen. Nimm eine Datei ohne Kopierschutz.',
+    'Diese Datei ist kopiergeschützt (zum Beispiel von Audible oder iTunes). Solche Dateien lassen sich nicht öffnen.',
   'worker-failed':
-    'Die Tonbearbeitung im Hintergrund ist abgestürzt. Lade die Seite neu und versuche es noch einmal.',
+    'Die Tonbearbeitung im Hintergrund ist abgestürzt.',
 };
 
 /** The same, for files the desktop app cannot open either: it is no way out for them. */
 const NOT_ON_DESKTOP: Partial<Record<AudioErrorCode, string>> = {
-  'unsupported-format': 'Dieses Dateiformat kann der Browser nicht öffnen. Wandle die Datei mit einem anderen Programm in MP3 um.',
+  'unsupported-format': 'Dieses Dateiformat kann der Browser nicht öffnen. Abhilfe: die Datei mit einem anderen Programm in MP3 umwandeln.',
   'too-long':
-    'Diese Datei ist zu lang, um sie im Browser zu öffnen (über 45 Minuten). Wandle die Datei vorher mit einem anderen Programm in MP3 um.',
+    'Diese Datei ist zu lang, um sie im Browser zu öffnen (über 45 Minuten). Abhilfe: die Datei vorher mit einem anderen Programm in MP3 umwandeln.',
   'too-big':
-    'Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, speichere zuerst nur seinen Ton als eigene Datei, zum Beispiel als M4A. Oder wandle die Datei mit einem anderen Programm in MP3 um.',
+    'Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, zuerst nur seinen Ton als eigene Datei speichern, zum Beispiel als M4A. Oder die Datei mit einem anderen Programm in MP3 umwandeln.',
 };
 
 /** Containers and codecs (as the demuxers name them) the desktop app reads. */

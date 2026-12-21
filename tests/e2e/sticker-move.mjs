@@ -92,16 +92,19 @@ async function drag(page, from, to, { steps = 12, before } = {}) {
   await page.mouse.up();
 }
 
-const sheetSays = (page) => shown(page).locator('.sheet-count').textContent();
-/** The number of sheets, in the short line of "Welche Sticker?" ("Mondreise, Waldkonzert … · 2 Bögen"). */
-const sheetCount = (page, sheets) => shown(page).locator('.pick-summary-text .soft', { hasText: new RegExp(`· ${sheets}$`) });
-/** A small sheet above the big one: a click shows it, a sticker held over it turns to it. */
-const mini = (page, n) => shown(page).getByRole('button', { name: `Bogen ${n}`, exact: true });
+const sheetSays = (page) => shown(page).locator('.bogen-wahl').textContent();
+/** The number of sheets, in the line over the sheet ("Blatt 1 von 2"; one sheet: no number). */
+const sheetCount = (page, sheets) => {
+  const n = parseInt(sheets, 10);
+  return n === 1 ? shown(page).locator('.bogen-ort:not(:has(.bogen-zahl))') : shown(page).locator('.bogen-zahl', { hasText: new RegExp(`von ${n}$`) });
+};
+/** 0.7: ‹ and › over the sheet: a click turns it, a sticker held over one turns to that side. */
+const mini = (page, n) => shown(page).getByRole('button', { name: n === 1 ? 'Vorheriges Blatt' : 'Nächstes Blatt', exact: true });
 
 export async function stickerMove(browser, { shots = OUT } = {}) {
   console.log('moving stickers on the sheet');
   // 1000 px high: without the sidebar of 0.5 the sheet is wider and its labels taller; the drag from label 1 to 7 needs both in view.
-  const { page, errors } = await openApp(browser, { mode: 'direct', width: 1280, height: 1000, init: [{ fn: STUBS }], hash: '#/sticker/alle' });
+  const { page, errors } = await openApp(browser, { mode: 'direct', width: 1280, height: 1000, init: [{ fn: STUBS }], hash: '#/sticker' });
   await drawPictures(page);
   await shown(page).getByRole('button', { name: 'Bilder hinzufügen' }).click();
   await sheetCount(page, '2 Bögen').waitFor({ timeout: 60_000 });
@@ -140,29 +143,20 @@ export async function stickerMove(browser, { shots = OUT } = {}) {
   check((await page.locator('.sheet-ghost').count()) === 0, 'the copy in hand is gone after the drop');
 
   // To the second sheet: two stickers there, eight free labels.
-  check(/Bogen 1 von 2/.test((await sheetSays(page)) ?? ''), 'over the sheet: "Bogen 1 von 2"');
+  check(/Blatt 1 von 2/.test((await sheetSays(page)) ?? ''), 'over the sheet: "Blatt 1 von 2"');
   await mini(page, 2).click();
   await page.waitForTimeout(800);
   const second = await labels(page);
   same(second.slice(0, 3), ['Eisbärenland', 'Zauberwald', null], 'the second sheet starts with sticker 11');
-  // Held on the print bar, the page scrolls by itself: label 8 hides behind the bar at this size.
-  const scrolled = () => page.evaluate(() => document.querySelector('main').scrollTop);
-  const top0 = await scrolled();
-  const bar = await shown(page).locator('.print-bar').boundingBox();
+  // 0.7: the sheet stays in view beside the questions, no print bar under it to scroll past.
   const c1 = await centre(page, 1);
   await page.mouse.move(c1.x, c1.y);
   await page.mouse.down();
-  await page.mouse.move(c1.x, bar.y + 10, { steps: 12 });
-  await page.waitForTimeout(1200);
-  check((await scrolled()) > top0, 'held on the print bar, the page scrolls to the labels behind it', `${top0} → ${await scrolled()}`);
+  await page.mouse.move(c1.x + 30, c1.y + 30, { steps: 8 });
   await page.keyboard.press('Escape');
+  await page.mouse.up();
   same((await labels(page)).slice(0, 3), ['Eisbärenland', 'Zauberwald', null], 'Escape puts the sticker back');
-  // Onto a free label, in view: it moves there.
-  await page.evaluate((y) => document.querySelector('main').scrollTo(0, y), top0);
-  const c7 = await centre(page, 7);
-  // Labels 1 and 7 both in view, between the bar on top and the print bar.
-  const mainTop = (await page.locator('main').boundingBox()).y;
-  await page.evaluate((dy) => document.querySelector('main').scrollBy(0, dy), (c1.y + c7.y) / 2 - (mainTop + bar.y) / 2);
+  // Onto a free label: it moves there.
   await drag(page, await centre(page, 1), await centre(page, 7), {
     before: async () => {
       check((await shown(page).locator('.sheet-drop').getAttribute('data-kind')) === 'move', 'over a free label the mark says "Hierhin"');
@@ -173,13 +167,12 @@ export async function stickerMove(browser, { shots = OUT } = {}) {
   same((await labels(page)).slice(0, 8), ['Eisbärenland', null, null, null, null, null, null, 'Zauberwald'], 'dropped on a free label, the sticker moves there');
 
   // Across the sheets: held over the small first sheet, then onto label 10 of the first.
-  await page.evaluate((y) => document.querySelector('main').scrollTo(0, y), top0);
   const back = await mini(page, 1).boundingBox();
   await page.mouse.move((await centre(page, 0)).x, (await centre(page, 0)).y);
   await page.mouse.down();
   await page.mouse.move(back.x + back.width / 2, back.y + back.height / 2, { steps: 15 });
   await page.waitForTimeout(900);
-  check(/Bogen 1 von 2/.test((await sheetSays(page)) ?? ''), 'held over the small sheet, the first sheet turns up');
+  check(/Blatt 1 von 2/.test((await sheetSays(page)) ?? ''), 'held over the small sheet, the first sheet turns up');
   const c9 = await centre(page, 9);
   await page.mouse.move(c9.x, c9.y, { steps: 10 });
   await page.mouse.up();
@@ -195,9 +188,9 @@ export async function stickerMove(browser, { shots = OUT } = {}) {
   check((await shown(page).locator('.sheet-drop').getAttribute('data-kind')) === 'swap', 'keyboard: the arrow shows the mark on the next label');
   const picked = await page.locator('.page-slot:not(.page-slot-hidden) [aria-live="assertive"]').textContent();
   check(/aufgenommen\. Pfeiltasten .*Escape bricht ab\. (Bogen 1, )?Etikett 3: tauschen/.test(picked ?? ''), 'keyboard: picking up says how to drop, together with the label', picked);
-  const keysHint = await shown(page).locator('.print-bar .carry-note', { hasText: 'Bild auf und Bild ab den Bogen' }).count();
-  const mouseHint = await shown(page).getByText('Halte den Sticker kurz über einen der kleinen Bögen').count();
-  check(keysHint === 1 && mouseHint === 0, 'keyboard: the line in the print bar tells the keys, not the mouse');
+  const keysHint = await shown(page).locator('.carry-note', { hasText: 'Bild auf und Bild ab den Bogen' }).count();
+  const mouseHint = await shown(page).getByText('Halte den Sticker kurz über ‹ oder ›').count();
+  check(keysHint === 1 && mouseHint === 0, 'keyboard: the line under the print buttons tells the keys, not the mouse');
   await shot(page, 'bogen-4b-tastatur-tragen');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
@@ -240,9 +233,10 @@ export async function stickerMove(browser, { shots = OUT } = {}) {
   }
   check(placed[9] === 'Eisbärenland' && placed[0] === first[3], 'the placement checked in the PDF is the one moved');
 
-  // Labels marked as gone and back: the stickers come back onto them. The picker sits under "Mehr …".
-  await shown(page).locator('.bench-more-toggle').click();
-  const usedPicker = shown(page).locator('.used-picker');
+  // Labels marked as gone and back: the stickers come back onto them. 0.7: the picker sits in „Welches Papier?“ › ändern.
+  await shown(page).locator('.frage', { hasText: 'Papier' }).getByRole('button', { name: 'ändern' }).click();
+  const paperDialog = page.getByRole('dialog');
+  const usedPicker = paperDialog.locator('.used-picker');
   const slotButton = (n) => usedPicker.getByRole('button', { name: `Etikett ${n}`, exact: true });
   const beforeGone = await labels(page);
   await slotButton(1).click();
@@ -255,16 +249,18 @@ export async function stickerMove(browser, { shots = OUT } = {}) {
   same(await labels(page), beforeGone, 'unmarked again, the stickers are back on labels 1 and 2');
 
   // Another paper: the stickers fill its labels anew in their order, no sheet nearly empty.
-  await shown(page).locator('.paper-option', { hasText: 'Runde Sticker Ø 30 mm' }).click();
+  await paperDialog.locator('.paper-option', { hasText: 'Runde Sticker Ø 30 mm' }).click();
   await sheetCount(page, '1 Bogen').waitFor({ timeout: 10_000 }).catch(() => undefined);
   check((await sheetCount(page, '1 Bogen').count()) === 1, 'on 40-label paper the moved stickers fit one sheet');
   await page.waitForTimeout(1500);
   await shot(page, 'bogen-6-anderes-papier');
-  await shown(page).locator('.paper-option', { hasText: 'HERMA 5028' }).click();
+  await paperDialog.locator('.paper-option', { hasText: 'HERMA 5028' }).click();
   await sheetCount(page, '2 Bögen').waitFor({ timeout: 10_000 });
   await page.waitForTimeout(800);
   same(await labels(page), placed, 'back on HERMA the first sheet is full, in the order moved by hand');
 
+  await paperDialog.getByRole('button', { name: 'Fertig' }).click();
+  await paperDialog.waitFor({ state: 'detached' });
   // Back to the plain order.
   await shown(page).getByRole('button', { name: 'Reihenfolge zurücksetzen' }).click();
   await page.waitForTimeout(400);

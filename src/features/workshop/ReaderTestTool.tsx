@@ -196,7 +196,7 @@ function PoweredOff() {
     <Callout tone="warning">
       <div class="stack tight">
         <span>
-          Die Box hat sich ausgeschaltet, etwa durch ihren Ausschalt-Timer. So liest sie keine Karte. Schalte sie wieder ein oder starte sie neu. Dann teste die Karte noch einmal.
+          Die Box hat sich ausgeschaltet, etwa durch ihren Standby-Timer. So liest sie keine Karte. Schalte sie wieder ein oder starte sie neu. Dann teste die Karte noch einmal.
         </span>
         <div>
           <Button size="sm" icon={RotateCcw} onClick={() => void restartBox()}>

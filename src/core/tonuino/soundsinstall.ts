@@ -102,7 +102,7 @@ export function soundFileName(f: Pick<SoundFile, 'number' | 'ext'>): string {
  */
 function offline(e: unknown): unknown {
   if (e instanceof DOMException && e.name === 'AbortError') return e;
-  return new Error('Die Ansagen ließen sich nicht herunterladen. Prüfe die Internetverbindung und versuche es noch einmal.', { cause: e });
+  return new Error('Die Ansagen ließen sich nicht herunterladen. Keine Internetverbindung?', { cause: e });
 }
 
 /** Downloads with progress. `fetchFn` is the platform's fetch (no CORS limits on desktop). */
@@ -118,7 +118,7 @@ export async function downloadWithProgress(
   } catch (e) {
     throw offline(e);
   }
-  if (!res.ok) throw new Error(`Download fehlgeschlagen (${res.status}). Prüfe die Internetverbindung und versuche es noch einmal.`);
+  if (!res.ok) throw new Error(`Download fehlgeschlagen (${res.status}). Keine Internetverbindung?`);
   const total = Number(res.headers.get('content-length')) || undefined;
   if (!res.body) {
     let b: Uint8Array;

@@ -167,7 +167,17 @@ export interface EncodeOptions {
 /** PCM blocks sent to the encoder at once (about 1.5 s). */
 const ENCODE_BLOCK = 65536;
 
+/** A platform without Web Workers (GJS) can bring its own: a factory that may answer null (then inline). */
+let platformEncoderWorker: (() => WorkerLike | null) | null = null;
+export function setEncoderWorkerFactory(f: (() => WorkerLike | null) | null): void {
+  platformEncoderWorker = f;
+}
+
 function createSink(opts: { useWorker?: boolean; createWorker?: () => WorkerLike }): EncoderSink {
+  if (opts.useWorker === undefined && !opts.createWorker && typeof Worker === 'undefined' && platformEncoderWorker) {
+    const w = platformEncoderWorker();
+    if (w) return new WorkerSink(w);
+  }
   const useWorker = opts.useWorker ?? (typeof Worker !== 'undefined' || opts.createWorker !== undefined);
   return useWorker ? new WorkerSink((opts.createWorker ?? defaultEncoderWorker)()) : new InlineSink();
 }

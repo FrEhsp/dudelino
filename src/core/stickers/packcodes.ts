@@ -42,7 +42,7 @@ export const PACK_CODES: readonly PackCode[] = [
     codes: ['3490'],
     maker: 'Avery Zweckform',
     what: 'Etiketten 70 × 36 mm, 24 pro Bogen',
-    note: 'Sie sind kleiner als die Karte (85,6 × 54 mm). Wo sie genau auf dem Bogen sitzen, weiß ich noch nicht. Miss den Bogen aus und gib ihn unter „Eigene Größe“ ein.',
+    note: 'Sie sind kleiner als die Karte (85,6 × 54 mm). Wo sie genau auf dem Bogen sitzen, ist noch nicht bekannt. Den Bogen ausmessen und unter „Eigene Größe“ eingeben.',
   },
 ];
 

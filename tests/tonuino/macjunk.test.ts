@@ -36,7 +36,7 @@ describe('tidying the junk of a Mac before ejecting', () => {
       mp3: { '0001.mp3': 2 },
       Fotos: { '._bild.jpg': 1 },
     });
-    expect(macTidyText(t)).toBe('Vorher hab ich 8 versteckte Dateien vom Mac weggeräumt.');
+    expect(macTidyText(t)).toBe('Vorher 8 versteckte Dateien vom Mac weggeräumt.');
     expect(macTidyText(await tidyMacJunk(root))).toBeUndefined();
   });
 

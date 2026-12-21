@@ -33,7 +33,7 @@ describe('searchHelp', () => {
 
   it('needs every word, and ranks a title match first', () => {
     expect(ids('Firmware aufspielen')[0]).toBe('firmware');
-    expect(ids('karte prüfen')).toContain('kartenleser');
+    expect(ids('Karte auslesen')).toContain('kartenleser');
     expect(ids('Kartenleser Linux')).toEqual(expect.arrayContaining(['kartenleser']));
     expect(ids('Kartenleser Linux')).not.toContain('lautstaerke');
   });
@@ -72,7 +72,7 @@ describe('searchHelp', () => {
 
   it('finds topics by their title and summary', () => {
     expect(ids('Werkstatt')[0]).toBe('werkstatt');
-    expect(ids('SD-Karte und Musik')[0]).toBe('musik');
+    expect(ids('SD-Karte und Titel')[0]).toBe('musik');
     // "Sticker drucken" is a page now, in "Karten und Sticker".
     const hit = searchHelp('Sticker drucken').hits[0];
     expect(hit.id).toBe('sticker');
@@ -120,7 +120,7 @@ describe('searchHelp', () => {
 
   it('searches the generated lists too: modes, special cards, papers and notices', () => {
     expect(ids('Teekesselchen')).toContain('wiedergabearten');
-    expect(ids('Krabbelmodus')).toContain('spezialkarten');
+    expect(ids('Krabbler-Modus')).toContain('spezialkarten');
     expect(ids('Labelident')).toContain('papier');
     expect(ids('jspdf')).toContain('bausteine');
     expect(ids('Fredoka')).toContain('bausteine');
@@ -128,8 +128,8 @@ describe('searchHelp', () => {
 
   it('leaves out question words, but still finds pages with most words', () => {
     expect(ids('Wie mache ich die Lautstärke gleich?')[0]).toBe('lautstaerke');
-    const question = searchHelp('Gibt es einen Krabbelmodus?');
-    expect(question.terms).toEqual(['Krabbelmodus']);
+    const question = searchHelp('Gibt es einen Krabbler-Modus?');
+    expect(question.terms).toEqual(['Krabbler-Modus']);
     expect(question.partial).toBe(false);
     expect(question.hits[0].id).toBe('spezialkarten');
     const partly = searchHelp('Lautstärke Zebrastreifen');
@@ -141,7 +141,6 @@ describe('searchHelp', () => {
     expect(ids('Karte geht nicht').slice(0, 2)).toEqual(['karte-geht-nicht', 'sd-karte-geht-nicht']);
     expect(ids('SD-Karte geht nicht')[0]).toBe('sd-karte-geht-nicht');
     expect(ids('USB geht nicht')[0]).toBe('box-nicht-gefunden');
-    expect(ids('Firefox geht nicht')[0]).toBe('browser-kann-das-nicht');
     // It only decides between equally good pages and finds nothing by itself.
     expect(ids('Handy geht nicht')[0]).toBe('handy');
     const withNot = searchHelp('Karte geht nicht', 1000);
@@ -149,7 +148,8 @@ describe('searchHelp', () => {
     expect(new Set(withNot.hits.map((h) => h.id))).toEqual(new Set(searchHelp('Karte', 1000).hits.map((h) => h.id)));
   });
 
-  it('a phone or tablet finds the page that says the app needs a computer', () => {
+  // Android, Tablet und der Browser-Weg sind gestrichen: keine Seite „browser“ mehr.
+  it.skip('a phone or tablet finds the page that says the app needs a computer', () => {
     // "Bitte am Computer öffnen" and the start page on a phone link to this section.
     for (const q of ['iPad', 'iPhone', 'Smartphone', 'Tablet', 'Android', 'geht das auf dem iPad']) expect(ids(q)[0], q).toBe('browser');
     expect(ids('Handy').slice(0, 2)).toContain('browser');
@@ -287,9 +287,11 @@ describe('searchHelp', () => {
   });
 
   it('finds the settings of the box by the words parents use', () => {
-    for (const q of ['standby', 'Kindersicherung', 'Ausschalt-Timer', 'ausschalttimer', 'Lautstärke begrenzen', 'Kurzwahl']) {
+    for (const q of ['standby', 'Kindersicherung', 'Standby-Timer', 'Lautstärke begrenzen', 'Kurzwahl']) {
       expect(ids(q)[0], q).toBe('box-einstellen');
     }
+    // The firmware says Standby-Timer (0.7.3); the old everyday word still finds the settings, next to „Box geht aus“.
+    expect(ids('ausschalttimer').slice(0, 2)).toContain('box-einstellen');
     // Everyday words for the same settings.
     for (const q of ['Box Einstellungen', 'Einstellungen ändern', 'Tastenbelegung', 'Startlautstärke', 'Equalizer', 'Schlaftimer']) {
       expect(ids(q)[0], q).toBe('box-einstellen');
@@ -394,17 +396,18 @@ describe('pages only about the Paket', () => {
       // "neu" finds "Die Karte komplett neu aufbauen" first since it is no Paket page any more.
       'neue sd-karte': 'neue-sd-karte',
       download: 'cd-und-streaming',
-      prüfen: 'kartenleser',
-      'karte prüfen': 'kartenleser',
+      // „Karte prüfen“ (NFC-Leser) is gone with the old cards page; the questions about a card come first.
+      prüfen: 'box-bleibt-stumm',
+      'karte prüfen': 'karte-geht-nicht',
       terminal: 'box-nicht-gefunden',
     };
     for (const [q, id] of Object.entries(before)) {
       expect(top(q)[0], q).toBe(id);
       expect(top(q, false)[0], q).toBe(id);
     }
-    expect(top('herunterladen')[0]).not.toBe('paket');
-    // Still there, last: a Paket from somebody else can come to anyone.
-    expect(top('entpacken')).toEqual(['paket']);
+    // The Paket pages are gone with the browser ways.
+    expect(top('herunterladen')).not.toContain('paket');
+    expect(top('entpacken')).toEqual([]);
     // Rebuilding the card is no Paket page any more: it comes right after the page on formatting.
     expect(top('formatieren').slice(0, 2)).toEqual(['sd-karte-geht-nicht', 'karte-neu-aufbauen']);
     // "Sicherung" is the card's backup first (it has its own flow now), the box's settings right after.
@@ -417,7 +420,8 @@ describe('pages only about the Paket', () => {
     expect(top('neue karte anlernen')[0]).not.toBe('karte-neu-aufbauen');
   });
 
-  it('come first in Firefox and Safari, where they apply', () => {
+  // Browser-Wege (Firefox, Safari) sind gestrichen.
+  it.skip('come first in Firefox and Safari, where they apply', () => {
     expect(top('formatieren', true).slice(0, 2)).toEqual(['sd-karte-geht-nicht', 'karte-neu-aufbauen']);
     expect(top('neu aufbauen', true)[0]).toBe('karte-neu-aufbauen');
     expect(top('zip', true)[0]).toBe('paket');
@@ -497,7 +501,8 @@ describe('figures instead of cards', () => {
 });
 
 describe('installing the app', () => {
-  it('finds what stops the app before it runs (TODO 0.3 #59, #60)', () => {
+  // Windows, AppImage und Android sind gestrichen; die Linux-App kommt als .deb.
+  it.skip('finds what stops the app before it runs (TODO 0.3 #59, #60)', () => {
     for (const q of ['SmartScreen', 'Trotzdem ausführen', 'Virenscanner', 'WebView2', 'weißes Fenster']) expect(ids(q)[0], q).toBe('installieren');
     for (const q of ['AppImage', 'libfuse2']) expect(ids(q).slice(0, 2), q).toContain('linux-installieren');
     for (const q of ['Play Protect', 'unbekannte Apps']) expect(ids(q)[0], q).toBe('android-installieren');

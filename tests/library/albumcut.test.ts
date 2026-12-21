@@ -12,6 +12,7 @@ import {
   cueTracksFor,
   cutsForStarts,
   decodeCueText,
+  guessShopCuts,
   missingPiecesNote,
   nudgeCut,
   parseCue,
@@ -447,7 +448,7 @@ describe('a piece of the list the file lacks', () => {
     expect(p).toMatchObject({ from: 1, to: 10, byLength: false });
     expect(cuts).toHaveLength(8);
     near(cuts, env.boundaries);
-    expect(missingPiecesNote(shop, p!)).toBe('„Intro“ fehlt in deiner Datei. Deshalb beginnt Titel 1 mit „Teil 1“.');
+    expect(missingPiecesNote(shop, p!)).toBe('„Intro“ fehlt in der Datei. Deshalb beginnt Titel 1 mit „Teil 1“.');
     // Before 0.6 the whole list was stretched to the file: the first cuts half a minute late, the titles wrong.
     const stretched = cutsForStarts(startsFromLengths(shop, env.durationSec), { power: env.power, windowSec: WS, durationSec: env.durationSec }, SEARCH_SEC.shop);
     expect(stretched[1].timeSec - env.boundaries[0]).toBeGreaterThan(20);
@@ -467,12 +468,12 @@ describe('a piece of the list the file lacks', () => {
     const a = plan(noEnd);
     expect(a.p).toMatchObject({ from: 0, to: 9 });
     near(a.cuts, noEnd.boundaries);
-    expect(missingPiecesNote(shop, a.p!)).toBe('„Abspann“ am Ende fehlt in deiner Datei. Deshalb habe ich es weggelassen.');
+    expect(missingPiecesNote(shop, a.p!)).toBe('„Abspann“ am Ende fehlt in der Datei. Darum ist es weggelassen.');
     const neither = hoerspielEnvelope(parts(1, 9), { leadSec: 4, tailSec: 6, seed: 12 });
     const b = plan(neither);
     expect(b.p).toMatchObject({ from: 1, to: 9 });
     near(b.cuts, neither.boundaries);
-    expect(missingPiecesNote(shop, b.p!)).toBe('„Intro“ am Anfang und „Abspann“ am Ende fehlen in deiner Datei. Deshalb habe ich beide weggelassen.');
+    expect(missingPiecesNote(shop, b.p!)).toBe('„Intro“ am Anfang und „Abspann“ am Ende fehlen in der Datei. Darum sind beide weggelassen.');
   });
 
   it('is nothing missing when the file holds the whole list', () => {
@@ -518,10 +519,33 @@ describe('a piece of the list the file lacks', () => {
     expect(planShopCuts(shop, { power: env.power, windowSec: WS, durationSec: env.durationSec })).toBeNull();
   });
 
+  it('can still be cut by the lengths of the best fitting part, at speech pauses near the expected times', () => {
+    const env = hoerspielEnvelope(parts(1, 10, 0), { seed: 14 });
+    const audio = { power: env.power, windowSec: WS, durationSec: env.durationSec };
+    const best = wholeAlbumParts(env.durationSec, shop, true)[0];
+    const g = guessShopCuts(shop, env.durationSec)!;
+    expect(g).toMatchObject({ from: best.from, to: best.to, byLength: true, hits: 0 });
+    expect(g.starts).toEqual(startsFromLengths(shop.slice(best.from, best.to), env.durationSec));
+    const cuts = cutsForStarts(g.starts, audio, g.searchSec, false);
+    expect(cuts).toHaveLength(best.to - best.from - 1);
+    cuts.forEach((c, i) => expect(Math.abs(c.timeSec - g.starts[i + 1])).toBeLessThanOrEqual(g.searchSec + 0.01));
+    expect(guessShopCuts(shop, env.durationSec + 600)).toBeNull();
+  });
+
   it('is cut by the lengths, as before, when the whole list fits and nothing else does', () => {
     const env = hoerspielEnvelope(parts(0, 10, 0), { seed: 15 });
     const p = planShopCuts(shop, { power: env.power, windowSec: WS, durationSec: env.durationSec });
     expect(p).toMatchObject({ from: 0, to: 10, byLength: true });
     expect(p!.starts).toEqual(startsFromLengths(shop, env.durationSec));
+  });
+});
+
+describe('video still in the tag', () => {
+  it('is a wide picture, not a square cover', async () => {
+    const { isVideoStill } = await import('../../src/features/add/session');
+    const png = (w: number, h: number) => { const b = new Uint8Array(33); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return b; };
+    expect(isVideoStill(png(1280, 720))).toBe(true);
+    expect(isVideoStill(png(600, 600))).toBe(false);
+    expect(isVideoStill(png(700, 600))).toBe(false);
   });
 });

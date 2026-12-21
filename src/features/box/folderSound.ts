@@ -383,7 +383,7 @@ export async function runFolderPlan(
     const edges = await fileEdges(blob);
     await dir.write(m.file, blob);
     if (!(await sameOnCard(dir, m.file, edges))) {
-      throw new Error(`„${m.file}“ steht nach dem Schreiben nicht richtig auf der SD-Karte. Prüfe die Karte am Computer und lies sie neu ein.`);
+      throw new Error(`„${m.file}“ steht nach dem Schreiben nicht richtig auf der SD-Karte. Die Karte am Computer prüfen und neu einlesen.`);
     }
     run.written.push({ file: m.file, oldSize: m.source.size, size: blob.size, durationSec: check.index.durationSec });
   }

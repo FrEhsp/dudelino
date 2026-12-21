@@ -267,7 +267,7 @@ describe('reader check', () => {
     const a = overallVerdict(r.result);
     expect(a.kind).toBe('reader-dead');
     expect(a.steps.join(' ')).toMatch(/3,3 V/);
-    expect(a.steps[a.steps.length - 1]).toMatch(/tausche den Kartenleser aus/);
+    expect(a.steps[a.steps.length - 1]).toMatch(/Sonst Kartenleser tauschen\./);
   });
 
   it('a counterfeit or unknown reader chip answers, with a note', () => {
@@ -282,7 +282,7 @@ describe('reader check', () => {
     const a = overallVerdict(odd.result);
     expect(a.kind).toBe('all-good');
     // On screen in plain words, without the register value.
-    expect(a.notes.join(' ')).toContain('kenne ich nicht');
+    expect(a.notes.join(' ')).toContain('Unbekannter Chip im Kartenleser, vielleicht ein Nachbau.');
     expect(a.notes.join(' ')).not.toContain('24');
     fake.card().good().good().good().good().good();
     const note = overallVerdict(fake.result).notes.join(' ');
@@ -559,7 +559,7 @@ describe('card rounds (TNG)', () => {
     expect(cardStats(c)).toMatchObject({ ok: 5, read: 0, badVersion: 5 });
     const v = cardVerdict(c, r.t.box);
     expect(v.kind).toBe('wrong-version');
-    expect(v.text).toContain('neuere Firmware');
+    expect(v.text).toContain('Neuere Versionen von TonUINO TNG lesen auch solche älteren Karten.');
     expect(overallVerdict(r.result).kind).toBe('cards-content');
     // A "bad ver" without a round that just ended on card data changes nothing.
     expect(r.t.observe('bad ver 1', r.now)).toBe(false);
@@ -703,7 +703,7 @@ describe('verdicts', () => {
     expect(a.kind).toBe('one-card');
     expect(a.title).toBe('Nur Karte 2 „Löwe“ macht Probleme');
     expect(a.text).toContain('Der Kartenleser funktioniert');
-    expect(a.text).toContain('Nimm eine andere Karte');
+    expect(a.text).toContain('eine andere Karte nehmen');
     // With only one good card it is likely, not certain.
     const two = overallVerdict(result([card('rrrrr'), card('rmrmm')]));
     expect(two.kind).toBe('one-card');
@@ -789,7 +789,7 @@ describe('verdicts', () => {
       expect(a.kind).toBe('cards-or-reader');
       expect(a.text).not.toContain('Der Kartenleser funktioniert');
       expect(a.text).toContain('früher in dieser Box geklappt');
-      expect(a.steps.join(' ')).toContain('tausche den Kartenleser aus');
+      expect(a.steps.join(' ')).toContain('Sonst Kartenleser (RC522) tauschen.');
       expect(a.links.map((l) => l.href)).toContain('#/hilfe/kartenleser-testen');
     }
     expect(overallVerdict(result([card('rrrrr'), card('mmmmm'), card('mmmmm')])).text).toMatch(/^Nur eine Karte liest/);
@@ -813,7 +813,7 @@ describe('verdicts', () => {
 
   it('a start of the box during the test is not blamed on the power for sure', () => {
     const a = overallVerdict(result([card('rrrrr'), card('rrrrr')], { reboots: 1 }));
-    expect(a.notes.join(' ')).toContain('Hast du sie nicht selbst neu gestartet, ist vielleicht kurz der Strom weggebrochen');
+    expect(a.notes.join(' ')).toContain('Ohne eigenen Neustart war vielleicht kurz der Strom weg');
   });
 
   it('every advice says what to do next', () => {
@@ -851,7 +851,7 @@ describe('result text for the forum', () => {
     r.t.finish();
     expect(r.t.phase.kind).toBe('results');
     const text = resultText(r.result, r.t.rounds, new Date(2026, 9, 6).getTime());
-    expect(text).toContain('Kartenleser-Test aus TonUINO Studio, 06.10.2026');
+    expect(text).toContain('Kartenleser-Test aus Dudelino, 06.10.2026');
     expect(text).toContain('Box: TonUINO TNG 3.3.3, Platine Classic');
     expect(text).toContain('Kartenleser: antwortet (MFRC522 v2.0, Kennung 146)');
     expect(text).toContain('Jede Karte 5-mal aufgelegt und wieder weggenommen.');

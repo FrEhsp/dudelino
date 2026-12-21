@@ -60,8 +60,8 @@ export function playProblem(e: unknown, mediaCode?: number): PlayProblem {
   if (isNotSupported(e) || mediaCode === MEDIA_ERR_SRC_NOT_SUPPORTED || mediaCode === MEDIA_ERR_ABORTED) {
     return {
       title: TITLE,
-      text: 'Der Abspieler kommt mit dieser Datei gerade nicht zurecht. Warte kurz und klicke noch einmal auf „Anhören“. Klappt es wieder nicht, schließe TonUINO Studio und öffne es neu.',
+      text: 'Der Abspieler kommt mit dieser Datei gerade nicht zurecht. Warte kurz und klicke noch einmal auf „Anhören“. Klappt es wieder nicht, schließe Dudelino und öffne es neu.',
     };
   }
-  return { title: TITLE, text: 'Etwas ist beim Abspielen schiefgegangen. Versuche es noch einmal. Klappt es wieder nicht, schließe TonUINO Studio und öffne es neu.' };
+  return { title: TITLE, text: 'Etwas ist beim Abspielen schiefgegangen. Versuche es noch einmal. Klappt es wieder nicht, schließe Dudelino und öffne es neu.' };
 }

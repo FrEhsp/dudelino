@@ -67,7 +67,7 @@ describe('USB help', () => {
     expect(windows.slice(0, 3).map((s) => s.id)).toEqual(['windows-driver', 'windows-device-manager', 'windows-open']);
     expect(windows[0].action).toEqual({ kind: 'link', label: 'CH340-Treiber herunterladen', url: CH340_DRIVER_URLS.windows });
     expect(CH340_DRIVER_URLS.windows).toMatch(/^https:\/\/www\.wch-ic\.com\//);
-    expect(windows[0].steps[0].text).toContain('Klicke dort auf den Knopf „Download“');
+    expect(windows[0].steps[0].text).toContain('Dort auf den Knopf „Download“ klicken');
     expect(windows[0].steps[1].text).toContain('„CH341SER.EXE“');
 
     const mac = usbHelp(ctx({ os: 'macos' })).sections.filter((s) => s.id.startsWith('macos'));
@@ -85,9 +85,9 @@ describe('USB help', () => {
     expect(web.title).toBe('Windows: Die Box ist da, lässt sich aber nicht öffnen');
     const text = web.steps.map((s) => s.text).join(' ');
     // The fix from the FAQ of the TonUINO forum: switch on SerEnum for the CH340 port.
-    expect(text).toContain('„Anschlusseinstellungen“ und klicke auf „Erweitert …“');
+    expect(text).toContain('„Anschlusseinstellungen“ wählen und auf „Erweitert …“ klicken');
     expect(text).toContain('„Enabling the Serial Port Enumerator (SerEnum)“');
-    expect(text).toContain('installiere zuerst den aktuellen CH340-Treiber');
+    expect(text).toContain('zuerst den aktuellen CH340-Treiber installieren');
     expect(web.intro).toContain('Failed to open serial port');
     expect(web.steps.at(-1)?.text).toContain('Desktop-App');
     // In the desktop app there is no other app to point to.
@@ -119,9 +119,9 @@ describe('USB help', () => {
 });
 
 describe('hint after an empty port chooser', () => {
-  const CABLE = 'Meist liegt es am Kabel: Viele USB-Kabel laden nur und übertragen keine Daten. Nimm ein anderes Kabel und stecke die Box direkt am Computer ein.';
+  const CABLE = 'Meist liegt es am Kabel: Viele USB-Kabel laden nur und übertragen keine Daten.';
   const DRIVER = 'Hat die Box den Chip CH340, braucht Windows einmalig einen Treiber.';
-  const OTHER_CHIP = 'Vielleicht hat deine Box einen anderen USB-Chip. Klicke dann auf „Alle USB-Geräte zeigen“ und wähle deine Box dort aus.';
+  const OTHER_CHIP = 'Vielleicht hat die Box einen anderen USB-Chip.';
 
   it('starts with the cable and links the full USB help', () => {
     for (const os of ['linux', 'windows', 'macos', 'other'] as const) {

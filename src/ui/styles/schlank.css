@@ -315,11 +315,16 @@
   background: var(--border);
 }
 
-/* „Hilfe“ before „Werkstatt“: a word, quieter than the Werkstatt (Prüfrunde 1 B6). */
+/* „Mehr“ right after the three tasks (Frank, 3.11.2026): a word on a white cap, as quiet as the Werkstatt. */
 .kopf .hilfe-kopf {
   flex: none;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   min-height: 44px;
   padding: 0 10px;
   margin-right: 4px;
@@ -344,7 +349,8 @@
   text-underline-offset: 6px;
 }
 
-.kopf .werkstatt {
+.kopf .werkstatt,
+.kopf .einstellungen-kopf {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -358,12 +364,14 @@
   white-space: nowrap;
 }
 
-.kopf .werkstatt:hover {
+.kopf .werkstatt:hover,
+.kopf .einstellungen-kopf:hover {
   color: var(--text);
   text-decoration: none;
 }
 
-.kopf .werkstatt[aria-current='page'] {
+.kopf .werkstatt[aria-current='page'],
+.kopf .einstellungen-kopf[aria-current='page'] {
   color: var(--text);
   font-weight: 700;
   text-decoration: underline;
@@ -392,6 +400,11 @@
 
   .kopf .tab-short {
     display: inline;
+  }
+
+  /* Einstellungen as its cap alone: the word would crowd the card's name. */
+  .kopf .einstellungen-kopf .wort {
+    display: none;
   }
 
   .kopf .tab {
@@ -967,6 +980,23 @@
   }
 }
 
+/* „Wie soll sie spielen?“ (0.7): the everyday name, its sentence under it. */
+.liste-satz .opt {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  column-gap: 14px;
+  row-gap: 1px;
+  padding-block: 8px;
+}
+
+.liste-satz .opt .radio {
+  grid-row: span 2;
+}
+
+.liste-satz .opt b {
+  min-width: 0;
+}
+
 /* „Andere Arten“: long names; on a narrow screen the sentence goes under the name. */
 .liste-arten .opt {
   padding-block: 8px;
@@ -1019,6 +1049,18 @@
 .ws-gruppen {
   columns: 3 300px;
   column-gap: 40px;
+}
+
+/* 0.7: two groups side by side, each as wide as a list wants to be. */
+.ws-gruppen.zwei {
+  columns: 2 300px;
+  max-width: 1120px;
+}
+
+/* „Mehr“ as a page: one list, as wide as on a phone. */
+.mehr-seite .ws-liste {
+  max-width: 640px;
+  margin-top: 16px;
 }
 
 .ws-gruppe {
@@ -1076,6 +1118,26 @@
 
 .ws-zeile:focus-visible {
   outline-offset: -3px;
+}
+
+/* With its symbol (Frank, 3.11.2026: „Da braucht es Symbole“): the white cap of the Werkstatt in front, the words beside it. */
+.ws-zeile.mit-symbol {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ws-zeile.mit-symbol > .arcade-cap {
+  flex: none;
+  margin-top: 3px;
+}
+
+.ws-zeile-inhalt {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .ws-zeile-titel {
@@ -1463,6 +1525,13 @@
   pointer-events: none;
 }
 
+/* A phone held sideways: no room under the words, and the box lay over them. */
+@media (max-height: 520px) {
+  .ablage.leer .kiste {
+    display: none;
+  }
+}
+
 .ablage .liste-kopf {
   flex: none;
   display: flex;
@@ -1797,9 +1866,16 @@
   text-decoration: none;
 }
 
+/* „Reihenfolge zurücksetzen“: a plain link in the line's own size, at its end. */
+.bogen-ort .bogen-wahl .link-button.bogen-reihenfolge {
+  font-size: inherit;
+  text-decoration: underline;
+  margin-left: auto;
+}
+
 /* The empty fields of the sheet say what they are: a click marks a label as used up. */
 .schirm-sticker .sheet-hit.empty::after {
-  content: 'frei';
+  content: '+';
   position: absolute;
   inset: 0;
   display: grid;
@@ -1810,6 +1886,135 @@
 
 .schirm-sticker .sheet-hit.empty.used::after {
   content: 'schon benutzt';
+  font-size: clamp(11px, 1.2vw, 16px);
+}
+
+/* 0.7: a free field shows a plus; a click opens what can go there, inside the field (07-entwuerfe 05-sticker-leeres-feld). */
+.schirm-sticker .sheet-hit.empty:not(.used)::after {
+  font-size: clamp(20px, 2.4vw, 34px);
+  color: var(--primary-text);
+}
+
+.sheet-hit.feld-wahl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--primary);
+  border-radius: 4px;
+  z-index: 3;
+}
+
+.sheet-hit.feld-wahl::after {
+  content: none !important;
+}
+
+.sheet-hit.feld-wahl .btn {
+  min-width: 70%;
+  justify-content: center;
+}
+
+/* Questions on the left, the sheet on the right; the questions scroll, the sheet stays (07-entwuerfe 05-sticker). */
+@media (min-width: 901px) {
+  .schirm-sticker .arbeit,
+  .schirm-karte .arbeit {
+    flex-direction: row-reverse;
+  }
+
+  .schirm-sticker .fragen {
+    flex: 0 1 auto;
+    overflow-y: auto;
+    padding-right: 8px;
+    margin-right: -8px;
+  }
+}
+
+/* „Mehr“ under the paper: what is set once, folded. */
+.schirm .mehr-auf > summary {
+  width: fit-content;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schirm .mehr-auf > summary .soft {
+  margin-left: 6px;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.schirm .mehr-auf .mehr-inhalt {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+/* „Drucker einrichten“ (PrinterSetupDialog.tsx). */
+.drucker-frage {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.drucker-frage p {
+  margin: 0;
+}
+
+.drucker-bild {
+  flex: none;
+}
+
+.drucker-zeilen {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  justify-content: start;
+  gap: 12px 16px;
+}
+
+.drucker-label {
+  font-weight: 700;
+}
+
+.drucker-mm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drucker-mm .input {
+  width: 72px;
+  text-align: right;
+}
+
+.drucker-ergebnis {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 4px;
+  background: var(--primary-soft);
+  font-weight: 600;
+}
+
+.drucker-ergebnis.zu-weit {
+  background: var(--warning-soft);
+}
+
+.dialog-foot .drucker-zurueck {
+  margin-right: auto;
+}
+
+@media (max-width: 560px) {
+  .drucker-zeilen {
+    grid-template-columns: auto auto;
+  }
+
+  .drucker-label {
+    grid-column: 1 / -1;
+  }
 }
 
 .schirm .wert-zeile {

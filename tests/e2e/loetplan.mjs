@@ -3,9 +3,9 @@
  * board with the extras drawn in, the steps beside it and "Schritt für
  * Schritt", the rest of the build folded, the wires with sources below, the
  * Classic without board with its old picture, the choice kept for the next
- * visit, the link to the guided "Box testen". On a phone: the picture as big
- * as its smallest text needs (14 px), the buttons in view, no sideways
- * scrolling of the page, light and dark.
+ * visit, the link to the guided "Box testen". On a phone: the picture opens
+ * whole, + zooms in, the buttons in view, no sideways scrolling of the page,
+ * light and dark (more on phones, upright and sideways: loetplan-handy.mjs).
  */
 import { check, failed, launch, noErrors, openApp, shot, visitAgain } from './lib.mjs';
 
@@ -33,12 +33,11 @@ async function imBild(locator) {
   return !!box && box.y >= 0 && box.y + box.height <= vp.height + 0.5 && box.x >= 0 && box.x + box.width <= vp.width + 0.5;
 }
 
-/** The wires of the open step that the picture on a phone cuts off (or the + and − cover). */
+/** The wires of the open step that the picture on a phone cuts off. */
 async function wiresCut(page) {
   return page.locator('.lp-zoom').evaluate((el) => {
     const view = el.getBoundingClientRect();
-    const keys = el.parentElement.querySelector('.lp-zoom-knoepfe')?.getBoundingClientRect();
-    const right = keys ? keys.left : view.right;
+    const right = view.right;
     const strong = el.querySelector('svg.lp-svg > g > g:nth-of-type(3)');
     return [...(strong?.querySelectorAll('path, line, polyline') ?? [])]
       .map((w) => w.getBoundingClientRect())
@@ -55,7 +54,7 @@ export async function loetplan(browser) {
   check(await card.isVisible(), 'loetplan: the Werkstatt lists the Lötplan');
   await card.click();
   await page.getByRole('heading', { name: 'Lötplan' }).waitFor();
-  const blatt = page.locator('.lp-blatt svg.lp-svg');
+  const blatt = page.locator('.lp-zoom svg.lp-svg');
   await blatt.waitFor();
   const kopf = () => page.locator('.lp-blatt-kopf b').textContent();
   check(/Classic v1\.7 · Nano/.test((await kopf()) ?? ''), 'loetplan: the Classic is drawn first', await kopf());
@@ -128,6 +127,43 @@ export async function loetplan(browser) {
   await page.getByRole('group', { name: 'Classic mit oder ohne Platine' }).getByRole('button', { name: 'Platine v1.7' }).click();
   await blatt.waitFor();
 
+  // Zoom on a computer (0.7.3, Frank: "Zoomen ist beim Lötplan weiterhin nicht möglich"): wheel, drag, keys, buttons, kept for next time.
+  const ansicht = page.locator('.lp-zoom');
+  const groesse = () => blatt.evaluate((svg) => svg.getBoundingClientRect().width);
+  const ganzBreit = await groesse();
+  check(await imBild(page.getByRole('button', { name: 'Vergrößern' })), 'loetplan: + is in view at 1440×900');
+  check(/Mausrad/.test((await page.locator('.lp-wisch-hinweis').textContent()) ?? ''), 'loetplan: a computer is told about the wheel');
+  const vb = await ansicht.boundingBox();
+  await page.mouse.move(vb.x + vb.width * 0.3, vb.y + vb.height * 0.4);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(150);
+  check((await groesse()) > ganzBreit * 1.2, 'loetplan: the wheel zooms in', [ganzBreit, await groesse()]);
+  check(await page.getByRole('button', { name: 'Ganzes Bild zeigen' }).isVisible(), 'loetplan: zoomed, "Ganzes Bild" is offered');
+  const vorZiehen = await ansicht.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  await page.mouse.down();
+  await page.mouse.move(vb.x + vb.width * 0.3 - 120, vb.y + vb.height * 0.4 - 60, { steps: 5 });
+  await page.mouse.up();
+  const nachZiehen = await ansicht.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  check(nachZiehen[0] - vorZiehen[0] + nachZiehen[1] - vorZiehen[1] > 40, 'loetplan: the mouse drags the zoomed picture', [vorZiehen, nachZiehen]);
+  await page.keyboard.press('0');
+  await page.waitForTimeout(100);
+  check(Math.abs((await groesse()) - ganzBreit) < 2, 'loetplan: key 0 shows the whole again', [ganzBreit, await groesse()]);
+  await page.keyboard.press('+');
+  await page.waitForTimeout(100);
+  check((await groesse()) > ganzBreit * 1.1, 'loetplan: key + zooms in');
+  await page.getByRole('button', { name: 'Vergrößern' }).click();
+  await page.waitForTimeout(700);
+  const gezoomt = await groesse();
+  page = await visitAgain(page, errors);
+  await page.locator('.lp-zoom svg.lp-svg').waitFor();
+  await page.waitForTimeout(200);
+  const wieder = await page.locator('.lp-zoom svg.lp-svg').evaluate((svg) => svg.getBoundingClientRect().width);
+  check(Math.abs(wieder - gezoomt) < gezoomt * 0.03, 'loetplan: the zoom is kept for the next visit', [gezoomt, wieder]);
+  await page.getByRole('button', { name: 'Ganzes Bild zeigen' }).click();
+  page = await visitAgain(page, errors);
+  await page.locator('.lp-zoom svg.lp-svg').waitFor();
+  check(await page.locator('.lp-wisch-hinweis').isVisible(), 'loetplan: after "Ganzes Bild" it opens whole again');
+
   // All wires with their sources, folded below the first screen.
   const liste = page.locator('details', { hasText: 'Alle Kabel mit Quellen' });
   check(!(await liste.evaluate((d) => d.open)), 'loetplan: the wire list is folded at first');
@@ -139,7 +175,7 @@ export async function loetplan(browser) {
   // The choice holds for the next visit.
   await chip('Leuchtring').click();
   page = await visitAgain(page, errors);
-  await page.locator('.lp-blatt svg.lp-svg').first().waitFor();
+  await page.locator('.lp-zoom svg.lp-svg').waitFor();
   check((await page.locator('.lp-chip', { hasText: 'Leuchtring' }).getAttribute('aria-pressed')) === 'true', 'loetplan: the choice is remembered');
   await page.locator('.lp-chip', { hasText: 'Leuchtring' }).click();
 
@@ -158,11 +194,16 @@ export async function loetplan(browser) {
       const p = phone.page;
       await p.locator('.lp-zoombild svg.lp-svg').waitFor();
       check((await overflow(p)) <= 0, `loetplan ${width} (${theme}): no sideways scrolling of the page`, await overflow(p));
-      check((await kleinsteSchrift(p)) >= 13.9, `loetplan ${width} (${theme}): the smallest text is 14 px`, await kleinsteSchrift(p));
+      const ganz = await p.locator('.lp-zoom svg.lp-svg').evaluate((svg) => {
+        const r = svg.getBoundingClientRect();
+        const v = svg.parentElement.getBoundingClientRect();
+        return r.left >= v.left - 1 && r.right <= v.right + 1 && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;
+      });
+      check(ganz, `loetplan ${width} (${theme}): the picture opens whole`);
       check(await imBild(p.getByRole('button', { name: 'Schritt für Schritt' })), `loetplan ${width} (${theme}): "Schritt für Schritt" in view`);
-      check(await p.locator('.lp-minikarte').isVisible(), `loetplan ${width} (${theme}): the small map`);
+      const vorher = await kleinsteSchrift(p);
       await p.getByRole('button', { name: 'Vergrößern' }).click();
-      check((await kleinsteSchrift(p)) > 15, `loetplan ${width} (${theme}): + zooms in`, await kleinsteSchrift(p));
+      check((await kleinsteSchrift(p)) > vorher * 1.2, `loetplan ${width} (${theme}): + zooms in`, [vorher, await kleinsteSchrift(p)]);
       await p.getByRole('button', { name: 'Schritt für Schritt' }).click();
       check((await kleinsteSchrift(p)) >= 13.9, `loetplan ${width} (${theme}): a step without wires keeps 14 px`, await kleinsteSchrift(p));
       await p.getByRole('button', { name: 'Weiter' }).click();

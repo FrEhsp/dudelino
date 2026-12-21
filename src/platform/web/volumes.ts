@@ -161,7 +161,7 @@ export class WebVolumes implements VolumeWatcher {
   }
 
   async eject(): Promise<void> {
-    throw new Error('Im Browser kann ich die Karte nicht auswerfen. Nutze dafür das Auswerfen-Symbol deines Computers.');
+    throw new Error('Im Browser lässt sich die Karte nicht auswerfen. Dafür das Auswerfen-Symbol des Computers nutzen.');
   }
 
   async info(): Promise<VolumeInfo> {

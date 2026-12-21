@@ -56,8 +56,12 @@ export function plateLayout(w = PLATE_W, h = PLATE_H): PlateLayout {
   };
 }
 
-/** Draws the cover: white, the pictogram whole (never cut, never tinted), its source under it. */
-export function drawPictogramPlate(ctx: Context2D, image: DrawableImage, font: StickerFont, w = PLATE_W, h = PLATE_H): void {
+/**
+ * Draws the cover: white, the pictogram whole (never cut, never tinted). Since 0.7 its source is no
+ * longer on the cover, so not on the sticker's front (Frank, 0.6.4): it stands on the back or at the
+ * foot of the printed sheet (pdf.ts `credit`). `withCredit` draws it as before.
+ */
+export function drawPictogramPlate(ctx: Context2D, image: DrawableImage, font: StickerFont, w = PLATE_W, h = PLATE_H, withCredit = false): void {
   const l = plateLayout(w, h);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
@@ -68,6 +72,7 @@ export function drawPictogramPlate(ctx: Context2D, image: DrawableImage, font: S
   const dw = iw * k;
   const dh = ih * k;
   ctx.drawImage(image, l.pictogram.x + (l.pictogram.size - dw) / 2, l.pictogram.y + (l.pictogram.size - dh) / 2, dw, dh);
+  if (!withCredit) return;
   ctx.fillStyle = '#5a5a5a';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';

@@ -115,7 +115,7 @@ export interface ChipSuggestion {
  */
 export function suggestChip(e: ChipEvidence): ChipSuggestion | undefined {
   const pick = (chip: ChipSuggestion['chip'], sure: boolean, reason: string): ChipSuggestion | undefined => (e.current === chip ? undefined : { chip, sure, reason });
-  if (e.chip && e.chip !== 'standard') return pick(e.chip, true, `Dein MP3-Player hat den Chip ${chipName(e.chip)}. Dafür gibt es eine passende Firmware.`);
+  if (e.chip && e.chip !== 'standard') return pick(e.chip, true, `Der MP3-Player hat den Chip ${chipName(e.chip)}. Dafür gibt es eine passende Firmware.`);
   if (e.chip === 'standard') return undefined;
   const flapping = (e.playingFlaps ?? 0) >= 2;
   const missing = (e.missingOnPlayFinished ?? 0) >= 2;

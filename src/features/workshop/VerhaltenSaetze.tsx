@@ -137,7 +137,7 @@ export function Saetze(p: SaetzeProps) {
           an={d.on.cardRemoved}
           jetzt={jetzt(values.pauseWhenCardRemoved !== undefined, (values.pauseWhenCardRemoved ?? false) ? 'hält sie an' : 'spielt sie weiter')}
           onLassen={lassen('cardRemoved')}
-          folge={d.on.cardRemoved && d.pauseWhenCardRemoved ? 'Geht nicht zusammen mit der Karte „Kita-Modus“. Das sagt die Box auch selbst.' : undefined}
+          folge={d.on.cardRemoved && d.pauseWhenCardRemoved ? 'Geht nicht zusammen mit der Karte „KiTa-Modus“. Das sagt die Box auch selbst.' : undefined}
         >
           <Wahl<boolean>
             label="Karte wegnehmen"

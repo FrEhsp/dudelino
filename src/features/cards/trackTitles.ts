@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { trackRows, type CatalogFolder, type CatalogTrack } from '../../core/tonuino/catalog';
 import { readTrackInfo } from '../../core/library/tags';
 import { checkedArtist, tidyName, titlesFromArtistField, type TrackNames } from '../../core/library/tidy';
 import type { SdFolder } from '../../core/tonuino/sd';
 import { card } from '../../app/state';
 import { quietMoment } from '../../ui/quiet';
+import { writeGuard } from '../../app/writeguard';
 
 export type TagInfo = {
   title?: string;
@@ -42,6 +43,27 @@ export function knownTags(volume: string, folder: string, file: string, size: nu
 const tagEdits = signal(0);
 
 /**
+ * Files are moving on the card (new order, deleted titles, gaps closed,
+ * folders swapped or renumbered, a repair): a name may then stand for
+ * another file, even one of the same size. Nothing is read meanwhile, and
+ * what was read before is forgotten once the move is over; the catalog
+ * carries the lengths along (applyPlanToCatalog). Audit 1, E1 and EG1.
+ */
+const filesMoving = computed(() => writeGuard.running.value.some((k) => k === 'order' || k === 'repair'));
+const moves = signal(0);
+{
+  let before = filesMoving.peek();
+  effect(() => {
+    const now = filesMoving.value;
+    if (now !== before) {
+      seen.clear();
+      moves.value++;
+    }
+    before = now;
+  });
+}
+
+/**
  * The app wrote new tags into these files ("Titel-Infos bearbeiten"): what
  * is kept of them now says what was written, under the new size, so the
  * folder page shows the new names and artist at once and reads nothing
@@ -64,30 +86,37 @@ export function noteWrittenTags(volume: string, folder: string, files: readonly 
  * folder page notes new findings in the catalog (useNoteFindings).
  */
 function useFileTags(f: SdFolder | undefined, entry: CatalogFolder | undefined): { tags: Map<string, TagInfo>; done: boolean } {
-  const [state, setState] = useState<{ tags: Map<string, TagInfo>; done: boolean }>({ tags: new Map(), done: false });
+  type State = { tags: Map<string, TagInfo>; done: boolean; of?: SdFolder; round: string };
   const s = card.value;
   const root = s?.volume.root;
   const volume = s?.volume.id ?? '';
-  // Read here, so a tag edit draws the folder again (see noteWrittenTags).
+  // Read here, so a tag edit draws the folder again (see noteWrittenTags), and a move on the card reads anew.
   const edits = tagEdits.value;
+  const moved = moves.value;
+  const moving = filesMoving.value;
+  const round = `${volume}|${edits}|${moved}|${moving}`;
+  const [state, setState] = useState<State>({ tags: new Map(), done: false, round: '' });
+  // Until the effect ran for these files, the tags read for the files before must not stand under their names: after
+  // a move "002.mp3" is another file. Only what the session knows of these very files counts, and nothing is done.
+  const fresh = useMemo<State>(() => ({ tags: f && !moving ? fromSeen(volume, f) : new Map(), done: false, of: f, round }), [f, round]);
   useEffect(() => {
     if (!f || !root) {
-      setState({ tags: new Map(), done: true });
+      setState({ tags: new Map(), done: true, of: f, round });
+      return;
+    }
+    if (moving) {
+      setState({ tags: new Map(), done: false, of: f, round });
       return;
     }
     const known = new Map((entry?.tracks ?? []).map((t) => [t.file.toLowerCase(), t]));
-    const found = new Map<string, TagInfo>();
-    for (const t of f.tracks) {
-      const hit = seen.get(seenKey(volume, f.name, t.name, t.size));
-      if (hit) found.set(t.name.toLowerCase(), hit);
-    }
+    const found = fromSeen(volume, f);
     // Tracks the catalog knows by name and exact length need no look: a folder opened before opens at once.
     const todo = f.tracks.filter((t) => {
       if (found.has(t.name.toLowerCase())) return false;
       const c = known.get(t.name.toLowerCase());
       return !(c?.title && c.durationExact && c.durationSec !== undefined && !swapped(c, t.size));
     });
-    setState({ tags: new Map(found), done: !todo.length });
+    setState({ tags: new Map(found), done: !todo.length, of: f, round });
     if (!todo.length) return;
     const ctrl = new AbortController();
     void (async () => {
@@ -120,16 +149,26 @@ function useFileTags(f: SdFolder | undefined, entry: CatalogFolder | undefined):
         // Shown in batches: each one draws the whole list again.
         if (performance.now() - last > 1500) {
           last = performance.now();
-          setState({ tags: new Map(found), done: false });
+          setState({ tags: new Map(found), done: false, of: f, round });
         }
       }
-      if (!ctrl.signal.aborted) setState({ tags: new Map(found), done: true });
+      if (!ctrl.signal.aborted) setState({ tags: new Map(found), done: true, of: f, round });
     })().catch(() => undefined);
     return () => ctrl.abort();
     // Re-read when the files or their tags change, not on every catalog edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f, edits]);
-  return state;
+  }, [f, round]);
+  return state.of === f && state.round === round ? state : fresh;
+}
+
+/** What the session read of these files before (same name and size). */
+function fromSeen(volume: string, f: SdFolder): Map<string, TagInfo> {
+  const found = new Map<string, TagInfo>();
+  for (const t of f.tracks) {
+    const hit = seen.get(seenKey(volume, f.name, t.name, t.size));
+    if (hit) found.set(t.name.toLowerCase(), hit);
+  }
+  return found;
 }
 
 /** A file swapped elsewhere for another of the same name: the catalog knows another size. */

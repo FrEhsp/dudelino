@@ -255,9 +255,9 @@ describe('saved Logbuch read back', () => {
 
   it('finds the log part of the files it wrote', () => {
     const at = new Date(2026, 9, 5, 15, 40).getTime();
-    const file = splitSavedLog(['TonUINO Studio: Box-Logbuch', 'Gespeichert: 05.10.2026, 15:40', 'Ältere Zeilen ausgelassen: 12', '', 'Steckbrief der Box', '- keine', '', 'Log', '[15:39:00.000] Volume: 3', ''].join('\r\n'));
+    const file = splitSavedLog(['Dudelino: Box-Logbuch', 'Gespeichert: 05.10.2026, 15:40', 'Ältere Zeilen ausgelassen: 12', '', 'Steckbrief der Box', '- keine', '', 'Log', '[15:39:00.000] Volume: 3', ''].join('\r\n'));
     expect(file).toEqual({ kind: 'export', lines: ['[15:39:00.000] Volume: 3', ''], firstLineNo: 9, savedAt: at, dropped: 12 });
-    expect(splitSavedLog('Box-Logbuch aus TonUINO Studio\n\nSteckbrief der Box\n```\nVolume: 3\n```\n')).toEqual({ kind: 'forum', lines: ['Volume: 3'], firstLineNo: 5 });
+    expect(splitSavedLog('Box-Logbuch aus Dudelino\n\nSteckbrief der Box\n```\nVolume: 3\n```\n')).toEqual({ kind: 'forum', lines: ['Volume: 3'], firstLineNo: 5 });
     expect(splitSavedLog('Volume: 3\n')).toEqual({ kind: 'plain', lines: ['Volume: 3', ''], firstLineNo: 1 });
   });
 });
@@ -314,11 +314,11 @@ describe('pause', () => {
   it('says why the list is empty', () => {
     const line: LogEntry = { id: 1, kind: 'line', text: 'enter Idle', explanation: null };
     const base = { shown: [] as LogEntry[], filter: 'important' as const, paused: false, live: false, canConnect: true };
-    expect(emptyLogText({ ...base, shown: [line] })).toBe('Noch nichts Wichtiges dabei. Unter „Alles“ siehst du jede Zeile.');
-    expect(emptyLogText({ ...base, paused: true, live: true })).toBe('Angehalten, bevor eine Meldung kam. Klicke auf „Weiter“, dann siehst du die neuen Meldungen.');
-    expect(emptyLogText({ ...base, filter: 'all', live: true })).toContain('Warte auf Meldungen der Box');
-    expect(emptyLogText(base)).toBe('Noch keine Meldungen. Verbinde die Box, dann erscheinen hier ihre Meldungen.');
-    expect(emptyLogText({ ...base, canConnect: false })).toBe('Noch keine Meldungen. Öffne eine gespeicherte Logbuch-Datei, dann siehst du sie hier.');
+    expect(emptyLogText({ ...base, shown: [line] })).toBe('Noch nichts Wichtiges dabei.');
+    expect(emptyLogText({ ...base, paused: true, live: true })).toBe('Angehalten, bevor eine Meldung kam.');
+    expect(emptyLogText({ ...base, filter: 'all', live: true })).toContain('Warten auf Meldungen der Box');
+    expect(emptyLogText(base)).toBe('Noch keine Meldungen.');
+    expect(emptyLogText({ ...base, canConnect: false })).toBe('Noch keine Meldungen.');
   });
 });
 
@@ -338,7 +338,7 @@ describe('Logbook text', () => {
     const meta = { at: T0, source: 'USB-Serial CH340 (ttyUSB0), 115200 Baud', dropped: 3 };
     const file = exportText(book.entries, book.info, book.issues, meta);
     expect(file.split('\n').slice(0, 6)).toEqual([
-      'TonUINO Studio: Box-Logbuch',
+      'Dudelino: Box-Logbuch',
       'Gespeichert: 05.10.2026, 15:40',
       'Quelle: USB-Serial CH340 (ttyUSB0), 115200 Baud',
       'Ältere Zeilen ausgelassen: 3',
@@ -348,7 +348,7 @@ describe('Logbook text', () => {
     expect(file).toContain('\nLog\n[15:40:01.123]  _____');
     expect(file).toContain('\n[15:40:01.123] ## Die Box startet\n[15:40:01.123] TonUINO Version 3.x - refactored by Boerge1\n');
     const post = forumText(book.entries, book.info, book.issues, meta);
-    expect(post.startsWith('Box-Logbuch aus TonUINO Studio (USB-Serial CH340 (ttyUSB0), 115200 Baud)\n\nSteckbrief der Box')).toBe(true);
+    expect(post.startsWith('Box-Logbuch aus Dudelino (USB-Serial CH340 (ttyUSB0), 115200 Baud)\n\nSteckbrief der Box')).toBe(true);
     expect(post).toContain('\n```\n[15:40:01.123]  _____');
     expect(post.trimEnd().endsWith('Volume: 16\n```')).toBe(true);
   });
@@ -387,12 +387,12 @@ describe('saved log files', () => {
   it('says what is wrong with other files', async () => {
     const zip = new Uint8Array(2000);
     zip.set([0x50, 0x4b, 3, 4]);
-    expect(await readLogFile(file('Ansagen.zip', zip))).toEqual({ error: '„Ansagen.zip“ ist keine Textdatei. Wähle eine Logbuch-Datei (.txt oder .log).' });
+    expect(await readLogFile(file('Ansagen.zip', zip))).toEqual({ error: '„Ansagen.zip“ ist keine Textdatei (.txt oder .log).' });
     expect(await readLogFile(file('weg.txt', 'x', true))).toEqual({
-      error: '„weg.txt“ ließ sich nicht lesen. Vielleicht wurde die Datei verschoben oder gelöscht. Wähle sie noch einmal aus.',
+      error: '„weg.txt“ ließ sich nicht lesen. Vielleicht wurde die Datei verschoben oder gelöscht.',
     });
     const huge: ByteSource = { name: 'film.txt', size: MAX_LOG_FILE + 1, read: async () => new Uint8Array() };
-    expect(await readLogFile(huge)).toEqual({ error: '„film.txt“ ist mit 8 MB zu groß für ein Logbuch. Wähle die .txt-Datei, die du gespeichert hast.' });
+    expect(await readLogFile(huge)).toEqual({ error: '„film.txt“ ist mit 8 MB zu groß für ein Logbuch.' });
   });
 });
 

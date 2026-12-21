@@ -77,7 +77,7 @@ describe('flashFirmware', () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(statuses.filter((s) => s.step === 'write').every((s) => s.progress <= 0.5)).toBe(true);
     expect(statuses.filter((s) => s.step === 'verify').at(-1)?.progress).toBe(1);
-    expect(statuses.at(-1)).toEqual({ step: 'done', baud: 115200, progress: 1, message: 'Fertig! Die Box startet mit der neuen Firmware.' });
+    expect(statuses.at(-1)).toEqual({ step: 'done', baud: 115200, progress: 1, message: 'Fertig. Die Box startet mit der neuen Firmware.' });
   });
 
   it('flashes a Nano with the old bootloader at the first speed', async () => {
@@ -95,10 +95,10 @@ describe('flashFirmware', () => {
     expect(result).toMatchObject({ ok: true, baud: 115200, signature: [0x1e, 0x96, 0x51] });
     expect(board.read(0x200, 4000)).toEqual(data);
     expect(board.violations).toEqual([]);
-    expect(statuses.find((s) => s.step === 'sync')?.message).toBe('Warte auf die Box … Halte Play/Pause gedrückt.');
+    expect(statuses.find((s) => s.step === 'sync')?.message).toBe('Warten auf die Box … Play/Pause gedrückt halten.');
     expect(statuses.find((s) => s.step === 'write')?.message).toBe('Firmware wird aufgespielt … Play/Pause weiter gedrückt halten.');
     expect(statuses.find((s) => s.step === 'verify')?.message).toBe('Firmware wird geprüft … Play/Pause weiter gedrückt halten.');
-    expect(statuses.at(-1)?.message).toBe('Fertig! Du kannst Play/Pause jetzt loslassen.');
+    expect(statuses.at(-1)?.message).toBe('Fertig. Play/Pause loslassen.');
   });
 
   it('skips the erased gap in front of an AiO+ firmware', async () => {
@@ -128,7 +128,7 @@ describe('flashFirmware', () => {
     expect(problem.title).toBe('Das ist eine andere Platine');
     expect(problem.explanation).toContain('ATmega328P');
     expect(problem.explanation).toContain('Ausgewählt ist aber „AiO+“');
-    expect(problem.steps[0]).toBe('Wähle „Classic“ oder „AiO“ aus und starte noch einmal.');
+    expect(problem.steps[0]).toBe('„Classic“ oder „AiO“ wählen und noch einmal starten.');
     expect(serial.allClosed).toBe(true);
   });
 
@@ -138,7 +138,7 @@ describe('flashFirmware', () => {
     const problem = problemOf(result);
     expect(problem.code).toBe('wrong-board');
     expect(problem.explanation).toContain('AiO+-Platine');
-    expect(problem.steps[0]).toBe('Wähle „AiO+“ aus und starte noch einmal.');
+    expect(problem.steps[0]).toBe('„AiO+“ wählen und noch einmal starten.');
     expect(serial.openedBauds).toEqual([57600, 115200]);
     expect(board.pagesWritten).toBe(0);
   });
@@ -152,7 +152,7 @@ describe('flashFirmware', () => {
     expect(problem.explanation).toBe(
       'Ausgewählt ist „Classic“, aber der USB-Anschluss gehört zu „AiO“. Beide haben denselben Chip, brauchen aber verschiedene Firmware. Deshalb wurde noch nichts aufgespielt.',
     );
-    expect(problem.steps[0]).toBe('Wähle „AiO“ aus und starte noch einmal.');
+    expect(problem.steps[0]).toBe('„AiO“ wählen und noch einmal starten.');
     expect(problem.action).toEqual({ kind: 'flash-anyway', label: 'Trotzdem aufspielen' });
     expect(problem.technical).toBe('signature 1e 95 0f fits classic; USB 04d9:b534 points to aio');
     expect(board.pagesWritten).toBe(0);
@@ -169,7 +169,7 @@ describe('flashFirmware', () => {
     expect(problem.code).toBe('no-answer');
     expect(problem.title).toBe('Die Box antwortet nicht');
     expect(problem.explanation).toContain('Play/Pause-Taste');
-    expect(problem.steps[0]).toContain('Halte die Play/Pause-Taste gedrückt');
+    expect(problem.steps[0]).toContain('Play/Pause vor dem Start gedrückt halten');
     expect(problem.steps).toContain('AiO (Version 1) und AiO+ (Version 2) sehen sich ähnlich, brauchen aber verschiedene Firmware.');
     expect(problem.technical).toBe('no answer to GET_SYNC at 57600 baud (3 attempts); tried 57600 baud; USB 04d9:b534');
     expect(serial.allClosed).toBe(true);
@@ -180,12 +180,12 @@ describe('flashFirmware', () => {
     const problem = problemOf(result);
     expect(problem.code).toBe('no-answer');
     expect(problem.explanation).toContain('Der USB-Anschluss gehört eher zu „AiO“ als zu „AiO+“.');
-    expect(problem.steps[0]).toBe('Wähle „AiO“ aus und starte noch einmal.');
-    expect(problem.steps[1]).toContain('Halte die Play/Pause-Taste gedrückt');
+    expect(problem.steps[0]).toBe('„AiO“ wählen und noch einmal starten.');
+    expect(problem.steps[1]).toContain('Play/Pause vor dem Start gedrückt halten');
 
     // A CH340 fits the AiO+ and Nano clones, but not the AiO.
     const aio = problemOf((await run(silentBoard(115200), 'aio', firmwareBytes(500))).result);
-    expect(aio.steps[0]).toBe('Wähle „Classic“ oder „AiO+“ aus und starte noch einmal.');
+    expect(aio.steps[0]).toBe('„Classic“ oder „AiO+“ wählen und noch einmal starten.');
   });
 
   it('tries both speeds before giving up on a Nano', async () => {
@@ -193,7 +193,7 @@ describe('flashFirmware', () => {
     const problem = problemOf(result);
     expect(problem.code).toBe('no-answer');
     expect(problem.explanation).toContain('beide üblichen Geschwindigkeiten');
-    expect(problem.steps).toContain('Probiere ein anderes USB-Kabel. Viele Kabel laden nur und übertragen keine Daten.');
+    expect(problem.steps).toContain('Anderes USB-Kabel probieren. Viele Kabel laden nur und übertragen keine Daten.');
     expect(serial.openedBauds).toEqual([57600, 115200]);
     expect(serial.allClosed).toBe(true);
   });
@@ -221,7 +221,7 @@ describe('flashFirmware', () => {
     expect(missing.steps.join(' ')).toContain('CH340');
     expect(missing.action).toEqual({ kind: 'link', label: 'CH340-Treiber herunterladen', url: 'https://www.wch-ic.com/downloads/CH341SER_EXE.html' });
     // The download page is in English: the step says what to click there.
-    expect(missing.steps.join(' ')).toContain('auf „Download“, starte die Datei „CH341SER.EXE“ und klicke auf „INSTALL“');
+    expect(missing.steps.join(' ')).toContain('Seite „Download“ anklicken, dann „CH341SER.EXE“ starten und „INSTALL“ anklicken');
     expect(missing.explanation).toBe('Der USB-Anschluss der Box ist nicht da. Vielleicht wurde das Kabel abgezogen, oder es fehlt ein Treiber.');
 
     const web = await attempt('Failed to open serial port.', 'windows', 'NetworkError');
@@ -254,7 +254,7 @@ describe('flashFirmware', () => {
     expect(gone.code).toBe('port-missing');
     expect(gone.steps.join(' ')).toContain('älteren Macs');
     expect(gone.action).toMatchObject({ kind: 'link', url: 'https://www.wch-ic.com/downloads/CH34XSER_MAC_ZIP.html' });
-    expect(gone.steps.join(' ')).toContain('auf „Download“');
+    expect(gone.steps.join(' ')).toContain('Seite „Download“ anklicken');
 
     // The AiO has no CH340, so no driver advice.
     const aio = await openProblem(new Error('Der Anschluss ist nicht mehr da. Stecke das USB-Kabel neu ein.'), 'windows', 'aio', AIO_PORT);
@@ -429,7 +429,7 @@ describe('flashFirmware', () => {
     expect(problemOf(result).code).toBe('aborted');
     // Half a firmware: the text says so and how to get the box going again.
     expect(problemOf(result).explanation).toContain('nur zum Teil auf der Box');
-    expect(problemOf(result).explanation).toContain('Spiele die Firmware noch einmal auf');
+    expect(problemOf(result).explanation).toContain('bis sie neu aufgespielt ist');
     expect(serial.allClosed).toBe(true);
     expect(board.pagesWritten).toBeLessThan(24);
   });
@@ -444,7 +444,7 @@ describe('flashFirmware', () => {
           if (s.step === at) abort.abort();
         },
       });
-      expect(problemOf(result).explanation, at).toBe('Du hast abgebrochen, bevor etwas auf die Box geschrieben wurde. Sie startet wie vorher.');
+      expect(problemOf(result).explanation, at).toBe('Abgebrochen, bevor etwas auf die Box geschrieben wurde. Sie startet wie vorher.');
       expect(board.pagesWritten).toBe(0);
     }
   });
@@ -587,7 +587,7 @@ describe('flashFirmware with a backup', () => {
     });
     expect(problemOf(result)).toMatchObject({
       code: 'aborted',
-      explanation: 'Du hast das Sichern der alten Firmware abgebrochen. Auf die Box wurde nichts geschrieben. Sie startet wie vorher.',
+      explanation: 'Sichern der alten Firmware abgebrochen. Auf die Box wurde nichts geschrieben. Sie startet wie vorher.',
     });
     expect(board.pagesWritten).toBe(0);
     expect(serial.allClosed).toBe(true);
@@ -627,7 +627,7 @@ describe('describeFlashError', () => {
     for (const board of ['aio', 'aioplus'] as const) {
       for (const error of [noSync, lost]) {
         const problem = describeFlashError(error, { board, baudRates: [57600] });
-        const hold = problem.steps.findIndex((s) => s.startsWith('Halte die Play/Pause-Taste'));
+        const hold = problem.steps.findIndex((s) => s.startsWith('Play/Pause vor dem Start gedrückt halten'));
         // Right after the hint to hold the key: holding only helps when the key is wired to PBP/PBN.
         expect(problem.steps[hold + 1], `${board} ${problem.code}`).toContain('PBP');
         expect(problem.steps[hold + 1]).toContain('GND');
@@ -689,7 +689,8 @@ describe('downloadFirmware', () => {
       }, 'aio', '3'),
     );
     expect(offline.code).toBe('download-failed');
-    expect(offline.explanation).toContain('Internet');
+    expect(offline.explanation).toBe('Der Server mit der Firmware ist nicht erreichbar.');
+    expect(offline.steps[0]).toContain('Internetverbindung prüfen');
     // The way out is the file itself, as a link, not the start page of the project.
     expect(offline.link).toEqual({ label: 'firmware.hex für AiO, 3 Tasten herunterladen', url: firmwareUrl('aio', '3') });
     expect(offline.steps[1]).toContain('„Eigene Datei“');

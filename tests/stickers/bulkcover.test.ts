@@ -117,6 +117,16 @@ describe('which folders', () => {
     expect(coverlessFolders(scan, catalog, covers, [2, 6]).map((t) => t.folder)).toEqual([6]);
     expect(coverlessFolders(scan, null, covers)).toEqual([]);
   });
+
+  it('lists folders the catalog does not know when asked, without a name to search for (Audit 1b CG2)', () => {
+    const withTitles = { folders: scan.folders.map((f) => ({ ...f, tracks: [{ number: 1 }] }) as unknown as SdFolder) };
+    expect(coverlessFolders(withTitles, catalog, covers, undefined, true).map((t) => t.folder)).toEqual([1, 3, 4, 5, 6]);
+    expect(coverlessFolders(withTitles, catalog, covers, undefined, true)[2]).toEqual({ folder: 4, title: 'Ordner 04', query: '', specific: false });
+    // A card without any catalog (a box that existed before the app): every folder with titles.
+    expect(coverlessFolders(withTitles, { folders: {} }, covers, [2, 4], true).map((t) => t.folder)).toEqual([2, 4]);
+    // An empty unknown folder gets no sticker (audit R3 Cover 3).
+    expect(coverlessFolders(scan, { folders: {} }, covers, [2, 4], true)).toEqual([]);
+  });
 });
 
 describe('search text', () => {
@@ -509,7 +519,7 @@ describe('searching many folders', () => {
       },
     });
     expect(rows.map((r) => r.status)).toEqual(['failed', 'failed', 'failed']);
-    expect(reviewSummary(rows)).toBe('Bei 3 Ordnern hat die Suche nicht geklappt, weil ein Dienst nicht geantwortet hat. Versuche es noch einmal oder nimm ein eigenes Bild.');
+    expect(reviewSummary(rows)).toBe('Bei 3 Ordnern hat die Suche nicht geklappt, weil ein Dienst nicht geantwortet hat. Noch einmal versuchen oder ein eigenes Bild nehmen.');
     expect(reviewSummary(rows)).not.toMatch(/genauere Namen/);
   });
 
@@ -706,16 +716,16 @@ describe('the line above the proposals', () => {
   };
 
   it('counts proposals and the unsure ones', () => {
-    expect(reviewSummary([found(1, true), found(2, true)])).toBe('Für alle 2 Ordner gibt es einen Vorschlag. Ein anderes Bild nimmst du, indem du es anklickst.');
+    expect(reviewSummary([found(1, true), found(2, true)])).toBe('Für alle 2 Ordner gibt es einen Vorschlag.');
     expect(reviewSummary([found(1, true), found(2, false), ...newRows([target(3, '')])])).toBe(
-      'Für 2 von 3 Ordnern gibt es einen Vorschlag. Einer ist unsicher: Sieh ihn dir an und hake ihn an, wenn er passt. Ein anderes Bild nimmst du, indem du es anklickst.',
+      'Für 2 von 3 Ordnern gibt es einen Vorschlag. Einer ist unsicher.',
     );
-    expect(reviewSummary([found(1, false), found(2, false)])).toMatch(/2 sind unsicher: Sieh sie dir an/);
+    expect(reviewSummary([found(1, false), found(2, false)])).toMatch(/2 sind unsicher\.$/);
     expect(reviewSummary([withResult(newRows([target(1, 'x y')])[0], result())])).toMatch(/^Für keinen Ordner gab es einen Treffer\./);
-    expect(reviewSummary(newRows([target(1, '')]))).toMatch(/weil genaue Namen fehlen/);
+    expect(reviewSummary(newRows([target(1, '')]))).toBe('Für diese Ordner fehlen genaue Namen.');
     const failed = withResult(newRows([target(3, 'Jemand Anderes')])[0], { candidates: [], warnings: ['iTunes antwortet gerade nicht.'] });
     expect(reviewSummary([found(1, true), failed])).toBe(
-      'Für 1 von 2 Ordnern gibt es einen Vorschlag. Bei einem Ordner hat die Suche nicht geklappt, weil ein Dienst nicht geantwortet hat. Ein anderes Bild nimmst du, indem du es anklickst.',
+      'Für 1 von 2 Ordnern gibt es einen Vorschlag. Bei einem Ordner hat die Suche nicht geklappt, weil ein Dienst nicht geantwortet hat.',
     );
   });
 });
@@ -750,8 +760,8 @@ describe('help on finding covers', () => {
     expect(text('cover-finden')).toMatch(/iTunes \(Apple\)/);
     expect(text('cover-finden')).toMatch(/MusicBrainz mit dem Cover Art Archive/);
     expect(text('cover-finden')).toMatch(/Eigenes Bild/);
-    expect(text('cover-finden')).toMatch(/nur für deine eigenen/);
-    expect(text('datenschutz')).toMatch(/Erst wenn du unter „Cover suchen“ auf „Suche starten“ klickst, schickt die App die Namen/);
+    expect(text('cover-finden')).toMatch(/nur für eigene Karten/);
+    expect(text('datenschutz')).toMatch(/Erst mit „Fehlende Cover suchen“ schickt die App die Namen/);
     expect(resolveHelp('cover-automatisch')).toMatchObject({ kind: 'topic', section: { id: 'cover' }, part: { id: 'cover-finden' } });
   });
 });

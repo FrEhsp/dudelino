@@ -24,7 +24,7 @@ describe('TonUINO card format', () => {
   });
 
   it('describes cards in plain German', () => {
-    expect(describeCard({ folder: 3, mode: 5, special: 0, special2: 2 })).toBe('Hörbuch: zufällig einer der Ordner 03 bis 05.');
+    expect(describeCard({ folder: 3, mode: 5, special: 0, special2: 2 })).toBe('Hörbuch: zufällig eine der Nummern 03 bis 05.');
     expect(describeCard(modifierCard(1, 15 + 0x80))).toContain('15 Minuten');
     expect(describeCard({ folder: 0, mode: 0xff, special: 0, special2: 0 })).toContain('Admin-Karte');
   });

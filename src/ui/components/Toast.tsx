@@ -19,6 +19,8 @@ interface ToastItem {
 }
 
 const items = signal<ToastItem[]>([]);
+/** GTK-App: liest die Meldungen hier ab. */
+export const toastItems = items;
 let next = 0;
 
 function push(kind: ToastItem['kind'], title: string, text?: string, ms = kind === 'error' ? 9000 : 4500, action?: ToastAction) {

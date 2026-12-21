@@ -484,7 +484,7 @@ export function createSourcesState(deps: SourcesDeps) {
   const navBadge = computed<{ text?: string; label: string } | null>(() => {
     const r = run.value;
     if (!r || r.phase === 'adding' || r.phase === 'confirm') return null;
-    if (r.phase !== 'loading') return { label: r.phase === 'failed' ? 'Laden unterbrochen' : 'Wartet auf dich' };
+    if (r.phase !== 'loading') return { label: r.phase === 'failed' ? 'Laden unterbrochen' : 'Wartet' };
     const p = r.progress;
     const f = !p ? 0 : p.totalBytes ? p.bytes / p.totalBytes : p.fileIndex / Math.max(1, p.files);
     const percent = Math.max(0, Math.min(99, Math.floor(f * 100)));
@@ -504,7 +504,7 @@ export function createSourcesState(deps: SourcesDeps) {
     if (!picks.length) return false;
     const bytes = plannedBytes(picks);
     if (bytes > MAX_DOWNLOAD_BYTES) {
-      deps.toast.error(`Das ist zu viel auf einmal (${formatBytes(bytes)}). Wähle weniger aus.`);
+      deps.toast.error(`Das ist zu viel auf einmal (${formatBytes(bytes)}). Weniger auswählen.`);
       return false;
     }
     if (bytes > BIG_DOWNLOAD_BYTES && run.value?.phase !== 'confirm') {
@@ -545,7 +545,7 @@ export function createSourcesState(deps: SourcesDeps) {
     const blocked = new Set(index.blocked);
     if (!blocked.has(r.entry.id) && !r.items.some((it) => blocked.has(it.key))) return;
     stopRun();
-    deps.toast.info('Laden abgebrochen', 'Was du ausgewählt hast, steht nicht mehr in der Liste.');
+    deps.toast.info('Laden abgebrochen', 'Die Auswahl steht nicht mehr in der Liste.');
   }
 
   /** What loads right now: the song of an album, else the episode (an album's own title is the source's). */
@@ -671,7 +671,7 @@ export function createSourcesState(deps: SourcesDeps) {
 
   /** The last step after the review, in the words of the add page's button. */
   function thenToCard(): string {
-    return deps.packaged?.() ? 'lege sie dann ins Paket für die Karte' : 'übertrage sie dann auf die SD-Karte';
+    return deps.packaged?.() ? 'dann ins Paket für die SD-Karte' : 'dann auf die SD-Karte';
   }
 
   /**
@@ -682,17 +682,18 @@ export function createSourcesState(deps: SourcesDeps) {
   function toastAdded(first: string, follow: boolean): void {
     const r = deps.route.value;
     if (r.page === 'add') {
-      deps.toast.success(`${first} Prüfe die Auswahl und ${thenToCard()}.`);
+      deps.toast.success(`${first} Die Auswahl prüfen und ${thenToCard()}.`);
       return;
     }
-    const copy = deps.packaged?.() ? 'Lege sie jetzt ins Paket für die Karte.' : 'Kopiere sie jetzt auf die SD-Karte.';
+    const copy = deps.packaged?.() ? 'Jetzt ins Paket für die Karte legen.' : 'Jetzt auf die SD-Karte kopieren.';
     if (follow || r.page === 'musik') {
       if (r.page !== 'musik') deps.navigate({ page: 'musik' });
       deps.toast.success(`${first} ${copy}`);
       return;
     }
     deps.toast.success(`${first} Liegt bereit unter „Musik auf die SD-Karte“.`, undefined, {
-      label: deps.packaged?.() ? 'Jetzt ins Paket' : 'Jetzt kopieren',
+      // It opens „Musik auf die SD-Karte“; nothing is copied yet (audit 1, EG6).
+      label: 'Ansehen',
       run: () => deps.navigate({ page: 'musik' }),
     });
   }

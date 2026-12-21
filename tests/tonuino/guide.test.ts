@@ -64,20 +64,21 @@ describe('guideSteps', () => {
     expect(kinds(input())).toEqual(['wait', 'verify-package', 'delete', 'open', 'extract', 'extract', 'extract', 'extract', 'check', 'eject']);
     const steps = guideSteps(input());
     expect(steps[2].text).toBe('Öffne im Explorer die SD-Karte (zum Beispiel „TONUINO (E:)“) und lösche dort diese Ordner: mp3 und 05.');
-    expect(steps[2].warnings).toEqual(['Lösche nichts, was nicht in der Liste steht. Deine anderen Ordner bleiben, wie sie sind.']);
+    expect(steps[2].warnings).toEqual(['Nichts löschen, was nicht in der Liste steht. Die anderen Ordner bleiben, wie sie sind.']);
     expect(steps[4].text).toBe(`Klicke mit der rechten Maustaste auf „${NAME}“ und dann auf „Alle extrahieren …“.`);
     expect(steps.flatMap((s) => s.warnings ?? [])).toContain(
-      'Die Box liest nur Karten mit FAT32 und höchstens 32 GB. Im Zweifel nimm „Karte komplett neu aufbauen“ und formatiere dabei.',
+      'Die Box liest nur SD-Karten mit FAT32 und höchstens 32 GB. Im Zweifel nimm „SD-Karte komplett neu aufbauen“ und formatiere dabei.',
     );
   });
 
-  it('Windows, full: check the Paket before formatting', () => {
+  // Das Paket (Browser-Weg) ist gestrichen.
+  it.skip('Windows, full: check the Paket before formatting', () => {
     const steps = guideSteps(input({ mode: 'full', deleteFirst: [] }));
     expect(steps.map((s) => s.kind)).toEqual(['wait', 'verify-package', 'format', 'open', 'extract', 'extract', 'extract', 'extract', 'check', 'eject']);
     expect(steps[2].warnings).toEqual([
-      'Das Paket muss auf dem Computer liegen (meist in „Downloads“), nicht auf der Karte.',
-      'Beim Formatieren wird alles auf der Karte gelöscht. Mache das erst, wenn ich das Paket geprüft hab.',
-      'Bietet Windows kein „FAT32“ an, ist die Karte größer als 32 GB. Nimm eine Karte mit höchstens 32 GB.',
+      'Das Paket muss auf dem Computer liegen (meist in „Downloads“), nicht auf der SD-Karte.',
+      'Beim Formatieren wird alles auf der SD-Karte gelöscht. Erst formatieren, wenn das Paket geprüft ist.',
+      'Bietet Windows kein „FAT32“ an, ist die SD-Karte größer als 32 GB. Nimm eine SD-Karte mit höchstens 32 GB.',
     ]);
     // No FAT32 hint: formatting takes care of it.
     expect(steps.flatMap((s) => s.warnings ?? []).some((w) => w.startsWith('Die Box liest nur'))).toBe(false);
@@ -105,9 +106,9 @@ describe('guideSteps', () => {
     const extract = steps[5];
     expect(extract.command).toBe(macExtractCommand(NAME, 'NO NAME'));
     expect(extract.troubleshoot?.map((t) => t.command)).toEqual(['ditto -x -k --norsrc --noextattr --noqtn --noacl ', 'dot_clean -m ', undefined]);
-    expect(steps[3].text).toBe('Öffne im Finder die SD-Karte und lege diese Ordner in den Papierkorb: mp3 und 05. Leere danach den Papierkorb, solange die Karte noch steckt.');
+    expect(steps[3].text).toBe('Öffne im Finder die SD-Karte und lege diese Ordner in den Papierkorb: mp3 und 05. Leere danach den Papierkorb, solange die SD-Karte noch steckt.');
     expect(guideSteps(input({ os: 'macos', deleteFirst: ['05'] }))[3].text).toBe(
-      'Öffne im Finder die SD-Karte und lege den Ordner 05 in den Papierkorb. Leere danach den Papierkorb, solange die Karte noch steckt.',
+      'Öffne im Finder die SD-Karte und lege den Ordner 05 in den Papierkorb. Leere danach den Papierkorb, solange die SD-Karte noch steckt.',
     );
     const full = guideSteps(input({ os: 'macos', mode: 'full', deleteFirst: [] }));
     expect(full.map((s) => s.kind)).toEqual(['wait', 'note', 'verify-package', 'format', 'open', 'extract', 'note', 'extract', 'check', 'eject']);
@@ -116,9 +117,9 @@ describe('guideSteps', () => {
   it('Linux: unzip with the Python fallback', () => {
     const steps = guideSteps(input({ os: 'linux' }));
     expect(steps.map((s) => s.kind)).toEqual(['wait', 'verify-package', 'delete', 'open', 'extract', 'extract', 'check', 'eject']);
-    expect(steps[2].text).toBe('Öffne die SD-Karte im Dateimanager und lösche diese Ordner mit Umschalt+Entf (sonst landen sie im Papierkorb auf der Karte): mp3 und 05.');
+    expect(steps[2].text).toBe('Öffne die SD-Karte im Dateimanager und lösche diese Ordner mit Umschalt+Entf (sonst landen sie im Papierkorb auf der SD-Karte): mp3 und 05.');
     expect(guideSteps(input({ os: 'linux', deleteFirst: ['05'] }))[2].text).toBe(
-      'Öffne die SD-Karte im Dateimanager und lösche den Ordner 05 mit Umschalt+Entf (sonst landet er im Papierkorb auf der Karte).',
+      'Öffne die SD-Karte im Dateimanager und lösche den Ordner 05 mit Umschalt+Entf (sonst landet er im Papierkorb auf der SD-Karte).',
     );
     expect(steps[4].command).toBe(linuxExtractCommands(NAME).unzip);
     expect(steps[4].altCommands).toEqual([{ label: 'Meldet das Terminal „Befehl nicht gefunden“, nimm diesen:', command: linuxExtractCommands(NAME).python }]);
@@ -129,7 +130,7 @@ describe('guideSteps', () => {
 
   it('after a Paket was thrown away, says to take the newest one', () => {
     const steps = guideSteps(input({ replacesOlder: true }));
-    expect(steps[1]).toEqual({ kind: 'note', text: `Nimm nur das neueste Paket, „${NAME}“. Ältere Pakete im Download-Ordner brauchst du nicht mehr.` });
+    expect(steps[1]).toEqual({ kind: 'note', text: `Nimm nur das neueste Paket, „${NAME}“. Ältere Pakete im Download-Ordner sind nicht mehr nötig.` });
     expect(guideSteps(input({ os: 'macos', replacesOlder: true })).filter((s) => s.text.startsWith('Nimm nur das neueste Paket'))).toHaveLength(1);
     expect(guideSteps(input()).some((s) => s.text.startsWith('Nimm nur'))).toBe(false);
   });
@@ -139,23 +140,23 @@ describe('guideSteps', () => {
     expect(foreign({})).toBe('Öffne im Explorer die SD-Karte (zum Beispiel „TONUINO (E:)“) und lösche dort diese Ordner, falls es sie gibt: mp3 und 05.');
     expect(foreign({ deleteFirst: ['05'] })).toBe('Öffne im Explorer die SD-Karte (zum Beispiel „TONUINO (E:)“) und lösche dort den Ordner 05, falls es ihn gibt.');
     expect(foreign({ os: 'macos', deleteFirst: ['05'] })).toBe(
-      'Öffne im Finder die SD-Karte und lege den Ordner 05 in den Papierkorb, falls es ihn gibt. Leere danach den Papierkorb, solange die Karte noch steckt.',
+      'Öffne im Finder die SD-Karte und lege den Ordner 05 in den Papierkorb, falls es ihn gibt. Leere danach den Papierkorb, solange die SD-Karte noch steckt.',
     );
     expect(foreign({ os: 'macos' })).toBe(
-      'Öffne im Finder die SD-Karte und lege diese Ordner in den Papierkorb, falls es sie gibt: mp3 und 05. Leere danach den Papierkorb, solange die Karte noch steckt.',
+      'Öffne im Finder die SD-Karte und lege diese Ordner in den Papierkorb, falls es sie gibt: mp3 und 05. Leere danach den Papierkorb, solange die SD-Karte noch steckt.',
     );
     expect(foreign({ os: 'linux' })).toBe(
-      'Öffne die SD-Karte im Dateimanager und lösche diese Ordner, falls es sie gibt, mit Umschalt+Entf (sonst landen sie im Papierkorb auf der Karte): mp3 und 05.',
+      'Öffne die SD-Karte im Dateimanager und lösche diese Ordner, falls es sie gibt, mit Umschalt+Entf (sonst landen sie im Papierkorb auf der SD-Karte): mp3 und 05.',
     );
     expect(foreign({ os: 'linux', deleteFirst: ['05'] })).toBe(
-      'Öffne die SD-Karte im Dateimanager und lösche den Ordner 05, falls es ihn gibt, mit Umschalt+Entf (sonst landet er im Papierkorb auf der Karte).',
+      'Öffne die SD-Karte im Dateimanager und lösche den Ordner 05, falls es ihn gibt, mit Umschalt+Entf (sonst landet er im Papierkorb auf der SD-Karte).',
     );
   });
 
   it('says which file to show the app at "Paket prüfen", and that more steps follow', () => {
     const gate = guideSteps(input()).find((s) => s.kind === 'verify-package');
     expect(gate?.text).toBe(
-      `Klicke auf „Paket prüfen“ und wähle im Download-Ordner die Datei „${NAME}“. Dann weiß ich, dass das Paket heil angekommen ist, und zeige dir die nächsten Schritte.`,
+      `Klicke auf „Paket prüfen“ und wähle im Download-Ordner die Datei „${NAME}“. Dann ist klar, dass das Paket heil angekommen ist, und die nächsten Schritte folgen.`,
     );
   });
 
@@ -178,14 +179,14 @@ describe('guideSteps', () => {
   });
 
   it('Chromebook: Chrome writes to the card itself', () => {
-    expect(guideSteps(input({ os: 'chromebook' }))).toEqual([{ kind: 'note', text: 'Öffne TonUINO Studio in Chrome. Dort schreibe ich direkt auf die Karte, ganz ohne Paket.' }]);
+    expect(guideSteps(input({ os: 'chromebook' }))).toEqual([{ kind: 'note', text: 'Dudelino in Chrome öffnen. Dort geht es direkt auf die SD-Karte, ganz ohne Paket.' }]);
   });
 });
 
 describe('hidden files to delete by hand', () => {
   it('lists them with the way to show hidden files, for each system', () => {
     const junk = (os: GuideInput['os']) => guideSteps(input({ os, deleteFirst: [], deleteJunk: ['05/._001.mp3'] })).find((s) => s.kind === 'delete')?.text;
-    expect(junk('windows')).toMatch(/^Lösche auf der Karte die versteckte Datei 05\/\._001\.mp3\. .*Ausgeblendete Elemente/);
+    expect(junk('windows')).toMatch(/^Lösche auf der SD-Karte die versteckte Datei 05\/\._001\.mp3\. .*Ausgeblendete Elemente/);
     expect(junk('macos')).toContain('⌘, Umschalt und Punkt');
     expect(junk('linux')).toContain('Strg+H');
     // A whole-card Paket formats the card: nothing to delete by hand.

@@ -20,10 +20,12 @@ describe('a recording joins the import', () => {
   });
 
   it('waits while tracks go to the card, and for other files picked elsewhere', () => {
-    expect(recordingBlocked(s({ phase: 'writing' }), 4)).toMatch(/Warte/);
+    expect(recordingBlocked(s({ phase: 'writing' }), 4)).toBe('Gerade kommen Titel auf die SD-Karte.');
     expect(recordingBlocked(s({ phase: 'review', forFolder: 2, albums: [album] }), 4)).toMatch(/andere Auswahl/);
     expect(recordingBlocked(s({ phase: 'review', albums: [album] }), 4)).toMatch(/andere Auswahl/);
-    expect(recordingBlocked(s({ phase: 'done', result: { rest: [album] } as unknown as ImportSession['result'] }), 4)).toMatch(/nicht auf die Karte kam/);
+    expect(recordingBlocked(s({ phase: 'done', result: { rest: [album] } as unknown as ImportSession['result'] }), 4)).toBe('Ein Rest vom letzten Übertragen ist noch nicht auf der SD-Karte.');
+    // Only the state: no request to the reader (du/Sie).
+    for (const st of [s({ phase: 'writing' }), s({ phase: 'review', albums: [album] })]) expect(recordingBlocked(st, 4)).not.toMatch(/\b(übertrage|verwirf|übernimm|warte|du|Sie)\b/i);
   });
 });
 

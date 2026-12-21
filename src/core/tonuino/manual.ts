@@ -73,8 +73,8 @@ function keyRows(box: ManualBox): ManualRow[] {
   } else {
     rows.push({ what: 'Vor kurz', does: 'Nächster Titel' });
     rows.push({ what: 'Zurück kurz', does: 'Voriger Titel' });
-    rows.push({ what: 'Vor lang', does: 'Lauter, solange du drückst' });
-    rows.push({ what: 'Zurück lang', does: 'Leiser, solange du drückst' });
+    rows.push({ what: 'Vor lang', does: 'Lauter, solange gedrückt' });
+    rows.push({ what: 'Zurück lang', does: 'Leiser, solange gedrückt' });
   }
   // TNG commands.cpp, updownLong while playing: to_first with 3 and with 5 buttons.
   if (tng) rows.push({ what: 'Vor + Zurück lang', does: 'Beim Hören: zurück zum ersten Titel' });
@@ -149,7 +149,7 @@ function otherRows(box: ManualBox): ManualRow[] {
   if (box.standby !== undefined) {
     rows.push({
       what: 'Ausschalten',
-      does: box.standby > 0 ? `Nach ${box.standby} Minuten ohne Musik geht die Box von selbst aus` : 'Die Box bleibt an, bis du sie ausschaltest',
+      does: box.standby > 0 ? `Nach ${box.standby} Minuten ohne Musik geht die Box von selbst aus` : 'Die Box bleibt an, bis sie ausgeschaltet wird',
     });
   }
   if (box.headphones) rows.push({ what: 'Kopfhörer einstecken', does: 'Der Lautsprecher ist aus, die Lautstärke hat eigene Grenzen' });

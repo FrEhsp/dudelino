@@ -2,7 +2,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { arrange, layOut, moveSticker, movedOf, pinsOf, place, sameSpots, type Moved, type Spot } from '../../core/stickers/placement';
 import { slotsPerSheet } from '../../core/stickers/slots';
 import { stickerItems, type StickerItem } from './content';
-import { template, usedSlots } from './design';
+import { onPaperSwitch, template, usedSlots } from './design';
 
 /**
  * Stickers moved by hand on the sheet (core/stickers/placement.ts): null while
@@ -54,6 +54,16 @@ export function placeSticker(from: Spot, to: Spot): boolean {
 export function resetPlacement() {
   stickerPins.value = null;
 }
+
+/** Stickers moved on each paper other than the one chosen now: back on that paper, they are where they were (audit R3 Sticker 3). */
+const pinsByPaper = new Map<string, Moved>();
+onPaperSwitch((from, to) => {
+  const pins = stickerPins.peek();
+  if (pins) pinsByPaper.set(from, pins);
+  else pinsByPaper.delete(from);
+  stickerPins.value = pinsByPaper.get(to) ?? null;
+  pinsByPaper.delete(to);
+});
 
 // Once moved, every sticker keeps the label it has now: a new one, put into
 // the first free label, stays there when another one is left out later.

@@ -135,6 +135,12 @@ export interface ProcessOptions {
   analysisOf?: (source: ByteSource) => AudioAnalysis | undefined;
   /** Hörspiele and Hörbücher that are converted become mono at half the bitrate (see conversionFor). */
   monoSpeech?: boolean;
+  /**
+   * Tracks added to a folder that is there already: each keeps the artist in
+   * its own tags (falling back to the folder's), the album becomes the
+   * folder's name (audit 1b M12).
+   */
+  ownArtist?: boolean;
   /** More tags for a file whose tags are written (credit and licence), given what the app changes in it. */
   tagsFor?: (track: DraftTrack, changes: Change[]) => Partial<SmallTags> | undefined;
   /**
@@ -470,7 +476,8 @@ function splitPlan(it: Item, ctx: Context): SplitPlan {
 }
 
 function smallTags(ctx: Context, title: string, track: DraftTrack, changes: Change[]): SmallTags {
-  const tags: SmallTags = { title, artist: ctx.album.artist?.trim() || undefined, album: ctx.album.title.trim() || undefined };
+  const own = ctx.opts.ownArtist ? (track.info?.artist ?? track.info?.albumArtist)?.trim() : undefined;
+  const tags: SmallTags = { title, artist: own || ctx.album.artist?.trim() || undefined, album: ctx.album.title.trim() || undefined };
   const extra = ctx.opts.tagsFor?.(track, changes);
   return extra ? { ...tags, ...extra } : tags;
 }

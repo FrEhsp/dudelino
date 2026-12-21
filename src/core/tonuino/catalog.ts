@@ -150,10 +150,18 @@ export function cleanLevelOffset(v: unknown): number | undefined {
 
 export interface StickerTweaks {
   title?: string;
+  /** Style "Kassette": the text on the spine in place of series or artist (Frank 15.11.2026). */
+  spine?: string;
   focusX?: number;
   focusY?: number;
   zoom?: number;
   orientation?: 'landscape' | 'portrait';
+  /**
+   * This sticker's own look, over the design for all ("Sticker anpassen"; Frank, 14.11.2026: „Kann man Karten
+   * auch einzeln ändern im Stil?“, „Es wär schön, wenn sich alle Optionen auch einzeln ändern lassen pro Karte“).
+   * Only what differs; missing: as all the others. Optional since 0.7.5; older versions ignore it.
+   */
+  design?: StickerLook;
   /**
    * The card on the shelf ("Meine Box"): a recipe's id, "-" for no recipe
    * (the cover whole next to a panel), "sticker" for the sticker as printed;
@@ -168,6 +176,44 @@ export interface StickerTweaks {
    * 0.5; older versions ignore it.
    */
   pictogram?: number;
+}
+
+/** The options of the sticker page one sticker may have of its own (features/stickers/design.ts designFor). */
+export interface StickerLook {
+  /** "tape" Kassette, "blur" Klassisch, "bild" Bildkarte, "full" Vollbild. */
+  style?: 'blur' | 'tape' | 'bild' | 'full';
+  /** A font id (features/stickers/fonts.ts); an unknown one is left out when drawn. */
+  font?: string;
+  wholePicture?: boolean;
+  darken?: boolean;
+  showTitle?: boolean;
+  showNumber?: boolean;
+  /** "Dauer": tracks and running time. */
+  showLength?: boolean;
+  /** Kassette: the strip with series and number. */
+  showSpine?: boolean;
+  /** Klassisch: how strongly the cover behind is washed out, and how light it is, 0..1 (0.5 = as made). */
+  blurAmount?: number;
+  blurLight?: number;
+  /** Bildkarte: the cover on white paper or on its own colour. */
+  cardGround?: 'paper' | 'cover';
+  logo?: 'none' | 'tonuino' | 'text' | 'image';
+  logoTint?: boolean;
+}
+
+const LOOK_FLAGS = ['wholePicture', 'darken', 'showTitle', 'showNumber', 'showLength', 'showSpine', 'logoTint'] as const;
+
+/** A sticker's own look as kept: known values only, undefined when nothing is left. */
+export function parseStickerLook(v: unknown): StickerLook | undefined {
+  if (!isObj(v)) return undefined;
+  const out: StickerLook = {};
+  if (v.style === 'blur' || v.style === 'tape' || v.style === 'bild' || v.style === 'full') out.style = v.style;
+  if (typeof v.font === 'string' && /^[a-z0-9-]{1,30}$/.test(v.font)) out.font = v.font;
+  for (const k of LOOK_FLAGS) if (typeof v[k] === 'boolean') out[k] = v[k] as boolean;
+  if (v.logo === 'none' || v.logo === 'tonuino' || v.logo === 'text' || v.logo === 'image') out.logo = v.logo;
+  if (v.cardGround === 'paper' || v.cardGround === 'cover') out.cardGround = v.cardGround;
+  for (const k of ['blurAmount', 'blurLight'] as const) if (typeof v[k] === 'number' && v[k] >= 0 && v[k] <= 1) out[k] = v[k] as number;
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** A card that does not belong to a folder: modifier and admin cards, or parts of a folder. */
@@ -387,10 +433,12 @@ function parseTweaks(v: unknown): StickerTweaks | undefined {
   const zoom = num(v.zoom);
   const out: StickerTweaks = {
     title: str(v.title),
+    spine: str(v.spine),
     focusX: unit(v.focusX),
     focusY: unit(v.focusY),
     zoom: zoom !== undefined && zoom >= 0 && zoom <= 4 ? zoom : undefined,
     orientation: v.orientation === 'landscape' || v.orientation === 'portrait' ? v.orientation : undefined,
+    design: parseStickerLook(v.design),
     recipe: typeof v.recipe === 'string' && /^[a-z0-9-]{1,60}$/.test(v.recipe) ? v.recipe : undefined,
     pictogram: typeof v.pictogram === 'number' && Number.isInteger(v.pictogram) && v.pictogram > 0 && v.pictogram < 10_000_000 ? v.pictogram : undefined,
   };
@@ -623,6 +671,13 @@ export function applyPlanToCatalog(c: Catalog, plan: RepairPlan, done: PlanStep[
       if (parseTempDir(step.from[0]) !== undefined && !at.has(key(step.from[0], step.from[1]))) back(step.from[1], step.toDir[0], step.name);
       else relocate(step.from[0], step.from[1], step.toDir[0], step.name);
     } else if (step.op === 'rmdir' && step.path.length === 1 && parseFolderNumber(step.path[0]) !== null) {
+      // A folder is only removed when empty: an entry still noted in it is for a file that was missing
+      // already (a gap), and must not give its title to the file that comes back under its name.
+      for (const spot of spots) {
+        if (spot.gone || spot.dir.toLowerCase() !== step.path[0].toLowerCase()) continue;
+        spot.gone = true;
+        at.delete(key(spot.dir, spot.track.file));
+      }
       // Rebuilding a folder removes and recreates it; only a folder that stays gone leaves the catalog.
       const recreated = plan.steps.some((x) => x.op === 'mkdir' && x.path.length === 1 && x.path[0] === step.path[0]);
       if (!recreated) delete c.folders[step.path[0]];
@@ -681,7 +736,72 @@ export function matchLibraryCatalog(scan: SdScan, copies: Catalog[]): Catalog | 
   return copies.filter(fits).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
 }
 
+/**
+ * What can still be read from a broken tonuino-studio.json (cut off while
+ * written, audit R3 Titel 1): the card's id and box name, and every folder
+ * entry written out in full before the break. Entries go through
+ * parseCatalog, so only what a sound catalog could hold comes back.
+ */
+export function salvageCatalog(text: string): { id?: string; name?: string; profile?: FirmwareProfile; folders: Record<string, CatalogFolder> } {
+  const at = text.search(/"folders"\s*:\s*\{/);
+  const head = at < 0 ? text : text.slice(0, at);
+  const field = (k: string) => {
+    const m = new RegExp(`"${k}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(head);
+    try {
+      return m ? (JSON.parse(m[1]) as string) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const found: Record<string, unknown> = {};
+  if (at >= 0) {
+    let i = text.indexOf('{', at) + 1;
+    // One entry after the other: "NN": { … }, until the text breaks off.
+    for (;;) {
+      const key = /^\s*,?\s*"(\d{2,3})"\s*:\s*\{/.exec(text.slice(i));
+      if (!key) break;
+      const start = i + key[0].length - 1;
+      const end = closingBrace(text, start);
+      if (end < 0) break;
+      try {
+        found[key[1]] = JSON.parse(text.slice(start, end + 1));
+      } catch {
+        break;
+      }
+      i = end + 1;
+    }
+  }
+  const id = field('id');
+  const name = field('name')?.trim() || undefined;
+  const profile = field('profile') as FirmwareProfile | undefined;
+  const parsed = parseCatalog(JSON.stringify({ app: CATALOG_APP, format: CATALOG_FORMAT, id: id ?? 'x', name: name ?? 'x', profile: profile ?? 'tng', folders: found }));
+  return { id, name, profile: parsed?.profile === profile ? profile : undefined, folders: parsed?.folders ?? {} };
+}
+
+/** Index of the brace closing the one at `open`, strings skipped; -1 when the text ends first. */
+function closingBrace(text: string, open: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** A catalog entry for a folder the catalog does not know yet: only its plain name. */
+export function emptyEntry(n: number): CatalogFolder {
+  const now = Date.now();
+  return { title: `Ordner ${folderName(n)}`, tracks: [], addedAt: now, updatedAt: now };
+}
+
 /** Records the folder as the app sees it now, so later changes by other programs stand out. */
+
 export function touchFolder(c: Catalog, folder: SdFolder): void {
   const entry = c.folders[folder.name];
   if (!entry) return;
@@ -826,7 +946,9 @@ export function dropPictureTweaks(f: CatalogFolder): void {
   if (!f.sticker) return;
   const kept: StickerTweaks = {};
   if (f.sticker.title !== undefined) kept.title = f.sticker.title;
-  // The shelf card's recipe is chosen for the folder, not for the picture.
+  if (f.sticker.spine !== undefined) kept.spine = f.sticker.spine;
+  // The shelf card's recipe is chosen for the folder, not for the picture; so is the sticker's own look.
   if (f.sticker.recipe !== undefined) kept.recipe = f.sticker.recipe;
+  if (f.sticker.design !== undefined) kept.design = f.sticker.design;
   f.sticker = Object.keys(kept).length ? kept : undefined;
 }

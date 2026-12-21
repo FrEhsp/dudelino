@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dudelino
+GenericName=Programm für die TonUINO-Box
+Comment=SD-Karte, Karten und Sticker für die TonUINO-Box
+Exec=dudelino %F
+Icon=de.tonuino.StudioGtk
+Categories=AudioVideo;Utility;
+Keywords=Ton;TonUINO;Tonuino;Dudelo;SD-Karte;Sticker;
+StartupWMClass=de.tonuino.StudioGtk

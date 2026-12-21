@@ -115,23 +115,23 @@ export const REASON_TEXT: Record<WritePlan['reasons'][number], string> = {
 export const SAY_SPACE_FROM = 1024 ** 3;
 
 export function spaceText(bytes: number): string {
-  return `Auf dem Computer brauchst du dafür ${formatBytes(bytes)} freien Platz.`;
+  return `Auf dem Computer sind dafür ${formatBytes(bytes)} freier Platz nötig.`;
 }
 
 /** Files a card for the box cannot hold (FAT32: at most 4 GB each). */
 export function tooBigText(paths: readonly string[]): string {
   const what =
     paths.length === 1 ? `${example(paths)} ist größer als 4 GB.` : `${paths.length.toLocaleString('de-DE')} Dateien sind größer als 4 GB, zum Beispiel ${example(paths)}.`;
-  return `${what} So große Dateien passen nicht auf eine Karte für die Box. Kopiere ${paths.length === 1 ? 'die Datei' : 'sie'} auf deinen Computer, lösche ${paths.length === 1 ? 'sie' : 'sie'} von der Karte und lies die Karte neu ein.`;
+  return `${what} So große Dateien passen nicht auf eine Karte für die Box. Abhilfe: ${paths.length === 1 ? 'die Datei' : 'sie'} auf den Computer kopieren, von der Karte löschen und die Karte neu einlesen.`;
 }
 
 export const OVER_CARD_TEXT =
-  'Das Paket ist größer, als auf eine Karte mit 32 GB passt, und größere Karten liest die Box nicht. Lösche vorher etwas von der Karte, zum Beispiel Ordner, die du nicht mehr brauchst, und lies sie neu ein.';
+  'Das Paket ist größer, als auf eine Karte mit 32 GB passt, und größere SD-Karten liest die Box nicht. Abhilfe: vorher etwas von der SD-Karte löschen, zum Beispiel nicht mehr gebrauchte Ordner, und sie neu einlesen.';
 
 /** Folders the app knows but did not find when it read the card, before the card is formatted. */
 export function unreadText(names: readonly string[]): string {
   const one = names.length === 1;
-  return `Ich kenne ${one ? `Ordner ${names[0]}` : `die Ordner ${namesList(names)}`}, hab ${one ? 'ihn' : 'sie'} beim Einlesen aber nicht gefunden. Ist ${one ? 'er' : 'sie'} noch auf der Karte? Dann lies die Karte neu ein, bevor du sie formatierst, sonst ${one ? 'fehlt er' : 'fehlen sie'} danach.`;
+  return `${one ? `Ordner ${names[0]} ist` : `Die Ordner ${namesList(names)} sind`} bekannt, ${one ? 'war' : 'waren'} beim Einlesen aber nicht da. ${one ? 'Ist er' : 'Sind sie'} noch auf der Karte? Dann die Karte vor dem Formatieren neu einlesen, sonst ${one ? 'fehlt er' : 'fehlen sie'} danach.`;
 }
 
 /** What a reading of the card brought instead of a card. */
@@ -139,22 +139,22 @@ export function problemText(p: SnapshotProblem, source: 'chooser' | 'drop'): str
   switch (p.kind) {
     case 'not-a-folder':
       return source === 'drop'
-        ? 'Ziehe die ganze SD-Karte hierher, nicht einzelne Dateien.'
-        : 'Das war keine Ordnerauswahl. Wähle die SD-Karte selbst aus, nicht eine Datei darauf.';
+        ? 'Die ganze SD-Karte hierher ziehen, nicht einzelne Dateien.'
+        : 'Das war keine Ordnerauswahl. Die SD-Karte selbst auswählen, nicht eine Datei darauf.';
     case 'several-items':
-      return 'Ziehe nur die SD-Karte hierher, nicht mehrere Dinge auf einmal.';
+      return 'Nur die SD-Karte hierher ziehen, nicht mehrere Dinge auf einmal.';
     case 'read-failed':
-      return `Die Karte ließ sich nicht ganz lesen${p.path ? ` (bei „${p.path}“)` : ''}. Lies sie noch einmal ein. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.`;
+      return `Die Karte ließ sich nicht ganz lesen${p.path ? ` (bei „${p.path}“)` : ''}. Noch einmal einlesen. Klappt es wieder nicht, ist die Karte vielleicht beschädigt.`;
     case 'empty':
-      return 'Die Karte sieht leer aus. Hast du aus Versehen eine Datei statt der Karte gewählt? Dann lies sie noch einmal ein.';
+      return 'Die Karte sieht leer aus. War es aus Versehen eine Datei statt der Karte? Dann noch einmal einlesen.';
   }
 }
 
 export function pickedSubfolderText(name: string): string {
-  return `Du hast den Ordner „${name}“ gewählt. Wähle die ganze SD-Karte aus, also den Ordner darüber.`;
+  return `Gewählt ist der Ordner „${name}“. Nötig ist die ganze SD-Karte, also der Ordner darüber.`;
 }
 
-export const LOOKS_EMPTY_TEXT = 'Die Karte sieht leer aus. Hast du aus Versehen eine Datei statt der Karte gewählt? Dann lies sie noch einmal ein.';
+export const LOOKS_EMPTY_TEXT = 'Die Karte sieht leer aus. War es aus Versehen eine Datei statt der Karte? Dann noch einmal einlesen.';
 
 export interface FindingText {
   text: string;
@@ -173,41 +173,41 @@ export function findingText(f: CheckFinding, cardLabel: string): FindingText {
       return { text: pickedSubfolderText(f.name) };
     case 'nested':
       return {
-        text: `Die Dateien sind in einem eigenen Ordner „${f.folder}“ gelandet statt direkt auf der Karte. Lösche diesen Ordner auf der Karte und entpacke das Paket noch einmal. Wähle dabei die Karte selbst als Ziel.`,
+        text: `Die Dateien sind in einem eigenen Ordner „${f.folder}“ gelandet statt direkt auf der Karte. Abhilfe: diesen Ordner auf der Karte löschen und das Paket noch einmal entpacken, mit der Karte selbst als Ziel.`,
       };
     case 'not-a-card':
-      return { text: 'Das sieht nicht nach der SD-Karte aus. Wähle das Laufwerk der Karte aus (zum Beispiel „TONUINO“).' };
+      return { text: 'Das sieht nicht nach der SD-Karte aus. Gesucht ist das Laufwerk der Karte (zum Beispiel „TONUINO“).' };
     case 'nothing-arrived':
-      return { text: 'Auf der Karte ist noch nichts aus dem Paket. Hast du in einen anderen Ordner entpackt? Entpacke noch einmal und wähle dabei die Karte als Ziel.' };
+      return { text: 'Auf der Karte ist noch nichts aus dem Paket. Vielleicht in einen anderen Ordner entpackt? Dann noch einmal entpacken, mit der Karte als Ziel.' };
     case 'missing':
       return {
         text:
           f.paths.length === 1
-            ? `Es fehlt noch eine Datei: ${example(f.paths)}. Ist die Karte voll? Sonst entpacke das Paket noch einmal.`
-            : `Es fehlen noch ${f.paths.length.toLocaleString('de-DE')} Dateien, zum Beispiel ${example(f.paths)}. Ist die Karte voll? Sonst entpacke das Paket noch einmal.`,
+            ? `Es fehlt noch eine Datei: ${example(f.paths)}. Ist die SD-Karte voll? Sonst das Paket noch einmal entpacken.`
+            : `Es fehlen noch ${f.paths.length.toLocaleString('de-DE')} Dateien, zum Beispiel ${example(f.paths)}. Ist die SD-Karte voll? Sonst das Paket noch einmal entpacken.`,
       };
     case 'incomplete':
       return {
         text:
           f.paths.length === 1
-            ? `Die Datei ${example(f.paths)} ist nicht vollständig. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.`
-            : `${f.paths.length.toLocaleString('de-DE')} Dateien sind nicht vollständig, zum Beispiel ${example(f.paths)}. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.`,
+            ? `Die Datei ${example(f.paths)} ist nicht vollständig. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.`
+            : `${f.paths.length.toLocaleString('de-DE')} Dateien sind nicht vollständig, zum Beispiel ${example(f.paths)}. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.`,
       };
     case 'outdated':
       return {
         text:
           f.paths.length === 1
-            ? `Die Datei ${example(f.paths)} auf der Karte ist nicht die aus dem Paket. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.`
-            : `${f.paths.length.toLocaleString('de-DE')} Dateien auf der Karte sind nicht die aus dem Paket, zum Beispiel ${example(f.paths)}. Entpacke das Paket noch einmal und ersetze dabei alle Dateien.`,
+            ? `Die Datei ${example(f.paths)} auf der Karte ist nicht die aus dem Paket. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.`
+            : `${f.paths.length.toLocaleString('de-DE')} Dateien auf der Karte sind nicht die aus dem Paket, zum Beispiel ${example(f.paths)}. Abhilfe: das Paket noch einmal entpacken und dabei alle Dateien ersetzen.`,
       };
     case 'leftovers':
       if (f.added) {
         return {
-          text: `In Ordner ${f.folder} lagen schon Dateien, bevor du das Paket entpackt hast (zum Beispiel ${example(f.paths)}). Vielleicht von einem anderen Paket. Lösche sie nicht einfach: Übernimm die Karte so, wie sie ist, und sieh dir Ordner ${f.folder} in der App an.`,
+          text: `In Ordner ${f.folder} lagen schon Dateien, bevor das Paket entpackt wurde (zum Beispiel ${example(f.paths)}). Vielleicht von einem anderen Paket. Nicht einfach löschen: die Karte so übernehmen, wie sie ist, und Ordner ${f.folder} in der App ansehen.`,
         };
       }
       return {
-        text: `In Ordner ${f.folder} liegen noch alte Dateien (zum Beispiel ${example(f.paths)}). Lösche den Ordner ${f.folder} auf der Karte und entpacke das Paket noch einmal.`,
+        text: `In Ordner ${f.folder} liegen noch alte Dateien (zum Beispiel ${example(f.paths)}). Abhilfe: den Ordner ${f.folder} auf der Karte löschen und das Paket noch einmal entpacken.`,
       };
     case 'not-deleted': {
       const folders = f.names.every((n) => parseFolderNumber(n) !== null || /^(mp3|advert)$/i.test(n));
@@ -215,20 +215,20 @@ export function findingText(f: CheckFinding, cardLabel: string): FindingText {
         return {
           text:
             f.names.length === 1
-              ? `Der Ordner ${f.names[0]} sollte weg sein, ist aber noch auf der Karte. Lösche ihn.`
-              : `Die Ordner ${namesList(f.names)} sollten weg sein, sind aber noch auf der Karte. Lösche sie.`,
+              ? `Der Ordner ${f.names[0]} sollte weg sein, ist aber noch auf der Karte. Abhilfe: ihn löschen.`
+              : `Die Ordner ${namesList(f.names)} sollten weg sein, sind aber noch auf der Karte. Abhilfe: sie löschen.`,
         };
       }
       const names = namesList(f.names.map((n) => `„${n}“`));
-      return { text: `${names} ${f.names.length === 1 ? 'sollte weg sein, ist aber' : 'sollten weg sein, sind aber'} noch auf der Karte. Lösche ${f.names.length === 1 ? 'es' : 'sie'}.` };
+      return { text: `${names} ${f.names.length === 1 ? 'sollte weg sein, ist aber' : 'sollten weg sein, sind aber'} noch auf der Karte. Abhilfe: ${f.names.length === 1 ? 'es' : 'sie'} löschen.` };
     }
     case 'appledouble':
       return {
-        text: 'Auf der Karte liegen versteckte Mac-Dateien („._“). Sie bringen die Box durcheinander. Tippe im Terminal:',
+        text: 'Auf der Karte liegen versteckte Mac-Dateien („._“). Sie bringen die Box durcheinander. Abhilfe im Terminal:',
         command: `dot_clean -m ${shQuote(`/Volumes/${cardLabel}`)}`,
       };
     case 'package-on-card':
-      return { text: `Das Paket selbst liegt auch auf der Karte. Lösche die Datei „${f.name}“ von der Karte.` };
+      return { text: `Das Paket selbst liegt auch auf der Karte. Abhilfe: die Datei „${f.name}“ von der Karte löschen.` };
     case 'not-formatted':
       return {
         text: `Auf der Karte liegen noch Dinge, die nicht im Paket sind: ${namesList(f.names.slice(0, 5).map((n) => `„${n}“`))}${f.names.length > 5 ? ' und mehr' : ''}. Wurde die Karte vorher formatiert?`,
@@ -240,28 +240,28 @@ export function findingText(f: CheckFinding, cardLabel: string): FindingText {
 /** Files whose content differs from the Paket (gründlich prüfen). */
 export function crcMismatchText(paths: readonly string[]): string {
   return paths.length === 1
-    ? `Die Datei ${example(paths)} ist auf der Karte anders als im Paket. Die Karte könnte kaputt sein. Entpacke noch einmal, und nimm eine andere Karte, wenn es wieder passiert.`
-    : `${paths.length.toLocaleString('de-DE')} Dateien sind auf der Karte anders als im Paket, zum Beispiel ${example(paths)}. Die Karte könnte kaputt sein. Entpacke noch einmal, und nimm eine andere Karte, wenn es wieder passiert.`;
+    ? `Die Datei ${example(paths)} ist auf der Karte anders als im Paket. Die Karte könnte kaputt sein. Abhilfe: noch einmal entpacken, und eine andere Karte nehmen, wenn es wieder passiert.`
+    : `${paths.length.toLocaleString('de-DE')} Dateien sind auf der Karte anders als im Paket, zum Beispiel ${example(paths)}. Die Karte könnte kaputt sein. Abhilfe: noch einmal entpacken, und eine andere Karte nehmen, wenn es wieder passiert.`;
 }
 
 export function decodeFailedText(paths: readonly string[]): string {
   return paths.length === 1
-    ? `${example(paths)} lässt sich nicht abspielen. Entpacke das Paket noch einmal.`
-    : `${paths.length.toLocaleString('de-DE')} Titel lassen sich nicht abspielen, zum Beispiel ${example(paths)}. Entpacke das Paket noch einmal.`;
+    ? `${example(paths)} lässt sich nicht abspielen. Abhilfe: das Paket noch einmal entpacken.`
+    : `${paths.length.toLocaleString('de-DE')} Titel lassen sich nicht abspielen, zum Beispiel ${example(paths)}. Abhilfe: das Paket noch einmal entpacken.`;
 }
 
-export const CHECK_OK_TEXT = 'Alles ist richtig auf der Karte. Du kannst sie jetzt auswerfen und in die Box stecken.';
+export const CHECK_OK_TEXT = 'Alles ist richtig auf der Karte. Sie kann jetzt ausgeworfen und in die Box gesteckt werden.';
 
 /** The answer to "Paket prüfen" (is the downloaded file the whole Paket?). */
 export function packageCheckText(r: { ok: true } | { ok: false; reason: 'not-finished' | 'not-zip' | 'other-package' }, expected: string): string {
   if (r.ok) return 'Das Paket ist vollständig.';
   switch (r.reason) {
     case 'not-finished':
-      return 'Das Paket ist noch nicht fertig heruntergeladen. Warte noch etwas und versuche es dann noch einmal.';
+      return 'Das Paket ist noch nicht fertig heruntergeladen. Etwas warten und dann noch einmal versuchen.';
     case 'not-zip':
-      return `Das ist keine ZIP-Datei. Wähle „${expected}“.`;
+      return `Das ist keine ZIP-Datei. Gesucht ist „${expected}“.`;
     case 'other-package':
-      return `Das ist ein anderes Paket. Wähle „${expected}“.`;
+      return `Das ist ein anderes Paket. Gesucht ist „${expected}“.`;
   }
 }
 
@@ -275,13 +275,13 @@ export function changedElsewhereText(o: { packageName: string; pending: number; 
   const one = o.ownPackageAt === undefined && o.pending === 1;
   const lines = [`Auf der Karte ist jetzt das Paket „${o.packageName}“.`];
   if (o.ownPackageAt !== undefined) {
-    lines.push(`Dein eigenes Paket ${fromText(o.ownPackageAt)} hab ich aber für die Karte von vorher gepackt. Entpacke es nicht mehr, es passt nicht mehr sicher dazu.`);
+    lines.push(`Das eigene Paket ${fromText(o.ownPackageAt)} ist aber für die Karte von vorher gepackt. Es nicht mehr entpacken, es passt nicht mehr sicher dazu.`);
   } else if (one) {
-    lines.push('Deine eigene Änderung hab ich aber für die Karte von vorher geplant. So passt sie nicht mehr sicher dazu.');
+    lines.push('Die eigene Änderung ist aber für die Karte von vorher geplant. So passt sie nicht mehr sicher dazu.');
   } else {
     // No number: names and pictures count as a change of their own, an album brings both.
-    lines.push('Deine eigenen Änderungen hab ich aber für die Karte von vorher geplant. So passen sie nicht mehr sicher dazu.');
+    lines.push('Die eigenen Änderungen sind aber für die Karte von vorher geplant. So passen sie nicht mehr sicher dazu.');
   }
-  lines.push(`Übernimm die Karte, wie sie jetzt ist. ${one ? 'Deine Änderung geht' : 'Deine Änderungen gehen'} dabei verloren. Mache sie danach einfach noch einmal.`);
+  lines.push(`Abhilfe: die Karte übernehmen, wie sie jetzt ist. ${one ? 'Die Änderung geht' : 'Die Änderungen gehen'} dabei verloren und ${one ? 'lässt' : 'lassen'} sich danach einfach noch einmal machen.`);
   return lines;
 }

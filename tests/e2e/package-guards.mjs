@@ -30,9 +30,9 @@ export async function packageGuards(browser) {
   const healthTitles = async () => {
     await go('#/');
     await shown(page).locator('.page-header h1').waitFor();
-    const open = page.getByRole('button', { name: 'Ansehen und reparieren' });
-    if (!(await open.count())) return '';
-    await open.first().click();
+    // 0.8: the health check opens from the menu „…“ beside the box's name.
+    await page.getByRole('button', { name: 'Mehr für die Karte' }).first().click();
+    await page.getByRole('menuitem', { name: 'Karte prüfen …' }).click();
     await dialog.waitFor();
     const text = (await dialog.textContent()) ?? '';
     await shot(page, 'guards-health');

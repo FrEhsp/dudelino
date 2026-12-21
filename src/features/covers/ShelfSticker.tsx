@@ -6,7 +6,7 @@ import { shelfSource } from './shelfCards';
  * the shelf's cards stand, or its sticker as printed. Until a card is
  * built, the sticker shows in the same shape.
  */
-export function ShelfSticker({ folder, title }: { folder: number; title: string }) {
+export function ShelfSticker({ folder, title, size }: { folder: number; title: string; size?: number }) {
   const src = shelfSource(folder, title);
-  return <FolderSticker folder={folder} title={title} orientation={src.orientation} card={src.card} />;
+  return <FolderSticker folder={folder} title={title} size={size} orientation={src.orientation} card={src.card} />;
 }

@@ -313,7 +313,7 @@ describe('handing loaded files to the add flow', () => {
     expect([...(t.added[0].opts.origins?.values() ?? [])].map((o) => o.item.key)).toEqual(STORIES.items.map((i) => i.key));
     expect(t.state.run.value).toBeNull();
     expect(t.route.value).toEqual({ page: 'musik' });
-    expect(t.toasts.at(-1)?.title).toBe('Geladen. Kopiere sie jetzt auf die SD-Karte.');
+    expect(t.toasts.at(-1)?.title).toBe('Geladen. Jetzt auf die SD-Karte kopieren.');
   });
 
   it('stays on the page the family reads and leads to the files from the message', async () => {
@@ -324,7 +324,7 @@ describe('handing loaded files to the add flow', () => {
     expect(t.route.value).toEqual({ page: 'sources' });
     const last = t.toasts.at(-1)!;
     expect(last.title).toBe('Geladen. Liegt bereit unter „Musik auf die SD-Karte“.');
-    expect(last.action?.label).toBe('Jetzt kopieren');
+    expect(last.action?.label).toBe('Ansehen');
     last.action!.run();
     expect(t.route.value).toEqual({ page: 'musik' });
   });
@@ -343,7 +343,7 @@ describe('handing loaded files to the add flow', () => {
     const t = setup({ packaged: true });
     t.state.addFromSources(STORIES, STORIES.items, 'all');
     await until(() => t.added.length === 1, 'files added');
-    expect(t.toasts.at(-1)?.title).toBe('Geladen. Lege sie jetzt ins Paket für die Karte.');
+    expect(t.toasts.at(-1)?.title).toBe('Geladen. Jetzt ins Paket für die Karte legen.');
   });
 
   it('keeps the result of a transfer that ends while the files wait for it', async () => {
@@ -618,7 +618,7 @@ describe('files saved from the publisher\'s page', () => {
     expect(t.route.value).toEqual({ page: 'sources', entry: STORIES.id });
     const last = t.toasts.at(-1)!;
     expect(last.title).toBe('Hinzugefügt. Liegt bereit unter „Musik auf die SD-Karte“.');
-    expect(last.action?.label).toBe('Jetzt kopieren');
+    expect(last.action?.label).toBe('Ansehen');
     // One card for all: the source is the album.
     expect([...(t.added[0].opts.hints?.values() ?? [])].map((h) => h.album)).toEqual([STORIES.title, STORIES.title]);
   });

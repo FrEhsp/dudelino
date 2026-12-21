@@ -119,8 +119,8 @@ describe('buildIndex on the fixtures', () => {
     // Kakadu; OHRKA and the ARD links need none (links written in the catalogue); the knowledge shows of 0.3 get
     // their titles only from their show pages.
     expect(prod.index.entries.map((e) => e.id).sort()).toEqual(['kakadu-kinderhoerspiel', 'ohrka', ...ARD_LINKS].sort());
-    // Skipped: every entry that is not active, Krümelgeschichten (27.10.2026, 'check') among them.
-    expect(prod.report.skipped).toHaveLength(17);
+    // Skipped: every entry that is not active, Krümelgeschichten (27.10.2026) and the Adventskalender (14.11.2026, both 'check') among them.
+    expect(prod.report.skipped).toHaveLength(18);
     expect(prod.report.failures).toEqual([]);
     // br-geschichten-fuer-kinder waits for the broadcaster: 'off' in the catalogue, the editors' notes say why.
     expect(report.skipped.map((s) => s.status).sort()).toEqual(['off', 'off', 'off']);
@@ -388,6 +388,7 @@ describe('ARD titles kept unchanged', () => {
     expect(notes).toEqual([
       { entry: 'ohrka', note: expect.stringMatching(/^1 von 12 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
       { entry: 'mdr-kruemelgeschichten', note: expect.stringMatching(/^1 von 1 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
+      { entry: 'rbb-ard-kinder-adventskalender-2026', note: expect.stringMatching(/^1 von 1 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
     ]);
     // A source that may be changed takes the file without asking which title it is.
     expect(report.notes.filter((n) => n.note.includes('ohne Dateiname, Größe und Länge'))).toEqual([]);

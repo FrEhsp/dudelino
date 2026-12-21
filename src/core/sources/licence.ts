@@ -51,17 +51,17 @@ export function rightsBadge(r: Rights): string {
 export function rightsSentence(r: Rights, publisher: string): string {
   switch (r.kind) {
     case 'podcast':
-      return `Podcast von ${r.holder}. Du darfst die Folgen für eure Familie speichern. Gib die Dateien nicht weiter und spiele sie nicht öffentlich ab, zum Beispiel in der Kita.`;
+      return `Podcast von ${r.holder}. Die Folgen dürfen für die Familie gespeichert werden. Nicht weitergeben und nicht öffentlich abspielen, zum Beispiel in der Kita.`;
     case 'private-use':
-      return `${r.holder} erlaubt das Herunterladen für den privaten Gebrauch. Gib die Dateien nicht weiter.`;
+      return `${r.holder} erlaubt das Herunterladen für den privaten Gebrauch. Nicht weitergeben.`;
     case 'public-domain':
       return r.latestDeath
-        ? `Gemeinfrei: Wer den Text geschrieben oder übersetzt hat, ist vor mehr als 70 Jahren gestorben (zuletzt ${r.latestDeath}). Die Aufnahme ist frei von Rechten. Du darfst sie frei nutzen.`
-        : 'Gemeinfrei: Du darfst die Aufnahme frei nutzen.';
+        ? `Gemeinfrei: Wer den Text geschrieben oder übersetzt hat, ist vor mehr als 70 Jahren gestorben (zuletzt ${r.latestDeath}). Die Aufnahme ist frei von Rechten und frei nutzbar.`
+        : 'Gemeinfrei: Die Aufnahme ist frei nutzbar.';
     case 'cc': {
-      if (r.id === 'cc0' || r.id === 'pdm') return 'Frei von Rechten. Du darfst die Aufnahme frei nutzen.';
+      if (r.id === 'cc0' || r.id === 'pdm') return 'Frei von Rechten. Die Aufnahme ist frei nutzbar.';
       const nc = isNonCommercial(r) ? ' Nicht für kommerzielle Zwecke.' : '';
-      return `Freie Lizenz ${rightsBadge(r)} von ${publisher}.${nc} Wir speichern die Angaben zu Urheber und Lizenz mit auf der SD-Karte. Wenn du die Dateien weitergibst, gib die Angaben mit.`;
+      return `Freie Lizenz ${rightsBadge(r)} von ${publisher}.${nc} Die Angaben zu Urheber und Lizenz kommen mit auf die SD-Karte. Beim Weitergeben der Dateien die Angaben mitgeben.`;
     }
   }
 }

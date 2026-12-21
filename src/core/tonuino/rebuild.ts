@@ -482,7 +482,7 @@ export async function copyEntries(from: Dir, to: Dir, list: readonly BackupEntry
       if (want) {
         srcCrc = await readCrc(src, path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
         if (srcCrc !== want.crc32 || src.size !== want.size) {
-          throw new CopyError(`„${path}“ in der Sicherung ist beschädigt. Ich hab die Datei nicht auf die Karte geschrieben.`, path, 'damaged');
+          throw new CopyError(`„${path}“ in der Sicherung ist beschädigt. Die Datei wurde nicht auf die SD-Karte geschrieben.`, path, 'damaged');
         }
         done = base + src.size * CHECK_WEIGHT;
       }

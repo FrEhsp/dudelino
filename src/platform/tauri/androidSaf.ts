@@ -113,7 +113,7 @@ export function explainSafError(e: unknown, what: string): Error {
       case 'not-found':
         return say('nicht gefunden. Steckt die SD-Karte noch?');
       case 'denied':
-        return say('Das Handy erlaubt den Zugriff nicht mehr. Wähle die SD-Karte unter „Meine Box“ noch einmal aus.');
+        return say('Das Handy erlaubt den Zugriff nicht mehr. Die SD-Karte unter „Meine Box“ noch einmal auswählen.');
       case 'full':
         return say('Die SD-Karte ist voll.');
       case 'read-only':

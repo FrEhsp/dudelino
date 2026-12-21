@@ -68,6 +68,8 @@ export interface BildkarteOptions {
   font: StickerFont;
   showNumber: boolean;
   showTitle: boolean;
+  /** A real picture stands on white paper, unless the sticker has a colour of its own (design.cardGround). */
+  paper?: boolean;
   /** The logo (the official one or the family's own picture), drawn small at the top right; null: none. */
   logo?: DrawableImage | null;
   /** Draw the logo in the ink of the card (always for the official one, black on transparent). */
@@ -86,7 +88,8 @@ export function motifOf(item: StickerItem): MotifId | undefined {
 }
 
 /** The calm ground of a Bildkarte: the colour chosen, else the motif's, the work's, the cover's. */
-export function groundOf(item: StickerItem, picture: PreparedPicture | null): RGB {
+export function groundOf(item: StickerItem, picture: PreparedPicture | null, paper = false): RGB {
+  if (picture && paper && !item.color) return WHITE;
   const hex = item.color ?? (picture ? undefined : (() => { const m = motifOf(item); return m ? MOTIF_COLORS[m] : undefined; })()) ?? item.work?.band;
   if (hex && /^#[0-9a-f]{6}$/i.test(hex)) return fromHex(hex);
   if (picture) return picture.base;
@@ -225,9 +228,14 @@ function drawPictogram(ctx: Context2D, image: DrawableImage, x: number, y: numbe
 }
 
 /** The small number in a corner, on a light plate like the other styles. */
+/** Width (mm) of the plate of the small number. */
+function numberWidth(number: string, h: number, measure: Measure): number {
+  return Math.max(h * 1.5, measure(number, h * 0.62) + h * 0.6);
+}
+
 function smallNumber(ctx: Context2D, number: string, x: number, y: number, h: number, ground: RGB, font: StickerFont, X: Mm, Y: Mm, k: number, measure: Measure) {
   const size = h * 0.62;
-  const w = Math.max(h * 1.5, measure(number, size) + h * 0.6);
+  const w = numberWidth(number, h, measure);
   const plate = mix(WHITE, ground, 0.06);
   drawNumberPlate(ctx, X(x), Y(y), w * k, h * k, plate, k);
   ctx.font = fontCss(font.title, size * k);
@@ -237,16 +245,25 @@ function smallNumber(ctx: Context2D, number: string, x: number, y: number, h: nu
   ctx.fillText(number, X(x + w / 2), Y(y + h / 2 + size * 0.35));
 }
 
+/** Height of the number's plate (mm), and the room between the row of number and logo and a cover under it. */
+const PLATE_H = 5.5;
+const ROW_GAP = 1.8;
+
 function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
   const { item, picture, geometry: g, pxPerMm: k, font } = o;
   const W = g.widthMm;
   const H = g.heightMm;
   const S = g.safeMm;
-  const ground = groundOf(item, picture);
+  const ground = groundOf(item, picture, o.paper);
+  // On paper the cover is the card: a small title under it, the cover larger (Frank 01.12.2026).
+  const onPaper = !!picture && contrast(ground, WHITE) < 1.2;
   const ink = motifInk(ground);
   ctx.fillStyle = toCss(ground);
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  const land = W >= H;
+  // Square counts as upright: across, number and logo go beside the cover, and a square has no room there (Prüfung 16.12.2026).
+  const land = W > H * 1.1;
+  // A round label (word card on round stickers, audit R3 Sticker 9): motif and word inside the circle, no corner marks.
+  const round = g.shape === 'round';
   const word = o.showTitle || !picture ? item.title.trim() : '';
   const measure = measureWith(ctx, font.title, k);
   const pictogram = picture ? null : (o.pictogram ?? null);
@@ -256,16 +273,38 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
   // A pictogram names its source (CC BY-NC-SA): on the back when backs are printed, else in a fine line at the foot.
   const credit = pictogram && !o.creditOnBack ? creditLine(ctx, W - 2 * S, font, k) : undefined;
   const footH = credit ? credit.size * 1.6 : 0;
-  // The motif about 60 % of the height, the word under it; together in the middle.
-  const side0 = bare ? 0 : land ? H * 0.58 : Math.min(W - 2 * S - 6, H * 0.5);
-  const wordMax = bare ? (land ? H * 0.24 : W * 0.2) : land ? H * 0.17 : W * 0.15;
-  const fitted = word ? fitText(word, measure, { maxWidth: W - 2 * S, maxHeight: wordMax * (bare ? 3.3 : 2.3), maxLines: bare ? 3 : 2, maxSize: wordMax, minSize: 2.6, lineHeight: 1.05 }) : undefined;
-  const gap = fitted && !bare ? (land ? 2.2 : 3.5) : 0;
+  // On paper, upright: number and logo in a row right over the cover, on its edges, and the three together in the
+  // middle (Fable audit 0.5.5, V2: the cover looked small, number and logo lost in the corners far above it).
+  const row = onPaper && !round && !land && ((!!item.number && o.showNumber) || !!o.logo || !!o.word);
+  const rowH = row ? PLATE_H + ROW_GAP : 0;
+  // The motif about 60 % of the height, the word under it; together in the middle. A cover on paper as large as the
+  // sticker allows (V2: „Fläche nutzen“), on its colour clearly larger than the title (not the cover beside a title
+  // of Kassette); a card without a cover as before.
+  const side0 = bare
+    ? 0
+    : round
+      ? W * 0.46
+      : onPaper
+        ? land
+          ? H - 2 * S
+          : W - 2 * S
+        : picture
+          ? land
+            ? H * 0.7
+            : Math.min(W - 2 * S - 2, H * 0.55)
+          : land
+            ? H * 0.58
+            : Math.min(W - 2 * S - 6, H * 0.5);
+  const wordMax = round ? (bare ? W * 0.2 : W * 0.13) : bare ? (land ? H * 0.24 : W * 0.2) : onPaper ? Math.min(3.6, land ? H * 0.09 : W * 0.08) : picture ? (land ? H * 0.12 : W * 0.12) : land ? H * 0.17 : W * 0.15;
+  const fitted = word ? fitText(word, measure, { maxWidth: round ? W * 0.72 : W - 2 * S, maxHeight: wordMax * (bare ? 3.3 : 2.3), maxLines: bare ? 3 : 2, maxSize: wordMax, minSize: 2.6, lineHeight: 1.05 }) : undefined;
+  const gap = fitted && !bare ? (onPaper ? 1.6 : land ? 2.2 : 3.5) : 0;
   // A title of two lines takes its room from the motif, so nothing runs off the sticker.
-  const side = Math.max(0, Math.min(side0, H - 2 * S - gap - (fitted?.height ?? 0) - footH));
-  const block = side + gap + (fitted?.height ?? 0);
-  const top = Math.max(S, (H - footH - block) / 2);
+  const side = Math.max(0, Math.min(side0, H - 2 * S - gap - (fitted?.height ?? 0) - footH - rowH));
+  const block = rowH + side + gap + (fitted?.height ?? 0);
+  const top = Math.max(S, (H - footH - block) / 2) + rowH;
   const x = (W - side) / 2;
+  // Where the cover really stands (a cover not square is shown whole, narrower or lower than its box).
+  let shown = { x, width: side };
   if (picture) {
     const src = imageSize(picture.image);
     // The whole cover, unless it was cut on its own ("Sticker anpassen").
@@ -273,6 +312,18 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
     const r = 1 * k;
     ctx.save();
     const [px, py, pw, ph] = [X(x + p.dest.x), Y(top + p.dest.y), p.dest.width * k, p.dest.height * k];
+    shown = { x: x + p.dest.x, width: p.dest.width };
+    if (onPaper) {
+      // A soft shadow lifts the cover off the paper, like a print laid on a page.
+      ctx.save();
+      ctx.shadowColor = 'rgb(0 0 0 / 0.28)';
+      ctx.shadowBlur = 1.6 * k;
+      ctx.shadowOffsetY = 0.4 * k;
+      roundedRect(ctx, px, py, pw, ph, r);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+    }
     roundedRect(ctx, px, py, pw, ph, r);
     ctx.clip();
     drawImageHQ(ctx, picture.image as DrawableImage, p.src.x, p.src.y, p.src.width, p.src.height, px, py, pw, ph);
@@ -299,12 +350,19 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
     ctx.fillText(PICTOGRAM_CREDIT, X(W / 2), Y(H - S + 0.6 - credit.size * 0.3));
     ctx.globalAlpha = 1;
   }
-  if (item.number && o.showNumber) smallNumber(ctx, item.number, S - 0.5, S - 0.5, 5.5, ground, font, X, Y, k, measure);
+  if (round) return;
+  // Upright on paper the row over the cover, on its edges; across, beside the cover at its top (V2); else the corners.
+  const beside = onPaper && land && !!picture;
+  const plateW = item.number ? numberWidth(item.number, PLATE_H, measure) : 0;
+  const rowTop = row ? top - rowH : beside ? top : S - 0.5;
+  const left = row ? shown.x : beside ? Math.max(S - 0.5, shown.x - ROW_GAP - plateW) : S - 0.5;
+  const right = row ? shown.x + shown.width : W - S + 0.5;
+  if (item.number && o.showNumber) smallNumber(ctx, item.number, left, rowTop, PLATE_H, ground, font, X, Y, k, measure);
   // The small TonUINO mark in the corner, as the other styles carry it (review of the draft, 20.10.2026):
   // top right, level with the number, so the word below has the whole width (it ran into the mark at the foot).
   const markH = 3.2;
-  const markTop = S - 0.5 + (5.5 - markH) / 2;
-  const markMax = W * 0.3;
+  const markTop = rowTop + (PLATE_H - markH) / 2;
+  const markMax = beside ? Math.max(4, W - S + 0.5 - shown.x - shown.width - ROW_GAP) : W * 0.3;
   if (o.logo) {
     const size = imageSize(o.logo);
     const w = Math.min(markMax, markH * (size.width / size.height));
@@ -312,7 +370,7 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
     const img = o.tintLogo && hasClearBackground(o.logo) ? tinted(o.logo, ink) : o.logo;
     ctx.save();
     ctx.globalAlpha = 0.9;
-    ctx.drawImage(img as CanvasImageSource, X(W - S + 0.5 - w), Y(markTop + (markH - h) / 2), w * k, h * k);
+    ctx.drawImage(img as CanvasImageSource, X(beside ? Math.min(right - w, shown.x + shown.width + ROW_GAP) : right - w), Y(markTop + (markH - h) / 2), w * k, h * k);
     ctx.restore();
   } else if (o.word) {
     const size = fitLine(o.word, (str, sz) => {
@@ -321,8 +379,8 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
     }, markMax, markH, 1.6);
     ctx.font = wordmarkFont(size * k, font);
     ctx.fillStyle = toCss(ink);
-    ctx.textAlign = 'right';
+    ctx.textAlign = beside ? 'left' : 'right';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(o.word, X(W - S + 0.5), Y(markTop + markH / 2 + size * 0.36));
+    ctx.fillText(o.word, X(beside ? shown.x + shown.width + ROW_GAP : right), Y(markTop + markH / 2 + size * 0.36));
   }
 }

@@ -22,12 +22,15 @@ const keys = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 const source = (path: string) => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8');
 
 describe('settings page content', () => {
-  it('every setting has a label, a one-line hint and "Mehr erfahren"', () => {
+  it('every setting has a label, at most a one-line hint and "Mehr erfahren"', () => {
     expect(Object.keys(SETTING_TEXTS).sort()).toEqual([...keys].sort());
     for (const k of keys) {
       const t = SETTING_TEXTS[k];
       expect(t.label.length, k).toBeGreaterThan(3);
-      expect(t.hint.length, k).toBeGreaterThan(10);
+      // A hint only where it says more than the name (Audit 0.4.95: too many grey sentences).
+      const plain = ['theme', 'normalizeLoudness', 'boostQuietMp3', 'cardMethod'];
+      if (plain.includes(k)) expect(t.hint, k).toBe('');
+      else expect(t.hint.length, k).toBeGreaterThan(10);
       expect(t.hint, k).not.toContain('\n');
       expect(t.more.length, k).toBeGreaterThan(0);
       for (const p of t.more) expect(p.trim().length, k).toBeGreaterThan(10);
@@ -89,11 +92,10 @@ describe('settings page content', () => {
     expect(adminAccessFor('tng')).not.toContain('calc');
   });
 
-  it('offers the same lengths as the add page and the same ways as the cards page', () => {
+  // The ways to write cards are no longer compared with CardsPage.tsx: the GTK app takes them from CARD_METHODS itself.
+  it('offers the same lengths as the add page', () => {
     const add = source('features/add/AddPage.tsx').match(/const SPLIT_MINUTES = \[([^\]]+)\]/)?.[1];
     expect(add?.split(',').map((n) => Number(n.trim()))).toEqual([...SPLIT_MINUTES]);
-    const cards = source('features/cards/CardsPage.tsx');
-    for (const m of CARD_METHODS) expect(cards, m.value).toContain(`title: '${m.label}', text: '${m.text}'`);
   });
 });
 
@@ -101,8 +103,8 @@ describe('quiet MP3 albums', () => {
   it('has a switch, on from the start, right after "Gleiche Lautstärke"', () => {
     expect(DEFAULT_SETTINGS.boostQuietMp3).toBe(true);
     const t = SETTING_TEXTS.boostQuietMp3;
-    expect(t.label).toBe('Leise MP3s lauter machen');
-    expect(t.hint).toBe('Dafür wandle ich leise MP3-Alben neu um. Sonst bleiben sie leiser als der Rest.');
+    expect(t.label).toBe('Leise MP3-Dateien lauter machen');
+    expect(t.hint).toBe('');
     expect(t.help).toBe('lautstaerke');
     const target = resolveHelp(t.help!);
     expect(target.kind === 'topic' && target.section?.id).toBe('lautstaerke');
@@ -114,8 +116,8 @@ describe('quiet MP3 albums', () => {
   it('says when MP3 files are converted, wherever it talks about converting', () => {
     const texts = [...SETTING_TEXTS.normalizeLoudness.more, ...SETTING_TEXTS.bitrateKbps.more].join(' ');
     expect(texts).not.toContain('MP3-Dateien wandelt sie nicht um');
-    expect(texts).toContain('wenn ein leises Album sonst nicht laut genug würde');
-    expect(SETTING_TEXTS.normalizeLoudness.more.join(' ')).toContain('und „Leise MP3s lauter machen“ an ist');
+    expect(texts).toContain('oder ein leises Album sonst nicht laut genug würde');
+    expect(SETTING_TEXTS.normalizeLoudness.more.join(' ')).toContain('Neu umgewandelt werden sie nur mit „Leise MP3-Dateien lauter machen“.');
   });
 
   it('turns the switch off while "Gleiche Lautstärke" is off, and says why', () => {
@@ -170,7 +172,7 @@ describe('values in words', () => {
     expect(formatSettingValue('adminAccess', 'pin')).toBe('PIN');
     expect(formatSettingValue('bitrateKbps', 160)).toBe('160\u00a0kbit/s');
     expect(formatSettingValue('splitMinutes', 8)).toBe('8\u00a0Minuten');
-    expect(formatSettingValue('cardMethod', 'qr')).toBe('Mit dem Handy');
+    expect(formatSettingValue('cardMethod', 'qr')).toBe('QR-Code fürs Handy');
     expect(formatSettingValue('boxAddress', '')).toBe('keine');
     expect(formatSettingValue('stripTags', false)).toBe('Aus');
   });
@@ -180,7 +182,7 @@ describe('values in words', () => {
     const changed: Settings = { ...DEFAULT_SETTINGS, cardMethod: 'reader', theme: 'dark', boxAddress: ' ' };
     expect(changedSettings(changed, DEFAULT_SETTINGS)).toEqual([
       { key: 'theme', label: 'Darstellung', from: 'Dunkel', to: 'Automatisch' },
-      { key: 'cardMethod', label: 'Karten beschreiben', from: 'Mit dem NFC-Leser', to: 'An der Box' },
+      { key: 'cardMethod', label: 'Karte einrichten', from: 'Mit dem NFC-Leser', to: 'An der Box' },
     ]);
   });
 });

@@ -142,8 +142,8 @@ const MUSICBRAINZ_RELEASE_SEARCH = 'https://musicbrainz.org/ws/2/release/';
 const COVER_ART_ARCHIVE = 'https://coverartarchive.org';
 export const SOURCE_NAME: Record<CoverSource, string> = { itunes: 'iTunes', deezer: 'Deezer', musicbrainz: 'MusicBrainz' };
 
-export const NO_CASSETTE_SEARCH = 'Kassettenfotos gibt es nur bei MusicBrainz, und MusicBrainz antwortet gerade nicht. Blockiert vielleicht ein Filter musicbrainz.org? Hier siehst du die CD-Cover. Sie passen auch zum Stil „Kassette“.';
-export const NO_CASSETTE_PHOTO = 'Bei MusicBrainz gibt es für diesen Titel kein Kassettenfoto. Nimm das CD-Cover: Es passt auch zum Stil „Kassette“.';
+export const NO_CASSETTE_SEARCH = 'Kassettenfotos gibt es nur bei MusicBrainz, und MusicBrainz antwortet gerade nicht. Hier die CD-Cover, sie passen auch zum Stil „Kassette“.';
+export const NO_CASSETTE_PHOTO = 'Bei MusicBrainz gibt es für diesen Titel kein Kassettenfoto. Das CD-Cover passt auch zum Stil „Kassette“.';
 
 // ---------------------------------------------------------------------------
 // Search
@@ -167,7 +167,7 @@ interface SourceResult {
 export async function searchCovers(query: CoverQuery, options: CoverSearchOptions = {}): Promise<CoverSearchResult> {
   const prepared = prepareQuery(query);
   if (!prepared.text) {
-    return { candidates: [], warnings: ['Gib einen Namen ein, zum Beispiel „Die drei ??? Folge 12“.'] };
+    return { candidates: [], warnings: ['Name fehlt, zum Beispiel „Die drei ??? Folge 12“.'] };
   }
   if (options.signal?.aborted) throw abortError();
   const fetchFn: FetchLike = options.fetchFn ?? ((url, init) => fetch(url, init));
@@ -331,19 +331,19 @@ function summarize(query: CoverQuery, prepared: PreparedQuery, results: SourceRe
  * at school or at work): which addresses to allow there (Hilfe: „Internetfilter und Firewall“).
  */
 export function filterQuestion(source: CoverSource): string {
-  return `Blockiert vielleicht ein Filter? Dann gib dort ${SERVICE_HOSTS[source].join(', ')} frei.`;
+  return `Vielleicht blockiert ein Filter ${SERVICE_HOSTS[source].join(', ')}.`;
 }
 
 function failureMessage(source: CoverSource, err: unknown): string {
   const name = SOURCE_NAME[source];
   if (err instanceof HttpError) {
-    if (err.status === 503 || err.status === 429) return `${name} ist gerade ausgelastet. Warte ein paar Minuten und suche noch einmal.`;
-    return `${name} hat mit einem Fehler geantwortet (${err.status}). Versuche es später noch einmal.`;
+    if (err.status === 503 || err.status === 429) return `${name} ist gerade ausgelastet.`;
+    return `${name} hat mit einem Fehler geantwortet (${err.status}).`;
   }
-  if (err instanceof TimeoutError) return `${name} antwortet gerade nicht. ${filterQuestion(source)} Sonst versuche es später noch einmal.`;
-  if (err instanceof FormatError) return `${name} hat eine unerwartete Antwort geschickt. Versuche es später noch einmal.`;
-  if (err instanceof ServiceDownError) return `${name} ist von diesem Computer aus gerade nicht erreichbar. ${filterQuestion(source)} Sonst versuche es später noch einmal.`;
-  return `Die Suche bei ${name} hat nicht geklappt. Prüfe die Internetverbindung. ${filterQuestion(source)}`;
+  if (err instanceof TimeoutError) return `${name} antwortet gerade nicht. ${filterQuestion(source)} Sonst später noch einmal versuchen.`;
+  if (err instanceof FormatError) return `${name} hat eine unerwartete Antwort geschickt.`;
+  if (err instanceof ServiceDownError) return `${name} ist von diesem Computer aus gerade nicht erreichbar. ${filterQuestion(source)} Sonst später noch einmal versuchen.`;
+  return `Die Suche bei ${name} hat nicht geklappt. ${filterQuestion(source)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -381,8 +381,8 @@ export async function downloadCoverImage(
   }
   throw new Error(
     timedOut
-      ? 'Der Server antwortet gerade nicht. Blockiert vielleicht ein Filter? Versuche es gleich noch einmal oder nimm ein anderes Bild.'
-      : 'Der Server gibt das Bild nicht heraus. Speichere es selbst auf deinem Computer und wähle es dann unter „Eigenes Bild“ aus.',
+      ? 'Der Server antwortet gerade nicht. Blockiert vielleicht ein Filter? Gleich noch einmal versuchen oder ein anderes Bild nehmen.'
+      : 'Der Server gibt das Bild nicht heraus.',
   );
 }
 
@@ -889,4 +889,37 @@ export function pickFolderImage(names: readonly string[]): string | null {
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] ?? path;
+}
+
+// ---------------------------------------------------------------------------
+// Album length for a hit (Frank 13.11.2026: a cover found without SD card also brings track count and running time)
+
+/** Tracks and running time of the album a hit shows; undefined when the source does not say (MusicBrainz) or the request fails. */
+export async function albumLength(c: Pick<CoverCandidate, 'id' | 'source'>, o: { fetchFn?: FetchLike; signal?: AbortSignal } = {}): Promise<{ tracks: number; durationSec?: number } | undefined> {
+  const fetchFn: FetchLike = o.fetchFn ?? ((url, init) => fetch(url, init));
+  const id = c.id.split(':')[1];
+  if (!id || !/^\d+$/.test(id)) return undefined;
+  try {
+    if (c.source === 'itunes') {
+      const r = await fetchFn(`https://itunes.apple.com/lookup?id=${id}&entity=song&country=DE`, { signal: o.signal });
+      if (!r.ok) return undefined;
+      const j: any = await r.json();
+      const songs = (j?.results ?? []).filter((x: any) => x?.wrapperType === 'track');
+      if (!songs.length) return undefined;
+      const ms = songs.reduce((a: number, x: any) => a + (Number(x.trackTimeMillis) || 0), 0);
+      return { tracks: songs.length, durationSec: ms > 0 ? Math.round(ms / 1000) : undefined };
+    }
+    if (c.source === 'deezer') {
+      const r = await fetchFn(`https://api.deezer.com/album/${id}`, { signal: o.signal });
+      if (!r.ok) return undefined;
+      const j: any = await r.json();
+      const tracks = Number(j?.nb_tracks) || 0;
+      if (!tracks) return undefined;
+      const d = Number(j?.duration) || 0;
+      return { tracks, durationSec: d > 0 ? d : undefined };
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }

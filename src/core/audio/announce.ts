@@ -6,7 +6,7 @@
  * The box plays the announcement as part of the track itself: TonUINO TNG
  * only knows announcements of numbers (mp3/advert), none per track, and a
  * spoken title as a track of its own would double the number of tracks,
- * break "Einzeltitel" cards and the place the box remembers in a Hörbuch.
+ * break "Einzel" cards and the place the box remembers in a Hörbuch.
  *
  * The computer's voice (platform `speech`, a WAV) is converted with the
  * app's encoder into an MP3 of the track's format (sample rate, channels,
@@ -107,7 +107,7 @@ export async function speechGainDb(mono: Float32Array, sampleRate: number): Prom
 export async function encodeAnnouncement(wav: Uint8Array, format: AnnounceFormat, opts: { signal?: AbortSignal } = {}): Promise<Uint8Array> {
   const source = bufferSource(wav, 'ansage.wav');
   const info = await probeWav(source);
-  if (info.durationSec > MAX_ANNOUNCEMENT_SEC + 5) throw new AudioError('no-audio', 'Die Ansage wäre zu lang. Kürze den Titel.');
+  if (info.durationSec > MAX_ANNOUNCEMENT_SEC + 5) throw new AudioError('no-audio', 'Die Ansage wäre zu lang. Ein kürzerer Titel hilft.');
   const pcm = wavToFloat(await readRange(source, info.dataOffset, info.dataSize), info);
   checkAborted(opts.signal);
   const mono = downmixToMono(pcm);
@@ -238,7 +238,7 @@ export async function prependAnnouncement(track: ByteSource, trackIndex: Mp3Inde
  * Throws when the note does not match the file any more.
  */
 export async function removeAnnouncement(source: ByteSource, index: Mp3Index, mark: AnnouncementMark, tags: SmallTags, opts: { signal?: AbortSignal } = {}): Promise<Blob> {
-  if (!(await markMatches(source, index, mark))) throw new AudioError('read-failed', 'Der Anfang dieses Titels hat sich seit der Ansage verändert. Ich lass ihn, wie er ist.');
+  if (!(await markMatches(source, index, mark))) throw new AudioError('read-failed', 'Der Anfang dieses Titels hat sich seit der Ansage verändert. Er bleibt, wie er ist.');
   const at = timeOfFrame(index, mark.frames);
   const { frames } = snapCuts(index, [at]);
   if (frames.length !== 1 || frames[0] !== mark.frames) throw new AudioError('read-failed');

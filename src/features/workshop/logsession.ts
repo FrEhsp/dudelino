@@ -47,7 +47,7 @@ export interface LogSessionOptions {
 }
 
 /** The note in the log when the app asks, so nobody wonders where "WRITECARD: ERR" comes from. */
-export const PROBE_NOTE = 'Frage die Box, ob sie Karten selbst beschreiben kann (WRITECARD CANCEL).';
+export const PROBE_NOTE = 'Frage an die Box: Kann sie Karten selbst beschreiben? (WRITECARD CANCEL)';
 
 
 function messageOf(e: unknown): string {
@@ -66,9 +66,9 @@ export function linkProblem(link: Extract<LinkState, { kind: 'error' }>, os?: Ho
     title: 'Die Verbindung ist abgebrochen',
     explanation: 'Beim Mitlesen ist die Verbindung zur Box gestört worden.',
     steps: [
-      'Ziehe das USB-Kabel ab, stecke es wieder ein und verbinde die Box neu.',
-      'Probiere ein anderes USB-Kabel. Viele Kabel laden nur und übertragen keine Daten.',
-      'Stecke die Box direkt am Computer ein, nicht über einen USB-Hub.',
+      'USB-Kabel abziehen, wieder einstecken und die Box neu verbinden.',
+      'Ein anderes USB-Kabel probieren. Viele Kabel laden nur und übertragen keine Daten.',
+      'Die Box direkt am Computer einstecken, nicht über einen USB-Hub.',
     ],
     technical: messageOf(link.error),
   };

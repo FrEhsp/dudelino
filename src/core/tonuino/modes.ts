@@ -61,7 +61,7 @@ export const MODES: ModeInfo[] = [
   {
     code: 5,
     name: 'Hörbuch',
-    tagline: 'Spielt der Reihe nach und merkt sich, wo ihr aufgehört habt.',
+    tagline: 'Spielt der Reihe nach und merkt sich den Titel.',
     goodFor: 'Hörbücher und lange Geschichten in mehreren Teilen.',
     params: 'folderRange',
     remembers: true,
@@ -78,8 +78,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 1,
-    // The box calls it "Hörspielmodus"; on screen "Hörspiel" is what is in a folder, not how a card plays it.
-    name: 'Zufällige Folge',
+    name: 'Hörspiel',
     tagline: 'Spielt bei jedem Auflegen eine zufällige Folge.',
     goodFor: 'Ordner mit vielen einzelnen, abgeschlossenen Folgen.',
     params: 'none',
@@ -97,7 +96,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 4,
-    name: 'Einzeltitel',
+    name: 'Einzel',
     tagline: 'Spielt genau einen Titel aus dem Ordner.',
     goodFor: 'Ein Lieblingslied oder eine einzelne Geschichte.',
     params: 'track',
@@ -106,7 +105,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 10,
-    name: 'Hörbuch Stück für Stück',
+    name: 'Hörbuch einzeln',
     tagline: 'Spielt bei jedem Auflegen nur das nächste Kapitel und merkt es sich.',
     goodFor: 'Gute-Nacht-Geschichten: jeden Abend ein Kapitel.',
     params: 'folderRangeTracks',
@@ -115,7 +114,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 16,
-    name: 'Hörbuch, Teil eines Ordners',
+    name: 'Hörbuch von-bis',
     tagline: 'Wie Hörbuch, aber nur für die Titel von … bis … im Ordner.',
     // The box saves one place per folder, so books in one folder share it.
     goodFor: 'Mehrere Hörbücher in einem Ordner, die nacheinander gehört werden. Die Box merkt sich pro Ordner nur eine Stelle.',
@@ -126,7 +125,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 8,
-    name: 'Album, Teil eines Ordners',
+    name: 'Album von-bis',
     tagline: 'Spielt nur die Titel von … bis … der Reihe nach.',
     goodFor: 'Mehrere Alben oder Hörspiele in einem Ordner.',
     params: 'range',
@@ -135,7 +134,7 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 7,
-    name: 'Zufällige Folge, Teil eines Ordners',
+    name: 'Hörspiel von-bis',
     tagline: 'Spielt eine zufällige Folge aus den Titeln von … bis ….',
     goodFor: 'Eine Folgen-Sammlung in einem gemeinsamen Ordner.',
     params: 'range',
@@ -144,17 +143,17 @@ export const MODES: ModeInfo[] = [
   },
   {
     code: 9,
-    name: 'Party, Teil eines Ordners',
+    name: 'Party von-bis',
     tagline: 'Spielt die Titel von … bis … gemischt.',
-    goodFor: 'Eine Playlist innerhalb eines großen Musikordners.',
+    goodFor: 'Eine Auswahl aus einem großen Musikordner.',
     params: 'range',
     remembers: false,
     profiles: BOTH,
   },
   {
     code: 11,
-    // The box says "Wiederhole Karte Modus"; the app calls the card by what it is for.
-    name: 'Nochmal-Karte',
+    // The box says "Wiederhole Karte Modus".
+    name: 'Wiederhole Karte',
     tagline: 'Startet noch einmal, was zuletzt lief.',
     goodFor: 'Eine „Nochmal!“-Karte für die Kleinen.',
     params: 'none',
@@ -244,18 +243,18 @@ export type ModifierSymbol =
   | 'shield';
 
 const TNG_MODIFIERS: ModifierInfo[] = [
-  // TNG switches off when the time is up, 2.1 only pauses (and its Ausschalt-Timer may switch off later): the tagline holds for both.
+  // TNG switches off when the time is up, 2.1 only pauses (and its Standby-Timer may switch off later): the tagline holds for both.
   // The box says "Schlummermodus"; the app names the card, as on its sticker.
   { code: 1, name: 'Schlummerkarte', tagline: 'Hört nach einer gewählten Zeit auf zu spielen.', symbol: 'moon', params: 'sleep', profiles: BOTH },
   { code: 2, name: 'Stopptanz', tagline: 'Hält die Musik zufällig an. Wer sich bewegt, hat verloren.', symbol: 'music-pause', params: 'dancePause', profiles: BOTH },
   { code: 3, name: 'Feuer, Wasser, Luft', tagline: 'Bewegungsspiel: Die Box ruft, alle rennen.', symbol: 'flame-water-wind', params: 'dancePause', profiles: TNG },
-  { code: 4, name: 'Krabbelmodus', tagline: 'Sperrt alle Tasten, Karten funktionieren weiter.', symbol: 'baby', params: 'none', profiles: BOTH },
-  { code: 5, name: 'Kita-Modus', tagline: 'Neue Karten warten, bis der Titel zu Ende ist. Kein Streit mehr.', symbol: 'school', params: 'none', profiles: BOTH },
+  { code: 4, name: 'Krabbler-Modus', tagline: 'Sperrt alle Tasten, Karten funktionieren weiter.', symbol: 'baby', params: 'none', profiles: BOTH },
+  { code: 5, name: 'KiTa-Modus', tagline: 'Neue Karten warten, bis der Titel zu Ende ist. Kein Streit mehr.', symbol: 'school', params: 'none', profiles: BOTH },
   { code: 6, name: 'Titel wiederholen', tagline: 'Wiederholt den aktuellen Titel immer wieder.', symbol: 'repeat-1', params: 'none', profiles: BOTH },
   { code: 7, name: 'Bluetooth', tagline: 'Schaltet das Bluetooth-Modul ein oder aus.', symbol: 'bluetooth', params: 'none', requires: 'bluetooth', profiles: TNG },
   { code: 8, name: 'Jukebox', tagline: 'Aufgelegte Karten kommen in eine Warteschlange.', symbol: 'list-music', params: 'none', requires: 'jukebox', profiles: TNG },
   { code: 9, name: 'Pause nach jedem Titel', tagline: 'Die Box hält nach jedem Titel an.', symbol: 'pause', params: 'none', requires: 'pauseAfterTrack', profiles: TNG },
-  { code: 10, name: 'Ausschalt-Timer aus', tagline: 'Die Box schaltet sich vorübergehend nicht selbst ab.', symbol: 'power', params: 'none', profiles: TNG, since: '3.3.2' },
+  { code: 10, name: 'Standby-Timer aus', tagline: 'Die Box schaltet sich vorübergehend nicht selbst ab.', symbol: 'power', params: 'none', profiles: TNG, since: '3.3.2' },
   { code: 11, name: 'Endlos', tagline: 'Spielt die aktuelle Karte ohne Ende.', symbol: 'infinity', params: 'none', since: TNG_SEPTEMBER_2026, profiles: TNG },
 ];
 
@@ -266,7 +265,7 @@ const TNG_MODIFIERS: ModifierInfo[] = [
  * out for sure.
  */
 export function modifierUnsupportedFor(mod: ModifierInfo, release: TngRelease = 'unknown'): string | undefined {
-  if (release === 'older' && mod.since === TNG_SEPTEMBER_2026) return `Deine Box ist älter als TNG ${TNG_SEPTEMBER_2026} und kennt diese Karte nicht.`;
+  if (release === 'older' && mod.since === TNG_SEPTEMBER_2026) return `Die Box ist älter als TNG ${TNG_SEPTEMBER_2026} und kennt diese Karte nicht.`;
   return undefined;
 }
 
@@ -366,7 +365,7 @@ export function modifierCard(code: number, special = 0): CardData {
 }
 
 /** How a modifier card is used, for the dialog that adds one and for the help. */
-export const MODIFIER_HOWTO = 'So geht’s: Lege die Karte kurz auf, wenn die Box läuft. Nochmal auflegen beendet den Modus wieder.';
+export const MODIFIER_HOWTO = 'So geht’s: Karte kurz auflegen, wenn die Box läuft. Nochmal auflegen beendet den Modus wieder.';
 
 /**
  * What a special card does, without its name: for lists that show the name
@@ -405,7 +404,8 @@ export function describeCard(card: CardData, profile: FirmwareProfile = 'tng'): 
     return `${mod.name}: ${mod.tagline}`;
   }
   const mode = modeByCode(card.mode);
-  const folder = `Ordner ${String(card.folder).padStart(2, '0')}`;
+  // „Nr.“: the card points at the number, not at what is in the folder (audit 1b K5).
+  const folder = `Nr. ${String(card.folder).padStart(2, '0')}`;
   if (!mode) return `${folder}, unbekannter Modus ${card.mode}.`;
   // These two do not play a folder; the box writes 255 as a placeholder.
   if (card.mode === 11 || card.mode === 14) return `${mode.name}: ${mode.tagline}`;
@@ -419,7 +419,7 @@ export function describeCard(card: CardData, profile: FirmwareProfile = 'tng'): 
       const tracks = mode.params === 'folderRangeTracks' ? `, ${card.special + 1} Titel pro Auflegen` : '';
       if (card.special2 > 0) {
         const last = String(card.folder + card.special2).padStart(2, '0');
-        return `${mode.name}: zufällig einer der Ordner ${String(card.folder).padStart(2, '0')} bis ${last}${tracks}.`;
+        return `${mode.name}: zufällig eine der Nummern ${String(card.folder).padStart(2, '0')} bis ${last}${tracks}.`;
       }
       return `${mode.name}: ${folder}${tracks}.`;
     }
@@ -437,8 +437,8 @@ export function checkCardAgainstSd(card: CardData, trackCount: (folder: number) 
   const problems: string[] = [];
   if (card.folder === 0 || card.mode === 11 || card.mode === 14) return problems;
   const n = trackCount(card.folder);
-  if (n === undefined) problems.push(`Ordner ${String(card.folder).padStart(2, '0')} gibt es auf der SD-Karte nicht.`);
-  else if (n === 0) problems.push(`Ordner ${String(card.folder).padStart(2, '0')} ist leer.`);
+  if (n === undefined) problems.push(`Nr. ${String(card.folder).padStart(2, '0')} gibt es auf der SD-Karte nicht.`);
+  else if (n === 0) problems.push(`Nr. ${String(card.folder).padStart(2, '0')} ist leer.`);
   const mode = modeByCode(card.mode);
   if (!mode || n === undefined) return problems;
   if (mode.params === 'track' && (card.special < 1 || card.special > n)) {
@@ -454,14 +454,14 @@ export function checkCardAgainstSd(card: CardData, trackCount: (folder: number) 
   if (partyOfOne) {
     problems.push(
       card.mode === 3
-        ? 'Im Ordner ist nur ein Titel. Zum Mischen braucht „Party“ mindestens zwei. Manche Boxen spielen ihn dann zweimal, halten an und schalten sich danach nicht mehr von selbst aus. Nimm „Album“ oder „Einzeltitel“, oder lege mehr Titel in den Ordner.'
-        : 'Von … bis … umfasst nur einen Titel. Zum Mischen braucht „Party“ mindestens zwei. Manche Boxen spielen ihn dann zweimal, halten an und schalten sich danach nicht mehr von selbst aus. Nimm „Einzeltitel“, oder wähle einen größeren Bereich.',
+        ? 'Im Ordner ist nur ein Titel. Zum Mischen braucht „Party“ mindestens zwei. Manche Boxen spielen ihn dann zweimal, halten an und schalten sich danach nicht mehr von selbst aus. Besser „Album“ oder „Einzel“ nehmen oder mehr Titel in den Ordner legen.'
+        : 'Von … bis … umfasst nur einen Titel. Zum Mischen braucht „Party“ mindestens zwei. Manche Boxen spielen ihn dann zweimal, halten an und schalten sich danach nicht mehr von selbst aus. Besser „Einzel“ nehmen oder einen größeren Bereich wählen.',
     );
   }
   if ((mode.params === 'folderRange' || mode.params === 'folderRangeTracks') && card.special2 > 0) {
     for (let f = card.folder + 1; f <= card.folder + card.special2; f++) {
       const c = trackCount(f);
-      if (!c) problems.push(`Ordner ${String(f).padStart(2, '0')} aus dem Bereich fehlt oder ist leer.`);
+      if (!c) problems.push(`Nr. ${String(f).padStart(2, '0')} aus dem Bereich fehlt oder ist leer.`);
     }
   }
   return problems;

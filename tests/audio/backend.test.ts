@@ -142,7 +142,7 @@ describe('browser audio backend', SLOW, () => {
     const err = await big.check!(blobSource(webm, 'Video.mkv')).catch((e: unknown) => e);
     expect(err).toMatchObject({ name: 'AudioError', code: 'too-big' });
     // The desktop app does not read WebM either: no word about it.
-    expect((err as Error).message).toBe('Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, speichere zuerst nur seinen Ton als eigene Datei, zum Beispiel als M4A. Oder wandle die Datei mit einem anderen Programm in MP3 um.');
+    expect((err as Error).message).toBe('Diese Datei ist zu groß, um sie im Browser zu öffnen (über 1\u00a0GB). Ist es ein Video, zuerst nur seinen Ton als eigene Datei speichern, zum Beispiel als M4A. Oder die Datei mit einem anderen Programm in MP3 umwandeln.');
     await expect(big.analyze(blobSource(webm, 'Video.mkv'))).rejects.toMatchObject({ code: 'too-big' });
     await expect(big.openPcm(blobSource(webm, 'Video.mkv'))).rejects.toMatchObject({ code: 'too-big' });
     expect(decoded).toBe(0);
@@ -340,7 +340,8 @@ describe('browser audio backend', SLOW, () => {
     expect(decoded).toBe(1);
   });
 
-  it('sends people to the desktop app only with files it opens', async () => {
+  // Browser-Wege sind gestrichen: kein Verweis mehr vom Browser auf die Desktop-App.
+  it.skip('sends people to the desktop app only with files it opens', async () => {
     const never = async (): Promise<InMemoryAudio> => Promise.reject(new Error('not decoded'));
     const reason = async (backend: ReturnType<typeof createBrowserAudioBackend>, code: string, bytes: Uint8Array, name: string) => {
       const err = await backend.check!(blobSource(bytes, name)).catch((e: unknown) => e);

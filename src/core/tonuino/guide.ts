@@ -69,20 +69,20 @@ export function namesList(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`;
 }
 
-const WAIT: GuideStep = { kind: 'wait', text: 'Warte, bis der Download fertig ist. Dein Browser zeigt das oben rechts bei den Downloads.' };
+const WAIT: GuideStep = { kind: 'wait', text: 'Warten, bis der Download fertig ist. Der Browser zeigt das oben rechts bei den Downloads.' };
 /** "Paket prüfen": says which file to pick, and that the next steps follow. */
 function verifyStep(zipName: string): GuideStep {
   return {
     kind: 'verify-package',
-    text: `Klicke auf „Paket prüfen“ und wähle im Download-Ordner die Datei „${zipName}“. Dann weiß ich, dass das Paket heil angekommen ist, und zeige dir die nächsten Schritte.`,
+    text: `Klicke auf „Paket prüfen“ und wähle im Download-Ordner die Datei „${zipName}“. Dann ist klar, dass das Paket heil angekommen ist, und die nächsten Schritte folgen.`,
   };
 }
-const CHECK: GuideStep = { kind: 'check', text: 'Lasse mich nachsehen, ob alles stimmt.' };
-const KEEP_OTHERS = 'Lösche nichts, was nicht in der Liste steht. Deine anderen Ordner bleiben, wie sie sind.';
-const FAT32_CHANGES = 'Die Box liest nur Karten mit FAT32 und höchstens 32 GB. Im Zweifel nimm „Karte komplett neu aufbauen“ und formatiere dabei.';
+const CHECK: GuideStep = { kind: 'check', text: 'Die App sieht nach, ob alles stimmt.' };
+const KEEP_OTHERS = 'Nichts löschen, was nicht in der Liste steht. Die anderen Ordner bleiben, wie sie sind.';
+const FAT32_CHANGES = 'Die Box liest nur SD-Karten mit FAT32 und höchstens 32 GB. Im Zweifel nimm „SD-Karte komplett neu aufbauen“ und formatiere dabei.';
 const FAT32_FRESH = 'Die Box liest nur Karten mit FAT32 und höchstens 32 GB. Neue Karten bis 32 GB sind meist schon so formatiert.';
-const ZIP_ON_COMPUTER = 'Das Paket muss auf dem Computer liegen (meist in „Downloads“), nicht auf der Karte.';
-const FORMAT_LATE = 'Beim Formatieren wird alles auf der Karte gelöscht. Mache das erst, wenn ich das Paket geprüft hab.';
+const ZIP_ON_COMPUTER = 'Das Paket muss auf dem Computer liegen (meist in „Downloads“), nicht auf der SD-Karte.';
+const FORMAT_LATE = 'Beim Formatieren wird alles auf der SD-Karte gelöscht. Erst formatieren, wenn das Paket geprüft ist.';
 const ELSEWHERE = 'Der Befehl sucht das Paket im Ordner „Downloads“. Liegt es woanders, nimm den Weg unter „Klappt das nicht?“.';
 
 /** Warnings of the extract step: FAT32 for the card, and where the command looks for a Paket the user picked. */
@@ -97,15 +97,15 @@ function deleteText(names: readonly string[], foreign?: boolean): string {
 }
 
 const SHOW_HIDDEN: Record<'windows' | 'macos' | 'linux', string> = {
-  windows: 'Damit du sie siehst, klicke im Explorer oben auf „Anzeigen“ und dann auf „Ausgeblendete Elemente“ (Windows 10: „Ansicht“, Haken bei „Ausgeblendete Elemente“).',
-  macos: 'Damit du sie siehst, drücke im Finder ⌘, Umschalt und Punkt zugleich.',
-  linux: 'Damit du sie siehst, drücke im Dateimanager Strg+H. Lösche sie mit Umschalt+Entf.',
+  windows: 'Um sie zu sehen: im Explorer oben auf „Anzeigen“ und dann auf „Ausgeblendete Elemente“ klicken (Windows 10: „Ansicht“, Haken bei „Ausgeblendete Elemente“).',
+  macos: 'Um sie zu sehen: im Finder ⌘, Umschalt und Punkt zugleich drücken.',
+  linux: 'Um sie zu sehen: im Dateimanager Strg+H drücken. Löschen mit Umschalt+Entf.',
 };
 
 /** Hidden files the app cleaned up in its copy: deleted on the card by hand, no folder comes new for them. */
 function junkStep(os: 'windows' | 'macos' | 'linux', paths: readonly string[]): GuideStep {
   const what = paths.length === 1 ? `die versteckte Datei ${paths[0]}` : `diese versteckten Dateien: ${namesList(paths)}`;
-  return { kind: 'delete', text: `Lösche auf der Karte ${what}. ${SHOW_HIDDEN[os]}`, warnings: [KEEP_OTHERS] };
+  return { kind: 'delete', text: `Lösche auf der SD-Karte ${what}. ${SHOW_HIDDEN[os]}`, warnings: [KEEP_OTHERS] };
 }
 
 /** Systems with their own tool for formatting a card. */
@@ -113,15 +113,15 @@ export type FormatOs = Exclude<GuideOs, 'chromebook'>;
 
 const FORMAT: Record<FormatOs, { text: string; notes: string[] }> = {
   windows: {
-    text: 'Rechtsklick auf die Karte im Explorer, dann „Formatieren …“. Dateisystem „FAT32“, Größe der Zuordnungseinheit „32 Kilobytes“, Volumebezeichnung „TONUINO“. Nimm den Haken bei „Schnellformatierung“ weg (dauert länger, prüft die Karte aber gründlich). Klicke auf „Starten“.',
-    notes: ['Bietet Windows kein „FAT32“ an, ist die Karte größer als 32 GB. Nimm eine Karte mit höchstens 32 GB.'],
+    text: 'Rechtsklick auf die SD-Karte im Explorer, dann „Formatieren …“. Dateisystem „FAT32“, Größe der Zuordnungseinheit „32 Kilobytes“, Volumebezeichnung „TONUINO“. Ohne „Schnellformatierung“ (dauert länger, prüft die SD-Karte aber gründlich). Dann „Starten“.',
+    notes: ['Ohne „FAT32“ in der Liste ist die SD-Karte größer als 32 GB.'],
   },
   macos: {
-    text: 'Öffne das „Festplattendienstprogramm“ (⌘ + Leertaste). Klicke auf „Darstellung“ > „Alle Geräte einblenden“, wähle links die SD-Karte (das Gerät, nicht nur das Volume) und klicke auf „Löschen“. Name „TONUINO“, Format „MS-DOS-Dateisystem (FAT)“, Schema „Master Boot Record“.',
+    text: '„Festplattendienstprogramm“ öffnen (⌘ + Leertaste). „Darstellung“ > „Alle Geräte einblenden“, links die SD-Karte (das Gerät, nicht nur das Volume), dann „Löschen“. Name „TONUINO“, Format „MS-DOS-Dateisystem (FAT)“, Schema „Master Boot Record“.',
     notes: [],
   },
   linux: {
-    text: 'Öffne „Laufwerke“, wähle die SD-Karte, dann „Partition formatieren …“, Name „TONUINO“, Typ FAT („Zur Verwendung mit allen Systemen und Geräten“).',
+    text: '„Laufwerke“ öffnen, SD-Karte wählen, dann „Partition formatieren …“, Name „TONUINO“, Typ FAT („Zur Verwendung mit allen Systemen und Geräten“).',
     notes: [],
   },
 };
@@ -143,7 +143,7 @@ export function needsPackageCheck(i: Pick<GuideInput, 'mode' | 'deleteFirst'>): 
 
 export function guideSteps(i: GuideInput): GuideStep[] {
   if (i.os === 'chromebook') {
-    return [{ kind: 'note', text: 'Öffne TonUINO Studio in Chrome. Dort schreibe ich direkt auf die Karte, ganz ohne Paket.' }];
+    return [{ kind: 'note', text: 'Dudelino in Chrome öffnen. Dort geht es direkt auf die SD-Karte, ganz ohne Paket.' }];
   }
   const full = i.mode === 'full';
   const deletes = !full && i.deleteFirst.length > 0;
@@ -151,7 +151,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
   const fat32 = full ? undefined : i.fresh ? FAT32_FRESH : FAT32_CHANGES;
   const steps: GuideStep[] = [WAIT];
   if (i.replacesOlder) {
-    steps.push({ kind: 'note', text: `Nimm nur das neueste Paket, „${i.zipName}“. Ältere Pakete im Download-Ordner brauchst du nicht mehr.` });
+    steps.push({ kind: 'note', text: `Nimm nur das neueste Paket, „${i.zipName}“. Ältere Pakete im Download-Ordner sind nicht mehr nötig.` });
   }
   const gate = () => {
     if (needsPackageCheck(i)) steps.push(verifyStep(i.zipName));
@@ -178,7 +178,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
       {
         kind: 'extract',
         text: 'Klicke auf „Durchsuchen …“, wähle links die SD-Karte aus und klicke auf „Ordner auswählen“.',
-        warnings: ['Im Feld steht jetzt nur der Buchstabe der Karte, zum Beispiel „E:\\“. Steht dahinter noch ein Ordnername, lösche ihn.'],
+        warnings: ['Im Feld steht jetzt nur der Buchstabe der SD-Karte, zum Beispiel „E:\\“. Steht dahinter noch ein Ordnername, lösche ihn.'],
       },
       {
         kind: 'extract',
@@ -187,7 +187,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
       },
       { kind: 'extract', text: 'Warte, bis das Fenster von selbst zugeht.' },
       CHECK,
-      { kind: 'eject', text: 'Rechtsklick auf die Karte im Explorer, dann „Auswerfen“. Danach kannst du sie herausziehen.' },
+      { kind: 'eject', text: 'Rechtsklick auf die SD-Karte im Explorer, dann „Auswerfen“. Danach lässt sie sich herausziehen.' },
     );
     return steps;
   }
@@ -206,7 +206,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
           i.deleteFirst.length === 1
             ? `den Ordner ${i.deleteFirst[0]} in den Papierkorb${i.foreign ? ', falls es ihn gibt' : ''}`
             : `diese Ordner in den Papierkorb${i.foreign ? ', falls es sie gibt' : ''}: ${namesList(i.deleteFirst)}`
-        }. Leere danach den Papierkorb, solange die Karte noch steckt.`,
+        }. Leere danach den Papierkorb, solange die SD-Karte noch steckt.`,
         warnings: [KEEP_OTHERS],
       });
     }
@@ -232,7 +232,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
       { kind: 'note', text: 'Fragt der Mac, ob „Terminal“ auf Dateien zugreifen darf: Klicke auf „OK“ oder „Erlauben“.' },
       { kind: 'extract', text: 'Warte, bis im Terminal wieder eine neue Zeile erscheint.' },
       CHECK,
-      { kind: 'eject', text: 'Klicke im Finder auf den Pfeil neben dem Namen der Karte.' },
+      { kind: 'eject', text: 'Klicke im Finder auf den Pfeil neben dem Namen der SD-Karte.' },
     );
     return steps;
   }
@@ -245,13 +245,13 @@ export function guideSteps(i: GuideInput): GuideStep[] {
       kind: 'delete',
       text: `Öffne die SD-Karte im Dateimanager und lösche ${
         i.deleteFirst.length === 1
-          ? `den Ordner ${i.deleteFirst[0]}${i.foreign ? ', falls es ihn gibt,' : ''} mit Umschalt+Entf (sonst landet er im Papierkorb auf der Karte)`
-          : `diese Ordner${i.foreign ? ', falls es sie gibt,' : ''} mit Umschalt+Entf (sonst landen sie im Papierkorb auf der Karte): ${namesList(i.deleteFirst)}`
+          ? `den Ordner ${i.deleteFirst[0]}${i.foreign ? ', falls es ihn gibt,' : ''} mit Umschalt+Entf (sonst landet er im Papierkorb auf der SD-Karte)`
+          : `diese Ordner${i.foreign ? ', falls es sie gibt,' : ''} mit Umschalt+Entf (sonst landen sie im Papierkorb auf der SD-Karte): ${namesList(i.deleteFirst)}`
       }.`,
       warnings: [KEEP_OTHERS],
     });
     if (junk) steps.push(junkStep('linux', junk));
-    steps.push({ kind: 'open', text: 'Klicke mit der rechten Maustaste auf eine freie Stelle der Karte und wähle „Im Terminal öffnen“ (oder „Terminal hier öffnen“).' });
+    steps.push({ kind: 'open', text: 'Klicke mit der rechten Maustaste auf eine freie Stelle der SD-Karte und wähle „Im Terminal öffnen“ (oder „Terminal hier öffnen“).' });
   } else {
     if (junk) steps.push(junkStep('linux', junk));
     steps.push({
@@ -276,7 +276,7 @@ export function guideSteps(i: GuideInput): GuideStep[] {
     },
     { kind: 'extract', text: 'Warte, bis wieder eine Eingabezeile erscheint.' },
     CHECK,
-    { kind: 'eject', text: 'Wirf die Karte im Dateimanager aus (Auswerfen-Symbol neben der Karte).' },
+    { kind: 'eject', text: 'Wirf die SD-Karte im Dateimanager aus (Auswerfen-Symbol neben der SD-Karte).' },
   );
   return steps;
 }

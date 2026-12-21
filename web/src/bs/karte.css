@@ -1,0 +1,9 @@
+/* Karte einrichten, Spezialkarten, Kartenleser, USB-Hilfe: Zeilen zum Anklicken in voller Schriftfarbe
+   (Bootstrap macht .list-group-item-action sonst grau). Nur Variablen, keine eigenen Looks. */
+.bs-karte .list-group {
+  --bs-list-group-action-color: var(--adw-fg);
+  --bs-list-group-action-hover-color: var(--adw-fg);
+  --bs-list-group-action-active-color: var(--adw-fg);
+}
+/* Große Symbole im Blatt beim Schreiben. */
+.bs-karte .blatt-symbol { font-size: 56px; line-height: 1; }

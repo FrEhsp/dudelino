@@ -42,10 +42,19 @@ let turns: Promise<unknown> = Promise.resolve();
  * One after the other, each in a quiet moment of its own: many waiting at
  * once must not all start in the same one. The pause is longer: one heavy
  * step in the middle of scrolling must not look like its end.
+ *
+ * `hurry`: once it resolves, the turn goes at once, without waiting for the
+ * turns before it or for a quiet moment. A page built ahead that comes to the
+ * front draws its stickers now: they had waited behind the stickers of the
+ * pages still hidden and for a moment without a tap, and the sheet stayed
+ * white for as long as someone kept tapping or scrolling (Android, 0.6.0).
+ * The turns after it still wait for all turns before them.
  */
-export function inQuietTurn<T>(run: () => Promise<T>): Promise<T> {
-  const turn = turns.then(() => quietMoment(1500)).then(run);
-  turns = turn.catch(() => undefined);
+export function inQuietTurn<T>(run: () => Promise<T>, hurry?: Promise<unknown>): Promise<T> {
+  const before = turns;
+  const quiet = before.then(() => quietMoment(1500));
+  const turn = (hurry ? Promise.race([quiet, hurry]) : quiet).then(run);
+  turns = Promise.all([before, turn.catch(() => undefined)]).then(() => undefined);
   return turn;
 }
 
@@ -74,6 +83,8 @@ export function pageComingUp(): void {
   const mine: Promise<void> = new Promise((resolve) => {
     // Three frames: the one that shows the page, and two more, so a click or a look right after it is answered at once.
     requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+    // A window that paints no frames (behind others, some WebKitGTK builds) must not hold the drawing forever.
+    setTimeout(resolve, 400);
   });
   settling = mine;
   void mine.then(() => {

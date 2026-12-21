@@ -29,7 +29,7 @@ async function screens(browser, theme, width) {
   // On a phone the menu is folded away; the page links are used instead.
   const go = (hash) => page.goto(`${page.url().split('#')[0]}${hash}`);
 
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
   await snap('01-welcome');
   await chooseFolder(page, card, page.getByRole('button', { name: 'SD-Karte einlesen' }));
   await shown(page).locator('.page-header h1').waitFor();

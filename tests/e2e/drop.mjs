@@ -71,7 +71,7 @@ export async function dropFlow(browser) {
     '02': { '001.mp3': MP3 },
   });
   const { page, errors } = await openApp(browser);
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
 
   await dropOnto(page, '.hero.card-drop', [{ dir: 'DROP', tree: treeData(card) }], { hoverOnly: true });
   await page.getByText('Loslassen, dann lese ich die Karte ein.').waitFor();

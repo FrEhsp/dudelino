@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Music } from 'lucide-preact';
 import { type Palette, type RGB } from '../../src/core/stickers/color';
-import { stickerLayout, type StickerGeometry } from '../../src/core/stickers/layout';
+import { type StickerGeometry } from '../../src/core/stickers/layout';
 import type { StickerItem } from '../../src/features/stickers/content';
 import { DEFAULT_DESIGN, type StickerDesign } from '../../src/features/stickers/design';
 import { stickerFont } from '../../src/features/stickers/fonts';
@@ -161,18 +161,24 @@ describe('Vollbild: the cover fills the sticker', () => {
     expect(designZoom({ style: 'tape', wholePicture: false })).toBe(1);
   });
 
-  it("a sticker's own zoom still wins, a sticker without a picture is shown whole", () => {
+  // Frank 18.11.2026: made smaller per sticker on purpose, Vollbild may leave room around the picture.
+  it("fills without an own zoom; a sticker's own zoom wins, a sticker without a picture is shown whole", () => {
     const d = { ...DEFAULT_DESIGN, style: 'full' as const, wholePicture: true };
     expect(stickerZoom({ key: 'a', title: 'x', icon: Music, flatColor: '#000000', picture: { kind: 'url', url: 'x' } }, d)).toBe(1);
     expect(stickerZoom({ key: 'a', title: 'x', icon: Music, flatColor: '#000000', picture: { kind: 'url', url: 'x' }, zoom: 0.4 }, d)).toBe(0.4);
+    expect(stickerZoom({ key: 'a', title: 'x', icon: Music, flatColor: '#000000', picture: { kind: 'url', url: 'x' }, zoom: 1.6 }, d)).toBe(1.6);
+    expect(stickerZoom({ key: 'a', title: 'x', icon: Music, flatColor: '#000000', picture: { kind: 'url', url: 'x' }, zoom: 0.4 }, { ...d, style: 'blur' })).toBe(0.4);
     expect(stickerZoom({ key: 'a', title: 'x', icon: Music, flatColor: '#000000' }, d)).toBe(0);
   });
 
-  it('draws the band straight against the picture, without a light stripe above it', () => {
-    const layout = stickerLayout(LABEL, { style: 'full', title: true, badge: true, logo: false, pictureAspect: 1 });
-    const bandTop = (layout.band!.y + LABEL.bleedMm) * K;
+  // Frank 17.11.2026 „Ganzes Bild, kein Band“: Vollbild has no colour band; the title lies on the darkened picture.
+  it('shows the whole picture without a band, darkened only towards the title', () => {
     const ctx = draw(BIBI, { style: 'full', logo: 'none' });
-    // Nothing is filled in the few millimetres over the band (the picture is drawn, not filled).
-    expect(ctx.rects.filter((r) => r.box.y < bandTop - 0.5 && r.box.y + r.box.h > bandTop - 4 * K && r.box.w > LABEL.widthMm * K * 0.9)).toEqual([]);
+    // No flat colour across the sticker: the only wide fill is the darkening, a gradient.
+    const wide = ctx.rects.filter((r) => r.box.w > LABEL.widthMm * K * 0.9);
+    expect(wide.length).toBeGreaterThan(0);
+    expect(wide.every((r) => typeof r.style !== 'string')).toBe(true);
+    // It begins below the upper half of the sticker.
+    expect(Math.min(...wide.map((r) => r.box.y))).toBeGreaterThan((LABEL.heightMm / 2 + LABEL.bleedMm) * K - 7 * K);
   });
 });

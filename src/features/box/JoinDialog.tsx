@@ -161,7 +161,7 @@ export function JoinDialog({
         <p class="small muted">MP3-Dateien im gleichen Format füge ich ohne Umwandeln aneinander. Sonst wandle ich die Titel zusammen neu um. Rückgängig machen lässt sich das nicht.</p>
         <Callout tone="warning">
           {numberedCards
-            ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzeltitel oder von … bis …). Diese Karten musst du danach neu beschreiben.'
+            ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzel oder von-bis). Diese Karten musst du danach neu beschreiben.'
             : 'Karten, die einen bestimmten Titel oder einen Bereich von … bis … abspielen, zeigen danach eventuell auf andere Titel.'}
         </Callout>
         {problem ? (

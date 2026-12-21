@@ -31,26 +31,56 @@ function cannotMove(e: unknown): boolean {
  */
 export const ACCESS_LOST_MARK = 'Der Browser erlaubt den Zugriff nicht mehr.';
 
+const GONE = 'nicht gefunden. Steckt die SD-Karte noch?';
+const ACCESS = `${ACCESS_LOST_MARK} Klicke auf „Zugriff erlauben“.`;
+const FULL = 'Die SD-Karte ist voll.';
+const LOCKED = 'Die Datei ist gesperrt oder schreibgeschützt. Ist der Schreibschutzschalter der SD-Karte auf „Lock“?';
+
 /** Turns browser errors into messages a family can act on. */
 export function explainFsError(e: unknown, what: string): Error {
   if (e instanceof DOMException) {
     switch (e.name) {
       case 'NotFoundError':
-        return new Error(`${what}: nicht gefunden. Steckt die SD-Karte noch?`);
+        return new Error(`${what}: ${GONE}`);
       case 'NotAllowedError':
       case 'SecurityError':
-        return new Error(`${what}: ${ACCESS_LOST_MARK} Klicke auf „Zugriff erlauben“.`);
+        return new Error(`${what}: ${ACCESS}`);
       case 'QuotaExceededError':
-        return new Error(`${what}: Die SD-Karte ist voll.`);
+        return new Error(`${what}: ${FULL}`);
       case 'NoModificationAllowedError':
       case 'InvalidModificationError':
-        return new Error(`${what}: Die Datei ist gesperrt oder schreibgeschützt. Ist der Schreibschutzschalter der SD-Karte auf „Lock“?`);
+        return new Error(`${what}: ${LOCKED}`);
       case 'AbortError':
         return e;
     }
     return new Error(`${what}: ${e.message || e.name}`);
   }
   return e instanceof Error ? e : new Error(String(e));
+}
+
+/** What the SD card's state is, said once and without a question (audit 1, P10 and PG4). */
+export const STATE_GONE = 'SD-Karte nicht mehr da.';
+const STATES: [string, string][] = [
+  [GONE, STATE_GONE],
+  [ACCESS, 'Zugriff auf die SD-Karte fehlt.'],
+  [FULL, 'SD-Karte voll.'],
+  [LOCKED, 'Datei gesperrt oder SD-Karte schreibgeschützt.'],
+];
+const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// "<what>: " in front: a file or folder of the app ("tonuino-studio.json schreiben", "004=003.mp3 verschieben"), up
+// to four words, none ending a sentence.
+const WHAT = '(?:[^\\s:]*[^\\s:.](?: [^\\s:]*[^\\s:.]){0,3}: )?';
+const STATE_PATTERNS = STATES.map(([long, short]) => [new RegExp(WHAT + escape(long), 'g'), short] as const);
+
+/**
+ * A message of explainFsError as it is shown: only the state of the SD card,
+ * without the app's file names and without the question. Text around it
+ * stays; other texts come back as they are.
+ */
+export function fsStateText(text: string): string {
+  let out = text;
+  for (const [re, short] of STATE_PATTERNS) out = out.replace(re, short);
+  return out;
 }
 
 export function fileSource(file: File, relativePath?: string, path?: string): ByteSource {

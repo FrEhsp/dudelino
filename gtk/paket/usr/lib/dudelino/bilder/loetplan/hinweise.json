@@ -1,0 +1,8 @@
+{
+ "_info": "Hinweistexte zu Extras, Stand 17.11.2026 (Prüfung mit Fable 5.2 und Nachrecherche, pruefung-1711/). GTK und Web gleich halten.",
+ "lsaus": "Braucht eine selbst gebaute Firmware mit SPKONOFF, ohne HPJACKDETECT. Nicht zusammen mit Tasten mit LED (beide an D6).",
+ "drehgeber|aioplus": "Braucht eine selbst gebaute Firmware mit ROTARY_ENCODER. Plus des Drehknopfs nur an 3V3.",
+ "usbc|frei-every": "Die 5 V gehen in den 5V-Pin des Nano Every. Arduino nennt diesen Pin „Power Out“; eine fertige Trägerplatine speist den Every genauso.",
+ "pololu": "Ab Firmware 3.3.3 ohne Änderung. Bei älterer Firmware USE_POLOLU_SHUTDOWN einschalten.",
+ "sperre": "Classic-Platine mit Nano Every und Poti: nicht anbieten (Poti-Ende an 5V stimmt nur für den Nano)."
+}

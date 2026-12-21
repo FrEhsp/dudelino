@@ -36,7 +36,7 @@ describe('supportProblem', () => {
 
   it('a TNG box older than September 2026 plays only the first folder of a surprise card', () => {
     const surprise = { folder: 5, mode: 5, special: 0, special2: 2 };
-    expect(supportProblem(surprise, 'tng', 'older')).toBe('Deine Box ist älter als TNG 3.3.3 vom 17.09.2026 und spielt mit dieser Karte nur Ordner 05.');
+    expect(supportProblem(surprise, 'tng', 'older')).toBe('Die Box ist älter als TNG 3.3.3 vom 17.09.2026 und spielt mit dieser Karte nur Ordner 05.');
     expect(supportProblem({ ...surprise, mode: 10, special: 3 }, 'tng', 'older')).toContain('nur Ordner 05');
     expect(supportProblem(surprise, 'tng', 'newer')).toBeUndefined();
     expect(supportProblem(surprise, 'tng', 'unknown')).toBeUndefined();
@@ -50,7 +50,7 @@ describe('supportProblem', () => {
 
 describe('the TNG release', () => {
   const endless: ExtraCard = { id: 'e', label: 'Endlos', folder: 0, mode: 11, special: 0, special2: 0 };
-  const standby: ExtraCard = { id: 'p', label: 'Ausschalt-Timer aus', folder: 0, mode: 10, special: 0, special2: 0 };
+  const standby: ExtraCard = { id: 'p', label: 'Standby-Timer aus', folder: 0, mode: 10, special: 0, special2: 0 };
 
   it('an older box does not know the Endlos card', () => {
     const [e, p] = buildCardItems(undefined, null, [endless, standby], 'tng', 'older');
@@ -122,7 +122,7 @@ describe('more cards for one folder', () => {
     const items = buildCardItems(undefined, null, [sleep, one('b', 3, 2), one('a', 3, 1), one('c', 1, 7)], 'tng');
     expect(items.map((i) => i.extra?.id)).toEqual(['c', 'a', 'b', 's']);
     // The title says "Titel 1" already.
-    expect(items[1].summary).toBe('Einzeltitel');
+    expect(items[1].summary).toBe('Einzel');
   });
 
   it('name their folder, as it is called now, also for the phone and on paper', () => {
@@ -130,10 +130,10 @@ describe('more cards for one folder', () => {
     const party: ExtraCard = { id: 'p', label: 'Party', folder: 3, mode: 3, special: 0, special2: 0 };
     const range: ExtraCard = { id: 'r', label: 'Titel 1 bis 12', folder: 3, mode: 8, special: 1, special2: 12 };
     const items = buildCardItems(undefined, cat, [one('a', 3, 1), party, range, one('b', 5, 2)], 'tng');
-    expect(items.map((i) => i.title)).toEqual(['Die Olchis · Party', 'Die Olchis · Titel 1', 'Die Olchis · Titel 1 bis 12', 'Ordner 05 · Titel 2']);
+    expect(items.map((i) => i.title)).toEqual(['Die Olchis · Party', 'Die Olchis · Titel 1', 'Die Olchis · Titel 1 bis 12', 'Nr. 05 · Titel 2']);
     // The line under it does not say again what the title says.
     expect(items[0].summary).toBe('Spielt alle Titel gemischt, ohne Ende.');
-    expect(items[2].summary).toBe('Album, Teil eines Ordners');
+    expect(items[2].summary).toBe('Album von-bis');
     expect(folderExtraSummary(party, 'Party', 6)).toBe('6 Titel');
   });
 
@@ -142,7 +142,7 @@ describe('more cards for one folder', () => {
     const episode: ExtraCard = { id: 'e', label: 'Unter meinem Bett 2', folder: 2, mode: 8, special: 19, special2: 36 };
     const [item] = buildCardItems(undefined, cat, [episode], 'tng');
     expect(item.title).toBe('Unter meinem Bett 2');
-    expect(item.summary).toBe('Album, Teil eines Ordners · Titel 19 bis 36');
+    expect(item.summary).toBe('Album von-bis · Titel 19 bis 36');
   });
 
   it('single-track cards in a row become one walk-through at the box', () => {
@@ -210,7 +210,7 @@ describe('special cards in the list', () => {
     const items = buildCardItems(undefined, null, [dance, sleep, admin], 'tng');
     expect(items.map((i) => i.summary)).toEqual(['Pausen alle 15 bis 30 Sekunden.', 'Schaltet nach 15 Minuten ab.', 'Öffnet das Admin-Menü der Box.']);
     expect(extraLabel(modifierCard(1, 15), 'tng')).toBe('Schlummerkarte, 15 Minuten');
-    expect(extraLabel({ folder: 0xff, mode: 11, special: 0, special2: 0 }, 'tng')).toBe('Nochmal-Karte');
+    expect(extraLabel({ folder: 0xff, mode: 11, special: 0, special2: 0 }, 'tng')).toBe('Wiederhole Karte');
   });
 });
 
@@ -233,13 +233,13 @@ describe('alreadyListedNote', () => {
   const card = (label: string, mode: number): ExtraCard => ({ id: 'a', label, folder: 0, mode, special: 0, special2: 0 });
 
   it('says the same card is there when it has the same name', () => {
-    expect(alreadyListedNote(card('Krabbelmodus', 4), 'tng')).toBe('Genau diese Karte ist schon in der Liste. Du kannst sie dort beschreiben, auch mehrmals.');
+    expect(alreadyListedNote(card('Krabbler-Modus', 4), 'tng')).toBe('Genau diese Karte ist schon in der Liste. Dort lässt sie sich beschreiben, auch mehrmals.');
   });
 
   it('names the card as the list shows it, made for the other firmware', () => {
     expect(alreadyListedNote(card('Alles gesperrt', 3), 'tng')).toBe(
-      'Diese Karte steht schon in der Liste, als „Alles gesperrt“. Mit TonUINO TNG ist das die Karte „Feuer, Wasser, Luft“. Du kannst sie dort beschreiben, auch mehrmals.',
+      'Diese Karte steht schon in der Liste, als „Alles gesperrt“. Mit TonUINO TNG ist das die Karte „Feuer, Wasser, Luft“. Dort lässt sie sich beschreiben, auch mehrmals.',
     );
-    expect(alreadyListedNote(card('Meine Kita-Karte', 5), 'tng')).toBe('Diese Karte steht schon in der Liste, als „Meine Kita-Karte“. Du kannst sie dort beschreiben, auch mehrmals.');
+    expect(alreadyListedNote(card('Meine Kita-Karte', 5), 'tng')).toBe('Diese Karte steht schon in der Liste, als „Meine Kita-Karte“. Dort lässt sie sich beschreiben, auch mehrmals.');
   });
 });

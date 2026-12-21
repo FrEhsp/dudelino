@@ -72,6 +72,29 @@ Ohne Frank: Jeder Schritt ist ein Befehl, und ein roter Test hält an.
 `scripts/firmware/build_baukasten.py` prüft beim Bauen, dass
 `src/version.hpp` des Commits wirklich die eingetragene Version nennt.
 
+### Stand 15.12.2026: V3.4.0 übernommen
+
+Geprüft ist jetzt **V3.4.0 14.12.26** (`138831f`, Tag V3.4.0_2026.12.14),
+das erste Release seit 3.3.3. Frank hat am 15.12. zugestimmt. Was sich für
+die App ändert:
+
+- Simulator 48/48. Zwei echte Unterschiede, die Tests kennen sie jetzt:
+  Issue 347 ist behoben (schneller Kartenwechsel beim Start spielt die neue
+  Karte), und die AiO loggt beim Start keine `Volume`/`track_count`-Zeilen
+  mehr (MP3-Logger auf Warnung).
+- 3.4.0 ist etwa 280 Byte größer: 50 Classic-Kombinationen mit Leuchtring
+  und mehreren Extras passen nicht mehr (`notFitting`), 4 AiO-Kombinationen
+  mit anderem MP3-Chip passen jetzt.
+- Akku-Abgleich: die Rechnung in `setVoltageMeasurementCorrection` läuft auf
+  AVR weiter über 16 Bit über. `calibrationMathBrokenOnAvr` in `tngstands.ts`
+  sperrt den Abgleich auf Arduino-Platinen.
+- Bekannter Fehler (Forum 15027): mit MH2024K-24SS startet ein langer Druck
+  auf Vor manchmal nichts (BUSY-Pin). Steht in der Hilfe.
+- Endlos-Karte, Zufallsordner und die SD-Dateien 0325/0326/0981 kannte die
+  App schon vom Stand 17.09.2026; der Ordner `sd-card` ist gleich.
+- Die Vorschau „Karten über die Box beschreiben“ baut weiter vom Zweig
+  issue_345 (3.3.3); `sourceText` nimmt die Version jetzt von dort.
+
 ### Stand 27.10.2026: V3.3.4 geprüft, aber nicht übernommen
 
 Geprüft bleibt **V3.3.3 17.09.26** (`d527ca5`). Der Kandidat V3.3.4
@@ -470,7 +493,8 @@ nichts installiert werden):
 
   | Quelle | Version | Commit |
   |--------|---------|--------|
-  | TonUINO-TNG | V3.3.3 17.09.26 (master) | `d527ca5f3c5090a74ccdf5505202db352d7531c8` |
+  | TonUINO-TNG | V3.4.0 14.12.26 (Release, Tag `V3.4.0_2026.12.14`) | `138831f84bae4ac77b73731e73de9a8e01c9a880` |
+  | TonUINO-TNG, bis 15.12.2026 | V3.3.3 17.09.26 (master) | `d527ca5f3c5090a74ccdf5505202db352d7531c8` |
   | ArduinoCore-avr (Classic) | 1.8.6 | `42fa4a1ea1b1b11d1cc0a60298e529d37f9d14bd` |
   | lgt8fx (AiO) | 1.0.6, aus `lgt8f-1.0.6.zip` (sha256 `e7384539…2f23bd`) | `81d98d6375b2a39154fa138a0f3fc2e5a8a92301` |
   | JC_Button | 2.1.2 | `f379405f8ac425d2f0fe6248cbdad5e5461ae467` |
@@ -479,8 +503,9 @@ nichts installiert werden):
   | Adafruit_NeoPixel | 1.11.0 | `9a9104c6ede08097f8067f4005837ff56a3d2936` |
   | TonUINO-TNG, nur Vorschau „Karten über die Box beschreiben“ | V3.3.3 08.10.26 (Branch `issue_345`) | `abfa3075f8dea929a943943eb8059d2b362ed160` |
 
-  Der TNG-Commit ist der, aus dem die offiziellen Builds auf
-  tonuino.github.io stammen (`src/version.hpp`: „V3.3.3 17.09.26“); der Tag
+  Der TNG-Commit ist das Release 3.4.0, gleich dem Stand von `main`, aus dem
+  tonuino.github.io baut. Bis 15.12.2026 war es der Commit, aus dem die offiziellen Builds auf
+  tonuino.github.io stammten (`src/version.hpp`: „V3.3.3 17.09.26“); der Tag
   `V3.3.3_2026.02.25` ist älter. Bibliotheksversionen wie in TNGs
   `platformio.ini` und README.
 - Toolchain: `avr-gcc 7.3.0` aus Debian/Ubuntu (`apt-get install gcc-avr
@@ -599,8 +624,8 @@ wurde.
 
 TonUINO TNG steht unter der GPL-3.0. Jeder Build nennt im Manifest Quelle,
 Commit, Toolchain und alle Flags; die App zeigt bei einer Firmware mit Extras
-die Zeile „Quelle: TonUINO TNG 3.3.3 (https://github.com/tonuino/TonUINO-TNG,
-Commit d527ca5), gebaut mit -D …“. Mit diesem Skript und den Commits lässt
+die Zeile „Quelle: TonUINO TNG 3.4.0 (https://github.com/tonuino/TonUINO-TNG,
+Commit 138831f), gebaut mit …“ (bis 15.12.2026: 3.3.3, Commit d527ca5). Mit diesem Skript und den Commits lässt
 sich jeder Build Byte für Byte nachbauen. Geändert wird am Quellcode nichts.
 
 Die Vorschau-Builds nennen ihre eigene Quelle (Manifest `writeCardPreview`:

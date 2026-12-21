@@ -53,13 +53,13 @@ export async function prepareBackupPlace(
   o: { boxName: string; catalogId: string; bytes: number; now?: Date },
 ): Promise<BackupPlace> {
   const onCard = (await p.isWithin(parent, card)) === true || (await sameDrive(p, parent, card));
-  if (onCard) throw new PlaceError(`Dieser Ordner liegt auf der SD-Karte. Die Sicherung muss auf deinen Computer, sonst ist sie nach dem Formatieren weg. Wähle einen Ordner auf dem Computer, ${DOCUMENTS_HINT}.`);
+  if (onCard) throw new PlaceError(`Dieser Ordner liegt auf der SD-Karte. Die Sicherung muss auf den Computer, sonst ist sie nach dem Formatieren weg. Einen Ordner auf dem Computer wählen, ${DOCUMENTS_HINT}.`);
   const all = await findBackups(parent);
   // The chosen folder is a backup itself: only an unfinished one of this card goes on in place.
   const own = all.find((b) => b.name === '');
   if (own && (own.manifest.complete || own.manifest.catalogId !== o.catalogId)) {
     const what = own.manifest.complete ? 'schon eine fertige Sicherung' : 'schon die Sicherung einer anderen Karte';
-    throw new PlaceError(`Dieser Ordner ist ${what}. Wähle den Ordner darüber oder einen anderen Ordner. Ich lege darin einen neuen Ordner für die Sicherung an.`);
+    throw new PlaceError(`Dieser Ordner ist ${what}. Den Ordner darüber oder einen anderen Ordner wählen. Darin entsteht ein neuer Ordner für die Sicherung.`);
   }
   const found = all.filter((b) => b.manifest.catalogId === o.catalogId);
   const unfinished = found.find((b) => !b.manifest.complete);
@@ -77,7 +77,7 @@ export async function prepareBackupPlace(
   const done = unfinished ? totalBytes(unfinished.manifest.files) : 0;
   const need = Math.max(0, o.bytes - done);
   if (info?.freeBytes !== undefined && info.freeBytes < need) {
-    throw new PlaceError(`Auf diesem Laufwerk ist zu wenig Platz. Die Sicherung braucht ${gb(need)}, frei sind ${gb(info.freeBytes)}. Wähle einen Ordner auf einem anderen Laufwerk oder mache dort Platz.`);
+    throw new PlaceError(`Auf diesem Laufwerk ist zu wenig Platz. Die Sicherung braucht ${gb(need)}, frei sind ${gb(info.freeBytes)}. Einen Ordner auf einem anderen Laufwerk wählen oder dort Platz schaffen.`);
   }
   return place;
 }

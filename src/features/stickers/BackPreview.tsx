@@ -24,7 +24,7 @@ export function BackSheetPreview({ template, page, setup, mode, maxHeight = Infi
   const backs = mirrorPage(page, template);
   const contents = backs.map((it) => (it ? backContentFor(it) : undefined));
   // The backs of "Kassette" take the colours of their fronts: what changes those changes the backs.
-  const looks = backs.map((it) => it && [it.key, it.color, it.work?.id, it.picture?.kind === 'url' ? it.picture.url : it.picture?.id]);
+  const looks = backs.map((it) => it && [it.key, it.color, it.work?.id, it.picture?.kind === 'url' ? it.picture.url : it.picture?.id, it.design]);
   const key = JSON.stringify([contents, looks, mode, setup.design.font, setup.design.style, setup.marginMm ?? 0, template.page, template.grid, template.label, cssW]);
 
   useEffect(() => {

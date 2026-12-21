@@ -85,7 +85,7 @@ describe('cutting a title before it goes to the card', SLOW, () => {
     await addSources([memSource('Eins.mp3', monoMp3())]);
     const a = session.value.albums[0];
     expect(trimPendingProblem(a, a.tracks[0])).toBeNull();
-    expect(trimPendingProblem({ ...a, unchanged: true }, a.tracks[0])?.title).toBe('Diesen Titel darf ich nicht verändern');
+    expect(trimPendingProblem({ ...a, unchanged: true }, a.tracks[0])?.title).toBe('Dieser Titel darf nicht verändert werden');
     expect(trimPendingProblem(a, { ...a.tracks[0], info: { ...a.tracks[0].info, codec: 'flac' } })?.title).toBe('Zuschneiden geht hier nur bei MP3-Dateien');
   });
 });

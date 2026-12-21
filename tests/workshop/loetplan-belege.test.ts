@@ -30,7 +30,7 @@ function alleWahlen(): LoetplanWahl[] {
         for (const kh of ['platine', 'buchse', 'keine'] as const) {
           if ((platine === 'aio' || platine === 'aioplus') && (kh !== 'platine' || nano !== 'nano')) continue;
           out.push({ ...DEFAULT_WAHL, platine, nano, tasten, kh, extras: [...EXTRAS] });
-          // Every answer to „Wie viele Beinchen hat dein Schalter?“.
+          // Every answer to „Wie viele Beinchen hat der Schalter?“.
           for (const schalter of [2, 3, 4] as const) out.push({ ...DEFAULT_WAHL, platine, nano, tasten, kh, extras: ['schalter'], schalter });
         }
   return out;
@@ -111,19 +111,33 @@ describe('Lötplan: every wire is proven', () => {
     // The ones the notes call "unsicher": the knob on the AiO, + and GND of the knob on the AiO+, the speaker switch-off and
     // headphone detection circuits on the Classic, the battery on the Classic, the poti supply on the Every.
     for (const unsicher of ['aio-encoder-clk', 'ap-drehgeber-plus', 'oas-v29', 'oas-v24', 'oas-v40', 'ev-poti-vcc']) expect(NOTIZEN[unsicher].confidence).toBe('unsicher');
-    const every = { ...DEFAULT_WAHL, nano: 'every' as const };
-    expect(extras(every).find((x) => x.id === 'poti')?.plan).toBeNull();
-    // The knob and the poti of the AiO are proven since the research of 27.10.2026 (aio-v-a3-a4) and drawn in the
-    // big picture (loetplan-bild.test.ts); the + and GND of the AiO+ still rest on one forum post.
-    for (const id of ['drehgeber', 'poti'] as const) {
-      const aio = extras({ ...DEFAULT_WAHL, platine: 'aio' }).find((e) => e.id === id)!;
-      expect(aio.plan, `aio ${id}`).toBeNull();
-      expect(aio.fehlt, `aio ${id}`).toBeUndefined();
-      const plus = extras({ ...DEFAULT_WAHL, platine: 'aioplus' }).find((e) => e.id === id)!;
-      expect(plus.plan, `aioplus ${id}`).toBeNull();
-      expect(plus.fehlt?.beweis, `aioplus ${id}`).toBeTruthy();
-    }
-    for (const id of ['lsaus', 'hperkennung', 'wecker', 'akkumessung', 'usbc'] as const) expect(extras(DEFAULT_WAHL).find((x) => x.id === id)?.plan).toBeNull();
+    // Since 13.11.2026 the newer proofs stand in for those notes: the poti supply on the Every by ev-poti-3v3 (nachsehen),
+    // the knob and poti of the AiO by aio-v-a3-a4, of the AiO+ by the OPT header print (ap-foto-leisten), the battery on
+    // the Classic by akku-module (nachsehen). The notes themselves are no wire's proof.
+    const kab = (w: Partial<LoetplanWahl>, id: string) => extras({ ...DEFAULT_WAHL, ...w }).find((x) => x.id === id)?.plan?.kabel ?? [];
+    expect(kab({ nano: 'every', platine: 'frei' }, 'poti').find((k) => k.von[1] === '3V3')?.belege).toEqual(['ev-poti-3v3']);
+    // On the Classic board 3V3 is the outer hole of the card reader row (cross-check 13.11.2026: the stubs had none).
+    expect(kab({ nano: 'every' }, 'poti').find((k) => k.von[1] === '3V3')?.belege).toEqual(['v17-foto-rfid', 'ev-poti-3v3']);
+    for (const id of ['drehgeber', 'poti'] as const)
+      for (const platine of ['aio', 'aioplus'] as const) {
+        const x = extras({ ...DEFAULT_WAHL, platine }).find((e) => e.id === id)!;
+        expect(x.plan, `${platine} ${id}`).not.toBeNull();
+        expect(x.fehlt, `${platine} ${id}`).toBeUndefined();
+      }
+    expect(kab({ platine: 'aio' }, 'drehgeber').map((k) => `${k.von.join('.')}→${k.nach.join('.')}`)).toEqual(['adapter.V-→ky.CLK', 'adapter.V+→ky.DT', 'diverse.3V3→ky.+', 'diverse.GND→ky.GND']);
+    expect(kab({ platine: 'aioplus' }, 'drehgeber').map((k) => `${k.von.join('.')}→${k.nach.join('.')}`)).toEqual(['opt.PF2→ky.CLK', 'opt.PF3→ky.DT', 'opt.3V3→ky.+', 'opt.GND→ky.GND']);
+    for (const k of kab({}, 'akku')) expect(k.belege).toContain('akku-module');
+    // The alarm start left the list: how the clock switches the box on is in no source for TNG.
+    expect(extras(DEFAULT_WAHL).find((x) => x.id === 'wecker')).toBeUndefined();
+    // Speaker off (Lehnert's circuit), headphone detection (datasheet SJ-3571N: D8 to pin 4) and battery measurement are drawn since 13.11.2026.
+    expect(kab({ kh: 'keine' }, 'lsaus').every((k) => k.belege.includes('spkonoff-schaltung'))).toBe(true);
+    expect(extras({ ...DEFAULT_WAHL, kh: 'platine' }).find((x) => x.id === 'lsaus')?.gesperrt).toMatch(/^Nur mit Ton „Lautsprecher“/);
+    // Headphone detection only with kh 'keine': the extra brings the whole SJ-3571N (cross-check 13.11.2026: at the
+    // FC68129, pin 4/5 are the right channel and the speaker; the LKP board's JD is the wrong way round for TNG).
+    for (const kh of ['platine', 'buchse'] as const) expect(extras({ ...DEFAULT_WAHL, kh }).find((x) => x.id === 'hperkennung')?.gesperrt).toBeTruthy();
+    expect(kab({ kh: 'keine' }, 'hperkennung').map((k) => `${k.nach.join('.')}`)).toEqual(['buchse.4', 'buchse.5', 'buchse.1', 'buchse.3', 'buchse.2', 'buchse.8', 'ls.1', 'ls.2']);
+    expect(kab({}, 'akkumessung').flatMap((k) => k.belege)).toContain('akkumessung-zelle');
+    expect(kab({}, 'usbc').map((k) => k.nach.join('.'))).toEqual(['usbc.VBUS', 'usbc.GND']);
   });
 });
 
@@ -142,6 +156,11 @@ describe('Lötplan extras', () => {
         }
         expect(x.firmware.length, `${name(w)} ${x.id}`).toBeGreaterThan(10);
       }
+  });
+
+  it('say in short why an extra is greyed out, without file or forum references (audit 1b K12)', () => {
+    for (const w of alleWahlen())
+      for (const x of extras(w)) if (x.gesperrt) expect(x.gesperrt, `${name(w)} ${x.id}`).not.toMatch(/constants\.hpp|Forum|\(.*\d.*\)/);
   });
 
   it('keep the knob to 3 buttons and to A3/A4, the ring with its resistor at D5', () => {
@@ -175,7 +194,7 @@ describe('Lötplan extras', () => {
 
   it('send the Nano to the Firmware-Baukasten of the app, the Nano Every and the AiO+ elsewhere', () => {
     const fw = (w: Partial<LoetplanWahl>, id: string) => extras({ ...DEFAULT_WAHL, ...w }).find((x) => x.id === id)!.firmware;
-    for (const id of ['drehgeber', 'poti', 'ring', 'ledtasten', 'lsaus', 'hperkennung']) {
+    for (const id of ['drehgeber', 'poti', 'ring', 'ledtasten']) {
       expect(fw({}, id), id).toMatch(/„Firmware aufspielen“/);
       expect(fw({ nano: 'every' }, id), id).not.toMatch(/„Firmware aufspielen“/);
     }
@@ -186,51 +205,45 @@ describe('Lötplan extras', () => {
     expect(fw({ platine: 'aio' }, 'ring')).toMatch(/passt nicht/);
   });
 
-  it('warns about D6 wherever SPKONOFF or the LED of „Vor“ use it, and loudly when both are chosen', () => {
-    for (const nano of ['nano', 'every'] as const) {
-      const alle = extras({ ...DEFAULT_WAHL, nano });
-      for (const id of ['lsaus', 'ledtasten']) expect(alle.find((x) => x.id === id)!.text, `${nano} ${id}`).toContain(D6_WARNING);
-    }
+  it('warns about D6 and A5 wherever two extras want them, and the alarm start is gone', () => {
+    const w = { ...DEFAULT_WAHL, kh: 'keine' as const };
+    for (const nano of ['nano', 'every'] as const)
+      for (const id of ['lsaus', 'ledtasten']) expect(extras({ ...w, nano }).find((x) => x.id === id)!.text, `${nano} ${id}`).toContain(D6_WARNING);
     expect(D6_WARNING).toMatch(/SPKONOFF/);
     expect(D6_WARNING).toMatch(/Bluetooth/);
-    const beide = { ...DEFAULT_WAHL, extras: ['ledtasten', 'lsaus'] as LoetplanWahl['extras'] };
-    expect(d6Konflikt(beide)).toMatch(/brauchen beide D6/);
-    expect(d6Konflikt({ ...beide, extras: ['lsaus'] })).toBeUndefined();
-    expect(d6Konflikt({ ...beide, extras: ['ledtasten', 'ring'] })).toBeUndefined();
-    // On the AiO neither extra exists.
-    expect(d6Konflikt({ ...beide, platine: 'aio' })).toBeUndefined();
-  });
-
-  it('warns loudly when the LED buttons and the battery measurement both want A5', () => {
-    // TNG constants.hpp:405 (voltageMeasurementPin) and 508 (led_play_pin).
-    const beide = { ...DEFAULT_WAHL, extras: ['ledtasten', 'akkumessung'] as LoetplanWahl['extras'] };
-    expect(a5Konflikt(beide)).toMatch(/brauchen beide A5/);
-    expect(a5Konflikt({ ...beide, nano: 'every' })).toMatch(/brauchen beide A5/);
-    expect(a5Konflikt({ ...beide, extras: ['akkumessung'] })).toBeUndefined();
-    expect(a5Konflikt({ ...beide, platine: 'aio' })).toBeUndefined();
-    for (const id of ['ledtasten', 'akkumessung']) expect(extras(DEFAULT_WAHL).find((x) => x.id === id)!.text.join(' '), id).toMatch(/A5/);
-  });
-
-  it('explains the alarm start at A6 with the facts of the firmware, without a picture', () => {
-    for (const nano of ['nano', 'every'] as const) {
-      const x = extras({ ...DEFAULT_WAHL, nano }).find((e) => e.id === 'wecker')!;
-      expect(x.plan, nano).toBeNull();
-      expect(x.text.join(' '), nano).toMatch(/A6/);
-      expect(x.text.join(' '), nano).toMatch(/Titel 1 aus Ordner 01/);
-      expect(x.fehlt?.beweis, nano).toBeTruthy();
-    }
-    expect(extras(DEFAULT_WAHL).find((e) => e.id === 'wecker')!.text.join(' ')).toMatch(/512 von 1023/);
-    expect(extras({ ...DEFAULT_WAHL, nano: 'every' }).find((e) => e.id === 'wecker')!.firmware).toMatch(/SPECIAL_START_SHORTCUT/);
-    // The pin and its level as TNG has them (tests/fixtures/tng/constants.hpp).
-    const constants = readFileSync(new URL('../fixtures/tng/constants.hpp', import.meta.url), 'utf8');
-    expect(constants).toMatch(/specialStartShortcutPin\s+= A6;/);
-    expect(constants).toMatch(/specialStartShortcutPinType = levelType::activeHigh;/);
-    // Not on the AiO boards.
-    expect(extras({ ...DEFAULT_WAHL, platine: 'aio' }).some((e) => e.id === 'wecker')).toBe(false);
+    expect(d6Konflikt({ ...w, extras: ['ledtasten', 'lsaus'] })).toMatch(/brauchen beide D6/);
+    expect(d6Konflikt({ ...w, extras: ['lsaus'] })).toBeUndefined();
+    expect(a5Konflikt({ ...w, extras: ['ledtasten', 'akkumessung'] })).toMatch(/brauchen beide A5/);
+    expect(a5Konflikt({ ...w, extras: ['akkumessung'] })).toBeUndefined();
+    // An old saved choice with the alarm start: not chosen any more.
+    expect(gewaehlteExtras({ ...w, extras: ['wecker', 'ledtasten'] }).map((x) => x.id)).toEqual(['ledtasten']);
+    for (const platine of ['classic', 'frei', 'aio', 'aioplus'] as const) expect(extras({ ...DEFAULT_WAHL, platine }).some((e) => e.id === 'wecker'), platine).toBe(false);
   });
 
   it('shows only the chosen extras that fit', () => {
     const w = { ...DEFAULT_WAHL, tasten: 5 as const, extras: ['drehgeber', 'pololu'] as LoetplanWahl['extras'] };
     expect(gewaehlteExtras(w).map((x) => x.id)).toEqual(['pololu']);
+  });
+});
+
+describe('no firmware code in the texts of the page (audit R3 Lötplan 3)', () => {
+  const CODE = /[A-Za-z_0-9]+\.(?:hpp|cpp|ino)\b|Commit [0-9a-f]{6}/;
+  it('keeps file names and lines of the firmware out of parts, firmware and step texts', async () => {
+    const { extras: alle, schemaText: st } = await import('../../src/features/workshop/loetplanVerdrahtung');
+    for (const platine of ['classic', 'aio', 'aioplus', 'frei'] as const)
+      for (const nano of ['nano', 'every'] as const)
+        for (const kh of ['platine', 'buchse', 'keine'] as const) {
+          const w = { ...DEFAULT_WAHL, platine, nano, kh };
+          for (const x of alle(w)) {
+            const visible = { titel: x.titel, kurz: x.kurz, text: x.text, warnung: x.warnung, teile: x.teile, firmware: x.firmware, gesperrt: x.gesperrt, warum: x.fehlt?.warum, frage: x.frage, tabelle: x.tabelle, kabel: x.plan?.kabel.map((k) => k.text) };
+            expect(JSON.stringify(visible), `${platine}/${x.id}`).not.toMatch(CODE);
+          }
+          expect(JSON.stringify(st(w))).not.toMatch(CODE);
+        }
+  });
+
+  it('gives the reason to check a wire in plain words', async () => {
+    const { BELEGE: alle, begruendungVon } = await import('../../src/features/workshop/loetplanBelege');
+    for (const [id, b] of Object.entries(alle)) if (b.stufe !== 'geprueft') expect(begruendungVon([id as keyof typeof alle]), id).not.toMatch(CODE);
   });
 });

@@ -329,17 +329,28 @@ export function panelColor(palette: Palette): RGB {
  */
 export function coverColor(palette: Palette, maxL = 0.9): RGB {
   let best: Oklab | undefined;
+  let bestShare = 0;
   let score = 0;
+  // The cover's own ground (a quarter of it or more, clearly coloured), best by area, against a small loud accent.
+  let ground: Oklab | undefined;
+  let groundShare = 0;
   for (const s of palette.swatches) {
     const o = rgbToOklab(s.color);
     const C = chroma(o);
     if (s.population < 0.06 || C < 0.06 || o.L < 0.25 || o.L > maxL) continue;
-    const v = Math.pow(s.population, 0.6) * Math.min(C, 0.15);
+    const v = s.population * Math.sqrt(Math.min(C, 0.15));
     if (v > score) {
       score = v;
       best = o;
+      bestShare = s.population;
+    }
+    if (s.population >= 0.25 && s.population > groundShare) {
+      ground = o;
+      groundShare = s.population;
     }
   }
+  // Fable 17.11.2026 (Pumuckl: red stocking on a green cover): a ground of a quarter or more beats an accent under 12 %.
+  if (ground && bestShare < 0.12) best = ground;
   if (best) return withLightnessChroma(best, clamp(best.L, 0.38, maxL), chroma(best));
   const main = rgbToOklab(palette.dominant);
   return withLightnessChroma(main, 0.33, Math.min(chroma(main), 0.04));

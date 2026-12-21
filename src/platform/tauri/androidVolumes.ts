@@ -165,7 +165,7 @@ export class AndroidVolumes implements VolumeWatcher {
   }
 
   async eject(): Promise<void> {
-    throw new Error('Das Handy wirft die Karte nicht selbst aus. Warte, bis nichts mehr geschrieben wird, und wirf sie in den Einstellungen des Handys unter „Speicher“ aus. Dann kannst du den SD-Kartenleser abziehen.');
+    throw new Error('Das Handy wirft die Karte nicht selbst aus. Warten, bis nichts mehr geschrieben wird, dann die Karte in den Einstellungen des Handys unter „Speicher“ auswerfen. Danach lässt sich der SD-Kartenleser abziehen.');
   }
 
   async info(volume: Volume): Promise<VolumeInfo> {

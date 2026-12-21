@@ -111,7 +111,11 @@ describe('hidden twins of the written files', SLOW, () => {
     const root = await useCard({ '01': { '001.mp3': monoMp3(), '._notes.txt': 'vom Mac' } });
     resetImport(1);
     await addSources([memSource('Zwei.mp3', stereoMp3()), memSource('Drei.mp3', stereoMp3())]);
+    const rootWrites: string[] = [];
+    const write = root.write.bind(root);
+    root.write = (name, data, opts) => (rootWrites.push(name), write(name, data, opts));
     const r = await transfer();
+    expect(rootWrites).toContain('tonuino-studio-uebertragung-01');
     expect(r.folders).toEqual([1]);
     expect(await namesIn(root, '01')).toEqual(['._notes.txt', '001.mp3', '002.mp3', '003.mp3']);
     // The catalog knows the titles, not the twins.
@@ -119,6 +123,9 @@ describe('hidden twins of the written files', SLOW, () => {
     expect(card.value!.scan!.folders[0].tracks.map((t) => t.name)).toEqual(['001.mp3', '002.mp3', '003.mp3']);
     // The file the app did not write stays until someone asks.
     expect(r.junk).toEqual(['01/._notes.txt']);
+    // The transfer marker (sd.ts TRANSFER_PREFIX) and its twin are gone again (Audit 0.4.5, L1).
+    expect((await root.list()).map((e) => e.name).filter((n) => n.includes('uebertragung'))).toEqual([]);
+    expect(card.value!.scan!.interruptedTransfers).toBeUndefined();
   });
 
   it('removes exactly the listed hidden files when asked', async () => {
@@ -150,7 +157,7 @@ describe('order of the files in a folder with hidden files', SLOW, () => {
     expect(await helpers()).toEqual([]);
     expect(await namesIn(root, '01')).toEqual(['._notes.txt', '001.mp3', '002.mp3', '003.mp3']);
     expect(unorderedNote(r)).toEqual({
-      text: 'In Ordner 01 liegen die Titel auf der Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander. Räume unten zuerst die versteckten Dateien auf. Dann ordne ich die Titel neu.',
+      text: 'In Ordner 01 liegen die Titel auf der SD-Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander. Erst die versteckten Dateien aufräumen.',
       health: false,
     });
     await cleanImportJunk();
@@ -166,7 +173,7 @@ describe('order of the files in a folder with hidden files', SLOW, () => {
   it('sends the user to the health check when the order could not be fixed for another reason', () => {
     const r: ImportResult = { folders: [2, 7], refused: [], skipped: [], rest: [], reordered: [], unordered: [2, 7] };
     expect(unorderedNote(r)).toEqual({
-      text: 'In den Ordnern 02 und 07 liegen die Titel auf der Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander. Öffne „Meine Box“ und tippe auf „Ansehen und reparieren“. Dort bringe ich das in Ordnung.',
+      text: 'In den Ordnern 02 und 07 liegen die Titel auf der SD-Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander. Reparieren unter „SD-Karte prüfen“.',
       health: true,
     });
   });
@@ -205,8 +212,8 @@ describe('notes after the transfer', SLOW, () => {
     const level = { kind: 'level', title: first.title, folder: first.target, db: expect.any(Number) };
     expect(r.notes).toEqual([{ kind: 'rebuilt', reason: 'damaged', file: 'Erstes/01 Kaputt.mp3', folder: first.target }, level]);
     const texts = doneNotes(r).map((n) => n.text);
-    expect(texts[0]).toBe('Eine beschädigte Datei hab ich neu erstellt. An kaputten Stellen kann die Box sonst hängen bleiben.');
-    expect(texts[1]).toMatch(new RegExp(`^Gleiche Lautstärke: „${first.title}“ (passte schon|[\\d,]+\u00a0dB (leiser|lauter))\\.$`));
+    expect(texts[0]).toBe('Eine beschädigte Datei wurde neu erstellt.');
+    expect(texts[1]).toMatch(new RegExp(`^Gleiche Lautstärke: „${first.title}“ (passte schon|(etwas|deutlich) (leiser|lauter) gemacht)\\.$`));
     expect(texts).toHaveLength(2);
     resumeImport();
     const after = await transfer();
@@ -228,13 +235,11 @@ describe('notes after the transfer', SLOW, () => {
     expect(r.notes![1]).toMatchObject({ kind: 'quiet', title: 'Gute Nacht', folder: 1 });
     const [note, level] = doneNotes(r);
     expect(level.text).toMatch(/^Gleiche Lautstärke: „Gute Nacht“ /);
-    expect(note.text).toMatch(/^„Gute Nacht“ ist etwa \d+\s?dB leiser geblieben als deine anderen Alben\. Ohne Umwandeln ging es nicht lauter, weil einzelne Stellen sonst übersteuern würden\. /);
-    // What to do next, with the way there.
-    expect(note.text).toContain('Mit „Leise MP3s lauter machen“ in den Einstellungen mache ich solche Alben lauter. Dafür löschst du auf der Seite von Ordner 01 die Titel');
+    expect(note.text).toMatch(/^„Gute Nacht“ ist leiser geblieben als die anderen Alben, sonst würden einzelne Stellen übersteuern\. /);
     // This one lies further below than the largest boost: said honestly.
     const lack = r.notes![1].kind === 'quiet' ? r.notes![1] : undefined;
     expect(lack?.boostLeft).toBe(lack!.db - 12);
-    expect(note.text).toMatch(new RegExp(`Es wird dann lauter, aber nicht ganz so laut wie die anderen: Es bliebe etwa ${lack!.db - 12}\u00a0dB leiser\.$`));
+    expect(note.text).toMatch(/ginge es lauter, aber nicht ganz so laut\.$/);
     expect(note).toMatchObject({ help: 'lautstaerke', settings: true, folder: 1 });
     // With the switch on, the album gets louder instead, and the done screen says so.
     resetImport();
@@ -248,24 +253,24 @@ describe('notes after the transfer', SLOW, () => {
     ]);
     expect(doneNotes(boosted)).toEqual([
       {
-        text: `„Gute Nacht“ war sehr leise. Ich hab die MP3-Dateien lauter gemacht und dafür neu umgewandelt. Ganz so laut wie deine anderen Alben ist es trotzdem nicht: Es bleibt etwa ${lack!.db - 12}\u00a0dB leiser, weil ich höchstens um 12\u00a0dB anhebe.`,
+        text: '„Gute Nacht“ war sehr leise und ist lauter umgewandelt. Es ist trotzdem leiser als die anderen Alben.',
         help: 'lautstaerke',
       },
-      { text: 'Gleiche Lautstärke: „Gute Nacht“ 12\u00a0dB lauter.', help: 'lautstaerke' },
+      { text: 'Gleiche Lautstärke: „Gute Nacht“ deutlich lauter gemacht.', help: 'lautstaerke' },
     ]);
   });
 
   it('gives the whole distance to the other albums, also beyond the largest boost', () => {
     const r: ImportResult = { folders: [4], refused: [], skipped: [], rest: [], reordered: [], notes: [{ kind: 'quiet', title: 'Flüstern', folder: 4, db: 22, boostLeft: 10 }] };
-    expect(doneNotes(r)[0].text).toMatch(/^„Flüstern“ ist etwa 22\u00a0dB leiser geblieben/);
-    expect(doneNotes(r)[0].text).toMatch(/ Es wird dann lauter, aber nicht ganz so laut wie die anderen: Es bliebe etwa 10\u00a0dB leiser\.$/);
-    // No largest boost to subtract from the distance left after the lossless steps: the numbers would not add up.
-    expect(doneNotes(r)[0].text).not.toContain('12\u00a0dB');
+    expect(doneNotes(r)[0].text).toMatch(/^„Flüstern“ ist leiser geblieben/);
+    expect(doneNotes(r)[0].text).toMatch(/ginge es lauter, aber nicht ganz so laut\.$/);
+    // No decibels in the words for parents.
+    expect(doneNotes(r)[0].text).not.toContain('dB');
     // Within reach of the boost: no word about staying quieter.
     const near: ImportResult = { ...r, notes: [{ kind: 'quiet', title: 'Flüstern', folder: 4, db: 6 }] };
-    expect(doneNotes(near)[0].text).toMatch(/neu hinzu\.$/);
+    expect(doneNotes(near)[0].text).toMatch(/ginge es lauter\.$/);
     const boosted: ImportResult = { ...r, notes: [{ kind: 'boosted', title: 'Flüstern', folder: 4 }] };
-    expect(doneNotes(boosted)[0].text).toBe('„Flüstern“ war sehr leise. Ich hab die MP3-Dateien lauter gemacht und dafür neu umgewandelt.');
+    expect(doneNotes(boosted)[0].text).toBe('„Flüstern“ war sehr leise und ist lauter umgewandelt.');
   });
 
   it('says plainly which files were clipped before they came, and that a better source helps', () => {
@@ -286,12 +291,17 @@ describe('notes after the transfer', SLOW, () => {
   it('tells in one line what „Gleiche Lautstärke“ did to each album', () => {
     expect(levelNote([])).toBeUndefined();
     expect(levelNote([{ title: 'Bibi', db: -3.1 }, { title: 'Conni', db: 1.5 }, { title: 'Pumuckl', db: 0.2 }])).toBe(
-      'Gleiche Lautstärke: „Bibi“ 3\u00a0dB leiser, „Conni“ 1,5\u00a0dB lauter, „Pumuckl“ passte schon.',
+      'Gleiche Lautstärke: „Bibi“ etwas leiser gemacht, „Conni“ etwas lauter gemacht, „Pumuckl“ passte schon.',
     );
     // Many albums: counted instead of named.
     const many = [...Array(5).fill({ title: 'x', db: -4 }), ...Array(2).fill({ title: 'y', db: 3 }), { title: 'z', db: 0 }];
     expect(levelNote(many)).toBe('Gleiche Lautstärke: 5 Alben leiser gemacht, 2 lauter, 1 passte schon.');
     expect(levelNote(Array(7).fill({ title: 'y', db: 3 }))).toBe('Gleiche Lautstärke: 7 Alben lauter.');
+  });
+
+  it('says when a new album reached the card without its name', () => {
+    const r: ImportResult = { folders: [48], refused: [], skipped: [], rest: [], reordered: [], notes: [{ kind: 'names', folder: 48, title: 'Loses Album', reason: 'Namen auf der SD-Karte nicht lesbar.' }] };
+    expect(doneNotes(r)).toEqual([{ text: 'Ordner 48 ist ohne den Namen „Loses Album“ auf der SD-Karte. Namen auf der SD-Karte nicht lesbar.', folder: 48 }]);
   });
 
   it('names files joined from several files', () => {
@@ -309,7 +319,7 @@ describe('notes after the transfer', SLOW, () => {
       ],
     };
     expect(doneNotes(r)).toEqual([
-      { text: '2 beschädigte Dateien hab ich neu erstellt. An kaputten Stellen kann die Box sonst hängen bleiben.', files: ['a.mp3', 'b.mp3'] },
+      { text: '2 beschädigte Dateien wurden neu erstellt.', files: ['a.mp3', 'b.mp3'] },
       { text: 'Neu umgewandelt, weil aus mehreren Dateien zusammengesetzt: „CD 1/Alles.mp3“ und „CD 2/Alles.mp3“. Sonst kann die Box an den Nahtstellen aussetzen.', files: undefined },
     ]);
   });
@@ -330,7 +340,7 @@ describe('space on the card', SLOW, () => {
     expect(r.folders).toEqual([]);
     expect(r.refused).toHaveLength(1);
     expect(r.refused[0].title).toBe('Gute Nacht');
-    expect(r.refused[0].reason).toMatch(/^Auf der Karte ist nicht genug Platz\. Das Album braucht etwa .+, frei sind noch .+\. Ich mache die leisen MP3-Dateien lauter/);
+    expect(r.refused[0].reason).toMatch(/^Auf der SD-Karte ist nicht genug Platz\. Das Album braucht etwa .+, frei sind noch .+\. Leise MP3-Dateien werden lauter gemacht/);
     expect(r.rest.map((a) => a.title)).toEqual(['Gute Nacht']);
     expect((await root.list()).map((e) => e.name)).not.toContain('01');
     // With room enough it goes.
@@ -343,8 +353,8 @@ describe('space on the card', SLOW, () => {
 
 describe('the review before the transfer', () => {
   it('names the reason for each kind of file made anew', () => {
-    const tail = ' Ich wandle sie neu um, damit die Box nicht hängen bleibt oder aussetzt.';
-    expect(rebuildNote(1, 0)).toBe('Eine MP3-Datei ist beschädigt.' + tail);
+    const tail = ' Sie werden neu umgewandelt, damit die Box nicht hängen bleibt.';
+    expect(rebuildNote(1, 0)).toBe('Eine MP3-Datei ist beschädigt. Sie wird neu umgewandelt, damit die Box nicht hängen bleibt.');
     expect(rebuildNote(0, 2)).toBe('2 MP3-Dateien sind aus mehreren Dateien zusammengesetzt.' + tail);
     expect(rebuildNote(1, 1)).toBe('Eine MP3-Datei ist beschädigt, eine ist aus mehreren Dateien zusammengesetzt.' + tail);
     expect(rebuildNote(3, 2)).toBe('3 MP3-Dateien sind beschädigt, 2 sind aus mehreren Dateien zusammengesetzt.' + tail);

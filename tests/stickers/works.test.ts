@@ -69,6 +69,20 @@ describe('recognising a work', () => {
     expect(id("Laura's Stern")).toBe('lauras-stern');
   });
 
+  it('knows the most loved children\'s audio, also the ones added for 0.7.1 (Frank, 3.11.2026)', () => {
+    expect(WORKS.length).toBeGreaterThanOrEqual(190);
+    expect(id('Der kleine Ritter Trenk 3: Der kleine Ritter Trenk und der Turmbau')).toBe('der-kleine-ritter-trenk');
+    expect(id('LEGO Ninjago, Folge 12')).toBe('ninjago');
+    expect(id('Thomas & seine Freunde - Die große Geburtstagsüberraschung')).toBe('thomas-und-seine-freunde');
+    expect(id('Woodwalkers 1: Carags Verwandlung')).toBe('woodwalkers');
+    expect(id({ title: 'Die Kinder aus Bullerbü', artist: 'Astrid Lindgren' })).toBe('die-kinder-aus-bullerbue');
+    expect(id({ title: 'Das doppelte Lottchen', artist: 'Erich Kästner' })).toBe('das-doppelte-lottchen');
+    expect(id({ title: 'Kinderlieder Hits', artist: 'Detlev Jöcker' })).toBe('detlev-joecker');
+    // A short title wants its maker: another "Cars" or "Bambi" stays unknown.
+    expect(id({ title: 'Cars', artist: 'Irgendeine Band' })).toBeNull();
+    expect(id({ title: 'Bambi', artist: 'Eine Band' })).toBeNull();
+  });
+
   it('tells "&" and "und" apart from other series and keeps sister series apart', () => {
     expect(id({ title: 'Bibi & Tina: Mädchen gegen Jungs (Soundtrack)', artist: 'Bibi & Tina' })).toBe('bibi-und-tina');
     expect(id({ title: 'Bibi und Tina: Tohuwabohu total', artist: 'Bibi & Tina' })).toBe('bibi-und-tina');

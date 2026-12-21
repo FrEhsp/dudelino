@@ -56,6 +56,8 @@ export interface Draht {
   /** The pin of the microcontroller it ends at, as TNG has it (checked against tngPins.ts). */
   tng?: { platine: TngPlatine; funktion: TngFunktion; pin: string };
   dick?: boolean;
+  /** Not a row of its own in the list: the row of the wire before says it for both (the two speaker wires, audit R3 Lötplan). */
+  ohneZeile?: true;
   /** Where the "!" or "?" sits; else halfway. */
   marke?: Pkt;
 }
@@ -100,6 +102,13 @@ export interface Offen {
   bitte?: string;
 }
 
+/** A part a wire must not cross (only start or end at). */
+export interface Hindernis {
+  was: string;
+  rect?: Rect;
+  kreis?: { cx: number; cy: number; r: number };
+}
+
 export interface Bild {
   platine: 'classic' | 'aio' | 'aioplus';
   /** "Classic v1.7 · Nano · MP3-Player · 3 Tasten · 2 Extras" */
@@ -119,6 +128,7 @@ export interface Bild {
   minSchrift: number;
   /** The extras drawn (chosen, possible on this board). */
   extras: ExtraPlan[];
+  hindernisse: Hindernis[];
 }
 
 /* ------------------------------------------------------------------ colours of the picture */
@@ -173,6 +183,8 @@ class Zeichnung {
   teileJe = new Map<string, Rect[]>();
   min = 99;
   offen: Offen[] = [];
+  /** What a wire must not run through: buttons with their names, resistors with their values, boxes (Bild.hindernisse). */
+  hindernisse: Hindernis[] = [];
 
   constructor(readonly platine: TngPlatine) {}
 
@@ -223,6 +235,7 @@ class Zeichnung {
   /** A part as a box with its name (board look: colour, ink edge, a hard shadow). `offen`: not proven, hatched in pencil. */
   kasten(x: number, y: number, w: number, h: number, farbe: string, name: string, o: { sub?: string; nameY?: number; fs?: number; schrift?: string; offen?: boolean; r?: number; schritt?: string } = {}): string {
     const r = o.r ?? 7;
+    this.hindernisse.push({ was: `Kasten ${name}`, rect: { x0: x, y0: y, x1: x + w, y1: y + h } });
     this.platz({ x0: x, y0: y, x1: x + w + 4, y1: y + h + 5 }, o.schritt);
     const offen = !!o.offen;
     const fill = offen ? '#fbf8f2' : farbe;
@@ -236,6 +249,8 @@ class Zeichnung {
   }
 
   taste(cx: number, cy: number, farbe: string, name: string, schritt: string, r = 27): string {
+    this.hindernisse.push({ was: `Taste ${name}`, kreis: { cx, cy, r: r + 3 } });
+    if (name) this.hindernisse.push({ was: `Name ${name}`, rect: { x0: cx - name.length * 4.3, y0: cy + r + 12, x1: cx + name.length * 4.3, y1: cy + r + 28 } });
     this.platz({ x0: cx - r - 3, y0: cy - r - 3, x1: cx + r + 6, y1: cy + r + (name ? 30 : 6) }, schritt);
     return `<circle cx="${cx + 2}" cy="${cy + 4}" r="${r + 3}" fill="rgb(31 26 22 / 0.18)"/><circle cx="${cx}" cy="${cy}" r="${r + 3}" fill="#2a2622" stroke="${INK}" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="${r - 3}" fill="${farbe}" stroke="${INK}" stroke-width="2.4"/>${name ? this.t(cx, cy + r + 24, name, { fs: 14, fw: 800 }) : ''}`;
   }
@@ -250,6 +265,7 @@ class Zeichnung {
   }
 
   ring(cx: number, cy: number, r: number, schritt: string): string {
+    this.hindernisse.push({ was: 'Leuchtring', kreis: { cx, cy, r } });
     this.platz({ x0: cx - r, y0: cy - r, x1: cx + r + 4, y1: cy + r + 30 }, schritt);
     const farben = ['#e5483b', '#f7941d', '#f6c12c', '#58ad46', '#12a89d', '#3f8fd6', '#7b4fc8', '#ed207b'];
     let leds = '';
@@ -272,19 +288,30 @@ class Zeichnung {
     return s;
   }
 
-  widerstand(x: number, y: number, w: number, wert: string, schritt: string, senkrecht = false): string {
+  /** A resistor; its value beside it: right of a standing one (or `l` left), above a lying one (or `r` right). */
+  widerstand(x: number, y: number, w: number, wert: string, schritt: string, senkrecht = false, seite?: 'l' | 'r'): string {
+    const lw = wert.length * 7.2;
     if (senkrecht) {
-      this.platz({ x0: x - 7, y0: y, x1: x + 50, y1: y + w }, schritt);
-      return `<rect x="${n1(x - 7)}" y="${n1(y)}" width="14" height="${n1(w)}" rx="6" fill="#d8b98a" stroke="${INK}" stroke-width="1.8"/>${[0.25, 0.42, 0.59].map((tt, i) => `<rect x="${n1(x - 7)}" y="${n1(y + w * tt)}" width="14" height="4" fill="${['#e5483b', '#1b1b1b', '#f6c12c'][i]}"/>`).join('')}${this.t(x + 12, y + w / 2 + 5, wert, { fs: 12.5, fw: 800, a: 'start', hal: true })}`;
+      const links = seite === 'l';
+      const tx = links ? x - 12 : x + 12;
+      this.hindernisse.push({ was: `Widerstand ${wert}`, rect: { x0: x - 7, y0: y + 4, x1: x + 7, y1: y + w - 4 } }, { was: `Wert ${wert}`, rect: links ? { x0: tx - lw, y0: y + w / 2 - 6, x1: tx + 2, y1: y + w / 2 + 7 } : { x0: tx - 2, y0: y + w / 2 - 6, x1: tx + lw, y1: y + w / 2 + 7 } });
+      this.platz(links ? { x0: x - 50, y0: y, x1: x + 7, y1: y + w } : { x0: x - 7, y0: y, x1: x + 50, y1: y + w }, schritt);
+      return `<rect x="${n1(x - 7)}" y="${n1(y)}" width="14" height="${n1(w)}" rx="6" fill="#d8b98a" stroke="${INK}" stroke-width="1.8"/>${[0.25, 0.42, 0.59].map((tt, i) => `<rect x="${n1(x - 7)}" y="${n1(y + w * tt)}" width="14" height="4" fill="${['#e5483b', '#1b1b1b', '#f6c12c'][i]}"/>`).join('')}${this.t(tx, y + w / 2 + 5, wert, { fs: 12.5, fw: 800, a: links ? 'end' : 'start', hal: true })}`;
     }
-    this.platz({ x0: x, y0: y - 26, x1: x + w, y1: y + 7 }, schritt);
-    return `<rect x="${n1(x)}" y="${n1(y - 7)}" width="${n1(w)}" height="14" rx="6" fill="#d8b98a" stroke="${INK}" stroke-width="1.8"/>${[0.25, 0.42, 0.59].map((tt, i) => `<rect x="${n1(x + w * tt)}" y="${n1(y - 7)}" width="4" height="14" fill="${['#f6c12c', '#7b4fc8', '#8d5524'][i]}"/>`).join('')}${this.t(x + w / 2, y - 12, wert, { fs: 12.5, fw: 800, hal: true })}`;
+    const rechts = seite === 'r';
+    this.hindernisse.push({ was: `Widerstand ${wert}`, rect: { x0: x + 4, y0: y - 7, x1: x + w - 4, y1: y + 7 } }, { was: `Wert ${wert}`, rect: rechts ? { x0: x + w + 4, y0: y - 7, x1: x + w + 8 + lw, y1: y + 7 } : { x0: x + w / 2 - lw / 2, y0: y - 22, x1: x + w / 2 + lw / 2, y1: y - 9 } });
+    this.platz(rechts ? { x0: x, y0: y - 8, x1: x + w + 8 + lw, y1: y + 8 } : { x0: x, y0: y - 26, x1: x + w, y1: y + 7 }, schritt);
+    const wertText = rechts ? this.t(x + w + 6, y + 5, wert, { fs: 12.5, fw: 800, a: 'start', hal: true }) : this.t(x + w / 2, y - 12, wert, { fs: 12.5, fw: 800, hal: true });
+    return `<rect x="${n1(x)}" y="${n1(y - 7)}" width="${n1(w)}" height="14" rx="6" fill="#d8b98a" stroke="${INK}" stroke-width="1.8"/>${[0.25, 0.42, 0.59].map((tt, i) => `<rect x="${n1(x + w * tt)}" y="${n1(y - 7)}" width="4" height="14" fill="${['#f6c12c', '#7b4fc8', '#8d5524'][i]}"/>`).join('')}${wertText}`;
   }
 
-  elko(x: number, y: number, schritt: string, tief = false): string {
-    this.platz({ x0: x - 10, y0: y, x1: x + 10, y1: y + (tief ? 62 : 50) }, schritt);
-    const ly = tief ? y + 58 : y + 46;
-    return `<rect x="${n1(x - 10)}" y="${n1(y)}" width="20" height="30" rx="4" fill="#2f5fb3" stroke="${INK}" stroke-width="1.8"/><rect x="${n1(x + 4)}" y="${n1(y)}" width="6" height="30" fill="#cfd8e8" opacity="0.9"/>${this.t(x + 7, y + 19, '−', { fs: 11, fw: 900, fill: INK })}${this.t(x, ly, 'Elko', { fs: 12, hal: true })}`;
+  /** A capacitor standing, + on top; its name under it (`tief`: lower) or `links` beside it. */
+  elko(x: number, y: number, schritt: string, tief = false, links = false): string {
+    const name = links ? { x0: x - 44, y0: y + 6, x1: x - 12, y1: y + 20 } : { x0: x - 16, y0: y + (tief ? 48 : 36), x1: x + 16, y1: y + (tief ? 62 : 50) };
+    this.hindernisse.push({ was: 'Elko', rect: { x0: x - 10, y0: y + 3, x1: x + 10, y1: y + 27 } }, { was: 'Name Elko', rect: name });
+    this.platz(links ? { x0: x - 44, y0: y, x1: x + 10, y1: y + 30 } : { x0: x - 10, y0: y, x1: x + 10, y1: y + (tief ? 62 : 50) }, schritt);
+    const label = links ? this.t(x - 14, y + 18, 'Elko', { fs: 12, a: 'end', hal: true }) : this.t(x, tief ? y + 58 : y + 46, 'Elko', { fs: 12, hal: true });
+    return `<rect x="${n1(x - 10)}" y="${n1(y)}" width="20" height="30" rx="4" fill="#2f5fb3" stroke="${INK}" stroke-width="1.8"/><rect x="${n1(x + 4)}" y="${n1(y)}" width="6" height="30" fill="#cfd8e8" opacity="0.9"/>${this.t(x + 7, y + 19, '−', { fs: 11, fw: 900, fill: INK })}${label}`;
   }
 
   /** A paper label; `dash`: drawn in pencil (something that is missing). */
@@ -621,22 +648,26 @@ function classic(w: LoetplanWahl): Bild {
   const zumLautsprecher = (from: Pkt, y: number): Pkt[] => (stummX && from[0] < stummX ? [from, [stummX - 4, y]] : [from, [lsx - 40, y]]);
   if (w.kh === 'platine') {
     const khPins = ['G', 'DR', 'DL', 'SK', 'SK'];
+    // The board says SK twice: + goes to the first, − to the second (audit R2 Lötplan 9).
+    const khNamen = ['G', 'DR', 'DL', 'SK 1', 'SK 2'];
     const khC = [C.gnd, C.r, C.l, C.plus, C.minus];
     const k0x = au(2)[0];
     const k4x = au(6)[0];
-    z.teile.push(z.kasten(k0x - 34, 52, k4x - k0x + 68, 90, '#3f8a54', 'Kopfhörerplatine', { nameY: 78, fs: 14, schritt: 'ton' }));
+    z.teile.push(z.kasten(k0x - 14, 52, k4x - k0x + 48, 90, '#3f8a54', 'Kopfhörerplatine', { nameY: 78, fs: 13, schritt: 'ton' }));
     khPins.forEach((t, i) => {
       const [x, y] = au(i + 2);
       z.ueber.push(z.auge(x, 130, t, 'o', { fs: 10.5 }));
-      z.anker[`kh:${i}`] = { p: [x, 130], label: t };
-      z.w([[x, 130], [x, y]], khC[i], 'ton', ['v17-foto-audio', 'oas-v10'], { von: AUDIO[i + 2], nach: `Kopfhörerplatine ${t}`, a: `au:${i === 0 ? 'GNDb' : AUDIO[i + 2]}`, b: `kh:${i}` });
+      z.anker[`kh:${i}`] = { p: [x, 130], label: khNamen[i] };
+      z.w([[x, 130], [x, y]], khC[i], 'ton', ['v17-foto-audio', 'oas-v10'], { von: AUDIO[i + 2], nach: `Kopfhörerplatine ${khNamen[i]}`, a: `au:${i === 0 ? 'GNDb' : AUDIO[i + 2]}`, b: `kh:${i}` });
     });
     z.w(zumLautsprecher([k4x + 34, 84], 84), C.plus, 'ton', ['oas-v14'], { von: 'Speaker', nach: 'Lautsprecher, beide Kabel' });
-    z.w(zumLautsprecher([k4x + 34, 104], 104), C.minus, 'ton', ['oas-v14'], { von: 'Speaker', nach: 'Lautsprecher, beide Kabel' });
-    z.ueber.push(z.t(k4x + 40, 76, 'Speaker', { fs: 11, a: 'start', hal: true }));
+    z.w(zumLautsprecher([k4x + 34, 104], 104), C.minus, 'ton', ['oas-v14'], { von: 'Speaker', nach: 'Lautsprecher, beide Kabel', ohneZeile: true });
+    // With „Stumm“ its box stands there instead.
+    if (!stummX) z.ueber.push(z.t(k4x + 40, 76, 'Speaker', { fs: 11, a: 'start', hal: true }));
   } else if (w.kh === 'buchse') {
     // Socket FC68129: GND to 1, R to 4, L to 3, + to 5; 7 to the speaker (forum 96 #146).
-    const bx = au(2)[0] - 30;
+    // Left edge right of GND of the audio row: the GND wires of the power extras come down there.
+    const bx = au(2)[0] - 14;
     const bw = au(5)[0] + 14 - bx;
     z.teile.push(z.kasten(bx, 52, bw, 90, '#3f8a54', 'Buchse', { nameY: 76, fs: 14, sub: 'FC68129', schritt: 'ton' }));
     const pins: [number, string, string, BelegId, string][] = [
@@ -676,8 +707,18 @@ function classic(w: LoetplanWahl): Bild {
   /** From a point below the board up the right side to 5V of the audio row (the "5V-Schiene" of the design). */
   const nach5V = (from: Pkt, lane: number, y = 532): Pkt[] => [from, [from[0], y], [lane, y], [lane, 168], [v5[0] + 4, 168], v5];
 
+  // Below the board the extras share the room right of the buttons (Franks Fund 28.10.2026: nothing through a button,
+  // a resistor or a name). A5 runs down beside the last button; GND of the extras comes in from the right at GND14.
+  const fuenf = w.tasten === 5;
+  const [a5x, a5y] = li(5);
+  const a5X = fuenf ? 476 : a5x + 11;
+  const a5Weg = (bis: number): Pkt[] => (fuenf ? [[a5x, a5y], [a5x + 11, a5y + 12], [a5x + 11, 492], [a5X, 492], [a5X, bis]] : [[a5x, a5y], [a5x + 11, a5y + 12], [a5X, bis]]);
+  const [g14x, g14y] = li(14);
+  /** Up the lane at x to the GND row of the extras (y 436) and into GND14 from the right. */
+  const zuGnd14 = (x: number): Pkt[] => [[x, 436], [g14x + 14, 436], [g14x, g14y]];
+
   if (has('drehgeber')) {
-    const kx = 466;
+    const kx = 454;
     const ky = 548;
     z.teile.push(z.kasten(kx, ky, 128, 86, '#2d6a3e', 'Drehregler', { nameY: ky + 78, fs: 14, schritt: 'drehgeber' }));
     z.teile.push(`<circle cx="${kx + 64}" cy="${ky + 46}" r="12" fill="#9a958d" stroke="${INK}" stroke-width="2"/><path d="M${kx + 64} ${ky + 35}V${ky + 46}" stroke="${INK}" stroke-width="3"/>`);
@@ -692,11 +733,11 @@ function classic(w: LoetplanWahl): Bild {
     z.w([[a3x, a3y], [a3x + 11, a3y + 12], [a3x + 11, 480], [pinx(0), 508], [pinx(0), ky]], C.clk, 'drehgeber', ['cl-enc-clk'], { von: 'A3', nach: 'Drehregler CLK', a: 'li:A3', b: 'ky:CLK', tng: z.tng('encClk', 'A3') });
     z.w([[a4x, a4y], [a4x + 11, a4y + 12], [a4x + 11, 474], [pinx(1), 500], [pinx(1), ky]], C.dt, 'drehgeber', ['cl-enc-dt'], { von: 'A4', nach: 'Drehregler DT', a: 'li:A4', b: 'ky:DT', tng: z.tng('encDt', 'A4') });
     z.w([[g3x, g3y], [g3x + 5, 466], [pinx(4) + 6, 466], [pinx(4), ky]], C.gnd, 'drehgeber', ['v17-foto-links', 'cl-enc-gnd'], { von: 'GND', nach: 'Drehregler GND', a: 'lg:3', b: 'ky:GND' });
-    z.w(nach5V([pinx(3), ky], 944), C.v5, 'drehgeber', ['cl-enc-plus', 'v17-5v'], { von: '5V', nach: 'Drehregler +', a: 'ky:+', b: 'au:5V', marke: [944, 360] });
+    z.w(nach5V([pinx(3), ky], 944, 528), C.v5, 'drehgeber', ['cl-enc-plus', 'v17-5v'], { von: '5V', nach: 'Drehregler +', a: 'ky:+', b: 'au:5V', marke: [944, 360] });
     z.frei.push({ schritt: 'drehgeber', text: 'Drehregler SW bleibt frei (oder an A0, parallel zur Play/Pause-Taste)', belege: ['cl-enc-sw'] });
   }
   if (has('poti')) {
-    const kx = 466;
+    const kx = 454;
     const ky = 548;
     z.teile.push(z.kasten(kx, ky, 128, 86, '#2f4f7f', 'Poti 10 kΩ', { nameY: ky + 78, fs: 14, schritt: 'poti' }));
     z.teile.push(`<rect x="${kx + 52}" y="${ky + 30}" width="24" height="18" rx="2" fill="#9a958d" stroke="${INK}" stroke-width="2"/><path d="M${kx + 64} ${ky + 20}V${ky + 36}" stroke="${INK}" stroke-width="4"/>`);
@@ -712,114 +753,130 @@ function classic(w: LoetplanWahl): Bild {
     if (every) {
       // Nano Every: 3V3 is the better end (it measures against 2.5 V), derived from the source, not tried (recherche-extras.md 6).
       const [tx, ty] = rf(0);
-      z.w([[pinx(0), ky], [pinx(0), 532], [958, 532], [958, 18], [262, 18], [262, 176], [tx - 4, 176], [tx, ty]], C.v33, 'poti', ['ev-poti-3v3'], { von: '3V3', nach: 'Poti, anderes äußeres Bein', a: 'poti:0', b: 'rf:3V3', marke: [958, 300] });
-    } else z.w(nach5V([pinx(0), ky], 944), C.v5, 'poti', ['cl-poti-vcc', 'v17-5v'], { von: '5V', nach: 'Poti, anderes äußeres Bein', a: 'poti:0', b: 'au:5V', marke: [944, 360] });
+      // Round the outside of everything on the right, over the top to the reader's row.
+      z.w([[pinx(0), ky], [pinx(0), 532], [1100, 532], [1100, 8], [262, 8], [262, 176], [tx - 4, 176], [tx, ty]], C.v33, 'poti', ['ev-poti-3v3'], { von: '3V3', nach: 'Poti, anderes äußeres Bein', a: 'poti:0', b: 'rf:3V3', marke: [1100, 300] });
+    } else z.w(nach5V([pinx(0), ky], 944, 528), C.v5, 'poti', ['cl-poti-vcc', 'v17-5v'], { von: '5V', nach: 'Poti, anderes äußeres Bein', a: 'poti:0', b: 'au:5V', marke: [944, 360] });
   }
   if (has('ring')) {
+    // Lower than the knob's 5V (y 528), so that it runs over the ring's wires, not through the ring.
     const rx = 790;
-    const ry = 574;
+    const ry = 614;
+    const sy = ry - 66;
     z.teile.push(z.ring(rx, ry, 52, 'ring'));
     const [d5x, d5y] = li(13);
-    const [gx, gy] = li(14);
-    z.teile.push(z.widerstand(652, 498, 46, '470 Ω', 'ring'));
-    z.ueber.push(z.stifte(rx - 20, ry - 66, ['DIN', '5V', 'GND'], 'ring', 20, 'ring'));
-    z.anker['r470:a'] = { p: [652, 498], label: '470 Ω' };
-    z.anker['r470:b'] = { p: [698, 498], label: '470 Ω' };
-    z.w([[d5x, d5y], [d5x, 498], [652, 498]], C.din, 'ring', ['cl-neo-din'], { von: 'D5', nach: 'Widerstand 470 Ω', a: 'li:D5', b: 'r470:a', tng: z.tng('ring', 'D5') });
-    z.w([[698, 498], [rx - 20, 498], [rx - 20, ry - 66]], C.din, 'ring', ['neo-widerstand'], { von: 'Widerstand 470 Ω', nach: 'Leuchtring DIN', a: 'r470:b', b: 'ring:DIN' });
-    z.w([[gx, gy], [gx + 4, 478], [rx + 20, 478], [rx + 20, ry - 66]], C.gnd, 'ring', ['cl-neo-gnd'], { von: 'GND', nach: 'Leuchtring GND', a: 'li:GND14', b: 'ring:GND' });
-    z.w([v5, [v5[0] + 4, 168], [930, 168], [930, 462], [rx, 462], [rx, ry - 66]], C.v5, 'ring', ['cl-neo-5v', 'v17-5v'], { von: '5V', nach: 'Leuchtring 5V', a: 'au:5V', b: 'ring:5V', marke: [930, 300] });
-    z.teile.push(z.elko(884, 486, 'ring'));
-    z.w([[884, 486], [884, 470], [930, 470]], C.v5, 'ring', ['cl-neo-elko'], { von: 'Elko +', nach: '5V des Rings (langes Bein)' });
-    z.w([[884, 516], [884, 528], [rx + 34, 528], [rx + 34, 478], [rx + 20, 478]], C.gnd, 'ring', ['cl-neo-elko'], { von: 'Elko −', nach: 'GND des Rings (Streifen)' });
+    z.teile.push(z.widerstand(652, 508, 46, '470 Ω', 'ring'));
+    z.ueber.push(z.stifte(rx - 20, sy, ['DIN', '5V', 'GND'], 'ring', 20, 'ring'));
+    z.anker['r470:a'] = { p: [652, 508], label: '470 Ω' };
+    z.anker['r470:b'] = { p: [698, 508], label: '470 Ω' };
+    z.w([[d5x, d5y], [d5x, 508], [652, 508]], C.din, 'ring', ['cl-neo-din'], { von: 'D5', nach: 'Widerstand 470 Ω', a: 'li:D5', b: 'r470:a', tng: z.tng('ring', 'D5') });
+    z.w([[698, 508], [rx - 20, 508], [rx - 20, sy]], C.din, 'ring', ['neo-widerstand'], { von: 'Widerstand 470 Ω', nach: 'Leuchtring DIN', a: 'r470:b', b: 'ring:DIN' });
+    z.w([[g14x, g14y], [g14x + 4, 478], [rx + 20, 478], [rx + 20, sy]], C.gnd, 'ring', ['cl-neo-gnd'], { von: 'GND', nach: 'Leuchtring GND', a: 'li:GND14', b: 'ring:GND' });
+    z.w([v5, [v5[0] + 4, 168], [930, 168], [930, 466], [rx, 466], [rx, sy]], C.v5, 'ring', ['cl-neo-5v', 'v17-5v'], { von: '5V', nach: 'Leuchtring 5V', a: 'au:5V', b: 'ring:5V', marke: [930, 300] });
+    // Its name beside it: under it runs the 5V of knob or poti (y 528).
+    z.teile.push(z.elko(884, 480, 'ring', false, true));
+    z.w([[884, 480], [884, 466]], C.v5, 'ring', ['cl-neo-elko'], { von: 'Elko +', nach: '5V des Rings (langes Bein)' });
+    z.w([[884, 510], [884, 516], [824, 516], [824, 478], [rx + 20, 478]], C.gnd, 'ring', ['cl-neo-elko'], { von: 'Elko −', nach: 'GND des Rings (Streifen)' });
     z.frei.push({ schritt: 'ring', text: 'Leuchtring DOUT (Daten raus) bleibt frei', belege: ['cl-neo-din'] });
   }
   if (has('ledtasten')) {
     // The LEDs inside the buttons: + through 1 kΩ to A5 (Play/Pause), D6 (Vor), D5 (Zurück), − of all three to GND (TNG constants.hpp:508–510).
-    const leds: [string, number, string, BelegId, TngFunktion][] = [
-      ['A5', 0, 'Play/Pause', 'cl-led-play', 'ledPlay'],
-      ['D6', w.tasten === 5 ? 3 : 1, 'Vor', 'cl-led-vor', 'ledUp'],
-      ['D5', w.tasten === 5 ? 4 : 2, 'Zurück', 'cl-led-zurueck', 'ledDown'],
+    // The resistors stand under the + pads; each LED has its own lane below them, so no wire runs through a button or a name.
+    const leds: [string, number, string, BelegId, TngFunktion, number][] = [
+      ['A5', 0, 'Play/Pause', 'cl-led-play', 'ledPlay', 740],
+      ['D6', fuenf ? 3 : 1, 'Vor', 'cl-led-vor', 'ledUp', 726],
+      ['D5', fuenf ? 4 : 2, 'Zurück', 'cl-led-zurueck', 'ledDown', 712],
     ];
     const ly = 644;
-    leds.forEach(([pin, ti, name, beleg, fn], k) => {
+    const gndLane = 754;
+    leds.forEach(([pin, ti, name, beleg, fn, lane], k) => {
       const cx = tastenX[ti];
       z.ueber.push(z.auge(cx - 12, ly, '+', 'l', { fs: 11, ink: true }) + z.auge(cx + 12, ly, '−', 'r', { fs: 11, ink: true }));
       z.anker[`led${k}:+`] = { p: [cx - 12, ly], label: '+' };
       z.anker[`led${k}:−`] = { p: [cx + 12, ly], label: '−' };
       z.bereich('ledtasten', { x0: cx - 30, y0: TY - 30, x1: cx + 30, y1: ly + 12 });
-      const lane = 690 + k * 18;
-      const rxx = cx - 60;
-      z.teile.push(z.widerstand(rxx, lane, 34, '1 kΩ', 'ledtasten'));
+      z.teile.push(z.widerstand(cx - 12, 662, 34, '1 kΩ', 'ledtasten', true, 'l'));
+      const riser = pin === 'A5' ? a5X : pin === 'D6' ? 612 : 626;
       const [px, py] = li(LI_ID.indexOf(pin));
-      const riser = pin === 'A5' ? 432 + 11 - 22 : pin === 'D6' ? 612 : 626;
-      const start: Pkt[] = pin === 'A5' ? [[px, py], [px + 11, py + 12], [riser, 470]] : [[px, py], [px, py + 14], [riser, py + 30]];
-      z.w([...start, [riser, lane], [rxx + 34, lane]], C.led, 'ledtasten', [beleg], { von: pin, nach: `Widerstand 1 kΩ, LED ${name}`, a: `li:${pin}`, tng: z.tng(fn, pin) });
-      z.w([[rxx, lane], [cx - 26, lane], [cx - 26, ly + 10], [cx - 12, ly]], C.led, 'ledtasten', [beleg], { von: 'Widerstand 1 kΩ', nach: `LED + in der Taste ${name}`, b: `led${k}:+` });
+      // D6 and D5 first straight down, past the wire of „Kopfhörer erkennen“, then to their lanes right of the knob.
+      const start: Pkt[] = pin === 'A5' ? a5Weg(lane) : [[px, py], [px, pin === 'D6' ? 470 : 458], [riser, pin === 'D6' ? 490 : 474], [riser, lane]];
+      z.w([...start, [cx - 12, lane], [cx - 12, 696]], C.led, 'ledtasten', [beleg], { von: pin, nach: `Widerstand 1 kΩ, LED ${name}`, a: `li:${pin}`, tng: z.tng(fn, pin) });
+      z.w([[cx - 12, 662], [cx - 12, ly]], C.led, 'ledtasten', [beleg], { von: 'Widerstand 1 kΩ', nach: `LED + in der Taste ${name}`, b: `led${k}:+` });
     });
-    // − chained from button to button, then to GND14.
+    // − chained from button to button above the pads, from Play/Pause down to the lowest lane and up to GND14.
     const minus = leds.map(([, ti]) => tastenX[ti] + 12);
     for (let k = 0; k < 2; k++) z.w([[minus[k], ly], [minus[k], ly - 14], [minus[k + 1] - 6, ly - 14], [minus[k + 1], ly]], C.gnd, 'ledtasten', ['cl-led-gnd'], { von: `LED − ${leds[k][2]}`, nach: `LED − ${leds[k + 1][2]}` });
-    const [gx, gy] = li(14);
-    z.w([[minus[2], ly], [minus[2] + 14, ly + 14], [640, ly + 14], [640, 470], [gx + 4, 456], [gx, gy]], C.gnd, 'ledtasten', ['cl-led-gnd'], { von: 'GND', nach: 'LED − aller Tasten', b: 'li:GND14' });
+    z.w([[minus[0], ly], [minus[0], gndLane], [636, gndLane], ...zuGnd14(636)], C.gnd, 'ledtasten', ['cl-led-gnd'], { von: 'GND', nach: 'LED − aller Tasten', b: 'li:GND14' });
   }
   if (has('wecker')) {
-    // A6 with 100 kΩ to GND (TNG author, forum 13947 #2); how the alarm clock drives A6 is in no source.
+    // A6 with 100 kΩ to GND8 (TNG author, forum 13947 #2), the resistor right under the pads; the relay contact of the alarm clock
+    // puts the power bank's 5 V on Pololu ON and, through 10 kΩ, on A6 (sixth check, 13.11.2026): derived, nobody built it, so "?".
     const [a6x, a6y] = li(6);
     const [g8x, g8y] = li(8);
-    const rx = 487;
-    z.teile.push(z.widerstand(rx, 478, 36, '100 kΩ', 'wecker', true));
-    z.anker['r100:a'] = { p: [rx, 478], label: '100 kΩ' };
-    z.anker['r100:b'] = { p: [rx, 514], label: '100 kΩ' };
-    z.w([[a6x, a6y], [a6x + 11, a6y + 12], [a6x + 11, 462], [rx, 462], [rx, 478]], C.weck, 'wecker', ['wecker-pulldown'], { von: 'A6', nach: 'Widerstand 100 kΩ', a: 'li:A6', b: 'r100:a', tng: z.tng('specialStart', 'A6') });
-    z.w([[rx, 514], [rx, 526], [g8x - 11, 526], [g8x - 11, g8y + 14], [g8x, g8y]], C.gnd, 'wecker', ['wecker-pulldown'], { von: 'Widerstand 100 kΩ', nach: 'GND', a: 'r100:b', b: 'li:GND8' });
-    // The box stays clear of the wires of „Akku-Anzeige“ (Prüfrunde 1, bastler 5).
-    // With LED buttons their resistors take the row under the buttons: the box goes below them.
+    const rx = 440;
+    const ry = 446;
+    const rw = 24;
+    z.teile.push(z.widerstand(rx, ry, rw, '100 kΩ', 'wecker', false, 'r'));
+    z.anker['r100:a'] = { p: [rx, ry], label: '100 kΩ' };
+    z.anker['r100:b'] = { p: [rx + rw, ry], label: '100 kΩ' };
+    z.w([[a6x, a6y], [a6x, a6y + 10], [rx, ry]], C.weck, 'wecker', ['wecker-pulldown'], { von: 'A6', nach: 'Widerstand 100 kΩ', a: 'li:A6', b: 'r100:a', tng: z.tng('specialStart', 'A6') });
+    z.w([[rx + rw, ry], [rx + rw, ry - 12], [g8x, g8y]], C.gnd, 'wecker', ['wecker-pulldown'], { von: 'Widerstand 100 kΩ', nach: 'GND', a: 'r100:b', b: 'li:GND8' });
+    // The box below the buttons, clear of the LED lanes and of „Akku-Anzeige“ (Prüfrunde 1, bastler 5); with 5 buttons the
+    // wire passes right of the last one.
     const wx = 200;
-    const wy = has('ledtasten') ? 752 : 672;
+    const wy = has('ledtasten') ? 790 : 672;
     const quer = wy - 16;
-    z.teile.push(z.kasten(wx, wy, 150, 50, '#fff', 'Wecker', { offen: true, nameY: wy + 22, sub: 'noch nicht belegt', fs: 14, schritt: 'wecker' }));
-    z.w([[a6x, a6y], [a6x, quer], [wx + 120, quer], [wx + 120, wy]], C.weck, 'wecker', ['wecker-kontakt'], { von: 'A6', nach: 'Wecker, Schaltausgang', a: 'li:A6', tng: z.tng('specialStart', 'A6'), marke: [a6x, 600] });
+    const kx = fuenf ? 456 : rx;
+    z.teile.push(z.kasten(wx, wy, 150, 50, '#fff', 'Wecker', { offen: true, nameY: wy + 22, sub: 'nicht gebaut', fs: 14, schritt: 'wecker' }));
+    const kontakt: Pkt[] = fuenf ? [[rx, ry], [rx, ry + 10], [kx, ry + 26], [kx, quer]] : [[rx, ry], [kx, quer]];
+    z.w([...kontakt, [wx + 120, quer], [wx + 120, wy]], C.weck, 'wecker', ['wecker-kontakt'], { von: 'A6', nach: 'über 10 kΩ an den Relaiskontakt des Weckers', a: 'r100:a', tng: z.tng('specialStart', 'A6'), marke: [(kx + wx + 120) / 2, quer] });
+    z.frei.push({ schritt: 'wecker', text: 'Relaiskontakt des Weckers: dieselbe Seite auch an Pololu ON, die andere Seite an Pololu VIN (Plus der Powerbank)', belege: ['wecker-kontakt'] });
   }
   if (has('akkumessung')) {
     // A5 between two 100 kΩ: one to the cell (+), one to GND (TNG constants.hpp:405, 415).
-    const [a5x, a5y] = li(5);
-    const [g5x, g5y] = lg(5);
-    const mx = 548;
-    z.teile.push(z.widerstand(mx, 690, 36, '100 kΩ', 'akkumessung', true));
-    z.teile.push(z.widerstand(mx + 64, 690, 36, '100 kΩ', 'akkumessung', true));
-    z.w([[a5x, a5y], [a5x + 11, a5y + 12], [a5x + 11, 470], [a5x + 33, 476], [a5x + 33, 676], [mx + 32, 676], [mx + 32, 690], [mx, 690]], C.dt, 'akkumessung', ['akkumessung-teiler'], { von: 'A5', nach: 'zwischen die beiden 100 kΩ', a: 'li:A5', tng: z.tng('batVoltage', 'A5') });
-    z.w([[mx + 64, 690], [mx + 32, 690]], C.dt, 'akkumessung', ['akkumessung-teiler'], { von: '100 kΩ', nach: '100 kΩ' });
-    z.w([[mx, 726], [mx, 740], [g5x - 26, 740], [g5x - 26, g5y + 12], [g5x, g5y]], C.gnd, 'akkumessung', ['akkumessung-teiler'], { von: 'Widerstand 100 kΩ', nach: 'GND', b: 'lg:5' });
-    if (has('akku')) z.w([[mx + 64, 726], [mx + 64, 760], [12, 760], [12, 214], [40, 214]], C.akku, 'akkumessung', ['akkumessung-zelle'], { von: 'Widerstand 100 kΩ', nach: 'Akku + (an der Zelle, nicht hinter dem Wandler)', b: 'akku:+', marke: [12, 500] });
+    // The values left of the resistors: right of them runs the wire of „Kopfhörer erkennen“.
+    const mx = 490;
+    const top = 700;
+    const mr = mx + 74;
+    z.teile.push(z.widerstand(mx, top, 36, '100 kΩ', 'akkumessung', true, 'l'));
+    z.teile.push(z.widerstand(mr, top, 36, '100 kΩ', 'akkumessung', true, 'l'));
+    z.w([...a5Weg(top - 20), [mx + 37, top - 20], [mx + 37, top], [mr, top]], C.dt, 'akkumessung', ['akkumessung-teiler'], { von: 'A5', nach: 'zwischen die beiden 100 kΩ', a: 'li:A5', tng: z.tng('batVoltage', 'A5') });
+    z.w([[mx, top], [mx + 37, top]], C.dt, 'akkumessung', ['akkumessung-teiler'], { von: '100 kΩ', nach: '100 kΩ' });
+    z.w([[mr, top + 36], [mr, top + 50], [636, top + 50], ...zuGnd14(636)], C.gnd, 'akkumessung', ['akkumessung-teiler'], { von: 'Widerstand 100 kΩ', nach: 'GND', b: 'li:GND14' });
+    if (has('akku')) z.w([[mx, top + 36], [mx, 770], [12, 770], [12, 214], [40, 214]], C.akku, 'akkumessung', ['akkumessung-zelle'], { von: 'Widerstand 100 kΩ', nach: 'Akku + (an der Zelle, nicht hinter dem Wandler)', b: 'akku:+', marke: [12, 500] });
     else {
       // Below the resistor, clear of the box of „Kopfhörer erkennen“ (Prüfrunde 1, bastler 5).
-      z.teile.push(z.kasten(mx - 11, 790, 150, 46, '#fff', 'Akku +', { offen: true, nameY: 810, sub: 'an der Zelle', fs: 13, schritt: 'akkumessung' }));
-      z.w([[mx + 64, 726], [mx + 64, 790]], C.akku, 'akkumessung', ['akkumessung-zelle'], { von: 'Widerstand 100 kΩ', nach: 'Akku + (an der Zelle)', marke: [mx + 64, 762] });
+      z.teile.push(z.kasten(mx - 75, 790, 150, 46, '#fff', 'Akku +', { offen: true, nameY: 810, sub: 'an der Zelle', fs: 13, schritt: 'akkumessung' }));
+      z.w([[mx, top + 36], [mx, 790]], C.akku, 'akkumessung', ['akkumessung-zelle'], { von: 'Widerstand 100 kΩ', nach: 'Akku + (an der Zelle)', marke: [mx, 764] });
     }
   }
   if (has('hperkennung')) {
-    // A socket with a switch contact (PJ-307): JD (pin 6) to D8 (forum 13613), the other side of the contact to GND: not proven.
+    // A socket with a switch contact (CUI SJ-3571N): pin 4 to D8, pin 5 to GND. TNG reads D8 with pull-up, LOW = no headphones; the
+    // data sheet closes 4–5 without a plug (sixth check, 13.11.2026). Not pin 6 (JD of „Easy Headphone“, forum 13613): that is reversed.
+    // Its wires run below the ring and, with LED buttons, below their lanes.
     const [d8x, d8y] = li(10);
+    const lane = has('ledtasten') ? 770 : 716;
     const hx = 700;
-    const hy = 700;
-    z.teile.push(z.kasten(hx, hy, 170, 70, '#3f8a54', 'Buchse mit', { nameY: hy + 24, sub: 'Schaltkontakt (PJ-307)', fs: 13, schritt: 'hperkennung' }));
+    const hy = lane + 14;
+    z.teile.push(z.kasten(hx, hy, 170, 70, '#3f8a54', 'Buchse mit', { nameY: hy + 24, sub: 'Schaltkontakt (SJ-3571N)', fs: 13, schritt: 'hperkennung' }));
     // The pin names beside the wires that come down onto them, not under them.
-    z.ueber.push(z.auge(hx + 30, hy) + z.t(hx + 39, hy - 7, '6 JD', { fs: 10.5, a: 'start' }) + z.auge(hx + 130, hy) + z.t(hx + 121, hy - 7, 'GND', { fs: 10.5, a: 'end' }));
-    z.anker['hp:JD'] = { p: [hx + 30, hy], label: 'JD' };
-    z.anker['hp:GND'] = { p: [hx + 130, hy], label: 'GND' };
-    z.w([[d8x, d8y], [d8x - 6, d8y + 14], [598, 454], [598, 664], [hx + 30, 664], [hx + 30, hy]], C.hp, 'hperkennung', ['hp-pj307'], { von: 'D8', nach: 'Buchse Pin 6 (JD)', a: 'li:D8', b: 'hp:JD', tng: z.tng('hpDetect', 'D8'), marke: [650, 664] });
-    const [gx, gy] = li(14);
-    z.w([[hx + 130, hy], [hx + 130, 652], [960, 652], [960, 446], [gx + 14, 446], [gx, gy]], C.gnd, 'hperkennung', ['hp-gnd-seite'], { von: 'GND', nach: 'Schaltkontakt der Buchse, ohne Stecker an GND', a: 'hp:GND', b: 'li:GND14', marke: [960, 560] });
+    z.ueber.push(z.auge(hx + 30, hy) + z.t(hx + 39, hy - 7, 'Pin 4', { fs: 10.5, a: 'start' }) + z.auge(hx + 130, hy) + z.t(hx + 121, hy - 7, 'Pin 5', { fs: 10.5, a: 'end' }));
+    z.anker['hp:JD'] = { p: [hx + 30, hy], label: 'Pin 4' };
+    z.anker['hp:GND'] = { p: [hx + 130, hy], label: 'Pin 5' };
+    z.w([[d8x, d8y], [d8x + 8, d8y + 16], [598, 446], [598, lane], [hx + 30, lane], [hx + 30, hy]], C.hp, 'hperkennung', ['hp-pj307'], { von: 'D8', nach: 'Buchse Pin 4 (ohne Stecker an Pin 5)', a: 'li:D8', b: 'hp:JD', tng: z.tng('hpDetect', 'D8'), marke: [660, lane] });
+    z.w([[hx + 130, hy], [hx + 130, lane], [960, lane], ...zuGnd14(960)], C.gnd, 'hperkennung', ['hp-gnd-seite'], { von: 'GND', nach: 'Buchse Pin 5 (gemeinsamer Kontakt)', a: 'hp:GND', b: 'li:GND14', marke: [960, 600] });
   }
   if (has('lsaus')) {
-    // D6 HIGH = speaker on (TNG constants.hpp:284); the circuit between D6 and the speaker is not proven.
+    // D6 HIGH = speaker on (TNG constants.hpp:284). Between them two IRLML2502, source to source, in the − line (Thomas Lehnert,
+    // forum 5549 #28; the same with D8 and 300 Ω in 1357 #34), gates through 330 Ω at D6; + goes straight through.
     const sx = stummX;
-    z.teile.push(z.kasten(sx, 58, 60, 72, '#fff', 'Stumm', { offen: true, nameY: 98, fs: 12, schritt: 'lsaus' }));
-    z.w([[sx + 60, 84], [lsx - 40, 84]], C.plus, 'lsaus', ['spkonoff-schaltung'], { von: 'Stumm-Schaltung', nach: 'Lautsprecher' });
-    z.w([[sx + 60, 104], [lsx - 40, 104]], C.minus, 'lsaus', ['spkonoff-schaltung'], { von: 'Stumm-Schaltung', nach: 'Lautsprecher' });
+    // Right of the white LED of „Dauerlicht“, not through its resistor.
+    const lx = has('dauerled') ? 1070 : 1010;
+    z.teile.push(z.kasten(sx, 58, 60, 72, '#3d3d3d', '2×FET', { nameY: 98, fs: 12, schritt: 'lsaus' }));
+    z.w([[sx + 60, 84], [lsx - 40, 84]], C.plus, 'lsaus', ['spkonoff-schaltung'], { von: '+ der Audio-Leiste (geht nur durch)', nach: 'Lautsprecher +' });
+    z.w([[sx + 60, 104], [lsx - 40, 104]], C.minus, 'lsaus', ['spkonoff-schaltung'], { von: 'Drain des zweiten MOSFET (Beinchen 3)', nach: 'Lautsprecher −' });
+    z.frei.push({ schritt: 'lsaus', text: '− der Audio-Leiste → Drain des ersten MOSFET (Beinchen 3); die Sources (Beinchen 2) beider MOSFETs zusammen', belege: ['spkonoff-schaltung'] });
     const [d6x, d6y] = li(12);
-    z.w([[d6x, d6y], [d6x, d6y + 16], [612, 456], [1010, 456], [1010, 22], [sx + 30, 22], [sx + 30, 58]], C.stumm, 'lsaus', ['spkonoff-schaltung'], { von: 'D6', nach: 'Stumm-Schaltung (Relais oder MOSFET)', a: 'li:D6', tng: z.tng('spkOnOff', 'D6'), marke: [1010, 240] });
+    z.w([[d6x, d6y], [d6x, 456], [lx, 456], [lx, 22], [sx + 30, 22], [sx + 30, 58]], C.stumm, 'lsaus', ['spkonoff-schaltung'], { von: 'D6', nach: 'über 330 Ω an beide Gates (Beinchen 1)', a: 'li:D6', tng: z.tng('spkOnOff', 'D6'), marke: [lx, 240] });
   }
   if (has('dauerled')) {
     // A white LED with 120 Ω between 5V and GND keeps many power banks awake (Ohm's law, forum 6179).
@@ -827,16 +884,18 @@ function classic(w: LoetplanWahl): Bild {
     z.teile.push(z.widerstand(lx, 196, 40, '120 Ω', 'dauerled', true));
     z.teile.push(`<path d="M${lx - 12} 270h24l-12 18z" fill="#fff8d6" stroke="${INK}" stroke-width="1.8"/><path d="M${lx - 12} 288h24" stroke="${INK}" stroke-width="2.4"/>` + z.t(lx + 18, 284, 'LED weiß', { fs: 12, a: 'start', hal: true }));
     z.platz({ x0: lx - 14, y0: 266, x1: lx + 80, y1: 292 }, 'dauerled');
+    z.hindernisse.push({ was: 'LED weiß', rect: { x0: lx - 12, y0: 270, x1: lx + 70, y1: 290 } });
     z.w([v5, [v5[0] - 4, 176], [lx, 176], [lx, 196]], C.v5, 'dauerled', ['ohm-led', 'v17-5v'], { von: '5V', nach: 'Widerstand 120 Ω', a: 'au:5V', marke: [lx - 60, 176] });
     z.w([[lx, 236], [lx, 270]], C.v5, 'dauerled', ['ohm-led'], { von: 'Widerstand 120 Ω', nach: 'LED + (langes Bein)' });
     // Up beside the board and over the audio row, not across the MP3 player (Prüfrunde 1, bastler 5).
-    z.w([[lx, 288], [lx, 304], [lx - 30, 304], [lx - 30, 190], [gndA[0] + 4, 190], gndA], C.gnd, 'dauerled', ['ohm-led'], { von: 'LED − (kurzes Bein)', nach: 'GND', b: 'au:GNDa' });
+    z.w([[lx, 288], [lx, 304], [lx - 22, 304], [lx - 22, 190], [gndA[0] + 4, 190], gndA], C.gnd, 'dauerled', ['ohm-led'], { von: 'LED − (kurzes Bein)', nach: 'GND', b: 'au:GNDa' });
   }
 
   // --- the power extras: one way for the power (they exclude each other, loetplan.ts SCHLIESST_AUS)
   if (has('pololu')) {
+    // Above the buttons' wires (from y 488); its power wires go up beside the board, D7 comes in under them.
     const px = 24;
-    const py = 380;
+    const py = 300;
     z.teile.push(z.kasten(px, py, 170, 120, '#2a6db0', 'Pololu-Schalter', { nameY: py + 24, fs: 13, schritt: 'pololu' }));
     ['A', 'OFF', 'VOUT', 'GND'].forEach((t, i) => {
       const x = px + 22 + i * 40;
@@ -847,30 +906,30 @@ function classic(w: LoetplanWahl): Bild {
       z.ueber.push(z.auge(px, py + 50 + i * 26, t, 'r', { fs: 10, schrift: '#fff' }));
       z.anker[`pol:${t}in`] = { p: [px, py + 50 + i * 26], label: t };
     });
-    z.teile.push(z.kasten(24, 270, 150, 62, '#4a4a4a', 'Powerbank', { sub: 'Kabel aufgeschnitten', nameY: 295, schritt: 'pololu' }));
-    z.w([[40, 332], [12, 352], [12, py + 50], [px, py + 50]], C.v5, 'pololu', ['oas-v30'], { von: 'Powerbank + (rot)', nach: 'Pololu VIN', b: 'pol:VINin' });
-    z.w([[60, 332], [4, 366], [4, py + 76], [px, py + 76]], C.gnd, 'pololu', ['oas-v31'], { von: 'Powerbank −', nach: 'Pololu GND', b: 'pol:GNDin' });
+    z.teile.push(z.kasten(24, 190, 150, 62, '#4a4a4a', 'Powerbank', { sub: 'Kabel aufgeschnitten', nameY: 215, schritt: 'pololu' }));
+    z.w([[40, 252], [12, 272], [12, py + 50], [px, py + 50]], C.v5, 'pololu', ['oas-v30'], { von: 'Powerbank + (rot)', nach: 'Pololu VIN', b: 'pol:VINin' });
+    z.w([[60, 252], [4, 286], [4, py + 76], [px, py + 76]], C.gnd, 'pololu', ['oas-v31'], { von: 'Powerbank −', nach: 'Pololu GND', b: 'pol:GNDin' });
     const play = z.at('taste0:b');
-    z.w([[px + 22, py + 120], [px + 22, 520], [play[0], 520], play], C.pbn, 'pololu', ['oas-v35'], { von: 'Pololu A', nach: 'Taste Play/Pause, anderes Bein (statt GND)', a: 'pol:A', b: 'taste0:b' });
+    z.w([[px + 22, py + 120], [px + 22, 520], [play[0], 520], play], C.pbn, 'pololu', every ? ['oas-v35', 'ev-pololu-a'] : ['oas-v35'], { von: 'Pololu A', nach: 'Taste Play/Pause, anderes Bein (statt GND)', a: 'pol:A', b: 'taste0:b' });
     const [d7x, d7y] = li(11);
     z.w([[d7x, d7y], [d7x, d7y + 18], [d7x - 10, 456], [px + 62, 456], [px + 62, py + 120]], C.aus, 'pololu', ['oas-v34'], { von: 'D7', nach: 'Pololu OFF', a: 'li:D7', b: 'pol:OFF', tng: z.tng('shutdown', 'D7') });
-    z.w([[px + 102, py + 120], [px + 102, 534], [206, 534], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'pololu', ['oas-v32', 'v17-5v'], { von: 'Pololu VOUT', nach: '5V der Audio-Leiste', a: 'pol:VOUT', b: 'au:5V', marke: [206, 120] });
-    z.w([[px + 142, py + 120], [px + 142, 526], [218, 526], [218, 30], [gndA[0] - 6, 30], [gndA[0] - 6, 186], gndA], C.gnd, 'pololu', ['oas-v33'], { von: 'Pololu GND', nach: 'GND der Audio-Leiste', a: 'pol:GND', b: 'au:GNDa' });
+    z.w([[px + 102, py + 120], [px + 102, py + 132], [206, py + 132], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'pololu', every ? ['oas-v32', 'v17-5v', 'ev-5v-rein'] : ['oas-v32', 'v17-5v'], { von: 'Pololu VOUT', nach: '5V der Audio-Leiste', a: 'pol:VOUT', b: 'au:5V', marke: [206, 120] });
+    z.w([[px + 142, py + 120], [px + 142, py + 144], [218, py + 144], [218, 30], [gndA[0] - 6, 30], [gndA[0] - 6, 186], gndA], C.gnd, 'pololu', ['oas-v33'], { von: 'Pololu GND', nach: 'GND der Audio-Leiste', a: 'pol:GND', b: 'au:GNDa' });
   }
   if (has('akku')) {
     // Cell, charger with protection (TP4056), switch, step-up to 5 V (forum 744), into 5V and GND of the audio row.
     z.teile.push(z.kasten(24, 190, 120, 50, '#c9b458', 'Akku', { sub: '1 Zelle', nameY: 210, fs: 14, schrift: INK, schritt: 'akku' }));
     z.anker['akku:+'] = { p: [40, 214], label: '+' };
     z.teile.push(z.kasten(24, 270, 150, 56, '#2a6db0', 'Lademodul', { sub: 'mit Schutz (TP4056)', nameY: 292, fs: 13, schritt: 'akku' }));
-    z.teile.push(z.kasten(24, 420, 150, 56, '#3f8a54', 'Wandler', { sub: 'auf 5 V (Step-Up)', nameY: 442, fs: 13, schritt: 'akku' }));
+    z.teile.push(z.kasten(24, 420, 150, 56, '#3f8a54', 'Wandler', { sub: 'MT3608 auf 5 V', nameY: 442, fs: 13, schritt: 'akku' }));
     z.teile.push(z.kasten(120, 352, 70, 40, '#e5483b', 'Schalter', { nameY: 377, fs: 12, schritt: 'akku' }));
     z.w([[100, 240], [100, 270]], C.akku, 'akku', ['akku-module'], { von: 'Akku +', nach: 'Lademodul B+' });
     z.w([[124, 240], [124, 270]], C.gnd, 'akku', ['akku-module'], { von: 'Akku −', nach: 'Lademodul B−' });
     z.w([[150, 326], [150, 352]], C.akku, 'akku', ['akku-module'], { von: 'Lademodul OUT+', nach: 'Schalter' });
-    z.w([[150, 392], [150, 420]], C.akku, 'akku', ['akku-module'], { von: 'Schalter', nach: 'Wandler IN+' });
-    z.w([[60, 326], [60, 420]], C.gnd, 'akku', ['akku-module'], { von: 'Lademodul OUT−', nach: 'Wandler IN−' });
-    z.w([[174, 448], [206, 448], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'akku', ['akku-module', 'v17-5v'], { von: 'Wandler OUT+ (5 V)', nach: '5V der Audio-Leiste', b: 'au:5V', marke: [206, 120] });
-    z.w([[174, 462], [218, 462], [218, 30], [gndA[0] - 6, 30], [gndA[0] - 6, 186], gndA], C.gnd, 'akku', ['akku-module'], { von: 'Wandler OUT−', nach: 'GND der Audio-Leiste', b: 'au:GNDa' });
+    z.w([[150, 392], [150, 420]], C.akku, 'akku', ['akku-module'], { von: 'Schalter', nach: 'Wandler VIN+' });
+    z.w([[60, 326], [60, 420]], C.gnd, 'akku', ['akku-module'], { von: 'Lademodul OUT−', nach: 'Wandler VIN−' });
+    z.w([[174, 448], [206, 448], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'akku', every ? ['akku-module', 'v17-5v', 'ev-5v-rein'] : ['akku-module', 'v17-5v'], { von: 'Wandler VOUT+ (5 V)', nach: '5V der Audio-Leiste', b: 'au:5V', marke: [206, 120] });
+    z.w([[174, 462], [218, 462], [218, 30], [gndA[0] - 6, 30], [gndA[0] - 6, 186], gndA], C.gnd, 'akku', ['akku-module'], { von: 'Wandler VOUT−', nach: 'GND der Audio-Leiste', b: 'au:GNDa' });
   }
   if (has('usbc')) {
     // USB-C socket on a small board: VBUS to 5V, GND to GND, CC1 and CC2 each 5.1 kΩ to GND (USB-C spec, forum 12878).
@@ -879,7 +938,7 @@ function classic(w: LoetplanWahl): Bild {
     z.teile.push(z.widerstand(56, 452, 34, '5,1 kΩ', 'usbc') + z.widerstand(124, 452, 34, '5,1 kΩ', 'usbc'));
     z.ueber.push(z.t(73, 474, 'CC1', { fs: 10, fill: '#fff' }) + z.t(141, 474, 'CC2', { fs: 10, fill: '#fff' }));
     z.w([[100, 362], [100, 400]], C.usb, 'usbc', ['usb'], { von: 'Netzteil', nach: 'USB-C-Buchse', dick: true });
-    z.w([[174, 420], [206, 420], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'usbc', ['usbc-einbau', 'v17-5v'], { von: 'VBUS', nach: '5V der Audio-Leiste', b: 'au:5V', marke: [206, 120] });
+    z.w([[174, 420], [206, 420], [206, 24], [v5[0] - 8, 24], [v5[0] - 8, 186], v5], C.v5, 'usbc', every ? ['usbc-einbau', 'v17-5v', 'ev-5v-rein'] : ['usbc-einbau', 'v17-5v'], { von: 'VBUS', nach: '5V der Audio-Leiste', b: 'au:5V', marke: [206, 120] });
     z.w([[174, 440], [218, 440], [218, 30], [gndA[0] - 6, 30], [gndA[0] - 6, 186], gndA], C.gnd, 'usbc', ['usbc-einbau'], { von: 'GND', nach: 'GND der Audio-Leiste', b: 'au:GNDa' });
     z.frei.push({ schritt: 'usbc', text: 'CC1 und CC2 je mit 5,1 kΩ an GND (oft schon auf der Buchsen-Platine)', belege: ['usbc-rd'] });
   }
@@ -889,10 +948,14 @@ function classic(w: LoetplanWahl): Bild {
     const sy = 390;
     const offen4 = schalter === 4;
     z.teile.push(z.kasten(sx, sy, 90, 48, '#e5483b', schalter === 3 ? 'Umschalter' : 'Schalter', { nameY: sy + 30, fs: 12.5, schritt: 'schalter' }));
-    const beleg: BelegId[] = offen4 ? ['schalter-4'] : schalter === 3 ? ['schalter-rot', 'schalter-mitte'] : ['schalter-rot'];
+    const beleg: BelegId[] = offen4 ? ['schalter-rot', 'schalter-4'] : schalter === 3 ? ['schalter-rot', 'schalter-mitte'] : ['schalter-rot'];
     z.w([[150, 331], [150, 360], [sx + 20, 360], [sx + 20, sy]], C.v5, 'schalter', beleg, { von: 'Rote Ader, Ende zur Powerbank', nach: schalter === 3 ? 'Umschalter, mittleres Bein' : 'Schalter, ein Bein' });
     z.w([[sx + 70, sy], [sx + 70, 370], [206, 370], [206, 331]], C.v5, 'schalter', beleg, { von: schalter === 3 ? 'Umschalter, äußeres Bein' : 'Schalter, anderes Bein', nach: 'Rote Ader, Ende zur Box' });
     z.frei.push({ schritt: 'schalter', text: 'Schwarz, Grün und Weiß: nicht durchschneiden, sie bleiben ganz', belege: ['schalter-rot'] });
+    if (offen4) {
+      z.frei.push({ schritt: 'schalter', text: 'LED + des beleuchteten Schalters über 470 Ω an das Schalter-Beinchen zur Box', belege: ['schalter-4'] });
+      z.frei.push({ schritt: 'schalter', text: 'LED − an die schwarze Ader (nur abisolieren, nicht durchtrennen)', belege: ['schalter-rot', 'schalter-4'] });
+    }
   }
 
   // --- steps
@@ -906,7 +969,7 @@ function classic(w: LoetplanWahl): Bild {
         '2 kurze Buchsenleisten (8 Löcher) für den MP3-Player (DFPlayer).',
         'Leisten von oben einstecken, von unten löten. Erst ein Beinchen löten, gerade richten, dann den Rest.',
         'Die kleinen Bauteile R1 bis R8 sind schon drauf. Nicht anfassen.',
-        'Darunter ist R7: der Widerstand mit 1 kΩ für die Leitung zum MP3-Player. Den musst du nicht selbst einlöten.',
+        'Darunter ist R7: der Widerstand mit 1 kΩ für die Leitung zum MP3-Player. Der muss nicht selbst eingelötet werden.',
       ],
       hinweis: 'Erst ein Beinchen löten, die Leiste gerade richten, dann den Rest.',
       achtung: 'Vor dem Löten Strom ab. Vor dem ersten Einschalten: Lötstellen ansehen, keine Brücken zwischen Nachbarn.',
@@ -918,8 +981,8 @@ function classic(w: LoetplanWahl): Bild {
       kurz: '7 Drähte, gleiche Namen. IRQ bleibt frei. SO = MISO, SI = MOSI',
       text: [
         '7 Kabel, jedes geht zum gleichnamigen Anschluss am Kartenleser. SO heißt am Leser MISO, SI heißt MOSI.',
-        'SO und SI vor dem Löten nachsehen: Mit dem Durchgangsprüfer (Multimeter, piept bei Verbindung) muss SO zum Beinchen D12 des Nano piepen und SI zu D11.',
-        'Immer nach dem Aufdruck am Leser verbinden, nicht nach der Lage. Je nachdem, wie herum der Leser liegt, ist die Reihenfolge umgedreht, und manche Leser sind anders sortiert.',
+        'Das gilt für jede Classic v1.7 und jeden RC522: SO ist der Ausgang des Lesers (MISO), SI sein Eingang (MOSI).',
+        'Immer nach dem Aufdruck am Leser verbinden, nicht nach der Lage. Je nachdem, wie herum der Leser liegt, ist die Reihenfolge umgedreht. Leser von Conrad (joy-it, TRU COMPONENTS) sind anders sortiert, dort sitzt IRQ ganz außen.',
         'IRQ bleibt frei.',
         'Orange ist 3,3 Volt: Der Kartenleser darf nie an 5 Volt.',
       ],
@@ -1014,37 +1077,37 @@ function extraSchritt(x: ExtraPlan, w: LoetplanWahl, platine: 'classic' | 'aio' 
     drehgeber: aio
       ? 'CLK an V− (A3), DT an V+ (A4), + an 3V3 der Leiste „Diverse“, GND am Button-Adapter. Nur mit 3 Tasten'
       : plus
-        ? 'CLK an PF2, DT an PF3, + an 3,3V, GND am Button-Adapter. Die Firmware dafür baust du selbst'
+        ? 'CLK an PF2, DT an PF3, + an 3V3 und GND derselben Stiftleiste. Die Firmware dafür selbst bauen'
         : 'CLK an A3, DT an A4, + an 5V oben, GND daneben. SW bleibt frei',
-    poti: aio ? 'Mitte an V− (A3), Enden an 3V3 und GND der Leiste „Diverse“. Nur mit 3 Tasten' : plus ? 'Mitte an PF4, Enden an 3,3V und GND am Button-Adapter. Die Firmware dafür baust du selbst' : `Mitte an A3, Enden an ${every ? '3V3' : '5V'} und GND`,
+    poti: aio ? 'Mitte an V− (A3), Enden an 3V3 und GND der Leiste „Diverse“. Nur mit 3 Tasten' : plus ? 'Mitte an PF4, Enden an 3V3 und GND derselben Stiftleiste. Die Firmware dafür selbst bauen' : `Mitte an A3, Enden an ${every ? '3V3' : '5V'} und GND`,
     ring: aio
       ? 'D5 über 470 Ω an DIN, 5V und GND von „Diverse“, Elko dazwischen. Firmware fehlt (zu wenig Speicher)'
       : plus
-        ? `PB2 über 470 Ω an DIN, 5V und GND vom Button-Adapter, Elko dazu. Nicht an WS. ${w.tasten === 5 ? 'Firmware: „5 Tasten mit allen Extras“' : 'Fertige Firmware nur mit 5 Tasten'}`
+        ? `PB2 über 470 Ω an DIN, 5V und GND derselben Leiste, Elko dazu. Nicht an WS. ${w.tasten === 5 ? 'Firmware: „5 Tasten mit allen Extras“' : 'Fertige Firmware nur mit 5 Tasten'}`
         : 'D5 über 470 Ω an DIN, 5V und GND, Elko dazwischen',
     ledtasten: 'LED + über 1 kΩ an A5, D6, D5; LED − an GND',
-    schalter: w.schalter === 4 ? 'Schalter mit 4 Beinen: welche Beine, steht am Schalter. Noch nicht belegt' : 'Nur die rote Ader im USB-Kabel durch den Schalter',
+    schalter: w.schalter === 4 ? 'Beleuchteter Schalter, rastend (z. B. Adafruit 1442): Schalter in die Plus-Ader, LED + über 470 Ω dahinter, LED − an Schwarz' : 'Nur die Plus-Ader (meist rot) im USB-Kabel durch den Schalter',
     pololu: 'D7 an OFF, Play/Pause an A, VOUT an 5V, Powerbank an VIN',
     akku: aio ? 'Nur LiFePO4 mit Schutzschaltung, in BATTERY (11), + ist markiert' : plus ? 'In BATTERY, + ist markiert. Welche Akkuart: Anleitung der AiO+ ansehen' : 'Akku, Lademodul, Schalter und Wandler auf 5 V an 5V und GND',
     akkumessung: 'A5 zwischen zwei Widerstände 100 kΩ: einer an GND, einer an Akku +',
-    hperkennung: 'D8 an Pin 6 (JD) einer Buchse mit Schaltkontakt. Die GND-Seite: noch nicht belegt',
-    lsaus: 'D6 schaltet den Lautsprecher. Die Schaltung dazwischen: noch nicht belegt',
-    wecker: 'A6 mit 100 kΩ an GND. Wie der Wecker A6 schaltet: noch nicht belegt',
+    hperkennung: 'D8 an Pin 4, GND an Pin 5 der Buchse SJ-3571N: Ohne Stecker sind 4 und 5 verbunden. Der Lautsprecher über Pin 8 und 7. Nur mit Ton „Lautsprecher“',
+    lsaus: 'D6 über 330 Ω an zwei MOSFETs IRLML2502 in der Leitung „−“ zum Lautsprecher. Nur mit Ton „Lautsprecher“',
+    wecker: 'A6 mit 100 kΩ an GND. Vorschlag, nicht gebaut: über 10 kΩ an den Relaiskontakt des Weckers, der auch Pololu ON schaltet',
     usbc: 'VBUS an 5V, GND an GND, CC1 und CC2 je 5,1 kΩ an GND',
     dauerled: 'Weiße LED mit 120 Ω zwischen 5V und GND',
   };
   const HINWEIS: Partial<Record<ExtraId, string>> = {
     drehgeber: 'Die Anschlüsse am Modul nach dem Aufdruck verbinden, nicht abzählen.',
-    poti: 'Dreht er falsch herum, tausche die beiden äußeren Beine.',
+    poti: 'Dreht er falsch herum, die beiden äußeren Beine tauschen.',
     ring: 'Elko richtig herum: Minus (Streifen) an GND.',
     ledtasten: 'Leuchtet eine LED nicht, sind + und − vertauscht.',
-    schalter: 'Schwarz, Grün und Weiß bleiben ganz.',
+    schalter: 'Vorher messen, welche Ader +5 V hat (meist Rot). Die anderen bleiben ganz.',
     pololu: 'Beim Testen kein USB-Kabel im Nano.',
-    akku: 'Den Wandler vorher mit dem Messgerät auf 5 V einstellen.',
+    akku: 'Den Wandler vorher mit dem Messgerät auf 5,0–5,2 V einstellen.',
     akkumessung: 'An die Zelle, nicht hinter den Wandler.',
-    hperkennung: 'Erst mit dem Messgerät nachmessen, welcher Kontakt ohne Stecker an GND liegt.',
+    hperkennung: 'Pin 4 und Pin 6 liegen spiegelbildlich um Pin 5: Vor dem Löten muss Pin 4 gegen Pin 5 ohne Stecker piepen. Pin 6 liegt erst mit Stecker an GND.',
     lsaus: 'Nicht zusammen mit LED-Tasten: beide brauchen D6.',
-    wecker: 'Die Box schaut nur beim Einschalten auf A6.',
+    wecker: 'Die Box schaut nur beim Einschalten auf A6: Der Kontakt muss mindestens 10 Sekunden zu sein. Nur mit Pololu-Schalter.',
     usbc: 'Ohne die Widerstände an CC liefern viele USB-C-Netzteile keinen Strom.',
     dauerled: 'Nur weiß oder blau: rote und gelbe LEDs bekommen zu viel Strom.',
   };
@@ -1062,65 +1125,174 @@ function extraSchritt(x: ExtraPlan, w: LoetplanWahl, platine: 'classic' | 'aio' 
 
 /* ------------------------------------------------------------------ AiO and AiO+ */
 
+/*
+ * Both boards in their true size, seen from above as in the makers' 2D drawings
+ * (Leiterkartenpiraten ALLinONE_001S_20201129 and ALLinONE_Plus_20220704; pins
+ * measured from them to 0.1 mm, print read on the product photos:
+ * belege-pruefung/platinen-aio.json), ×8.6 px per mm like the Classic.
+ * Millimetres from the top left corner of the board.
+ */
+const AX = 330;
+const AY = 200;
+const AQ = (u: number, v: number): Pkt => [+(AX + u * S).toFixed(1), +(AY + v * S).toFixed(1)];
+const RQ = (u0: number, v0: number, u1: number, v1: number): Rect => {
+  const [x0, y0] = AQ(u0, v0);
+  const [x1, y1] = AQ(u1, v1);
+  return { x0, y0, x1, y1 };
+};
+/** The two rows at the top edge, 2.54 mm apart: audio (6 pins) and the extension row (8, „Diverse“ on the AiO). */
+const audioX = (i: number) => 20.15 + i * R;
+const leisteX = (i: number) => 37.87 + i * R;
+const LEISTE_AIO = ['GND', 'A7', 'A6', 'D5', 'RX', 'TX', '3V3', '5V'];
+const LEISTE_PLUS = ['GND', 'PA3/SCL', 'PA2/SDA', 'PB2', 'RX1', 'TX1', '3V3', '5V'];
+const AUDIO_PLUS = ['OUR', 'GND', 'OUL', 'INR', 'GND', 'INL'];
+const NFC_PINS = ['(SS)SDA', 'SCK', 'MOSI', 'MISO', 'IRQ', 'GND', 'RST', '3V3'];
+const TASTEN_PLUS = ['WS', '5V', 'GND', '3V3', 'V+', 'FB', 'PBN', 'PBP', 'BB', 'V−'];
+/** The OPT row of the AiO+ (2×6 pins at the right edge), each column from the top. */
+const OPT_L = ['GND', 'GND', 'PF5', 'PF3', 'PF1', 'PE3'];
+const OPT_R = ['3V3', '3V3', 'GND', 'PF4', 'PF2', 'PF0'];
+const optY = (i: number) => 21.31 + i * 2.546;
+/** Print on the board. */
+const SILK = '#e9e4da';
+
 function aioBild(w: LoetplanWahl, plus: boolean): Bild {
   const platine = plus ? 'aioplus' : 'aio';
   const z = new Zeichnung(platine);
   const xs = gewaehlt(w);
   const has = (id: ExtraId) => xs.some((x) => x.id === id);
-  const bx = 400;
-  const by = 236;
-  const bw = 360;
-  const bh = 250;
-  const tx = plus ? bx + 230 : bx + bw / 2;
   const name = plus ? 'AiO+' : 'AiO';
-  z.platz({ x0: bx - 12, y0: by - 10, x1: bx + bw + 12, y1: by + bh + 6 });
-  let b = `<rect x="${bx + 5}" y="${by + 6}" width="${bw}" height="${bh}" rx="10" fill="rgb(31 26 22 / 0.2)"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="10" fill="#1d1d1f" stroke="${INK}" stroke-width="3"/>`;
-  b += z.t(tx, by + 100, name, { fs: 22, fw: 800, fill: '#fff' });
-  b += z.t(tx, by + 122, 'MP3-Player, Verstärker,', { fs: 12.5, fw: 600, fill: '#bdb8ae' });
-  b += z.t(tx, by + 138, 'Kopfhörerbuchse, SD-Karte', { fs: 12.5, fw: 600, fill: '#bdb8ae' });
-  b += z.t(tx, by + 154, 'sind schon drauf', { fs: 12.5, fw: 600, fill: '#bdb8ae' });
-  const buchse = (x: number, y: number, ww: number, h: number, t: string) => `<rect x="${x}" y="${y}" width="${ww}" height="${h}" rx="2" fill="#f2efe8" stroke="${INK}" stroke-width="1.8"/>${t ? z.t(x + ww / 2, y + h / 2 + 4.5, t, { fs: 11.5, fw: 800, fill: INK }) : ''}`;
-  b += buchse(bx - 12, by + 22, 52, 30, 'USB-C 1');
-  b += buchse(bx + bw - 120, by - 10, 92, 24, 'NFC 13');
-  b += buchse(bx - 12, by + 150, 46, 64, '') + z.t(bx + 42, by + 186, 'Tasten 10', { fs: 11.5, fw: 800, a: 'start', fill: '#fff' });
-  b += buchse(bx + bw - 34, by + 40, 46, 40, '') + z.t(bx + bw - 40, by + 64, `SPEAKER${plus ? ' 8' : ''}`, { fs: 11.5, fw: 800, a: 'end', fill: '#fff' });
-  b += buchse(bx + bw - 34, by + 150, 46, 34, '') + z.t(bx + bw - 40, by + 171, 'BATTERY 11', { fs: 11.5, fw: 800, a: 'end', fill: '#fff' });
-  z.teile.push(b);
-  // The rows at the bottom: „Diverse“ on the AiO; OPT and the extension row on the AiO+ (order of their pins not described).
-  if (!plus) {
-    const DIV = ['GND', 'A7', 'A6', 'D5', 'RX', 'TX', '3V3', '5V'];
-    const x0 = bx + 118;
-    const y0 = by + bh - 34;
-    let s = `<rect x="${x0 - 14}" y="${y0 - 14}" width="${DIV.length * 26 + 2}" height="28" rx="2" fill="#2d2d30" stroke="#6d665e" stroke-width="1.4"/>${z.t(x0 - 22, y0 + 4, 'Diverse', { fs: 11.5, fw: 800, a: 'end', fill: '#fff' })}`;
-    DIV.forEach((t, i) => {
-      s += z.auge(x0 + i * 26, y0, t, 'u', { fs: 10.5, schrift: '#fff' });
-      z.anker[`div:${t}`] = { p: [x0 + i * 26, y0], label: t, ...(/^[AD]\d$/.test(t) ? { pin: t } : {}) };
-    });
-    z.ueber.push(s);
-  } else {
-    const ox = bx + 186;
-    const oy = by + bh - 34;
-    let s = `<rect x="${ox - 14}" y="${oy - 14}" width="${7 * 24 + 4}" height="28" rx="2" fill="#2d2d30" stroke="#6d665e" stroke-width="1.4"/>${z.t(ox - 22, oy + 4, 'OPT 9', { fs: 11.5, fw: 800, a: 'end', fill: '#fff' })}`;
-    ['PF2', 'PF3', 'PF4', '?', '?', '?', '?'].forEach((t, i) => {
-      s += z.auge(ox + i * 24, oy, t === '?' ? '' : t, 'u', { fs: 10.5, schrift: '#fff' });
-      if (t === '?') s += z.t(ox + i * 24, oy + 18, '?', { fs: 11, fw: 800, fill: '#d8d2c6' });
-      else z.anker[`opt:${t}`] = { p: [ox + i * 24, oy], label: t, pin: t };
-    });
-    s += z.t(ox + 3 * 24, oy - 22, 'Reihenfolge nach Aufdruck', { fs: 11.5, fill: '#d8d2c6' });
-    const fx = bx + 70;
-    const fy = by + 34;
-    s += `<rect x="${fx - 14}" y="${fy - 14}" width="${5 * 24 + 4}" height="28" rx="2" fill="#2d2d30" stroke="#6d665e" stroke-width="1.4"/>${z.t(fx - 10, fy - 20, 'Erweiterung 7', { fs: 11.5, fw: 800, a: 'start', fill: '#fff' })}`;
-    ['PB2', '?', '?', '?', '?'].forEach((t, i) => {
-      s += z.auge(fx + i * 24, fy, t === '?' ? '' : t, 'u', { fs: 10.5, schrift: '#fff' });
-      if (t === '?') s += z.t(fx + i * 24, fy + 18, '?', { fs: 11, fw: 800, fill: '#d8d2c6' });
-      else z.anker[`erw:${t}`] = { p: [fx + i * 24, fy], label: t, pin: t };
-    });
-    z.ueber.push(s);
-  }
+  const fl = (u0: number, v0: number, u1: number, v1: number, fill: string, o: { stroke?: string; sw?: number; rx?: number } = {}) => {
+    const r = RQ(u0, v0, u1, v1);
+    return `<rect x="${n1(r.x0)}" y="${n1(r.y0)}" width="${n1(r.x1 - r.x0)}" height="${n1(r.y1 - r.y0)}" rx="${n1((o.rx ?? 0.4) * S)}" fill="${fill}" stroke="${o.stroke ?? INK}" stroke-width="${o.sw ?? 1.6}"/>`;
+  };
+  const tq = (u: number, v: number, s: string, o: TextOpt = {}) => {
+    const [x, y] = AQ(u, v);
+    return z.t(x, y, s, { fs: 9, fill: SILK, ...o });
+  };
+  /** A name under (or over) a pin, standing upright like the print on the board. */
+  const hoch = (u: number, v: number, s: string, unter = true) => {
+    const [x, y] = AQ(u, v);
+    return z.t(x + 3.2, y, s, { fs: 9, fill: SILK, rot: -90, a: unter ? 'end' : 'start' });
+  };
+  /** A pin of a white plug socket. */
+  const stift = (u: number, v: number, g = 4.4) => {
+    const [x, y] = AQ(u, v);
+    return `<rect x="${n1(x - g / 2)}" y="${n1(y - g / 2)}" width="${g}" height="${g}" fill="#4a4540"/>`;
+  };
+  const steckplatz = (u0: number, v0: number, u1: number, v1: number) => fl(u0, v0, u1, v1, '#f2efe8', { sw: 1.6, rx: 0.3 });
+  const leiste = (u0: number, v0: number, u1: number, v1: number) => fl(u0, v0, u1, v1, '#111', { stroke: '#6d665e', sw: 1.4, rx: 0.2 });
+  const loch = (u: number, v: number, d: number) => {
+    const [x, y] = AQ(u, v);
+    return `<circle cx="${x}" cy="${y}" r="${n1((d / 2) * S)}" fill="#f6f1e8" stroke="${BLEI}" stroke-width="2"/>`;
+  };
+  const klein = (u: number, v: number) => {
+    const [x, y] = AQ(u, v);
+    return `<circle cx="${x}" cy="${y}" r="${n1(0.75 * S)}" fill="#e2c675" stroke="${INK}" stroke-width="1.2"/><circle cx="${x}" cy="${y}" r="1.8" fill="${INK}"/>`;
+  };
 
-  // --- card reader: header strip, plugged onto the NFC adapter, cable into 13
-  const nx = 560;
-  const ny = 40;
+  // --- the board
+  const brett = RQ(0, 0, 70, 80);
+  z.platz({ x0: brett.x0 - 30, y0: brett.y0 - 4, x1: brett.x1 + 5, y1: brett.y1 + 6 });
+  let b = `<rect x="${brett.x0 + 5}" y="${brett.y0 + 6}" width="${n1(brett.x1 - brett.x0)}" height="${n1(brett.y1 - brett.y0)}" rx="8" fill="rgb(31 26 22 / 0.2)"/><rect x="${brett.x0}" y="${brett.y0}" width="${n1(brett.x1 - brett.x0)}" height="${n1(brett.y1 - brett.y0)}" rx="8" fill="#1d1d1f" stroke="${INK}" stroke-width="3"/>`;
+  for (const [u, v] of [
+    [6, 5],
+    [64, 5],
+    [6, 75],
+    [64, 75],
+  ])
+    b += loch(u, v, 3.1);
+  if (plus) b += loch(20.65, 23.3, 2.5);
+  // The left edge: SD card, headphones, reset, charge light, USB switch, USB-C.
+  b += fl(0.5, 10.6, 15, 26.4, '#b9bcc2', { sw: 1.8, rx: 0.8 }) + fl(1.6, 11.8, 13.8, 25.2, '#a7abb2', { stroke: 'none' }) + tq(7.6, 19.4, 'SD-Karte', { fs: 11, fw: 800, fill: INK });
+  const jr = plus ? 12 : 18.6;
+  b += fl(plus ? -3 : -2, 31.4, 1.2, 38.9, '#3a3a3d', { rx: 0.3 }) + fl(1, 29, jr, 41.3, '#2b2b2e') + tq((1 + jr) / 2, 35.6, 'Kopfhörer', { fs: 10.5, fw: 800, fill: '#fff' });
+  b += fl(4.4, 45.3, 6.6, 47.5, '#d8d3c9', { sw: 1.2, rx: 0.3 }) + tq(1.2, 44.5, plus ? 'RESET' : 'SW1', { a: 'start' });
+  b += fl(2.8, 52.9, 4.2, 54.1, '#f0b54a', { sw: 1, rx: 0.2 }) + (plus ? tq(1.2, 52.2, 'CHARGE', { a: 'start' }) : '');
+  if (plus) b += leiste(7.7, 49.9, 10.4, 55) + klein(9.03, 51.24) + klein(9.03, 53.8) + tq(9.05, 57.0, 'USB') + tq(9.05, 58.3, 'SWITCH');
+  else b += klein(9, 50.2) + klein(9, 52.7) + tq(10.4, 52.4, 'USB_SW', { a: 'start' });
+  b += fl(-1.2, 59.1, 6.6, 68.4, '#b9bcc2', { sw: 2, rx: 1.2 }) + fl(0.3, 61.7, 5.1, 65.8, '#55524d', { stroke: 'none', rx: 1.5 }) + tq(8.2, 64.4, 'USB-C', { a: 'start', fs: 10.5, fw: 800, fill: '#fff' });
+  z.platz(RQ(-1.2, 59.1, 13, 68.4), 'strom');
+  // The rows at the top edge: audio, and the extension row the extras of the AiO+ and the ring of the AiO use.
+  b += leiste(18.6, 1.8, 34.4, 4.4) + leiste(36.3, 1.8, 57.3, 4.4);
+  for (let i = 0; i < 6; i++) {
+    const [x, y] = AQ(audioX(i), 3.1);
+    b += z.auge(x, y) + (plus ? hoch(audioX(i), 5.3, AUDIO_PLUS[i]) : '');
+  }
+  const LEISTE = plus ? LEISTE_PLUS : LEISTE_AIO;
+  LEISTE.forEach((t, i) => {
+    const [x, y] = AQ(leisteX(i), 3.1);
+    b += z.auge(x, y) + hoch(leisteX(i), 5.3, t);
+    z.anker[`${plus ? 'erw' : 'div'}:${t}`] = { p: [x, y], label: t, ...((plus ? /^P[A-F]\d$/ : /^[AD]\d$/).test(t) ? { pin: t } : {}) };
+  });
+  b += tq(26.5, 11.8, 'Audio', { fs: 10, fill: '#9a958d' }) + tq(46.8, 11.8, plus ? 'Erweiterung' : 'Diverse', { fs: 10, fill: '#9a958d' });
+  // The speaker socket at the right edge, the card reader's socket in the middle, the buttons' socket bottom right.
+  b += steckplatz(62.9, 10, 68.9, 17.4) + stift(65.2, 12.4, 5.2) + stift(65.2, 14.9, 5.2) + tq(65.9, 19.0, plus ? '4/8 OHM' : 'SPEAKER');
+  z.platz(RQ(62.9, 10, 68.9, 19), 'ton');
+  b += steckplatz(35.5, 24.9, 47.3, 28.3) + tq(41.4, 24.0, 'NFC');
+  NFC_PINS.forEach((t, i) => (b += stift(36.97 + i * 1.248, 26.75, 3.6) + hoch(36.97 + i * 1.248, 29.3, t)));
+  z.platz(RQ(35.5, 23, 47.3, 34), 'rfid');
+  b += steckplatz(65, 50.6, 68.4, 65.2);
+  for (let i = 0; i < 10; i++) {
+    const v = 52.15 + i * 1.246;
+    b += stift(66.39, v, 3.6);
+    if (plus) b += tq(64.5, v + 0.37, TASTEN_PLUS[i], { a: 'end' });
+  }
+  if (!plus) b += tq(64.4, 58.3, 'Tasten', { a: 'end', fs: 10 });
+  z.platz(RQ(61, 50.6, 68.4, 65.2), 'tasten');
+  // Battery plug at the bottom edge, + on its right.
+  const bp = plus ? [22.0, 24.0] : [25.68, 27.67];
+  const bh = plus ? [20.0, 26.0] : [23.7, 29.7];
+  const wc = plus ? [16.15, 18.15] : [15.75, 17.75];
+  b += steckplatz(bh[0], 73.3, bh[1], 77.9) + stift(bp[0], 75.1, 5.2) + stift(bp[1], 75.1, 5.2) + tq(bh[1] + 0.5, 76.4, plus ? 'BATTERY +' : '+', { a: 'start' });
+  b += klein(wc[0], 75.05) + klein(wc[1], 75.05) + tq((wc[0] + wc[1]) / 2, 78.2, 'WCI');
+  b += tq(1.4, 78.8, plus ? 'VERSION: 2.0' : 'Version: 1.0', { a: 'start', fs: 9.5 }) + tq(68.6, 78.8, `PARTNUMBER: ${plus ? 'TU_ALLinONE_PLUS' : 'TU_ALLinONE_001S'}`, { a: 'end', fs: 9.5 });
+  b += tq(27, 60.3, 'MP3-Player, Verstärker und', { fs: 11, fw: 600, fill: '#9a958d' }) + tq(27, 62.0, 'Kopfhörerbuchse sind schon drauf', { fs: 11, fw: 600, fill: '#9a958d' });
+  if (plus) {
+    b += leiste(61.2, 20, 66.2, 35.3);
+    OPT_L.forEach((t, i) => {
+      const [x, y] = AQ(62.43, optY(i));
+      b += z.auge(x, y) + z.t(x - 9, y + 3.5, t, { fs: 9.5, a: 'end', fill: SILK });
+      z.anker[`opt:L${i}`] = { p: [x, y], label: t, ...(/^P[A-F]\d$/.test(t) ? { pin: t } : {}) };
+    });
+    OPT_R.forEach((t, i) => {
+      const [x, y] = AQ(64.95, optY(i));
+      b += z.auge(x, y) + z.t(x + 9, y + 3.5, t, { fs: 9.5, a: 'start', fill: SILK });
+      z.anker[`opt:R${i}`] = { p: [x, y], label: t, ...(/^P[A-F]\d$/.test(t) ? { pin: t } : {}) };
+    });
+    b += leiste(53.4, 27.3, 55.4, 34.9) + tq(54.4, 26.3, 'ISP');
+    ['GND', '3V3', 'UPDI'].forEach((t, i) => {
+      const [x, y] = AQ(54.4, 28.55 + i * 2.55);
+      b += z.auge(x, y) + z.t(x - 9, y + 3.5, t, { fs: 9, a: 'end', fill: SILK });
+    });
+    const [cx, cy] = AQ(46.4, 40.6);
+    const h = 3.5 * S;
+    b += `<rect x="${n1(cx - h)}" y="${n1(cy - h)}" width="${n1(2 * h)}" height="${n1(2 * h)}" rx="2" fill="#2a2a2c" stroke="#6d665e" stroke-width="1.4" transform="rotate(45 ${n1(cx)} ${n1(cy)})"/>`;
+    b += steckplatz(52.3, 48.6, 60.3, 52) + tq(51.7, 50.0, 'Rotary', { a: 'end' }) + tq(51.7, 51.4, 'Encoder', { a: 'end' });
+    ['PE1/CLK', 'PE2/DT', 'PE0/SW', '3V3', 'GND'].forEach((t, i) => (b += stift(53.75 + i * 1.257, 50.51, 3.6) + hoch(53.75 + i * 1.257, 48.1, t, false)));
+    b += leiste(50.4, 53.6, 60.4, 56.1) + tq(49.9, 55.6, 'I2CMUX', { a: 'end' });
+    ['GND', '3V3', 'SCL', 'SDA'].forEach((t, i) => {
+      const [x, y] = AQ(51.56 + i * 2.546, 54.83);
+      b += z.auge(x, y) + hoch(51.56 + i * 2.546, 56.6, t);
+    });
+    const [sx, sy] = AQ(55, 62.7);
+    b += fl(53.5, 61.2, 56.5, 64.2, '#d8d3c9', { sw: 1.2, rx: 0.3 }) + `<circle cx="${sx}" cy="${sy}" r="${n1(0.8 * S)}" fill="#4a4540"/>` + tq(55, 66.0, 'POWER ON');
+    b += fl(65.9, 70.1, 67.3, 71.1, '#e85d4a', { sw: 1, rx: 0.2 }) + tq(66.6, 73.2, 'POWER');
+  } else {
+    b += leiste(58.9, 22.7, 64, 35.3) + tq(61.4, 21.9, 'ISP');
+    ['SWC', 'RST', 'SWD', '3V3', 'NC'].forEach((t, i) => {
+      const [x, y] = AQ(60.15, 23.94 + i * 2.535);
+      b += z.auge(x, y) + z.t(x - 9, y + 3.5, t, { fs: 9, a: 'end', fill: SILK });
+    });
+    ['GND', '3V3', 'NC', 'NC', 'GND'].forEach((t, i) => {
+      const [x, y] = AQ(62.69, 23.94 + i * 2.535);
+      b += z.auge(x, y) + z.t(x + 9, y + 3.5, t, { fs: 9, a: 'start', fill: SILK });
+    });
+  }
+  z.teile.push(b);
+
+  // --- card reader: header strip, plugged onto the NFC adapter, its cable into the socket NFC
+  const nx = 48;
+  const ny = 226;
   z.teile.push(z.kasten(nx - 8, ny + 10, 230, 104, '#2a63b8', 'Kartenleser RC522', { nameY: ny + 38, schritt: 'rfid' }));
   z.teile.push(z.kasten(nx + 20, ny + 118, 176, 44, '#3f8a54', 'NFC-Adapter', { nameY: ny + 146, fs: 13.5, schritt: 'rfid' }));
   let pins = '';
@@ -1128,13 +1300,29 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
     const x = nx + 24 + i * 24;
     pins += z.auge(x, ny + 104) + z.t(x, ny + 96, t, { fs: 9, fill: '#fff', rot: -50 });
   });
-  z.ueber.push(`${pins}<path d="M${nx + 206} ${ny + 96} q22 10 0 28" fill="none" stroke="${INK}" stroke-width="2.4" marker-end="url(#lp-pfeil)"/>${z.t(nx + 232, ny + 116, 'aufstecken', { fs: 12.5, fw: 800, a: 'start', hal: true })}`);
-  z.platz({ x0: nx + 200, y0: ny + 100, x1: nx + 310, y1: ny + 124 }, 'rfid');
-  z.w([[nx + 108, ny + 162], [nx + 108, by - 10]], C.usb, 'rfid', [plus ? 'ap-nfc-kabel' : 'aio-nfc-kabel', 'aio-aufstecken'], { von: 'NFC-Adapter', nach: 'Buchse NFC 13 (Kabel liegt bei)', dick: true });
+  z.ueber.push(`${pins}<path d="M${nx + 206} ${ny + 96} q14 8 0 24" fill="none" stroke="${INK}" stroke-width="2.4" marker-end="url(#lp-pfeil)"/>${z.t(nx + 224, ny + 112, 'aufstecken', { fs: 11.5, fw: 800, a: 'start', hal: true })}`);
+  z.platz({ x0: nx + 200, y0: ny + 96, x1: AX - 4, y1: ny + 124 }, 'rfid');
+  const nfcY = AQ(0, 27.75)[1];
+  z.w([[nx + 196, ny + 140], [AX - 30, ny + 140], [AX - 30, nfcY], AQ(35.5, 27.75)], C.usb, 'rfid', [plus ? 'ap-nfc-kabel' : 'aio-nfc-kabel', 'aio-aufstecken'], { von: 'NFC-Adapter', nach: 'Buchse NFC (Kabel liegt bei)', dick: true });
 
-  // --- button adapter and buttons
-  const ax = 190;
-  const ay = 318;
+  // --- power
+  const usbY = AQ(0, 63.75)[1];
+  z.teile.push(z.kasten(40, usbY - 31, 160, 62, '#4a4a4a', 'USB-Netzteil', { sub: '5 V, 2–3 A', nameY: usbY - 5, schritt: 'strom' }));
+  z.w([[200, usbY], AQ(-1.2, 63.75)], C.usb, 'strom', [plus ? 'ap-usb' : 'aio-usb'], { von: 'USB-Netzteil', nach: 'USB-C', dick: true });
+
+  // --- speaker
+  const lsx = 1050;
+  const lsy = 296;
+  z.teile.push(z.lautsprecher(lsx, lsy, 40, 'ton'));
+  z.w([AQ(65.2, 12.4), [lsx - 40, lsy - 9]], C.plus, 'ton', [plus ? 'ap-lautsprecher' : 'aio-lautsprecher'], { von: plus ? '4/8 OHM' : 'SPEAKER', nach: 'Lautsprecher, ein Kabel (liegt bei)' });
+  z.w([AQ(65.2, 14.9), [lsx - 40, lsy + 9]], C.minus, 'ton', [plus ? 'ap-lautsprecher' : 'aio-lautsprecher'], { von: plus ? '4/8 OHM' : 'SPEAKER', nach: 'Lautsprecher, anderes Kabel' });
+
+  // --- button adapter under the board, the buttons under it
+  const gab = 70;
+  const aw = 30 + 4 * gab + 22 + 30;
+  const ax = 940 - aw;
+  const ay = 930;
+  const ah = plus ? 104 : 92;
   const gruppen: [string, string][] = [
     ['V−', 'A3'],
     ['<', 'A1'],
@@ -1142,26 +1330,23 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
     ['>', 'A2'],
     ['V+', 'A4'],
   ];
-  // The AiO+ adapter has a second row of pads: a little wider, so its names keep apart from the first row's (Prüfrunde 2, bastler 3).
-  const aw = plus ? 100 : 92;
-  z.teile.push(z.kasten(ax, ay, aw, 5 * 54 + 10, '#3f8a54', '', { schritt: 'tasten' }));
-  z.teile.push(z.t(ax + aw / 2, ay - 10, 'Button-Adapter', { fs: 13.5, fw: 800 }));
+  z.teile.push(z.kasten(ax, ay, aw, ah, '#3f8a54', '', { schritt: 'tasten' }));
+  z.teile.push(z.t(ax + 4, ay - 10, 'Button-Adapter', { fs: 13.5, fw: 800, a: 'start' }));
+  const padY = ay + ah - 16;
+  const gx = (i: number) => ax + 30 + i * gab;
   gruppen.forEach(([s, pin], i) => {
-    const y = ay + 20 + i * 54;
     const g = s === 'PBP' ? 'PBN' : 'GND';
-    z.ueber.push(z.auge(ax + 14, y, s, 'r', { fs: 11 }) + z.auge(ax + 14, y + 22, g, 'r', { fs: 10.5 }));
-    z.anker[`ba:${s}`] = { p: [ax + 14, y], label: s, pin };
-    z.anker[`ba:${s}g`] = { p: [ax + 14, y + 22], label: g };
+    z.ueber.push(z.auge(gx(i), padY, s, 'o', { fs: 11 }) + z.auge(gx(i) + 22, padY, g, 'o', { fs: 10 }));
+    z.anker[`ba:${s}`] = { p: [gx(i), padY], label: s, pin };
+    z.anker[`ba:${s}g`] = { p: [gx(i) + 22, padY], label: g };
   });
-  if (plus) {
-    const lx = ax + 80;
+  if (plus)
     ['3,3V', 'GND', '5V', 'WS'].forEach((t, i) => {
-      const y = ay + 30 + i * 22;
-      z.ueber.push(z.auge(lx, y, t, 'l', { fs: 10 }));
-      z.anker[`ba:L${t}`] = { p: [lx, y], label: t };
+      const x = ax + 40 + i * 60;
+      z.ueber.push(z.auge(x, ay + 16, t, 'u', { fs: 10 }));
+      z.anker[`ba:L${t}`] = { p: [x, ay + 16], label: t };
     });
-  }
-  z.w([[ax + aw, ay + 140], [bx - 12, ay + 140], [bx - 12, by + 182]], C.usb, 'tasten', [plus ? 'ap-button-kabel' : 'aio-button-kabel'], { von: 'Button-Adapter', nach: 'Buchse Tasten 10 (Kabel liegt bei)', dick: true });
+  z.w([AQ(68.4, 57.9), [952, AQ(0, 57.9)[1]], [952, ay + ah / 2], [ax + aw, ay + ah / 2]], C.usb, 'tasten', [plus ? 'ap-button-kabel' : 'aio-button-kabel'], { von: 'Button-Adapter', nach: 'Buchse Tasten (Kabel liegt bei)', dick: true });
   const sig: BelegId = plus ? 'ap-taster' : 'aio-taster-signal';
   const playB: BelegId = plus ? 'ap-taster-play' : 'aio-taster-play';
   const gndB: BelegId = plus ? 'ap-taster' : 'aio-taster-gnd';
@@ -1173,35 +1358,28 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
     'V+': [C.laut, 'Lauter', 'four5', sig],
   };
   const reihe = w.tasten === 5 ? ['V−', '<', 'PBP', '>', 'V+'] : ['<', 'PBP', '>'];
+  const ty = ay + ah + 56;
   reihe.forEach((s) => {
     const [farbe, tname, fn, beleg] = tf[s];
-    const pin = gruppen.find((g) => g[0] === s)![1];
-    const [px, py] = z.at(`ba:${s}`);
-    const [gx, gy] = z.at(`ba:${s}g`);
-    const cx = 74;
-    const cy = py + 10;
-    z.teile.push(z.taste(cx, cy - 4, farbe, '', 'tasten', 22));
-    z.teile.push(z.t(cx - 30, cy + 2, tname, { fs: 13, fw: 800, a: 'end' }));
-    z.platz({ x0: cx - 110, y0: cy - 12, x1: cx - 30, y1: cy + 6 }, 'tasten');
-    z.anker[`taste${s}:a`] = { p: [cx + 22, cy - 12], label: tname };
-    z.w([[cx + 22, cy - 12], [px, py]], farbe, 'tasten', [beleg], { von: `${s} (${pin})`, nach: `Taste ${tname}, ein Bein`, a: `ba:${s}`, b: `taste${s}:a`, tng: z.tng(fn === 'down3' && w.tasten === 5 ? 'down5' : fn === 'up3' && w.tasten === 5 ? 'up5' : fn, pin) });
-    z.w([[cx + 22, cy + 6], [gx, gy]], s === 'PBP' ? C.pbn : C.gnd, 'tasten', s === 'PBP' ? [playB] : [gndB], { von: s === 'PBP' ? 'PBN' : 'GND', nach: s === 'PBP' ? 'Taste Play/Pause, anderes Bein (nicht an GND)' : 'das andere Bein jeder Taste', a: `ba:${s}g`, marke: [cx + 46, cy + 4] });
+    const i = gruppen.findIndex((g) => g[0] === s);
+    const pin = gruppen[i][1];
+    const x = gx(i);
+    const cx = x + 11;
+    z.teile.push(z.taste(cx, ty, farbe, '', 'tasten', 22));
+    z.teile.push(z.t(cx, ty + 44, tname, { fs: 13, fw: 800 }));
+    z.platz({ x0: cx - 40, y0: ty + 30, x1: cx + 40, y1: ty + 48 }, 'tasten');
+    z.anker[`taste${s}:a`] = { p: [x, ty - 25], label: tname };
+    z.anker[`taste${s}:b`] = { p: [x + 22, ty - 25], label: tname };
+    z.w([[x, padY], [x, ty - 25]], farbe, 'tasten', [beleg], { von: `${s} (${pin})`, nach: `Taste ${tname}, ein Bein`, a: `ba:${s}`, b: `taste${s}:a`, tng: z.tng(fn === 'down3' && w.tasten === 5 ? 'down5' : fn === 'up3' && w.tasten === 5 ? 'up5' : fn, pin) });
+    z.w([[x + 22, padY], [x + 22, ty - 25]], s === 'PBP' ? C.pbn : C.gnd, 'tasten', s === 'PBP' ? [playB] : [gndB], { von: s === 'PBP' ? 'PBN' : 'GND', nach: s === 'PBP' ? 'Taste Play/Pause, anderes Bein (nicht an GND)' : 'das andere Bein jeder Taste', a: `ba:${s}g`, b: `taste${s}:b`, marke: [x + 22, padY + 22] });
   });
-
-  // --- speaker
-  z.teile.push(z.lautsprecher(902, 300, 44, 'ton'));
-  z.w([[bx + bw + 12, 284], [858, 290]], C.plus, 'ton', [plus ? 'ap-lautsprecher' : 'aio-lautsprecher'], { von: `SPEAKER${plus ? ' 8' : ''}`, nach: 'Lautsprecher (Kabel liegt bei)' });
-  z.w([[bx + bw + 12, 300], [858, 306]], C.minus, 'ton', [plus ? 'ap-lautsprecher' : 'aio-lautsprecher'], { von: `SPEAKER${plus ? ' 8' : ''}`, nach: 'Lautsprecher (Kabel liegt bei)' });
-
-  // --- power
-  z.teile.push(z.kasten(40, 210, 160, 62, '#4a4a4a', 'USB-Netzteil', { sub: '5 V, 2–3 A', nameY: 236, schritt: 'strom' }));
-  z.w([[200, 252], [bx - 12, 252]], C.usb, 'strom', [plus ? 'ap-usb' : 'aio-usb'], { von: 'USB-Netzteil', nach: 'USB-C (1)', dick: true });
 
   /* ---------------- extras ---------------- */
   const knopf = (id: 'drehgeber' | 'poti') => {
-    const kx = 196;
-    const ky = 640;
     const dreh = id === 'drehgeber';
+    // The AiO+: beside the OPT row it uses. The AiO: beside the V+ group of the Button-Adapter.
+    const kx = plus ? 1000 : 960;
+    const ky = plus ? 520 : ty + 12;
     z.teile.push(z.kasten(kx, ky, 128, 60, dreh ? '#2d6a3e' : '#2f4f7f', dreh ? 'Drehregler' : 'Poti 10 kΩ', { nameY: ky + 44, fs: 14, schritt: id }));
     const namen = dreh ? ['CLK', 'DT', 'SW', '+', 'GND'] : ['Ende', 'Mitte', 'Ende'];
     const pinx = (i: number) => (dreh ? kx + 16 + i * 24 : kx + 24 + i * 40);
@@ -1209,95 +1387,101 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
       z.ueber.push(z.auge(pinx(i), ky, t, 'u', { schrift: '#fff', fs: 10 }));
       z.anker[`kn:${i}`] = { p: [pinx(i), ky], label: t };
     });
-    const iPlus = dreh ? 3 : 0;
-    const iGnd = dreh ? 4 : 2;
-    const iSig = dreh ? 0 : 1;
-    if (!plus) {
-      const [vmx, vmy] = z.at('ba:V−');
-      const [vgx, vgy] = z.at('ba:V+g');
-      z.w([[pinx(iSig), ky], [pinx(iSig), 618], [ax - 22, 618], [ax - 22, vmy], [vmx, vmy]], dreh ? C.clk : C.sda, id, ['aio-v-a3-a4'], { von: 'V− (A3)', nach: dreh ? 'Drehregler CLK' : 'Poti, Mitte', a: 'ba:V−', b: `kn:${iSig}`, tng: z.tng(dreh ? 'encClk' : 'poti', 'A3') });
+    if (plus) {
+      z.platz(RQ(59, 20, 70, 35.3), id);
+      /** From a pin of the OPT row straight down between two rows, then out to the right and down to the knob. */
+      const aus = (seite: 'L' | 'R', i: number, k: number): Pkt[] => {
+        const u = seite === 'L' ? 62.43 : 64.95;
+        const [, lane] = AQ(0, optY(i) + 1.273);
+        return [AQ(u, optY(i)), [AQ(u, 0)[0], lane], [pinx(k), lane], [pinx(k), ky]];
+      };
+      const strom: BelegId[] = ['ap-foto-leisten'];
       if (dreh) {
-        const [vpx, vpy] = z.at('ba:V+');
-        z.w([[pinx(1), ky], [pinx(1), 610], [ax - 12, 610], [ax - 12, vpy], [vpx, vpy]], C.dt, id, ['aio-v-a3-a4'], { von: 'V+ (A4)', nach: 'Drehregler DT', a: 'ba:V+', b: 'kn:1', tng: z.tng('encDt', 'A4') });
-      }
-      z.w([[pinx(iGnd), ky], [pinx(iGnd), 604], [ax + 30, 604], [ax + 30, vgy + 10], [vgx, vgy]], C.gnd, id, dreh ? ['aio-taster-gnd'] : ['aio-taster-gnd', 'aio-poti-enden'], { von: 'GND', nach: dreh ? 'Drehregler GND' : 'Poti, ein äußeres Bein', a: 'ba:V+g', b: `kn:${iGnd}`, marke: [ax + 30, 590] });
-      const [t3x, t3y] = z.at('div:3V3');
-      z.w([[pinx(iPlus), ky], [pinx(iPlus), 596], [t3x, 596], [t3x, t3y]], C.v33, id, dreh ? ['aio-diverse-3v3'] : ['aio-diverse-3v3', 'aio-poti-enden'], { von: '3V3', nach: dreh ? 'Drehregler +' : 'Poti, anderes äußeres Bein', a: 'div:3V3', b: `kn:${iPlus}`, ...(dreh ? {} : { marke: [t3x, 560] as Pkt }) });
-      if (dreh) z.frei.push({ schritt: id, text: 'Drehregler SW bleibt frei (TNG nutzt ihn an der AiO nicht)', belege: ['aio-v-a3-a4'] });
-    } else {
-      const [p2x, p2y] = z.at('opt:PF2');
-      if (dreh) {
-        const [p3x, p3y] = z.at('opt:PF3');
-        z.w([[pinx(0), ky], [pinx(0), 612], [p2x, 612], [p2x, p2y]], C.clk, id, ['ap-enc-pf'], { von: 'PF2', nach: 'Drehregler CLK', a: 'opt:PF2', b: 'kn:0', tng: z.tng('encClk', 'PF2') });
-        z.w([[pinx(1), ky], [pinx(1), 604], [p3x, 604], [p3x, p3y]], C.dt, id, ['ap-enc-pf'], { von: 'PF3', nach: 'Drehregler DT', a: 'opt:PF3', b: 'kn:1', tng: z.tng('encDt', 'PF3') });
+        z.w(aus('R', 4, 0), C.clk, id, ['ap-enc-pf', 'ap-foto-leisten'], { von: 'PF2', nach: 'Drehregler CLK', a: 'opt:R4', b: 'kn:0', tng: z.tng('encClk', 'PF2') });
+        z.w(aus('L', 3, 1), C.dt, id, ['ap-enc-pf', 'ap-foto-leisten'], { von: 'PF3', nach: 'Drehregler DT', a: 'opt:L3', b: 'kn:1', tng: z.tng('encDt', 'PF3') });
+        z.w(aus('R', 1, 3), C.v33, id, strom, { von: '3V3 der OPT-Leiste', nach: 'Drehregler +', a: 'opt:R1', b: 'kn:3' });
+        z.w(aus('L', 0, 4), C.gnd, id, strom, { von: 'GND der OPT-Leiste', nach: 'Drehregler GND', a: 'opt:L0', b: 'kn:4' });
+        z.frei.push({ schritt: id, text: 'Drehregler SW bleibt frei', belege: ['ap-enc-pf'] });
       } else {
-        const [p4x, p4y] = z.at('opt:PF4');
-        z.w([[pinx(1), ky], [pinx(1), 612], [p4x, 612], [p4x, p4y]], C.sda, id, ['ap-poti-pf4'], { von: 'PF4', nach: 'Poti, Mitte', a: 'opt:PF4', b: 'kn:1', tng: z.tng('poti', 'PF4') });
+        z.w(aus('R', 3, 1), C.sda, id, ['ap-poti-pf4', 'ap-foto-leisten'], { von: 'PF4', nach: 'Poti, Mitte', a: 'opt:R3', b: 'kn:1', tng: z.tng('poti', 'PF4') });
+        z.w(aus('R', 1, 0), C.v33, id, strom, { von: '3V3 der OPT-Leiste', nach: 'Poti, ein äußeres Bein', a: 'opt:R1', b: 'kn:0' });
+        z.w(aus('L', 0, 2), C.gnd, id, strom, { von: 'GND der OPT-Leiste', nach: 'Poti, anderes äußeres Bein', a: 'opt:L0', b: 'kn:2' });
       }
-      const [lx, l3y] = z.at('ba:L3,3V');
-      const [, lgy] = z.at('ba:LGND');
-      z.w([[pinx(iPlus), ky], [pinx(iPlus), 626], [ax + 112, 626], [ax + 112, l3y], [lx, l3y]], C.v33, id, ['ap-knopf-strom'], { von: '3,3V am Button-Adapter', nach: dreh ? 'Drehregler +' : 'Poti, ein äußeres Bein', a: 'ba:L3,3V', b: `kn:${iPlus}`, marke: [ax + 112, 560] });
-      z.w([[pinx(iGnd), ky], [pinx(iGnd), 632], [ax + 124, 632], [ax + 124, lgy], [lx, lgy]], C.gnd, id, ['ap-knopf-strom'], { von: 'GND am Button-Adapter', nach: dreh ? 'Drehregler GND' : 'Poti, anderes äußeres Bein', a: 'ba:LGND', b: `kn:${iGnd}`, marke: [ax + 124, 500] });
-      z.teile.push(z.firmwareFehlt(kx + 136, ky + 18, id, 'Firmware: selbst bauen'));
+      z.teile.push(z.firmwareFehlt(kx - 4, ky + 72, id, 'Firmware: selbst bauen'));
+      return;
     }
+    z.platz(RQ(36, 0, 58, 6), id);
+    const iPlus = dreh ? 3 : 2;
+    const iGnd = dreh ? 4 : 0;
+    const iSig = dreh ? 0 : 1;
+    const [vmx, vmy] = z.at('ba:V−');
+    const [vpx, vpy] = z.at('ba:V+');
+    const [vgx, vgy] = z.at('ba:V+g');
+    // A3 goes round the knob and under the buttons to V−, whose place stays free with 3 buttons.
+    z.w([[pinx(iSig), ky], [pinx(iSig), ky - 10], [kx - 14, ky - 10], [kx - 14, ty + 92], [vmx, ty + 92], [vmx, vmy]], dreh ? C.clk : C.sda, id, ['aio-v-a3-a4'], { von: 'V− (A3)', nach: dreh ? 'Drehregler CLK' : 'Poti, Mitte', a: 'ba:V−', b: `kn:${iSig}`, tng: z.tng(dreh ? 'encClk' : 'poti', 'A3') });
+    if (dreh) z.w([[pinx(1), ky], [pinx(1), ky - 28], [vpx, ky - 28], [vpx, vpy]], C.dt, id, ['aio-v-a3-a4'], { von: 'V+ (A4)', nach: 'Drehregler DT', a: 'ba:V+', b: 'kn:1', tng: z.tng('encDt', 'A4') });
+    z.w([[pinx(iGnd), ky], [pinx(iGnd), ky - 50], [vgx, ky - 50], [vgx, vgy]], C.gnd, id, dreh ? ['aio-taster-gnd'] : ['aio-taster-gnd', 'aio-poti-enden'], { von: 'GND', nach: dreh ? 'Drehregler GND' : 'Poti, ein äußeres Bein', a: 'ba:V+g', b: `kn:${iGnd}` });
+    // + to 3V3 of „Diverse“ at the top: up beside the board, over the board between the speaker socket and the ISP row, in between the names of the pins.
+    const [d3x, d3y] = z.at('div:3V3');
+    const gasse = AQ(leisteX(6) + R / 2, 20.2);
+    z.w([[pinx(iPlus), ky], [pinx(iPlus), ky - 10], [1110, ky - 10], [1110, gasse[1]], gasse, [gasse[0], AQ(0, 4.6)[1]], [d3x, d3y]], C.v33, id, dreh ? ['aio-diverse-3v3'] : ['aio-diverse-3v3', 'aio-poti-enden'], { von: '3V3 (Diverse)', nach: dreh ? 'Drehregler +' : 'Poti, anderes äußeres Bein', a: 'div:3V3', b: `kn:${iPlus}` });
+    if (dreh) z.frei.push({ schritt: id, text: 'Drehregler SW bleibt frei (TNG nutzt ihn an der AiO nicht)', belege: ['aio-v-a3-a4'] });
   };
   if (has('drehgeber')) knopf('drehgeber');
   if (has('poti')) knopf('poti');
   if (has('ring')) {
-    const rx = 806;
-    const ry = 660;
+    // Above the board, right: the three wires come from the extension row („Diverse“ on the AiO).
+    const rx = 1060;
+    const ry = 136;
     z.teile.push(z.ring(rx, ry, 50, 'ring'));
     const pinY = ry - 64;
     z.ueber.push(z.stifte(rx - 20, pinY, ['DIN', '5V', 'GND'], 'ring', 20, 'ring'));
-    z.teile.push(z.widerstand(652, 580, 44, '470 Ω', 'ring'));
-    z.teile.push(z.elko(900, 600, 'ring', true));
-    if (!plus) {
-      const [d5x, d5y] = z.at('div:D5');
-      const [v5x, v5y] = z.at('div:5V');
-      const [gx, gy] = z.at('div:GND');
-      z.w([[d5x, d5y], [d5x, 580], [652, 580]], C.din, 'ring', ['aio-neo-d5'], { von: 'D5', nach: 'Widerstand 470 Ω', a: 'div:D5', tng: z.tng('ring', 'D5') });
-      z.w([[gx, gy], [gx, 548], [922, 548], [922, 640], [900, 640], [900, 630]], C.gnd, 'ring', ['aio-neo-d5'], { von: 'GND (Diverse)', nach: 'Leuchtring GND und Elko −', a: 'div:GND' });
-      z.w([[v5x, v5y], [v5x, 564], [900, 564], [900, 600]], C.v5, 'ring', ['aio-neo-d5'], { von: '5V (Diverse)', nach: 'Leuchtring 5V und Elko +', a: 'div:5V', marke: [v5x, 530] });
-      z.teile.push(z.firmwareFehlt(rx - 64, ry + 86, 'ring'));
-    } else {
-      const [pbx, pby] = z.at('erw:PB2');
-      const [lx, l5y] = z.at('ba:L5V');
-      const [, lgy] = z.at('ba:LGND');
-      const [, wsy] = z.at('ba:LWS');
-      z.w([[pbx, pby], [pbx, pby + 30], [bx + 120, pby + 30], [bx + 120, 580], [652, 580]], C.din, 'ring', ['ap-ring-din'], { von: 'PB2', nach: 'Widerstand 470 Ω', a: 'erw:PB2', tng: z.tng('ring', 'PB2'), marke: [bx + 120, 420] });
-      z.w([[lx, lgy], [ax + 152, lgy], [ax + 152, 548], [922, 548], [922, 640], [900, 640], [900, 630]], C.gnd, 'ring', ['ap-ring-pwr'], { von: 'GND am Button-Adapter', nach: 'Leuchtring GND und Elko −', a: 'ba:LGND', marke: [ax + 152, 520] });
-      z.w([[lx, l5y], [ax + 140, l5y], [ax + 140, 564], [900, 564], [900, 600]], C.v5, 'ring', ['ap-ring-pwr'], { von: '5V am Button-Adapter', nach: 'Leuchtring 5V und Elko +', a: 'ba:L5V', marke: [ax + 140, 470] });
-      z.ueber.push(z.etikett(ax + aw, wsy - 10, 'WS frei', { fs: 11.5, schritt: 'ring' }));
+    z.platz(RQ(36, 0, 58, 10), 'ring');
+    const k = plus ? 'erw' : 'div';
+    const daten = plus ? 'PB2' : 'D5';
+    const [dx, dy] = z.at(`${k}:${daten}`);
+    const [vx, vy] = z.at(`${k}:5V`);
+    const [gx0, gy0] = z.at(`${k}:GND`);
+    const leisteB: BelegId[] = plus ? ['ap-foto-leisten', 'ap-5v-strom'] : ['aio-neo-d5'];
+    const wo = plus ? 'Erweiterungsleiste' : 'Diverse';
+    z.teile.push(z.widerstand(dx, 120, 44, '470 Ω', 'ring', true));
+    z.w([[dx, dy], [dx, 164]], C.din, 'ring', [plus ? 'ap-ring-din' : 'aio-neo-d5'], { von: daten, nach: 'Widerstand 470 Ω', a: `${k}:${daten}`, tng: z.tng('ring', daten) });
+    z.w([[dx, 120], [dx, 38], [rx - 20, 38], [rx - 20, pinY]], C.din, 'ring', ['neo-widerstand'], { von: 'Widerstand 470 Ω', nach: 'Leuchtring DIN', b: 'ring:DIN' });
+    z.teile.push(z.elko(1140, 60, 'ring', false, true));
+    z.w([[vx, vy], [vx, 52], [1140, 52], [1140, 60]], C.v5, 'ring', leisteB, { von: `5V (${wo})`, nach: 'Leuchtring 5V und Elko +', a: `${k}:5V` });
+    z.w([[rx, 52], [rx, pinY]], C.v5, 'ring', ['cl-neo-elko'], { von: '5V', nach: 'Leuchtring 5V', b: 'ring:5V' });
+    z.w([[gx0, gy0], [gx0, 24], [1162, 24], [1162, 100], [1140, 100], [1140, 90]], C.gnd, 'ring', leisteB, { von: `GND (${wo})`, nach: 'Leuchtring GND und Elko −', a: `${k}:GND` });
+    z.w([[rx + 20, 24], [rx + 20, pinY]], C.gnd, 'ring', ['cl-neo-elko'], { von: 'GND', nach: 'Leuchtring GND', b: 'ring:GND' });
+    if (plus) {
+      const [wsx, wsy] = z.at('ba:LWS');
+      z.ueber.push(z.etikett(wsx + 12, wsy - 12, 'WS frei', { fs: 11.5, schritt: 'ring' }));
       z.frei.push({ schritt: 'ring', text: 'WS am Button-Adapter bleibt frei: TNG nutzt PB2', belege: ['ap-ring-din'] });
-      if (w.tasten !== 5) z.teile.push(z.firmwareFehlt(rx - 64, ry + 86, 'ring', 'Fertig nur mit 5 Tasten'));
-    }
-    z.w([[696, 580], [rx - 20, 580], [rx - 20, pinY]], C.din, 'ring', ['neo-widerstand'], { von: 'Widerstand 470 Ω', nach: 'Leuchtring DIN', b: 'ring:DIN' });
-    z.w([[rx, 564], [rx, pinY]], C.v5, 'ring', ['cl-neo-elko'], { von: '5V', nach: 'Leuchtring 5V', b: 'ring:5V' });
-    z.w([[rx + 20, 548], [rx + 20, pinY]], C.gnd, 'ring', ['cl-neo-elko'], { von: 'GND', nach: 'Leuchtring GND', b: 'ring:GND' });
+      if (w.tasten !== 5) z.teile.push(z.firmwareFehlt(rx - 64, ry + 82, 'ring', 'Fertig nur mit 5 Tasten'));
+    } else z.teile.push(z.firmwareFehlt(rx - 64, ry + 82, 'ring'));
     // The source of the board's own ring pin, not the Classic's D5 (Prüfrunde 2, bastler 7).
     z.frei.push({ schritt: 'ring', text: 'Leuchtring DOUT (Daten raus) bleibt frei', belege: [plus ? 'ap-ring-din' : 'aio-neo-d5'] });
   }
   if (has('akku')) {
-    const kx = 860;
-    const ky = 400;
-    z.teile.push(z.kasten(kx - 40, ky, 140, 70, '#c9b458', 'Akku', { schrift: INK, sub: plus ? 'Art laut Anleitung' : 'LiFePO4, 1 Zelle', nameY: ky + 28, schritt: 'akku' }));
     const beleg: BelegId = plus ? 'ap-akku' : 'aio-akku';
-    z.w([[bx + bw + 12, by + 160], [kx - 40, ky + 26]], C.plus, 'akku', [beleg], { von: 'BATTERY + (11)', nach: 'Akku + (rotes Kabel)' });
-    z.w([[bx + bw + 12, by + 174], [kx - 40, ky + 44]], C.minus, 'akku', [beleg], { von: 'BATTERY − (11)', nach: 'Akku −' });
-    z.ueber.push(z.t(kx - 36, ky - 8, 'rotes Kabel = +', { fs: 12.5, fw: 800, a: 'start', hal: true }));
+    z.teile.push(z.kasten(380, 940, 140, 70, '#c9b458', 'Akku', { schrift: INK, sub: plus ? 'Art laut Anleitung' : 'LiFePO4, 1 Zelle', nameY: 968, schritt: 'akku' }));
+    z.platz(RQ(bh[0], 73.3, bh[1] + 7, 77.9), 'akku');
+    const [mx, my] = AQ(bp[0], 75.1);
+    const [px, py] = AQ(bp[1], 75.1);
+    z.w([[px, py], [px, 918], [490, 918], [490, 940]], C.plus, 'akku', [beleg], { von: 'BATTERY +', nach: 'Akku + (rotes Kabel)' });
+    z.w([[mx, my], [mx, 906], [410, 906], [410, 940]], C.minus, 'akku', [beleg], { von: 'BATTERY −', nach: 'Akku −' });
+    z.ueber.push(z.t(450, 1032, 'rotes Kabel = +', { fs: 12.5, fw: 800, hal: true }));
   }
-
   const schritte: Omit<BildSchritt, 'nr' | 'bereich' | 'kern'>[] = [
     {
       key: 'rfid',
       titel: 'Kartenleser',
-      kurz: 'Stiftleiste an den Leser löten, auf den NFC-Adapter stecken, Kabel in 13',
+      kurz: 'Stiftleiste an den Leser löten, auf den NFC-Adapter stecken, Kabel in die weiße Buchse NFC',
       text: [
-        'Der Kartenleser wird nicht mit einzelnen Drähten verlötet: Löte die beiliegende Stiftleiste an den Leser und stecke ihn auf den NFC-Adapter.',
+        'Der Kartenleser wird nicht mit einzelnen Drähten verlötet: Die beiliegende Stiftleiste an den Leser löten und ihn auf den NFC-Adapter stecken.',
         'Die Beschriftung auf dem Adapter ist dieselbe wie auf dem Leser (SDA SCK MOSI MISO IRQ GND RST 3.3V). Passt sie nicht, nach der Beschriftung verbinden, nicht nach der Lage.',
-        'Dann das 8-adrige Kabel in die Buchse 13.',
+        'Dann das 8-adrige Kabel in die weiße Buchse NFC in der Mitte der Platine.',
       ],
-      hinweis: 'Beschriftung von Leser und Adapter vergleichen, bevor du steckst.',
+      hinweis: 'Beschriftung von Leser und Adapter vor dem Stecken vergleichen.',
       achtung: 'Den Kartenleser nie an 5 Volt.',
       ort: `${name} · NFC-Adapter`,
     },
@@ -1310,23 +1494,23 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
         ...(w.tasten === 3 ? ['Bei 3 Tasten bleiben V+ und V− frei.'] : ['Lauter kommt an V+, Leiser an V−.']),
         'Den Jumper auf dem Button-Adapter nach dem Aufspielen der Firmware abziehen, sonst reagieren die Tasten nicht.',
       ],
-      hinweis: 'GND neben den Tasten am Button-Adapter: Aufdruck prüfen.',
+      hinweis: 'Das 10-adrige Kabel kommt in die weiße Buchse rechts unten.',
       achtung: 'Play/Pause nie an GND: Sonst lässt sich die Box nicht einschalten.',
       ort: `${name} · Button-Adapter`,
     },
     {
       key: 'ton',
       titel: 'Lautsprecher',
-      kurz: `Beiliegendes Kabel in SPEAKER${plus ? ' (8)' : ''}, Enden an den Lautsprecher`,
-      text: [`Das beiliegende Kabel in SPEAKER${plus ? ' (8)' : ''}, die Enden an den Lautsprecher.`, 'Lautsprecher: 4 bis 8 Ohm.', 'Die Kopfhörerbuchse ist schon eingebaut.'],
+      kurz: `Beiliegendes Kabel in die Buchse oben rechts (${plus ? '„4/8 OHM“' : '„SPEAKER“'}), Enden an den Lautsprecher`,
+      text: [`Das beiliegende Kabel in die weiße Buchse oben rechts (${plus ? 'Aufdruck „4/8 OHM“' : 'Aufdruck „SPEAKER“'}), die Enden an den Lautsprecher.`, 'Lautsprecher: 4 bis 8 Ohm.', 'Die Kopfhörerbuchse ist schon eingebaut.'],
       hinweis: 'Lautsprecher mit 4 bis 8 Ohm.',
-      ort: `${name} · SPEAKER`,
+      ort: `${name} · Lautsprecher-Buchse`,
     },
     ...xs.map((x) => extraSchritt(x, w, platine)),
     {
       key: 'strom',
       titel: 'Strom',
-      kurz: 'USB-Netzteil an USB-C (1). Kein Schnellladegerät',
+      kurz: 'USB-Netzteil an USB-C. Kein Schnellladegerät',
       text: ['Netzteil: 5 Volt, 2 bis 3 Ampere, kein Schnellladegerät.', `Nur die Firmware für die ${name} aufspielen.`],
       hinweis: 'Kein Schnellladegerät: Es kann die Ladeelektronik beschädigen.',
       ort: `${name} · USB-C`,
@@ -1335,7 +1519,7 @@ function aioBild(w: LoetplanWahl, plus: boolean): Bild {
   const n = xs.length;
   return fertig(z, w, schritte, {
     kopf: `${name} · ${w.tasten} Tasten${n ? ` · ${n} ${n === 1 ? 'Extra' : 'Extras'}` : ''}`,
-    unter: 'Pins aus der Firmware TNG 3.3.3 · Platine vereinfacht, Lage der Buchsen nicht maßstäblich',
+    unter: 'Pins aus der Firmware TNG 3.3.3 · Platine wie das Original, nach der Maßzeichnung',
     xs,
   });
 }
@@ -1353,11 +1537,8 @@ function offenVon(z: Zeichnung, w: LoetplanWahl, xs: ExtraPlan[]): Offen[] {
     if (z.drahte.some((d) => d.schritt === x.id && d.stufe === 'ungeprueft')) {
       const titel: Partial<Record<ExtraId, string>> = {
         wecker: 'Wecker an A6',
-        lsaus: 'Stumm-Schaltung an D6',
-        hperkennung: 'GND-Seite der Buchse an D8',
         drehgeber: '3,3 V und GND am Button-Adapter',
         poti: '3,3 V und GND am Button-Adapter',
-        schalter: 'Schalter mit 4 Beinen',
       };
       out.push({
         stufe: 'ungeprueft',
@@ -1379,16 +1560,14 @@ function offenVon(z: Zeichnung, w: LoetplanWahl, xs: ExtraPlan[]): Offen[] {
     // What is not proven at all says enough for that extra.
     if (out.some((o) => o.extra === x.id)) continue;
     const t: Partial<Record<ExtraId, string>> = {
-      drehgeber: w.platine === 'classic' ? '+ des Drehreglers an 5V: Durchgang vom Punkt 5V zum Pin 5V am Nano prüfen.' : 'GND am Button-Adapter: nur auf Fotos gesehen, Aufdruck prüfen.',
-      poti: w.platine === 'classic' ? (w.nano === 'every' ? '3V3 ist beim Nano Every besser als 5V: aus dem Quelltext abgeleitet, noch nicht ausprobiert.' : 'Die äußeren Beine an 5V und GND: so im Forum. Dreht er falsch herum, tauschen.') : 'Die Enden an 3V3 und GND: abgeleitet, nicht ausprobiert.',
-      ring: w.platine === 'classic' ? '5V für den Ring: Durchgang vom Punkt 5V zum Pin 5V am Nano prüfen.' : w.platine === 'aioplus' ? 'Wo PB2 auf der Leiste sitzt, und 5V/GND am Button-Adapter: Aufdruck prüfen.' : '5V an „Diverse“ für den Ring: so im Forum beschrieben.',
-      pololu: 'VOUT an 5V und die Adern im Kabel: vor dem Löten mit dem Messgerät prüfen.',
-      akku: w.platine === 'classic' ? 'Lademodul und Wandler: nach dem Aufdruck löten, den Wandler vorher auf 5 V einstellen.' : '',
+      drehgeber: w.platine === 'classic' ? '+ des Drehreglers an 5V: Durchgang vom Punkt 5V zum Pin 5V am Nano prüfen.' : 'GND am Button-Adapter: Aufdruck prüfen.',
+      poti: w.platine === 'classic' ? (w.nano === 'every' ? 'Beim Nano Every an 3V3: mit einem linearen Poti (B10K) ist es ab drei Vierteln des Drehwegs ganz laut, mit einem logarithmischen (A10K) erst kurz vor dem Anschlag.' : 'Dreht er falsch herum, die beiden äußeren Beine tauschen.') : 'Die Enden an 3V3 und GND: abgeleitet, nicht ausprobiert.',
+      pololu: `VOUT an 5V und die Adern im Kabel: vor dem Löten mit dem Messgerät prüfen.${w.nano === 'every' ? ' Dass Play/Pause die Box einschaltet, ist nur mit dem alten Nano berichtet: Box aus, Taste drücken, sie muss angehen.' : ''}`,
       akkumessung: 'Der Teiler kommt an die Zelle, nicht hinter den Wandler.',
-      hperkennung: 'Pin 6 (JD) der Buchse an D8: vorher nachmessen.',
-      usbc: 'VBUS an 5V: Durchgang vom Punkt 5V zum Pin 5V am Nano prüfen.',
-      dauerled: 'Ob die LED deine Powerbank wach hält, hängt vom Modell ab.',
-      schalter: 'Welche Ader 5 V führt: vorher mit dem Messgerät prüfen.',
+      schalter: 'Meist ist die rote Ader das Plus (rot, schwarz, grün, weiß), vorgeschrieben ist es nicht. Vorher messen: rote Messspitze an die Ader, schwarze an die andere, die Anzeige zeigt +5 V ohne Minus. Nur diese Ader trennen.',
+      ring: w.platine === 'classic' ? '5V für den Ring: Durchgang vom Punkt 5V zum Pin 5V am Nano prüfen.' : w.platine === 'aio' ? '5V an der Leiste für den Ring: Aufdruck prüfen.' : 'Was der 5V-Pin für den Ring hergibt, nennt LKP nicht. Mit TNG zieht ein Ring mit 24 LEDs rund 0,2 A. Ring an: 5V gegen GND muss über 4,8 V bleiben.',
+      usbc: 'Hat die USB-C-Platine schon zwei winzige Widerstände an CC1/CC2 (Aufdruck 512 oder 5.1k), braucht es keine. Bei einer nackten Buchse je 5,1 kΩ von CC1 und CC2 an GND, sonst liefert das Netzteil keinen Strom.',
+      dauerled: 'Ob die LED die Powerbank wach hält, hängt vom Chip darin ab: Viele gehen unter etwa 45 mA nach einer halben Minute aus. Am besten zwei Minuten ohne Musik ausprobieren.',
     };
     const text = t[x.id];
     if (text) nach(x.id, CHIP_NAMEN[x.id], text, x.id);
@@ -1424,6 +1603,7 @@ function fertig(z: Zeichnung, w: LoetplanWahl, schritte: Omit<BildSchritt, 'nr' 
     offen: offenVon(z, w, o.xs),
     anker: z.anker,
     minSchrift: z.min,
+    hindernisse: z.hindernisse,
     extras: o.xs,
   };
 }
@@ -1457,6 +1637,7 @@ export interface ListenZeile {
 export function listeVon(b: Bild, schritt: string): ListenZeile[] {
   const out: ListenZeile[] = [];
   for (const d of b.drahte.filter((x) => x.schritt === schritt)) {
+    if (d.ohneZeile) continue;
     const da = out.find((r) => r.farbe === d.farbe && r.von === d.von && r.nach === d.nach);
     if (da) {
       for (const id of d.belege) if (!da.belege.includes(id)) da.belege.push(id);
@@ -1498,9 +1679,10 @@ export function miniSvg(id: ExtraId): string {
   return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MINI[id]}</svg>`;
 }
 
-/** Extras with places not proven yet: their chip carries a "?" (design: TEILWEISE_OFFEN). */
+/**
+ * Extras with places not proven yet: their chip carries a "?" (design: TEILWEISE_OFFEN). Since the sixth check (13.11.2026) only the
+ * alarm clock: the speaker switch, the headphone detection and the 4-leg switch are decided, the clock's contact nobody built.
+ */
 export function teilsOffen(w: LoetplanWahl, id: ExtraId): boolean {
-  if (w.platine === 'classic') return id === 'lsaus' || id === 'wecker' || id === 'hperkennung' || (id === 'schalter' && w.schalter === 4 && !w.extras.includes('pololu'));
-  if (w.platine === 'aioplus') return id === 'drehgeber' || id === 'poti';
-  return false;
+  return w.platine === 'classic' && id === 'wecker';
 }

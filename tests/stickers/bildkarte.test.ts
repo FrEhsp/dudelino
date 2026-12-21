@@ -69,10 +69,13 @@ class Recorder {
   rects: { style: string }[] = [];
   fills = 0;
   images: { width: number }[] = [];
+  /** Where each picture went: x, y, width, height in pixels. */
+  placed: number[][] = [];
   globalAlpha = 1;
   constructor(readonly canvas: FakeCanvas) {}
-  drawImage(img: { width: number }) {
+  drawImage(img: { width: number }, ...a: number[]) {
     this.images.push(img);
+    this.placed.push(a.slice(-4));
   }
   getTransform() {
     return { a: 1, b: 0, c: 0, d: 1 };
@@ -192,6 +195,35 @@ describe('a Bildkarte with an ARASAAC pictogram', () => {
   });
 });
 
+describe('a word card on a round sticker (audit R3 Sticker 9)', () => {
+  const ROUND: StickerGeometry = { widthMm: 30, heightMm: 30, bleedMm: 0, safeMm: 2, shape: 'round' };
+  const K = 10;
+  const pictogram = { width: 500, height: 500 } as unknown as BildkarteOptions['pictogram'];
+
+  it('shows the pictogram big and the word under it, all inside the circle', () => {
+    const item: StickerItem = { key: 'l:w1', title: 'Hund', icon: { displayName: 'Shapes' } as unknown as StickerItem['icon'], flatColor: '#7a6a5a', loose: true, pictogram: 7, pictogramCover: true, number: '05' };
+    const ctx = (renderBildkarte({ item, picture: null, geometry: ROUND, pxPerMm: K, font: stickerFont('round'), showNumber: true, showTitle: true, pictogram, creditOnBack: true, word: 'Unsere Box' }) as unknown as FakeCanvas).ctx;
+    const [x, y, w, h] = ctx.placed[0];
+    // Far more than a quarter of the circle across.
+    expect(w / K).toBeGreaterThanOrEqual(12);
+    const inCircle = (px: number, py: number) => Math.hypot(px / K - 15, py / K - 15) <= 15;
+    for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) expect(inCircle(cx, cy)).toBe(true);
+    const word = ctx.texts.find((t) => t.text === 'Hund')!;
+    expect(word).toBeDefined();
+    expect(word.y).toBeGreaterThan(y + h);
+    expect(inCircle(word.x, word.y)).toBe(true);
+    // No number or mark in the corners, where the circle is cut.
+    expect(ctx.texts.map((t) => t.text)).toEqual(['Hund']);
+  });
+
+  it('is drawn this way in every style on round and square labels', async () => {
+    const { isWordCard } = await import('../../src/features/stickers/pipeline');
+    expect(isWordCard({ loose: true, pictogram: 7, pictogramCover: true })).toBe(true);
+    expect(isWordCard({ loose: true })).toBe(false);
+    expect(isWordCard({ pictogram: 7 })).toBe(false);
+  });
+});
+
 describe('the motif of a card', () => {
   it('follows the words of its title first, then what the card does', () => {
     expect(motifFor({ title: 'Schlummerkarte', symbol: 'Moon' })).toBe('moon');
@@ -222,9 +254,9 @@ describe('the motif of a card', () => {
     ['Zufällige Lieder', 'dice'],
     ['Nochmal', 'repeat'],
     ['Titel wiederholen', 'repeat'],
-    ['Krabbelmodus', 'lock'],
+    ['Krabbler-Modus', 'lock'],
     ['Kita', 'blocks'],
-    ['Kita-Modus', 'blocks'],
+    ['KiTa-Modus', 'blocks'],
     ['Kindergarten Sonnenschein', 'blocks'],
     ['Lieder zum Mitsingen', 'sing'],
     ['Karaoke', 'sing'],

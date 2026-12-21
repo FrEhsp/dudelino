@@ -107,7 +107,7 @@ describe('the list', () => {
     next.push([audio('a.mp3')]);
     const reading = p.addLibrary(false);
     await until(() => !!p.reading.value);
-    expect(p.readPasted(LIST)).toMatch(/Warte kurz/);
+    expect(p.readPasted(LIST)).toMatch(/Noch beschäftigt/);
     expect(p.lists.value).toEqual([]);
     release();
     await reading;
@@ -274,7 +274,7 @@ describe('the music', () => {
     await p.addLibrary(false);
     next.push([audio('Zu spaet.flac')]);
     await p.addLibrary(false);
-    expect(p.libraryNote.value?.text).toMatch(/hab ich schon/);
+    expect(p.libraryNote.value?.text).toMatch(/schon da/);
     expect(p.library.value).toHaveLength(1);
   });
 
@@ -452,7 +452,7 @@ describe('handing over', () => {
     })();
     await p.take();
     expect(added).toEqual([]);
-    expect(p.addError.value).toMatch(/keine der Dateien lesen/);
+    expect(p.addError.value).toMatch(/Keine der Dateien ließ sich lesen/);
     expect(p.adding.value).toBe(false);
     expect(p.rows.value).toHaveLength(5);
   });

@@ -103,7 +103,7 @@ export interface TngStand {
 }
 
 /** What to do on a box with a test build that hangs: the firmware of the app. */
-export const BACK_TO_CHECKED = `Spiele unter „Firmware“ die fertige Firmware auf (${standTitle(CHECKED_TNG)}).`;
+export const BACK_TO_CHECKED = `Unter „Firmware“ die fertige Firmware aufspielen (${standTitle(CHECKED_TNG)}).`;
 
 /**
  * The state of TNG a box runs: the known ones by name (tngstands.ts:
@@ -119,20 +119,21 @@ export function tngStandOf(fw: { version?: string; date?: string } | undefined):
     const out: TngStand = { label: known.label };
     if (known.kind === 'preview') {
       out.preview = true;
-      out.note = `${known.note ?? ''} Passiert dir das, spiele die fertige Firmware von TonUINO Studio auf (${standTitle(CHECKED_TNG)}).`.trim();
+      out.note = `${known.note ?? ''} Passiert das, die fertige Firmware von Dudelino aufspielen (${standTitle(CHECKED_TNG)}).`.trim();
     } else if (known.note) out.note = known.note;
     if (isChecked(fw)) {
       out.checked = true;
-      out.note = 'Diesen Stand spielt TonUINO Studio als fertige Firmware auf. Er ist mit der App geprüft.';
+      out.note = 'Diesen Stand spielt Dudelino als fertige Firmware auf. Er ist mit der App geprüft.';
     }
     return out;
   }
   const order = compareStand(fw, CHECKED_TNG);
   if (order === undefined) return undefined;
   const label = unknownStandLabel(date);
-  if (order > 0) return { label, note: `Neuer als die Firmware, die TonUINO Studio aufspielt (${standTitle(CHECKED_TNG)}).` };
-  if (fw.version !== '3.3.3') return { label, note: `Älter als die Firmware, die TonUINO Studio aufspielt (${standTitle(CHECKED_TNG)}).` };
+  if (order > 0) return { label, note: `Neuer als die Firmware, die Dudelino aufspielt (${standTitle(CHECKED_TNG)}).` };
+  if (fw.version !== '3.3.3') return { label, note: `Älter als die Firmware, die Dudelino aufspielt (${standTitle(CHECKED_TNG)}).` };
   if (date < TNG_FEBRUARY_DATE) return { label, note: 'Älter als das Release vom 25.02.2026.' };
+  if (date > TNG_SEPTEMBER_DATE) return { label, note: `Älter als die Firmware, die Dudelino aufspielt (${standTitle(CHECKED_TNG)}).` };
   return { label: `Zwischenstand vom ${label.slice('Stand vom '.length)}`, note: 'Gebaut zwischen dem Release vom 25.02. und dem Stand vom 17.09.2026.' };
 }
 

@@ -37,10 +37,10 @@ import {
 } from '../../core/firmware/baukasten';
 import { CHIP_TEXTS, OTHER_CHIPS, type Mp3Chip } from '../../core/firmware/mp3chip';
 import { VARIANTS, type ShutdownKind } from '../../core/firmware/variants';
-import { toWahl, type ExtraId, type LoetplanWahl } from './loetplan';
+import { bereinige, toWahl, type ExtraId, type LoetplanWahl } from './loetplan';
 import { TNG_PINS, tngPin, type TngFunktion } from './tngPins';
 
-export const TOO_BIG = 'Passt zusammen mit deinen anderen Extras nicht mehr in den Speicher.';
+export const TOO_BIG = 'Passt zusammen mit den anderen Extras nicht mehr in den Speicher.';
 
 /** The small pictures of the tiles (BaukastenBilder.tsx). */
 export type BildArt = 'knopfKein' | 'drehgeber' | 'drehgeberSkip' | 'poti' | 'lichtKein' | 'ring' | 'ringVolume' | 'ledButtons';
@@ -245,7 +245,7 @@ export function firmwareName(version: string, board: BaukastenBoard, buttons: Ba
   if (choice.preset === 'weiter') parts.push('Weitermachen');
   if (choice.chip && choice.chip !== 'standard') parts.push(CHIP_TEXTS[choice.chip].label);
   if (choice.alarm) parts.push('Wecker');
-  if (choice.writeCard) parts.push('Karten über USB');
+  if (choice.writeCard) parts.push('Karten über die Box einrichten');
   return parts.join(' · ');
 }
 
@@ -270,6 +270,24 @@ export function firmwareTeile(choice: ExtrasChoice): string[] {
  * (loetplan.ts EXTRAS); the rest of the plan (headphone socket, Arduino,
  * view) stays as it was. The Pololu switch comes from the shutdown answer.
  */
+/**
+ * The other way round (Frank 14.11.2026): the extras chosen in the Lötplan as the start of „Firmware aufspielen“, when
+ * board and buttons are the same. Without a Lötplan choice: no extras, switched off by a switch or a power bank.
+ */
+export function wahlAusLoetplan(lw: LoetplanWahl, board: BaukastenBoard, buttons: BaukastenButtons): { extras: ExtrasChoice; shutdown: ShutdownKind } {
+  const passt = (board === 'aio' ? lw.platine === 'aio' : lw.platine !== 'aio') && String(lw.tasten) === buttons;
+  const x = new Set<ExtraId>(passt ? lw.extras : []);
+  const extras: ExtrasChoice = {};
+  if (x.has('poti')) extras.knob = 'poti';
+  else if (x.has('drehgeber')) extras.knob = 'encoder';
+  if (x.has('ring')) extras.light = 'ring';
+  else if (x.has('ledtasten')) extras.light = 'ledButtons';
+  if (x.has('lsaus')) extras.speakerOff = true;
+  if (x.has('hperkennung')) extras.headphones = true;
+  if (x.has('wecker')) extras.alarm = true;
+  return { extras, shutdown: x.has('pololu') ? 'pololu' : 'switch' };
+}
+
 export function loetplanFuer(now: LoetplanWahl, board: BaukastenBoard, buttons: BaukastenButtons, choice: ExtrasChoice, shutdown?: ShutdownKind): LoetplanWahl {
   const extras: ExtraId[] = [];
   if (choice.knob) extras.push(choice.knob === 'poti' ? 'poti' : 'drehgeber');
@@ -281,5 +299,7 @@ export function loetplanFuer(now: LoetplanWahl, board: BaukastenBoard, buttons: 
   if (shutdown === 'pololu') extras.push('pololu');
   // The Classic with or without its board stays as the user had it.
   const platine = board === 'aio' ? 'aio' : now.platine === 'frei' ? 'frei' : 'classic';
-  return toWahl({ ...now, platine, tasten: buttons === '5' ? 5 : 3, extras });
+  // Only a set the Lötplan can draw together: the speaker switch and the headphone detection both take the speaker
+  // wires, the first one stays (Audit L6); the Lötplan says why the other is off.
+  return toWahl({ ...now, platine, tasten: buttons === '5' ? 5 : 3, extras: bereinige(extras) });
 }

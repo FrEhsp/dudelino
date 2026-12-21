@@ -11,7 +11,7 @@
  * not proven well enough is not drawn; the extra says instead why, and what
  * would prove it (`fehlt`).
  */
-import { ALARM_TEXT, D6_WARNING, HEADPHONES_TEXT } from '../../core/firmware/baukasten';
+import { D6_WARNING, HEADPHONES_TEXT } from '../../core/firmware/baukasten';
 import { knopfName, lichtName } from './baukastenWahl';
 import { firmwareEnv } from '../../core/firmware/variants';
 import { AUDIO, EXTRAS, F, LINKS_INNEN, SCHLIESST_AUS, tastenDerClassic, type ExtraId, type ListenKabel, type LoetplanWahl, type Pt, type SchalterPins } from './loetplan';
@@ -512,8 +512,8 @@ function frei(w: LoetplanWahl): SchemaPlan {
       ],
       notiz: ['← Speaker'],
     });
-    kabel.push(spk('p8', 'kh:SK2', F.minus, 'MP3-Player SPK_2 (Pin 8) → Kopfhörerplatine SK', ['oas-v18']));
-    kabel.push(spk('p6', 'kh:SK1', F.plus, 'MP3-Player SPK_1 (Pin 6) → Kopfhörerplatine SK', ['oas-v18']));
+    kabel.push(spk('p8', 'kh:SK2', F.minus, 'MP3-Player SPK_2 (Pin 8) → Kopfhörerplatine SK 2', ['oas-v18']));
+    kabel.push(spk('p6', 'kh:SK1', F.plus, 'MP3-Player SPK_1 (Pin 6) → Kopfhörerplatine SK 1', ['oas-v18']));
     kabel.push(spk('p5', 'kh:DL', F.l, 'MP3-Player DAC_L (Pin 5) → Kopfhörerplatine DL', ['oas-v17']));
     kabel.push(spk('p4', 'kh:DR', F.r, 'MP3-Player DAC_R (Pin 4) → Kopfhörerplatine DR', ['oas-v16']));
     kabel.push(spk('p7', 'kh:G', F.gnd, 'MP3-Player GND (Pin 7, zwischen SPK_1 und SPK_2) → Kopfhörerplatine G', ['oas-v15']));
@@ -886,9 +886,9 @@ const AUDIO_Y = 600;
  * FIRMWARE-BAUKASTEN.md, labels from core/firmware/baukasten.ts); the Nano
  * Every and the AiO+ it cannot build.
  */
-const BAUKASTEN = (label: string, extra = '') => `In TonUINO Studio: „Firmware aufspielen“, im Schritt „Extras“ „${label}“ wählen.${extra ? ` ${extra}` : ''}`;
+const BAUKASTEN = (label: string, extra = '') => `In Dudelino: „Firmware aufspielen“, im Schritt „Extras“ „${label}“ wählen.${extra ? ` ${extra}` : ''}`;
 const EVERY_SELBST = (define: string, w: LoetplanWahl) =>
-  `Keine fertige Firmware für den Nano Every hat das. Du brauchst eine Fassung mit ${define}${w.tasten === 3 ? ' und 3 Tasten' : ''}, gebaut und aufgespielt mit der Arduino IDE oder PlatformIO.`;
+  `Keine fertige Firmware für den Nano Every hat das. Nötig ist eine Fassung mit ${define}${w.tasten === 3 ? ' und 3 Tasten' : ''}, gebaut und aufgespielt mit der Arduino IDE oder PlatformIO.`;
 const FW_KNOPF = (kind: 'encoder' | 'poti', define: string, w: LoetplanWahl) => (w.nano === 'every' ? EVERY_SELBST(define, w) : BAUKASTEN(knopfName(kind), 'Geht nur mit 3 Tasten.'));
 
 function drehgeber(w: LoetplanWahl): ExtraPlan {
@@ -905,7 +905,8 @@ function drehgeber(w: LoetplanWahl): ExtraPlan {
       ...base,
       text: [],
       plan: null,
-      gesperrt: 'Geht nur mit 3 Tasten: Der Drehknopf braucht A3 und A4, und da hängen bei 5 Tasten „Vor“ und „Zurück“ (TNG constants.hpp:209–210, 560–561).',
+      // TNG constants.hpp:209–210, 560–561. The source stays here, the lock note short (audit 1b K12).
+      gesperrt: 'Geht nur mit 3 Tasten: Bei 5 Tasten hängen „Vor“ und „Zurück“ an A3 und A4.',
     };
   const teile: STeil[] = [
     ...stummel(w, ['A3', 'A4', '5V', 'GNDa'], AUDIO_Y),
@@ -930,10 +931,10 @@ function drehgeber(w: LoetplanWahl): ExtraPlan {
   return {
     ...base,
     text: [
-      'Ein Drehknopf ohne Anschlag: Drehen macht lauter oder leiser, während die Box spielt (TNG commands.cpp).',
-      'Nimm das Modul auf der kleinen Platine: TNG schaltet an A3 und A4 keine eingebauten Widerstände ein (constants.hpp:214), das Modul bringt sie mit. Ein nackter Drehknopf ohne Platine braucht zwei Widerstände 10 kΩ von CLK und DT nach 5V.',
+      'Ein Drehknopf ohne Anschlag: Drehen macht lauter oder leiser, während die Box spielt.',  // Quelle: TNG commands.cpp
+      'Das Modul auf der kleinen Platine nehmen: TNG schaltet an A3 und A4 keine eingebauten Widerstände ein, das Modul bringt sie mit. Ein nackter Drehknopf ohne Platine braucht zwei Widerstände 10 kΩ von CLK und DT nach 5V.',  // Quelle: constants.hpp:214
       'Die Anschlüsse am Modul nach dem Aufdruck verbinden, nicht abzählen.',
-      'SW ist der Druckknopf in der Achse. Er darf frei bleiben. Willst du ihn als Play/Pause nutzen: SW an dasselbe Loch wie die Play/Pause-Taste (A0).',
+      'SW ist der Druckknopf in der Achse. Er darf frei bleiben. Als Play/Pause: SW an dasselbe Loch wie die Play/Pause-Taste (A0).',
     ],
     plan: {
       id: 'drehgeber',
@@ -950,7 +951,7 @@ function poti(w: LoetplanWahl): ExtraPlan {
   const base = {
     id: 'poti' as const,
     titel: 'Lautstärke-Regler mit Anschlag (Poti)',
-    kurz: 'Drehregler wie am Radio: links leise, rechts laut',
+    kurz: 'Poti wie am Radio: links leise, rechts laut',
     warnung: 'Die beiden äußeren Beinchen nur an 5V und GND, nie an eine höhere Spannung.',
     teile: ['Poti 10 kΩ, logarithmisch, mit 3 Beinchen', 'Drehknopf zum Aufstecken', '3 Kabel'],
     firmware: FW_KNOPF('poti', 'POTI', w),
@@ -960,18 +961,19 @@ function poti(w: LoetplanWahl): ExtraPlan {
       ...base,
       text: [],
       plan: null,
-      gesperrt: 'Geht nur mit 3 Tasten: Das Poti braucht A3, und da hängt bei 5 Tasten „Vor“ (TNG constants.hpp:232, 560).',
+      // TNG constants.hpp:232, 560.
+      gesperrt: 'Geht nur mit 3 Tasten: Bei 5 Tasten hängt „Vor“ an A3.',
     };
   if (w.nano === 'every')
     return {
       ...base,
       text: [
-        'Die Mitte des Potis kommt an A3, ein äußeres Beinchen an GND (TNG constants.hpp:232).',
-        'Das andere äußere Beinchen an 3V3: Der Nano Every misst mit 2,5 V (TNG tonuino.cpp:190), an 5V wäre schon ab der Hälfte des Drehwegs „ganz laut“. Aus dem Quelltext abgeleitet, noch nicht ausprobiert. Gefährlich ist beides nicht.',
-        'Wenn du magst: Im Box-Logbuch über den ganzen Drehweg „poti volume“ ansehen.',
+        'Die Mitte des Potis kommt an A3, ein äußeres Beinchen an GND.',  // Quelle: TNG constants.hpp:232
+        'Das andere äußere Beinchen an 3V3: Der Nano Every misst mit 2,5 V, an 5V wäre schon ab der Hälfte des Drehwegs „ganz laut“, an 3V3 ab etwa drei Vierteln (2,5 / 3,3). Gefährlich ist beides nicht.',  // Quelle: TNG tonuino.cpp:190
+        'Im Box-Logbuch zeigt „poti volume“ den ganzen Drehweg.',
       ],
       warnung: 'Die äußeren Beinchen an 3V3 und GND, nie an mehr als 5 V.',
-      plan: null,
+      plan: potiEvery(w),
     };
   const teile: STeil[] = [
     ...stummel(w, ['A3', '5V', 'GNDa'], AUDIO_Y),
@@ -1001,8 +1003,8 @@ function poti(w: LoetplanWahl): ExtraPlan {
     text: [
       'Ein Drehregler mit Anschlag: ganz links ist die kleinste, ganz rechts die größte Lautstärke aus den Einstellungen der Box.',
       'Die Mitte kommt an A3, die beiden äußeren Beinchen an 5V und GND.',
-      'Dreht er falsch herum, tausche 5V und GND an den äußeren Beinchen.',
-      'Nimm entweder den Drehknopf (KY-040) oder das Poti, nicht beides: Beide brauchen A3.',
+      'Dreht er falsch herum, 5V und GND an den äußeren Beinchen tauschen.',
+      'Drehknopf (KY-040) oder Poti, nicht beides: Beide brauchen A3.',
     ],
     plan: { id: 'poti', breite: 1000, hoehe: hoeheVon(teile), teile, kabel },
   };
@@ -1023,10 +1025,10 @@ function ringClassic(w: LoetplanWahl): ExtraPlan {
     ...RING_BASE,
     firmware: every
       ? w.tasten === 5
-        ? 'Fertig gibt es TonUINO_Every_5f. Achtung: Die schaltet auch die Kopfhörer-Erkennung an D8 ein. Ohne Kabel an D8 meint die Box, ein Kopfhörer steckt, und nimmt dessen Lautstärke-Grenzen (TNG mp3.cpp:407, gpioHelper.hpp:21). Sonst eine eigene Fassung mit NEO_RING.'
-        : 'Fertig gibt es den Ring beim Nano Every nur mit 5 Tasten (TonUINO_Every_5f). Mit 3 Tasten brauchst du eine eigene Fassung mit NEO_RING. Den Nano Every bespielst du mit der Arduino IDE oder PlatformIO.'
-      : BAUKASTEN(lichtName('ring'), 'Der Leuchtring braucht einen Nano mit neuem Bootloader; das prüfe ich beim Aufspielen, bevor ich etwas schreibe.'),
-    text: [...RING_BASE.text, 'Der Widerstand 470 Ω kommt in die Datenleitung, möglichst nah an den Ring.', 'Nimm entweder den LED-Ring oder LED-Tasten, nicht beides: Beide brauchen D5.'],
+        ? 'Fertig gibt es TonUINO_Every_5f. Achtung: Die schaltet auch die Kopfhörer-Erkennung an D8 ein. Ohne Kabel an D8 meint die Box, ein Kopfhörer steckt, und nimmt dessen Lautstärke-Grenzen. Sonst eine eigene Fassung mit NEO_RING.'  // Quelle: TNG mp3.cpp:407; gpioHelper.hpp:21
+        : 'Fertig gibt es den Ring beim Nano Every nur mit 5 Tasten (TonUINO_Every_5f). Mit 3 Tasten braucht es eine eigene Fassung mit NEO_RING, aufgespielt mit der Arduino IDE oder PlatformIO.'
+      : BAUKASTEN(lichtName('ring'), 'Der Leuchtring braucht einen Nano mit neuem Bootloader; das wird beim Aufspielen vorher geprüft.'),
+    text: [...RING_BASE.text, 'Der Widerstand 470 Ω kommt in die Datenleitung, möglichst nah an den Ring.', 'LED-Ring oder LED-Tasten, nicht beides: Beide brauchen D5.'],
     plan: { id: 'ring', breite: 1000, hoehe: hoeheVon(teile), teile, kabel, frei: [{ farbe: null, text: 'LED-Ring DOUT (Daten raus) bleibt frei', belege: ['cl-neo-din'] }] },
   };
 }
@@ -1047,7 +1049,7 @@ const RING_BASE = {
 function ledtasten(w: LoetplanWahl): ExtraPlan {
   // TNG: led_play_pin A5, led_up_pin D6, led_down_pin D5 (constants.hpp:508–510): the LEDs of Play/Pause, Vor and Zurück.
   const leds: [string, string, string, string, BelegId, TngFunktion][] = [
-    ['A5', 'Play/Pause', F.play, '#fff', 'cl-led-play', 'ledPlay'],
+    ['A5', 'Play/Pause', F.ledPlay, '#fff', 'cl-led-play', 'ledPlay'],
     ['D6', 'Vor', F.vor, '#000', 'cl-led-vor', 'ledUp'],
     ['D5', 'Zurück', F.zur, '#000', 'cl-led-zurueck', 'ledDown'],
   ];
@@ -1100,12 +1102,12 @@ function ledtasten(w: LoetplanWahl): ExtraPlan {
     titel: 'Tasten mit LED',
     kurz: 'Play/Pause, Vor und Zurück leuchten und blinken',
     text: [
-      'Die Tasten selbst bleiben angeschlossen wie im großen Bild. Hier kommen nur die LEDs in den Tasten dazu.',
+      'Die Tasten bleiben angeschlossen wie im Grundplan. Dazu kommen nur die LEDs in den Tasten.',
       'Jede LED bekommt einen Widerstand mit 1 kΩ in die Plus-Leitung.',
       'Plus und Minus stehen meist an der Taste. Leuchtet eine LED nicht, sind Plus und Minus vertauscht: dann die LED umdrehen.',
       'Beim Spielen leuchten alle LEDs, in der Pause blinkt Play/Pause.',
-      'Nimm entweder LED-Tasten oder den LED-Ring, nicht beides: Beide brauchen D5.',
-      'Nimm entweder LED-Tasten oder die Akku-Anzeige, nicht beides: Beide brauchen A5.',
+      'LED-Tasten oder LED-Ring, nicht beides: Beide brauchen D5.',
+      'LED-Tasten oder Akku-Anzeige, nicht beides: Beide brauchen A5.',
       D6_WARNING,
     ],
     warnung: 'Nie eine LED ohne Widerstand an den Arduino: Das kann den Pin zerstören.',
@@ -1150,9 +1152,9 @@ function pololu(w: LoetplanWahl): ExtraPlan {
   ];
   const kabel: SKabel[] = [
     vomBrett(w, 'A0', ['play', 'a'], F.play, 'Taste „Play/Pause“ (wie bisher)', ['cl-v16'], 'pause'),
-    { von: ['play', 'b'], nach: ['pololu', 'A'], farbe: F.pbn, text: 'Taste „Play/Pause“, anderes Beinchen → Pololu A (statt an GND)', belege: ['oas-v35'] },
+    { von: ['play', 'b'], nach: ['pololu', 'A'], farbe: F.pbn, text: 'Taste „Play/Pause“, anderes Beinchen → Pololu A (statt an GND)', belege: w.nano === 'every' && brett ? ['oas-v35', 'ev-pololu-a'] : ['oas-v35'] },
     vomBrett(w, 'D7', ['pololu', 'OFF'], LILA, 'Pololu OFF', ['oas-v34'], 'shutdown'),
-    vomBrett(w, '5V', ['pololu', 'VOUT'], F.v5, `Pololu VOUT${brett ? '' : ' (nicht VIN!)'}`, ['oas-v32']),
+    vomBrett(w, '5V', ['pololu', 'VOUT'], F.v5, `Pololu VOUT${brett ? '' : ' (nicht VIN!)'}`, w.nano === 'every' ? ['oas-v32', 'ev-5v-rein'] : ['oas-v32']),
     vomBrett(w, 'GNDa', ['pololu', 'GND'], F.gnd, 'Pololu GND', ['oas-v33']),
     { von: ['pb', '+ rot'], nach: ['pololu', 'VINr'], farbe: F.v5, text: 'Powerbank-Kabel Plus (rot) → Pololu VIN', belege: ['oas-v30'] },
     { von: ['pb', '− schwarz'], nach: ['pololu', 'GNDr'], farbe: F.gnd, text: 'Powerbank-Kabel Minus → Pololu GND', belege: ['oas-v31'] },
@@ -1162,16 +1164,16 @@ function pololu(w: LoetplanWahl): ExtraPlan {
     titel: 'Ein/Aus mit Pololu-Schalter und Powerbank',
     kurz: 'Einschalten mit Play/Pause, die Box schaltet sich selbst ganz aus',
     text: [
-      'Der Pololu-Schalter schaltet die Box mit der Play/Pause-Taste ein. Nach dem Ausschalt-Timer schaltet die Box sich selbst ganz aus.',
-      'Nimm die LV-Version (Pololu Nr. 2808) und eine Powerbank ohne automatisches Abschalten.',
+      'Der Pololu-Schalter schaltet die Box mit der Play/Pause-Taste ein. Nach dem Standby-Timer schaltet die Box sich selbst ganz aus.',
+      'LV-Version (Pololu Nr. 2808) und eine Powerbank ohne automatisches Abschalten.',
       'Das USB-Kabel der Powerbank aufschneiden: Rot ist Plus. Bei mehr als zwei Adern lieber nachmessen. Eine Feinsicherung (1 A) in der roten Ader wird im Forum empfohlen.',
       brett
-        ? 'Der Strom kommt jetzt über den Punkt 5V der Audio-Leiste, nicht mehr über die USB-Buchse vom Nano. Prüfe mit dem Messgerät, ob dieser Punkt Durchgang zum Pin 5V am Nano hat.'
+        ? 'Der Strom kommt jetzt über den Punkt 5V der Audio-Leiste, nicht mehr über die USB-Buchse vom Nano. Mit dem Messgerät: Durchgang von diesem Punkt zum Pin 5V am Nano?'
         : `Der Strom kommt jetzt über den Pin 5V am ${kurzName(w)}, nicht über die USB-Buchse. Nie an VIN.`,
     ],
-    warnung: 'Beim Löten und Testen kein USB-Kabel im Nano: Sonst bekommt die Box weiter Strom, und du kannst das Ausschalten nicht prüfen.',
+    warnung: 'Beim Löten und Testen kein USB-Kabel im Nano: Sonst bekommt die Box weiter Strom, und das Ausschalten lässt sich nicht prüfen.',
     teile: ['Pololu Mini Pushbutton Power Switch LV (Nr. 2808)', 'Powerbank ohne automatisches Abschalten', 'USB-Kabel zum Aufschneiden', 'Feinsicherung 1 A mit Halter (empfohlen)'],
-    firmware: 'Keine eigene Firmware nötig: Die fertige Firmware für Classic und Nano Every schaltet D7 beim Ausschalten (TNG constants.hpp:602).',
+    firmware: 'Keine eigene Firmware nötig: Die fertige Firmware für Classic und Nano Every schaltet D7 beim Ausschalten.',  // Quelle: TNG constants.hpp:602
     plan: { id: 'pololu', breite: 1000, hoehe: hoeheVon(teile), teile, kabel },
   };
 }
@@ -1207,9 +1209,9 @@ function dauerled(w: LoetplanWahl): ExtraPlan {
     kurz: 'Eine LED, die immer leuchtet, damit die Powerbank in der Pause wach bleibt',
     text: [
       'Viele Powerbanks schalten ab, wenn die Box in der Pause wenig Strom braucht. Eine LED, die immer leuchtet, zieht etwa 17 mA und hält manche Powerbank wach.',
-      'Nimm eine weiße oder blaue LED mit Widerstand 120 Ω. Das lange Beinchen ist Plus.',
-      'Reicht das bei deiner Powerbank nicht, hilft eher eine andere Powerbank, ein Netzteil oder der Pololu-Schalter mit Akku.',
-      'Die LED verhindert auch, dass die Powerbank abschaltet, wenn die Box schläft. Mit Pololu-Schalter brauchst du sie nicht.',
+      'Weiße oder blaue LED mit Widerstand 120 Ω. Das lange Beinchen ist Plus.',
+      'Reicht das bei der Powerbank nicht, hilft eher eine andere Powerbank, ein Netzteil oder der Pololu-Schalter mit Akku.',
+      'Die LED verhindert auch, dass die Powerbank abschaltet, wenn die Box schläft. Mit Pololu-Schalter ist sie unnötig.',
     ],
     warnung: 'Keine rote oder gelbe LED mit 120 Ω: Durch die fließt zu viel Strom.',
     teile: ['LED 5 mm, weiß oder blau', 'Widerstand 120 Ω, ¼ W', '2 Kabel'],
@@ -1219,89 +1221,261 @@ function dauerled(w: LoetplanWahl): ExtraPlan {
   };
 }
 
+
+
+
+/**
+ * SPKONOFF (constants.hpp:284–285, D6 HIGH = speaker on): the circuit of Thomas Lehnert
+ * (forum 5549 #28, 1357 #52, #126, #143): D6 over 330 Ω to both gates of two IRLML2502,
+ * sources joined, the drains in one speaker wire. Drawn with the speaker alone.
+ */
 function lsaus(w: LoetplanWahl): ExtraPlan {
-  return {
-    id: 'lsaus',
+  const frei = w.platine === 'frei';
+  const base = {
+    id: 'lsaus' as const,
     titel: 'Kein Knacken beim Ein- und Ausschalten',
-    kurz: 'Lautsprecher erst nach dem Start einschalten (SPKONOFF)',
-    text: [
-      'Die Firmware kann dafür D6 schalten (Einstellung SPKONOFF, TNG constants.hpp:284): D6 HIGH heißt Lautsprecher an. Bei der AiO und AiO+ ist das schon eingebaut.',
-      'Dazwischen gehört eine Schaltung, die die Lautsprecherkabel trennt (Relais oder MOSFET). Für den Nano ist sie noch nicht belegt; im Bild ist sie ein Kasten mit „?“.',
-      D6_WARNING,
-    ],
+    kurz: 'Lautsprecher erst nach dem Start einschalten',
     warnung: '',
-    plan: null,
-    teile: ['Schaltung zum Stummschalten (Relais oder MOSFET), noch nicht belegt'],
+    teile: ['2 MOSFETs IRLML2502 (sehr klein, am besten auf einer SOT-23-Adapterplatine)', 'Widerstand 330 Ω', '6 Kabel'],
     firmware:
       w.nano === 'every'
         ? 'TonUINO_Every_5f hat es schon eingeschaltet, sonst eine eigene Fassung mit SPKONOFF. Nicht zusammen mit LED-Tasten (beide D6).'
         : BAUKASTEN('Lautsprecher stumm', 'Nicht zusammen mit „Leuchtende Tasten“: Beide brauchen D6.'),
-    fehlt: {
-      warum: 'Der MP3-Player hat keinen Eingang zum Stummschalten. Eine Schaltung gibt es nur für den ESP32 (Forum 14972), nicht für den Nano (Notiz oas-v29: unsicher).',
-      beweis: 'Ein Schaltplan oder Forumsbericht mit TNG, der zeigt, was an D6 hängt (zum Beispiel ein Verstärker mit Ein/Aus-Eingang), am besten mit Foto.',
-    },
   };
-}
-
-function hperkennung(w: LoetplanWahl): ExtraPlan {
+  if (w.kh !== 'keine')
+    return {
+      ...base,
+      text: [],
+      plan: null,
+      gesperrt: 'Nur mit Ton „Lautsprecher“.',
+    };
+  const spk: [string, string][] = frei ? [['dfp', 'SPK_1'], ['dfp', 'SPK_2']] : [['audio', '+'], ['audio', '−']];
+  const teile: STeil[] = [
+    ...stummel(w, frei ? ['D6'] : ['D6', '+', '−'], AUDIO_Y),
+    ...(frei ? [{ id: 'dfp', name: 'MP3-Player (DFPlayer Mini)', x: 30, y: AUDIO_Y, w: STUMMEL_W, h: 56 + PITCH + 30, farbe: '#2b2b2b', pins: pins('R', 56, PITCH, ['SPK_1', 'SPK_2']) } as STeil] : []),
+    widerstand('r330', '330 Ω', 300, stummelY('D6', AUDIO_Y)),
+    { id: 'q3', name: 'MOSFET 1', notiz: ['IRLML2502'], x: 420, y: 410, w: 130, h: 120, farbe: '#1f6b3a', pins: [{ id: 'G', txt: 'G', seite: 'O', at: 65 }, { id: 'S', txt: 'S', seite: 'R', at: 100 }, { id: 'D', txt: 'D', seite: 'U', at: 65 }] },
+    { id: 'q4', name: 'MOSFET 2', notiz: ['IRLML2502'], x: 650, y: 410, w: 130, h: 120, farbe: '#1f6b3a', pins: [{ id: 'S', txt: 'S', seite: 'L', at: 100 }, { id: 'G', txt: 'G', seite: 'O', at: 65 }, { id: 'D', txt: 'D', seite: 'U', at: 65 }] },
+    lautsprecher(820, AUDIO_Y + 100),
+  ];
+  const bel: BelegId[] = ['spkonoff-schaltung', 'irlml2502-pins'];
+  const kabel: SKabel[] = [
+    vomBrett(w, 'D6', ['r330', 'a'], BLAU, 'Widerstand 330 Ω', ['spkonoff-schaltung'], 'spkOnOff'),
+    { von: ['r330', 'b'], nach: ['q3', 'G'], farbe: BLAU, text: 'Widerstand 330 Ω → MOSFET 1, Gate (Beinchen 1)', belege: bel, via: [{ x: 380, y: stummelY('D6', AUDIO_Y) }, { x: 380, y: 380 }, { x: 485, y: 380 }] },
+    { von: ['q3', 'G'], nach: ['q4', 'G'], farbe: BLAU, text: 'MOSFET 1 Gate → MOSFET 2 Gate (beide Gates zusammen)', belege: bel, via: [{ x: 485, y: 380 }, { x: 715, y: 380 }] },
+    { von: ['q3', 'S'], nach: ['q4', 'S'], farbe: F.usb, text: 'MOSFET 1 Source (Beinchen 2) → MOSFET 2 Source, sonst nirgends hin', belege: bel },
+    { von: spk[1], nach: ['q3', 'D'], farbe: F.minus, text: `${frei ? 'MP3-Player SPK_2' : 'Platine − (Audio-Leiste)'} → MOSFET 1, Drain (Beinchen 3)`, belege: bel },
+    { von: ['q4', 'D'], nach: ['ls', '2'], farbe: F.minus, text: 'MOSFET 2, Drain (Beinchen 3) → Lautsprecher, ein Kabel', belege: bel },
+    { von: spk[0], nach: ['ls', '1'], farbe: F.plus, text: `${frei ? 'MP3-Player SPK_1' : 'Platine + (Audio-Leiste)'} → Lautsprecher, anderes Kabel (wie bisher)`, belege: ['spkonoff-schaltung'] },
+  ];
   return {
-    id: 'hperkennung',
-    titel: 'Kopfhörer erkennen',
-    kurz: 'Eigene Lautstärke für Kopfhörer (HPJACKDETECT)',
+    ...base,
     text: [
-      'Die Firmware liest dafür D8 (TNG constants.hpp:303): D8 an GND heißt „kein Kopfhörer“, D8 offen heißt „Kopfhörer steckt“. Dann gelten eigene Lautstärke-Grenzen.',
-      'Die Kopfhörerplatine (G, DR, DL, SK, SK) hat dafür keinen Kontakt. Du brauchst eine Buchse mit Schaltkontakt, zum Beispiel PJ-307: Pin 6 (JD) kommt an D8 (Forum 13613).',
-      'Achtung: Das TNG-Wiki und die Platine „Easy Headphone“ beschreiben es umgekehrt. Mit TNG gilt: ohne Stecker an GND, mit Stecker offen.',
-      'Für den Lautsprecher allein brauchst du das nicht: Die Kopfhörerplatine schaltet ihn beim Einstecken selbst ab.',
+      'Die Firmware schaltet dafür D6 (Einstellung SPKONOFF): D6 HIGH heißt Lautsprecher an. Erst nach dem Start geht D6 auf HIGH, vor dem Ausschalten wieder auf LOW.',  // Quelle: TNG constants.hpp:284
+      'Dazwischen kommen zwei MOSFETs IRLML2502 (Schaltplan von Thomas Lehnert im Forum): beide Gates (Beinchen 1) über 330 Ω an D6, die zwei Sources (Beinchen 2) zusammen. Das einzelne Beinchen ist Drain (3).',  // Quelle: Gesamtschaltplan von Thomas Lehnert, Forum 5549 #28
+      `Drain des einen an ${frei ? 'SPK_2 des MP3-Players' : '„−“ der Audio-Leiste'}, Drain des anderen an den Lautsprecher. ${frei ? 'SPK_1' : '„+“'} geht direkt zum Lautsprecher.`,
+      'Nur IRLML2502 nehmen: Mit anderen Transistoren rauschte es im Forum. Zwei sind nötig, weil jeder MOSFET eine Diode hat, die in eine Richtung immer leitet. Bei sehr hoher Lautstärke verzerrt der Ton in den Spitzen.',  // Quelle: Forum 1357 #83, #109
+      D6_WARNING,
     ],
-    warnung: '',
-    plan: null,
-    teile: ['Kopfhörerbuchse mit Schaltkontakt (z. B. PJ-307)', '2 Kabel'],
-    firmware: w.nano === 'every' ? 'TonUINO_Every_5f hat sie schon eingeschaltet, sonst eine eigene Fassung mit HPJACKDETECT.' : BAUKASTEN(HEADPHONES_TEXT.label),
-    fehlt: {
-      warum: 'Welcher Kontakt der Buchse ohne Stecker an GND liegt, steht nur in einem Bild (Forum 13613 #22). Pin 6 an D8 ist im Forum mit Erfolg berichtet.',
-      beweis: 'Messgerät auf Durchgang. Ohne Stecker: Welcher Kontakt piept gegen GND? Stecker rein: Hört das Piepen auf? Dieser Kontakt gehört an D8. Danach im Box-Logbuch beim Einstecken auf „hpJackDetect: 1“ achten.',
+    plan: {
+      id: 'lsaus',
+      breite: 1000,
+      hoehe: hoeheVon(teile),
+      teile,
+      kabel,
+      frei: [{ farbe: null, text: 'Nur wenn es nicht sauber schaltet: 10–22 kΩ von den verbundenen Source-Beinchen an GND', belege: ['spkonoff-schaltung'] }],  // Quelle: Forum 1357 #126
     },
   };
 }
 
 /**
- * SPECIAL_START_SHORTCUT (constants.hpp:352–371, tonuino.cpp:136–151): A6,
- * active high, read once at the start, on the Classic with analogRead (512
- * and up is high), on the Every with digitalRead; the pin is an input
- * without pull-up (gpioHelper.hpp:21). How the alarm clock drives A6 and
- * switches the box on is in no source: only the facts, no picture.
+ * HPJACKDETECT (constants.hpp:303–304): D8 with pull-up, D8 at GND = no headphones. Jack
+ * SJ-3571N (datasheet): 1 sleeve, 2 tip, 3 ring; without a plug 4–5 and 7–8 closed, with a plug
+ * 5–6 and 8–9. So D8 to pin 4, GND to pin 5, and the speaker through 7–8 (as the LKP board,
+ * forum 13613 #3). Only drawn with "Kopfhörer: keine": the jack comes with this extra.
  */
-function wecker(w: LoetplanWahl): ExtraPlan {
-  const every = w.nano === 'every';
+function hperkennung(w: LoetplanWahl): ExtraPlan {
+  const frei = w.platine === 'frei';
+  const base = {
+    id: 'hperkennung' as const,
+    titel: 'Kopfhörer erkennen',
+    kurz: 'Kopfhörerbuchse mit eigener Lautstärke',
+    warnung: '',
+    teile: ['Kopfhörerbuchse SJ-3571N (oder gleich belegt)', '8 Kabel'],
+    firmware: w.nano === 'every' ? 'TonUINO_Every_5f hat sie schon eingeschaltet, sonst eine eigene Fassung mit HPJACKDETECT.' : BAUKASTEN(HEADPHONES_TEXT.label),
+  };
+  if (w.kh !== 'keine')
+    return {
+      ...base,
+      text: [],
+      plan: null,
+      // JD of the headphone board goes to GND when plugged in, TNG reads that as no headphones (Forum 13613 #3, TNG constants.hpp:303).
+      gesperrt:
+        w.kh === 'platine'
+          ? 'Nur mit Ton „Lautsprecher“: Die Buchse kommt mit diesem Extra.'
+          : 'Nur mit Ton „Lautsprecher“: Die Buchse kommt mit diesem Extra.',
+    };
+  const AY = AUDIO_Y;
+  const top = 330;
+  const y = (id: string) => stummelY(id, AY) - top;
+  const ton = { gnd: 'GNDb', r: 'R', l: 'L', p: '+', m: '−' };
+  const teile: STeil[] = [
+    ...stummel(w, frei ? ['GND9', 'D8'] : ['GND9', 'D8', 'GNDb', 'R', 'L', '+', '−'], AY),
+    ...(frei
+      ? [
+          {
+            id: 'dfp',
+            name: 'MP3-Player (DFPlayer Mini)',
+            x: 30,
+            y: AY,
+            w: STUMMEL_W,
+            h: 56 + 6 * PITCH + 30,
+            farbe: '#2b2b2b',
+            pins: [
+              { id: 'GNDb', txt: 'GND', seite: 'R', at: 56 + 2 * PITCH },
+              { id: 'R', txt: 'DAC_R', seite: 'R', at: 56 + 3 * PITCH },
+              { id: 'L', txt: 'DAC_L', seite: 'R', at: 56 + 4 * PITCH },
+              { id: '+', txt: 'SPK_1', seite: 'R', at: 56 + 5 * PITCH },
+              { id: '−', txt: 'SPK_2', seite: 'R', at: 56 + 6 * PITCH },
+            ],
+          } as STeil,
+        ]
+      : []),
+    {
+      id: 'buchse',
+      name: 'Kopfhörerbuchse SJ-3571N',
+      notiz: ['Nummern vorher durchpiepen'],
+      x: 520,
+      y: top,
+      w: 230,
+      h: y('+') + 44,
+      farbe: '#1b1b1b',
+      pins: [
+        { id: '5', txt: '5', seite: 'L', at: y('GND9') },
+        { id: '4', txt: '4', seite: 'L', at: y('D8') },
+        { id: '1', txt: '1 Masse', seite: 'L', at: y('GNDb') },
+        { id: '3', txt: '3 Ring', seite: 'L', at: y('R') },
+        { id: '2', txt: '2 Spitze', seite: 'L', at: y('L') },
+        { id: '8', txt: '8', seite: 'L', at: y('+') },
+        { id: '7', txt: '7', seite: 'R', at: y('+') },
+      ],
+    },
+    lautsprecher(900, 760),
+  ];
+  const quelle = frei ? 'dfp' : 'audio';
+  const name = (id: 'gnd' | 'r' | 'l' | 'p' | 'm') =>
+    frei
+      ? { gnd: 'MP3-Player GND (Pin 7)', r: 'MP3-Player DAC_R (Pin 4)', l: 'MP3-Player DAC_L (Pin 5)', p: 'MP3-Player SPK_1 (Pin 6)', m: 'MP3-Player SPK_2 (Pin 8)' }[id]
+      : { gnd: 'Platine GND (Audio-Leiste)', r: 'Platine R (Audio-Leiste)', l: 'Platine L (Audio-Leiste)', p: 'Platine + (Audio-Leiste)', m: 'Platine − (Audio-Leiste)' }[id];
+  const bel = (dfp: BelegId[]): BelegId[] => (frei ? dfp : ['v17-foto-audio']);
+  const kabel: SKabel[] = [
+    vomBrett(w, 'D8', ['buchse', '4'], F.so, 'Buchse Pin 4 (ohne Stecker mit Pin 5 verbunden)', ['hp-sj3571n'], 'hpDetect'),
+    vomBrett(w, 'GND9', ['buchse', '5'], F.gnd, 'Buchse Pin 5', ['hp-gnd-seite']),
+    { von: [quelle, ton.gnd], nach: ['buchse', '1'], farbe: F.gnd, text: `${name('gnd')} → Buchse Pin 1 (Masse)`, belege: [...bel(['oas-v15']), 'hp-buchse-pins'] },
+    { von: [quelle, ton.r], nach: ['buchse', '3'], farbe: F.r, text: `${name('r')} → Buchse Pin 3 (Ring, rechts)`, belege: [...bel(['oas-v16']), 'hp-buchse-pins'] },
+    { von: [quelle, ton.l], nach: ['buchse', '2'], farbe: F.l, text: `${name('l')} → Buchse Pin 2 (Spitze, links)`, belege: [...bel(['oas-v17']), 'hp-buchse-pins'] },
+    { von: [quelle, ton.p], nach: ['buchse', '8'], farbe: F.plus, text: `${name('p')} → Buchse Pin 8`, belege: [...bel(['oas-v18']), 'hp-buchse-pins'] },
+    { von: ['buchse', '7'], nach: ['ls', '1'], farbe: F.plus, text: 'Buchse Pin 7 → Lautsprecher, ein Kabel (ohne Stecker mit Pin 8 verbunden)', belege: ['hp-buchse-pins'] },
+    {
+      von: [quelle, ton.m],
+      nach: ['ls', '2'],
+      farbe: F.minus,
+      text: `${name('m')} → Lautsprecher, anderes Kabel (wie bisher)`,
+      belege: bel(['oas-v18']),
+      via: [
+        { x: 300, y: stummelY('−', AY) },
+        { x: 300, y: 900 },
+        { x: 980, y: 900 },
+        { x: 980, y: 680 },
+        { x: 914, y: 680 },
+      ],
+    },
+  ];
   return {
-    id: 'wecker',
-    titel: ALARM_TEXT.label,
-    kurz: 'Schaltet ein Wecker die Box ein, spielt sie Ordner 01 (SPECIAL_START_SHORTCUT)',
+    ...base,
     text: [
-      'Die Firmware schaut beim Einschalten ein einziges Mal auf A6 (TNG constants.hpp:365, tonuino.cpp:136–151). Ist A6 dann „high“, spielt die Box Titel 1 aus Ordner 01 statt der Begrüßung.',
-      every
-        ? 'Der Nano Every liest A6 als gewöhnlichen Eingang: 5 V an A6 zählen als „high“.'
-        : 'Der Nano misst A6 dafür: Ab dem Messwert 512 von 1023 zählt es als „high“, also ab etwa 2,5 V bei 5 V Betriebsspannung.',
-      'Nach dem Start schaut die Firmware nicht mehr auf A6: Der Wecker muss A6 schon hochhalten, wenn die Box angeht.',
-      'Die Firmware schaltet an A6 keinen Pull-up-Widerstand ein (gpioHelper.hpp:21). Darum kommt ein Widerstand 100 kΩ von A6 an GND, sonst spielt die Box zufällig den Weckton (TNG-Autor, Forum 13947 #2).',
+      'Die Firmware liest dafür D8: D8 an GND heißt „kein Kopfhörer“, D8 offen heißt „Kopfhörer steckt“. Dann gelten eigene Lautstärke-Grenzen.',  // Quelle: TNG constants.hpp:303
+      'Die Buchse SJ-3571N hat zwei Schaltkontakte (Datenblatt): Ohne Stecker sind Pin 4–5 und Pin 7–8 verbunden, mit Stecker 5–6 und 8–9. Pin 4–5 melden den Kopfhörer, Pin 7–8 schalten den Lautsprecher ab.',
+      'Das Kabel vom Lautsprecher-Plus (SPK_1 oder +) zum Lautsprecher aus dem Grundplan entfällt: Es geht jetzt über Pin 8 und 7 der Buchse.',
+      'Nachbauten sind oft anders nummeriert: Vor dem Löten mit dem Messgerät prüfen, dass Pin 4 gegen Pin 5 und Pin 7 gegen Pin 8 ohne Stecker piepen und mit Stecker nicht.',  // Quelle: Forum 13613 #34
+    ],
+    plan: {
+      id: 'hperkennung',
+      breite: 1040,
+      hoehe: hoeheVon(teile),
+      teile,
+      kabel,
+      frei: [{ farbe: null, text: 'Buchse Pin 6 und 9 bleiben frei (Pin 6 an D8 wäre verkehrt herum)', belege: ['hp-sj3571n'] }],
+    },
+  };
+}
+
+/** BAT_VOLTAGE_MEASUREMENT (constants.hpp:405, 415): A5 between two 100 kΩ, one to GND, one to the cell's plus. */
+/** Switch with light, 4 legs (Adafruit 1442; forum 1390 #36): red through the two switch legs, the light from the switched side over 470 Ω, its minus at the black wire. */
+function schalterVier(basis: Omit<ExtraPlan, 'text' | 'plan'>, akkuText: string): ExtraPlan {
+  const teile: STeil[] = [
+    { id: 'pb', name: 'Powerbank', x: 30, y: 60, w: 200, h: 150, farbe: '#4a4a4a', notiz: ['USB-Kabel, Ende zur Powerbank'], pins: [{ id: 'rot', txt: '+ rot', seite: 'R', at: 90 }] },
+    { id: 'sw', name: 'Beleuchteter Schalter (rastend)', x: 360, y: 60, w: 240, h: 150, farbe: '#2a6db0', pins: [{ id: 'S1', txt: 'Schalter', seite: 'L', at: 90 }, { id: 'S2', txt: 'Schalter', seite: 'R', at: 50 }, { id: '+', txt: 'Licht +', seite: 'U', at: 60 }, { id: '−', txt: 'Licht −', seite: 'U', at: 180 }] },
+    widerstand('r470', '470 Ω', 620, 250),
+    { id: 'box', name: 'Zur Box', x: 770, y: 30, w: 200, h: 270, farbe: '#4a4a4a', notiz: ['USB-Kabel, Ende zur Box'], pins: [{ id: 'rot', txt: '+ rot', seite: 'L', at: 80 }, { id: 'schwarz', txt: '− schwarz', seite: 'L', at: 220 }] },
+  ];
+  const kabel: SKabel[] = [
+    { von: ['pb', 'rot'], nach: ['sw', 'S1'], farbe: F.v5, text: 'Rote Ader vom Ende zur Powerbank → Schalter, ein Schalt-Beinchen', belege: ['schalter-rot', 'schalter-4'] },
+    { von: ['sw', 'S2'], nach: ['box', 'rot'], farbe: F.v5, text: 'Schalter, anderes Schalt-Beinchen → rote Ader vom Ende zur Box', belege: ['schalter-rot', 'schalter-4'] },
+    { von: ['sw', 'S2'], nach: ['r470', 'a'], farbe: F.v5, text: 'Schalter, dasselbe Schalt-Beinchen → Widerstand 470 Ω', belege: ['schalter-4'] },
+    { von: ['r470', 'b'], nach: ['sw', '+'], farbe: F.v5, text: 'Widerstand 470 Ω → Licht +', belege: ['schalter-4'] },
+    { von: ['sw', '−'], nach: ['box', 'schwarz'], farbe: F.gnd, text: 'Licht − → schwarze Ader (nur abisoliert, nicht durchgeschnitten)', belege: ['schalter-4'] },
+  ];
+  return {
+    ...basis,
+    teile: ['Beleuchteter Schalter (rastend) mit getrennter LED (Aufdruck + und −), z. B. Adafruit 1442', 'Widerstand 470 Ω (220 bis 1000 Ω gehen)', 'USB-Kabel zum Aufschneiden (Powerbank zur Box)', 'Schrumpfschlauch'],
+    text: [
+      'Für beleuchtete Schalter (rastend) wie Adafruit 1442: zwei Beinchen sind der Schalter, zwei die LED (Aufdruck + und −). Die Schalter-Beinchen piepen mit dem Messgerät in Stellung „an“, in „aus“ nicht.',
+      'Ein Taster mit 4 Beinchen geht nicht: Die Box wäre nur an, solange man drückt.',
+      'Der Schalter kommt wie bei 2 Beinchen in die rote Ader. LED + über 470 Ω an das Schalter-Beinchen zur Box, LED − an die schwarze Ader: Dort nur ein Stück abisolieren, nicht durchtrennen.',
+      'So leuchtet die LED, wenn die Box an ist. Steht 12 V oder 230 V auf dem Schalter, leuchtet er an 5 V nicht.',
+      akkuText,
+    ],
+    plan: { id: 'schalter', breite: 1000, hoehe: hoeheVon(teile), teile, kabel, frei: [{ farbe: null, text: 'Schwarz, Grün und Weiß: nicht durchschneiden, sie bleiben ganz', belege: ['schalter-rot'] }] },
+  };
+}
+
+function akkumessung(w: LoetplanWahl): ExtraPlan {
+  const teile: STeil[] = [
+    ...stummel(w, ['A5', 'GND14'], AUDIO_Y),
+    widerstand('r1', '100 kΩ', 400, 300),
+    widerstand('r2', '100 kΩ', 400, 470),
+    { id: 'zelle', name: 'Akku 3,7 V', notiz: ['die Zelle selbst'], x: 680, y: 240, w: 260, h: 110, farbe: '#2f6b3a', pins: [{ id: '+', txt: '+', seite: 'L', at: 60 }] },
+  ];
+  const kabel: SKabel[] = [
+    { von: ['zelle', '+'], nach: ['r1', 'b'], farbe: F.v5, text: 'Akku + an der Zelle (nicht hinter dem Wandler) → Widerstand 100 kΩ (1)', belege: ['akkumessung-zelle'] },
+    { von: ['r1', 'a'], nach: ['r2', 'a'], farbe: LILA, text: 'Widerstand 100 kΩ (1) → Widerstand 100 kΩ (2)', belege: ['akkumessung-teiler'] },
+    vomBrett(w, 'A5', ['r2', 'a'], LILA, 'zwischen die beiden 100 kΩ', ['akkumessung-teiler'], 'batVoltage'),
+    vomBrett(w, 'GND14', ['r2', 'b'], F.gnd, 'Widerstand 100 kΩ (2), anderes Beinchen', ['akkumessung-teiler']),
+  ];
+  return {
+    id: 'akkumessung',
+    titel: 'Akku-Anzeige',
+    kurz: 'Die Box warnt, wenn der Akku leer wird',
+    text: [
+      'Die Firmware misst an A5 über zwei Widerstände 100 kΩ: A5 in die Mitte, ein Ende an GND, das andere an Plus der Akku-Zelle.',  // Quelle: TNG constants.hpp:405; 415
+      'Gemessen wird an der Zelle, nicht hinter dem Wandler auf 5 V. Gehört zum Extra „Akku statt Powerbank“.',  // Quelle: TNG-Wiki, Forum 13947
+      'Für die Classic steht im Quelltext: „nicht empfohlen“, am Nano ist die Messung ungenau.',
+      'Nicht zusammen mit „Tasten mit LED“: Deren Play/Pause-LED hängt auch an A5.',  // Quelle: constants.hpp:508
+      'Das Löten allein bringt nichts: Erst eine Firmware mit Akku-Messung warnt. Läuft sie, wird die Messung im Box-Logbuch abgeglichen („Akku-Messung abgleichen“, oben rechts, solange die Box verbunden ist).',
     ],
     warnung: '',
-    plan: null,
-    teile: ['Widerstand 100 kΩ', 'Wecker mit Schaltausgang'],
-    firmware: every ? EVERY_SELBST('SPECIAL_START_SHORTCUT', w) : BAUKASTEN(ALARM_TEXT.label, 'Steht dort unter „Mehr“ und geht nur ohne Licht, „Lautsprecher stumm“ und Kopfhörer-Erkennung.'),
-    fehlt: {
-      warum:
-        'Wie der Wecker A6 hochzieht und dabei die Box einschaltet, steht nirgends: TNG nennt nur einen „externen Wecker mit Signalausgang“. Der Widerstand 100 kΩ nach GND ist belegt.',
-      beweis: 'Hast du einen Wecker mit Schaltausgang? Ein Foto seiner Anschlüsse und ein Bericht mit TNG würden helfen.',
-    },
+    teile: ['2 Widerstände 100 kΩ', '3 Kabel'],
+    firmware:
+      'Keine fertige Firmware hat das, auch der Firmware-Baukasten der App nicht: eine eigene Fassung mit BAT_VOLTAGE_MEASUREMENT bauen, aus TonUINO TNG ab dem 27.10.2026. Die Fassung vom 26.10.2026 rechnet die Messung auf Classic und Nano Every falsch.',  // Quelle: Commit 9a8853b; batVoltage.cpp:54
+    plan: { id: 'akkumessung', breite: 1000, hoehe: hoeheVon(teile), teile, kabel },
   };
 }
 
 const SCHALTER_FRAGE: NonNullable<ExtraPlan['frage']>['optionen'] = [
   { wert: 2, titel: '2 Beinchen', text: 'Ein einfacher Ein/Aus-Schalter, ohne Licht.' },
-  { wert: 3, titel: '3 Beinchen', text: 'Ein Umschalter. Du brauchst davon nur zwei.' },
-  { wert: 4, titel: '4 Beinchen', text: 'Oft ein Schalter mit Licht.' },
+  { wert: 3, titel: '3 Beinchen', text: 'Ein Umschalter. Zwei davon reichen.' },
+  { wert: 4, titel: '4 Beinchen', text: 'Ein beleuchteter Schalter (rastend): zwei Beinchen Schalter, zwei Beinchen Licht (+ und −). Ein Taster geht nicht.' },
 ];
 
 const USB_FARBEN: [string, string][] = [
@@ -1315,6 +1489,9 @@ const USB_FARBEN: [string, string][] = [
  * the power bank is cut open and only its red wire runs through the switch.
  * The switch type is asked first (2, 3 or 4 legs): an LED switch is wired
  * differently, and someone with a 2-leg switch got lost in guides for those.
+ * 3 legs: a changeover switch, its middle leg is the common one (Adafruit
+ * 3221; as main switch 2 A or more). 4 legs: a latching LED switch with separate LED legs marked + and −
+ * (Adafruit 1442): LED + through 220 Ω behind the switch, LED − to black.
  */
 function schalter(w: LoetplanWahl): ExtraPlan {
   const pins = w.schalter;
@@ -1322,10 +1499,10 @@ function schalter(w: LoetplanWahl): ExtraPlan {
     id: 'schalter' as const,
     titel: 'Ein/Aus-Schalter',
     kurz: 'Ein Schalter im Stromkabel: Die Box ist ganz aus',
-    warnung: 'Schneide nicht den Stecker am Nano ab und löte das Kabel an 5V und GND: Dann fehlen Grün und Weiß, und du kannst keine Firmware mehr aufspielen. Schneide das Kabel in der Mitte auf.',
+    warnung: 'Nicht den Stecker am Nano abschneiden: Dann fehlen Grün und Weiß, und keine Firmware lässt sich mehr aufspielen. Das Kabel in der Mitte aufschneiden.',
     teile: ['Schalter', 'USB-Kabel zum Aufschneiden (Powerbank zur Box)', 'Schrumpfschlauch'],
     firmware: 'Keine eigene Firmware nötig.',
-    frage: { text: 'Wie viele Beinchen hat dein Schalter?', optionen: SCHALTER_FRAGE, ...(pins ? { gewaehlt: pins } : {}) },
+    frage: { text: 'Wie viele Beinchen hat der Schalter?', optionen: SCHALTER_FRAGE, ...(pins ? { gewaehlt: pins } : {}) },
     tabelle: { titel: 'Die Adern im USB-Kabel', kopf: ['Farbe', 'Was sie tut'] as [string, string], zeilen: USB_FARBEN },
     links: [
       { href: 'https://bluetchen.de/FSU/TonUINO_FSU.html', label: 'TonUINO-Kompendium: Stromversorgung' },
@@ -1333,23 +1510,9 @@ function schalter(w: LoetplanWahl): ExtraPlan {
     ],
   };
   const akkuText =
-    'Mit Akku statt Powerbank (Battery Shield): Nimm nur ein Shield mit 5-V-Ausgang (Aufdruck GND und 5V). Ein Shield mit 12 V (Aufdruck + und −) zerstört Nano und MP3-Player. GND kommt an GND, 5V an 5V der Box, der Schalter in die Plus-Leitung. Prüfe die Polung vorher mit dem Messgerät.';
-  if (!pins) return { ...basis, text: ['Schaue dir deinen Schalter an und zähle die Beinchen. Dann zeige ich dir, wie er angeschlossen wird.'], plan: null };
-  if (pins === 4) {
-    return {
-      ...basis,
-      text: [
-        'Bei 4 Beinchen sind meist zwei für den Schalter und zwei für sein Licht. Welche welche sind, steht auf dem Schalter oder in seiner Beschreibung.',
-        'Für den Schalter gilt dasselbe wie bei 2 Beinchen: Nur die rote Ader geht hindurch.',
-        akkuText,
-      ],
-      plan: null,
-      fehlt: {
-        warum: 'Schalter mit 4 Beinchen sind je nach Modell anders belegt, und das Licht braucht zusätzlich Minus. Eine geprüfte Anleitung für einen bestimmten Schalter gibt es noch nicht.',
-        beweis: 'Ein Foto oder Datenblatt deines Schalters mit der Beschriftung der Beinchen (zum Beispiel „+“, „−“ oder „Lamp“) und ein Bericht aus dem Forum, dass es so an einer TonUINO-Box läuft.',
-      },
-    };
-  }
+    'Mit Akku statt Powerbank (Battery Shield): Nur ein Shield mit 5-V-Ausgang (Aufdruck GND und 5V). Ein Shield mit 12 V (Aufdruck + und −) zerstört Nano und MP3-Player. GND kommt an GND, 5V an 5V der Box, der Schalter in die Plus-Leitung. Polung vorher mit dem Messgerät prüfen.';
+  if (!pins) return { ...basis, text: ['Beinchen am Schalter zählen.'], plan: null };
+  if (pins === 4) return schalterVier(basis, akkuText);
   const teile: STeil[] = [
     {
       id: 'pb',
@@ -1411,34 +1574,17 @@ function schalter(w: LoetplanWahl): ExtraPlan {
   return {
     ...basis,
     text: [
-      'Schneide das USB-Kabel zwischen Powerbank und Box in der Mitte vorsichtig auf. Durchtrenne nur die rote Ader.',
-      pins === 2 ? 'Löte die zwei Enden der roten Ader an die zwei Beinchen des Schalters. Welches an welches, ist egal.' : 'Löte das Ende von der Powerbank an das mittlere Beinchen und das Ende zur Box an ein äußeres. In der anderen Stellung ist die Box aus.',
-      'Isoliere die Lötstellen mit Schrumpfschlauch. Prüfe danach: Schalter an, Box geht an. Schalter aus, Box ist aus.',
+      'Das USB-Kabel zwischen Powerbank und Box in der Mitte vorsichtig aufschneiden. Nur die Ader mit +5 V durchtrennen, meist die rote. Vorher messen: Bei manchen Kabeln ist Schwarz das Plus.',
+      pins === 2
+        ? 'Die zwei Enden der roten Ader an die zwei Beinchen des Schalters löten. Welches an welches, ist egal.'
+        : 'Das Ende von der Powerbank an das mittlere Beinchen löten, das Ende zur Box an ein äußeres. In der anderen Stellung ist die Box aus. Bei einpoligen Umschaltern (ON-ON) ist die Mitte der gemeinsame Anschluss. Einen Kippschalter mit mindestens 2 A nehmen.',
+      'Lötstellen mit Schrumpfschlauch isolieren. Dann prüfen: Schalter an, Box an. Schalter aus, Box aus.',
       akkuText,
     ],
     plan: { id: 'schalter', breite: 1000, hoehe: 280, teile, kabel, frei },
   };
 }
 
-function akkumessung(): ExtraPlan {
-  return {
-    id: 'akkumessung',
-    titel: 'Akku-Anzeige',
-    kurz: 'Die Box warnt, wenn der Akku leer wird',
-    text: [
-      'Die Firmware misst dafür an A5 über einen Spannungsteiler aus zwei Widerständen 100 kΩ (TNG constants.hpp:405, 415): einer von A5 an GND, einer von A5 an Plus der Akku-Zelle. Für die Classic steht im Quelltext: „nicht empfohlen“.',
-      'Gemessen wird an der Zelle, nicht hinter dem Wandler auf 5 V (TNG-Wiki, Forum 13947).',
-      'Nicht zusammen mit „Tasten mit LED“: Deren Play/Pause-LED hängt auch an A5 (constants.hpp:508).',
-      'Bei der AiO+ ist die Messung schon eingebaut.',
-      'Heute bringt das Löten allein nichts: Erst eine Firmware mit Akku-Messung warnt. Läuft sie, gleichst du die Messung im Box-Logbuch ab („Akku-Messung abgleichen“, oben rechts, solange die Box verbunden ist).',
-    ],
-    warnung: '',
-    plan: null,
-    teile: ['2 Widerstände 100 kΩ', 'Akku mit Lade- und Schutzschaltung'],
-    firmware:
-      'Keine fertige Firmware hat das, auch der Firmware-Baukasten der App nicht. Du brauchst eine eigene Fassung mit BAT_VOLTAGE_MEASUREMENT. Nimm dafür nicht TonUINO TNG vom 26.10.2026: Es rechnet die Messung auf Classic, Nano Every und AiO+ falsch, die Box hält den Akku dann für leer und geht aus.',
-  };
-}
 
 function usbc(w: LoetplanWahl): ExtraPlan {
   return {
@@ -1448,13 +1594,30 @@ function usbc(w: LoetplanWahl): ExtraPlan {
     text: [
       'Eine USB-C-Buchse auf einer kleinen Platine: VBUS an 5V, GND an GND. CC1 und CC2 brauchen je einen Widerstand 5,1 kΩ nach GND, sonst liefern viele USB-C-Netzteile keinen Strom (USB-C-Norm). Viele kleine Buchsen-Platinen haben sie schon: Aufdruck „5.1k“ suchen.',
       'Die Datenleitungen gehen nicht zum Nano: Firmware aufspielen weiter über die Buchse am Nano.',
-      `Hat dein ${w.nano === 'every' ? 'Nano Every' : 'Nano'} selbst eine USB-C-Buchse, ändert das an der Verdrahtung nichts: Löte jeden Pin nach dem Aufdruck auf dem Arduino, nicht nach seiner Lage.`,
+      `Eine USB-C-Buchse am ${w.nano === 'every' ? 'Nano Every' : 'Nano'} ändert an der Verdrahtung nichts: jeden Pin nach dem Aufdruck löten, nicht nach seiner Lage.`,
     ],
     warnung: 'Nie zugleich ein Kabel im Nano und in der USB-C-Buchse: Dann kommen zwei Netzteile zusammen.',
-    plan: null,
+    plan: usbcPlan(w),
     teile: ['USB-C-Buchse auf kleiner Platine (mit 5,1 kΩ an CC1 und CC2)', 'USB-C-Netzteil 5 V', '2 Kabel'],
     firmware: 'Keine Firmware nötig.',
   };
+}
+
+/** USB-C socket board (with Rd 5.1 kΩ on CC1 and CC2): VBUS to the box's 5V, GND to GND, as the Pololu's VOUT. */
+function usbcPlan(w: LoetplanWahl): SchemaPlan {
+  const teile: STeil[] = [
+    ...stummel(w, ['5V', 'GNDa'], AUDIO_Y),
+    { id: 'usbc', name: 'USB-C-Buchse', notiz: ['Platine mit 5,1 kΩ an CC1 und CC2'], x: 620, y: AUDIO_Y, w: 220, h: 150, farbe: '#2b2b2b', pins: pins('L', 56, PITCH, ['VBUS', 'GND']) },
+  ];
+  const kabel: SKabel[] = [
+    vomBrett(w, '5V', ['usbc', 'VBUS'], F.v5, 'USB-C-Buchse VBUS', ['usbc-einbau', 'usbc-rd', 'oas-v32', ...(w.nano === 'every' ? (['ev-5v-rein'] as BelegId[]) : [])]),
+    vomBrett(w, 'GNDa', ['usbc', 'GND'], F.gnd, 'USB-C-Buchse GND', ['usbc-einbau']),
+  ];
+  const frei: ListenKabel[] = [
+    { farbe: null, text: 'CC1 und CC2: je 5,1 kΩ nach GND, auf der Buchsen-Platine (Aufdruck „5.1k“ oder „512“)', belege: ['usbc-rd'] },
+    { farbe: null, text: 'D+ und D− der USB-C-Buchse bleiben frei', belege: ['usbc-einbau'] },
+  ];
+  return { id: 'usbc', breite: 1000, hoehe: hoeheVon(teile), teile, kabel, frei };
 }
 
 /** Battery on the Classic: cell, charger with protection, switch and step-up to 5 V (forum 744, recherche-extras.md 1). */
@@ -1464,18 +1627,91 @@ function akkuClassic(w: LoetplanWahl): ExtraPlan {
     titel: 'Akku statt Powerbank',
     kurz: 'Akku mit Ladeplatine und Wandler auf 5 V',
     text: [
-      'Akku + an B+, Akku − an B− des Lademoduls (mit Schutzschaltung, z. B. TP4056).',
-      'OUT+ des Lademoduls über den Schalter an IN+ des Wandlers, OUT− an IN−.',
-      `Den Wandler vorher mit dem Messgerät auf 5 V einstellen. Dann OUT+ an 5V und OUT− an GND der Audio-Leiste${w.nano === 'every' ? '' : ''}.`,
+      'Akku + an B+, Akku − an B− des Lademoduls TP4056 mit Schutz (6 Lötpunkte).',
+      'OUT+ des Lademoduls über den Schalter an VIN+ des Wandlers MT3608, OUT− an VIN−.',
+      `Den Wandler vorher mit dem Messgerät auf 5,0–5,2 V einstellen. Dann VOUT+ an 5V und VOUT− an GND ${w.platine === 'classic' ? 'der Audio-Leiste' : `am ${kurzName(w)}`}.`,
       'Geladen wird über die USB-Buchse des Lademoduls. Kein Kabel im Nano, wenn der Akku dran ist.',
-      'Module unterscheiden sich: nach dem Aufdruck löten.',
+      'Der Aufdruck nennt jeden Lötpunkt: nach dem Aufdruck löten, die Reihenfolge auf dem Modul ist egal. Der MT3608 ist ein 2-A-Wandler: Aus einer fast leeren Zelle liefert er höchstens etwa 1 A bei 5 V. Bei sehr laut und fast leerem Akku kann die Box neu starten: Höchstlautstärke begrenzen oder einen stärkeren Wandler nehmen.',
     ],
     warnung: 'Nur Akkus mit Schutzschaltung. Laden nur unter Aufsicht, nicht über Nacht.',
-    plan: null,
-    teile: ['Akku, 1 Zelle, mit Schutzschaltung', 'Lademodul mit Schutz (TP4056)', 'Wandler auf 5 V (Step-Up)', 'Schalter', '6 Kabel'],
+    plan: akkuClassicPlan(w),
+    teile: ['Akku, 1 Zelle, mit Schutzschaltung', 'Lademodul TP4056 mit Schutz (6 Lötpunkte)', 'Wandler MT3608 (Step-Up)', 'Schalter', '6 Kabel'],
     firmware: 'Für den Akku allein keine eigene Firmware nötig.',
     links: [{ href: 'https://discourse.voss.earth/t/tutorial-bau-dir-deine-eigene-powerbank/744', label: 'Forum: Tutorial zur eigenen Powerbank' }],
   };
+}
+
+/** The poti on the Nano Every: like on the Nano, but the end at 3V3 (the Every measures with 2.5 V). */
+function potiEvery(w: LoetplanWahl): SchemaPlan {
+  if (w.platine !== 'frei') {
+    // Classic board: 3V3 is the outer hole of the card reader row (photo v17-foto-rfid), as in the big picture.
+    const teile: STeil[] = [
+      ...stummel(w, ['A3', 'GNDa'], AUDIO_Y),
+      { id: 'rfrow', name: 'Classic-Platine', notiz: ['Kartenleser-Leiste'], x: 360, y: OBEN, w: STUMMEL_W, h: 56 + 30, farbe: BOARD, pins: [{ id: '3V3', txt: '3V3 (außen)', seite: 'U', at: 100 }] },
+      potiTeil(),
+    ];
+    const kabel: SKabel[] = [
+      vomBrett(w, 'A3', ['poti', 'm'], LILA, 'Poti Mitte (Schleifer)', ['cl-poti-s'], 'poti'),
+      { von: ['rfrow', '3V3'], nach: ['poti', 'e1'], farbe: F.v33, text: 'Platine 3V3 (Kartenleser-Leiste, außen) → Poti, ein äußeres Beinchen', belege: ['v17-foto-rfid', 'ev-poti-3v3'] },
+      vomBrett(w, 'GNDa', ['poti', 'e2'], F.gnd, 'Poti, anderes äußeres Beinchen', ['cl-poti-gnd']),
+    ];
+    return { id: 'poti', breite: 1000, hoehe: hoeheVon(teile), teile, kabel };
+  }
+  const [nano] = stummel(w, ['A3', '5V', 'GNDa'], AUDIO_Y);
+  const teile: STeil[] = [
+    { ...nano, pins: nano.pins.map((p) => (p.id === '5V' ? { ...p, id: '3V3', txt: '3V3' } : p)) },
+    potiTeil(),
+  ];
+  const kabel: SKabel[] = [
+    vomBrett(w, 'A3', ['poti', 'm'], LILA, 'Poti Mitte (Schleifer)', ['cl-poti-s'], 'poti'),
+    { von: ['nano', '3V3'], nach: ['poti', 'e1'], farbe: F.v33, text: 'Nano Every 3V3 → Poti, ein äußeres Beinchen', belege: ['ev-poti-3v3'] },
+    vomBrett(w, 'GNDa', ['poti', 'e2'], F.gnd, 'Poti, anderes äußeres Beinchen', ['cl-poti-gnd']),
+  ];
+  return { id: 'poti', breite: 1000, hoehe: hoeheVon(teile), teile, kabel };
+}
+
+function potiTeil(x = 620, y = 260): STeil {
+  return {
+    id: 'poti',
+    name: 'Poti 10 kΩ',
+    x,
+    y,
+    w: 220,
+    h: 240,
+    farbe: '#2f4f7f',
+    form: 'drehknopf',
+    pins: [
+      { id: 'e1', txt: 'Ende', seite: 'L', at: 70 },
+      { id: 'm', txt: 'Mitte', seite: 'L', at: 120 },
+      { id: 'e2', txt: 'Ende', seite: 'L', at: 170 },
+    ],
+  };
+}
+
+function kyTeil(x = 620, y = 200): STeil {
+  return { id: 'ky', name: 'Drehknopf KY-040', x, y, w: 220, h: 300, farbe: '#1d5aa6', form: 'drehknopf', pins: pins('L', 80, 40, ['CLK', 'DT', 'SW', '+', 'GND']) };
+}
+
+/** Cell → charger with protection (B+/B−), OUT+ through the switch to the step-up's VIN+, VOUT to the box's 5V/GND. */
+function akkuClassicPlan(w: LoetplanWahl): SchemaPlan {
+  const teile: STeil[] = [
+    ...stummel(w, ['5V', 'GNDa'], AUDIO_Y),
+    { id: 'wandler', name: 'Wandler MT3608', notiz: ['vorher auf 5 V einstellen'], x: 300, y: AUDIO_Y, w: 180, h: 150, farbe: '#1f4fa0', pins: [...pins('L', 56, PITCH, ['VOUT+', 'VOUT−']), ...pins('R', 56, PITCH, ['VIN+', 'VIN−'])] },
+    { id: 'sw', name: 'Schalter', x: 560, y: AUDIO_Y + 16, w: 80, h: 60, farbe: '#2a6db0', pins: [{ id: '2', txt: '2', seite: 'L', at: 40 }, { id: '1', txt: '1', seite: 'R', at: 40 }] },
+    { id: 'lader', name: 'Lademodul TP4056', notiz: ['mit Schutz'], x: 720, y: AUDIO_Y, w: 220, h: 150, farbe: '#1f4fa0', pins: [...pins('L', 56, PITCH, ['OUT+', 'OUT−']), { id: 'B+', txt: 'B+', seite: 'U', at: 60 }, { id: 'B−', txt: 'B−', seite: 'U', at: 160 }] },
+    { id: 'zelle', name: 'Akku 3,7 V', notiz: ['Li-Ion, 1 Zelle, mit Schutz'], x: 720, y: AUDIO_Y + 240, w: 220, h: 110, farbe: '#2f6b3a', pins: [{ id: '+', txt: '+', seite: 'O', at: 60 }, { id: '−', txt: '−', seite: 'O', at: 160 }] },
+  ];
+  const ev: BelegId[] = w.nano === 'every' ? ['ev-5v-rein'] : [];
+  const kabel: SKabel[] = [
+    { von: ['zelle', '+'], nach: ['lader', 'B+'], farbe: F.v5, text: 'Akku + → Lademodul B+', belege: ['akku-module'] },
+    { von: ['zelle', '−'], nach: ['lader', 'B−'], farbe: F.gnd, text: 'Akku − → Lademodul B−', belege: ['akku-module'] },
+    { von: ['lader', 'OUT+'], nach: ['sw', '1'], farbe: F.v5, text: 'Lademodul OUT+ → Schalter, ein Beinchen', belege: ['akku-module'] },
+    { von: ['sw', '2'], nach: ['wandler', 'VIN+'], farbe: F.v5, text: 'Schalter, anderes Beinchen → Wandler VIN+', belege: ['akku-module'] },
+    { von: ['lader', 'OUT−'], nach: ['wandler', 'VIN−'], farbe: F.gnd, text: 'Lademodul OUT− → Wandler VIN−', belege: ['akku-module'] },
+    vomBrett(w, '5V', ['wandler', 'VOUT+'], F.v5, 'Wandler VOUT+ (vorher auf 5 V eingestellt)', ['akku-module', 'oas-v32', ...ev]),
+    vomBrett(w, 'GNDa', ['wandler', 'VOUT−'], F.gnd, 'Wandler VOUT−', ['akku-module']),
+  ];
+  return { id: 'akku', breite: 1000, hoehe: hoeheVon(teile), teile, kabel };
 }
 
 /* ------------------------------------------------------------------ extras on the AiO and AiO+ */
@@ -1512,7 +1748,7 @@ function ringAio(): ExtraPlan {
       'An der AiO kommt der Ring an die Leiste „Diverse“: D5, 5V und GND. Die Leiste ist beschriftet: nach dem Aufdruck löten.',
       'Die AiO gibt die Daten mit 3,3 V aus, knapp unter dem, was der Ring laut Datenblatt verlangt. Im Forum wird er so angeschlossen (Thema 11634).',
     ],
-    firmware: 'Für die AiO gibt es keine fertige Firmware mit LED-Ring: Er passt nicht mehr in ihren Speicher, darum hat ihn auch der Firmware-Baukasten der App nicht. Löte den Ring erst, wenn du eine passende Firmware (mit NEO_RING) hast.',
+    firmware: 'Für die AiO gibt es keine fertige Firmware mit LED-Ring: Er passt nicht mehr in ihren Speicher, darum hat ihn auch der Firmware-Baukasten der App nicht. Den Ring erst mit passender Firmware (mit NEO_RING) löten.',
     plan: { id: 'ring', breite: 1000, hoehe: hoeheVon(teile), teile, kabel, frei: [{ farbe: null, text: 'LED-Ring DOUT (Daten raus) bleibt frei', belege: ['cl-neo-din'] }] },
   };
 }
@@ -1526,20 +1762,9 @@ function ringAioPlus(w: LoetplanWahl): ExtraPlan {
       x: 30,
       y: OBEN,
       w: STUMMEL_W,
-      h: 130,
+      h: 230,
       farbe: AIO,
-      pins: [{ id: 'PB2', txt: 'PB2', seite: 'R', at: 100 }],
-    },
-    {
-      id: 'adapter',
-      name: 'Button-Adapter',
-      notiz: ['LED-Anschluss'],
-      x: 30,
-      y: 220,
-      w: STUMMEL_W,
-      h: 190,
-      farbe: ADAPTER,
-      pins: pins('R', 90, PITCH, ['WS', '5V', 'GND']),
+      pins: pins('R', 100, PITCH * 2, ['PB2', '5V', 'GND']),
     },
     widerstand('r470', '470 Ω', 430, 130),
     ringTeil(640, 40, ['DIN', '5V', 'GND']),
@@ -1548,8 +1773,8 @@ function ringAioPlus(w: LoetplanWahl): ExtraPlan {
   const kabel: SKabel[] = [
     { von: ['leiste', 'PB2'], nach: ['r470', 'a'], farbe: BLAU, text: 'AiO+ PB2 (Erweiterungsleiste) → Widerstand 470 Ω', belege: ['ap-ring-din'], tng: { platine: 'aioplus', funktion: 'ring', pin: 'PB2' } },
     { von: ['r470', 'b'], nach: ['ring', 'DIN'], farbe: BLAU, text: 'Widerstand 470 Ω → LED-Ring DIN (Daten rein)', belege: ['neo-widerstand'] },
-    { von: ['adapter', '5V'], nach: ['ring', '5V'], farbe: F.v5, text: 'Button-Adapter 5V (LED-Anschluss) → LED-Ring 5V', belege: ['ap-ring-pwr'] },
-    { von: ['adapter', 'GND'], nach: ['ring', 'GND'], farbe: F.gnd, text: 'Button-Adapter GND (LED-Anschluss) → LED-Ring GND', belege: ['ap-ring-pwr'] },
+    { von: ['leiste', '5V'], nach: ['ring', '5V'], farbe: F.v5, text: 'AiO+ 5V (Erweiterungsleiste, ganz rechts) → LED-Ring 5V', belege: ['ap-foto-leisten', 'ap-5v-strom'] },
+    { von: ['leiste', 'GND'], nach: ['ring', 'GND'], farbe: F.gnd, text: 'AiO+ GND (Erweiterungsleiste, ganz links) → LED-Ring GND', belege: ['ap-foto-leisten'] },
     { von: ['elko', '+'], nach: ['ring', '5V'], farbe: F.v5, text: 'Elko Plus (langes Bein) → LED-Ring 5V', belege: ['cl-neo-elko'] },
     { von: ['elko', '−'], nach: ['ring', 'GND'], farbe: F.gnd, text: 'Elko Minus (Streifen) → LED-Ring GND', belege: ['cl-neo-elko'] },
   ];
@@ -1558,12 +1783,12 @@ function ringAioPlus(w: LoetplanWahl): ExtraPlan {
     text: [
       ...RING_BASE.text,
       'Die Daten kommen an PB2 der Erweiterungsleiste, nicht an WS am Button-Adapter: WS benutzt TNG nicht.',
-      'Wo PB2 auf der Leiste sitzt, ist nirgends beschrieben. Suche den Aufdruck auf deiner Platine, bevor du lötest.',
-      'Strom und Masse holst du vom LED-Anschluss am Button-Adapter. Halte die Helligkeit niedrig: Wie viel Strom dieser Anschluss verträgt, ist nicht bekannt.',
+      'PB2 ist der 4. Stift von links auf der Erweiterungsleiste oben (Aufdruck GND PA3/SCL PA2/SDA PB2 RX1 TX1 3V3 5V).',
+      'Strom und Masse kommen von derselben Leiste: 5V ganz rechts, GND ganz links. Helligkeit niedrig halten.',
     ],
     firmware:
       w.tasten === 5
-        ? 'Fertig dabei: Wähle unter „Firmware aufspielen“ die AiO+ und „5 Tasten mit allen Extras“ (ALLinONE_Plus_5f). Darin ist der LED-Ring schon eingeschaltet.'
+        ? 'Fertig dabei: unter „Firmware aufspielen“ die AiO+ und „5 Tasten mit allen Extras“ (ALLinONE_Plus_5f) wählen. Darin ist der LED-Ring schon eingeschaltet.'
         : `Fertig gibt es den Ring für die AiO+ nur mit 5 Tasten: „5 Tasten mit allen Extras“ (ALLinONE_Plus_5f). Für 3 Tasten: ${AIOPLUS_SELBST('NEO_RING')}`,
     plan: {
       id: 'ring',
@@ -1585,7 +1810,7 @@ function ringAioPlus(w: LoetplanWahl): ExtraPlan {
  * checks every build (docs/FIRMWARE-BAUKASTEN.md). Unchecked firmware it does not offer.
  */
 const AIOPLUS_SELBST = (define: string) =>
-  `Baue sie selbst mit PlatformIO (${define} einschalten) und spiele sie unter „Firmware aufspielen“ → „Eigene Datei“ auf. TonUINO Studio kann für den Chip der AiO+ (ATmega4809) noch keine Firmware bauen und vorher prüfen, darum bietet es dafür keine an.`;
+  `Selbst bauen mit PlatformIO (${define} einschalten), aufspielen unter „Firmware aufspielen“ → „Eigene Datei“. Dudelino kann für den Chip der AiO+ (ATmega4809) noch keine Firmware bauen und vorher prüfen, darum bietet es dafür keine an.`;
 
 function knopfAio(w: LoetplanWahl, id: 'drehgeber' | 'poti'): ExtraPlan {
   const plus = w.platine === 'aioplus';
@@ -1595,7 +1820,6 @@ function knopfAio(w: LoetplanWahl, id: 'drehgeber' | 'poti'): ExtraPlan {
     titel: dreh ? 'Drehknopf für die Lautstärke' : 'Lautstärke-Regler mit Anschlag (Poti)',
     kurz: dreh ? 'Endlos-Drehknopf (KY-040) für lauter und leiser' : 'Drehregler wie am Radio: links leise, rechts laut',
     warnung: '+ nur an 3,3 V: Die Platine arbeitet mit 3,3-V-Pegeln.',
-    plan: null,
     teile: dreh ? ['Drehknopf-Modul KY-040 (kleine Platine mit 5 Anschlüssen)', '4 Kabel'] : ['Poti 10 kΩ mit 3 Beinchen', '3 Kabel'],
     firmware: plus
       ? `Fertige Firmware mit ${dreh ? 'Drehknopf' : 'Poti'} gibt es für die AiO+ noch nicht. ${AIOPLUS_SELBST(dreh ? 'ROTARY_ENCODER' : 'POTI')}`
@@ -1605,34 +1829,77 @@ function knopfAio(w: LoetplanWahl, id: 'drehgeber' | 'poti'): ExtraPlan {
     return {
       ...base,
       text: [],
+      plan: null,
+      // TNG constants.hpp:209–210, 232, 705–706.
       gesperrt: dreh
-        ? 'Geht nur mit 3 Tasten: TNG nutzt dafür A3 und A4, die bei 5 Tasten „Leiser“ und „Lauter“ sind (constants.hpp:209–210, 705–706).'
-        : 'Geht nur mit 3 Tasten: TNG nutzt dafür A3, das bei 5 Tasten „Leiser“ ist (constants.hpp:232, 706).',
+        ? 'Geht nur mit 3 Tasten: Bei 5 Tasten sind A3 und A4 „Leiser“ und „Lauter“.'
+        : 'Geht nur mit 3 Tasten: Bei 5 Tasten ist A3 „Leiser“.',
     };
   if (plus)
     return {
       ...base,
       text: dreh
-        ? ['CLK kommt an PF2, DT an PF3 der OPT-Leiste (TNG constants.hpp:201–202, Pintabelle der Leiterkartenpiraten). Wo die beiden auf der Leiste sitzen: nach dem Aufdruck.', '+ an 3,3 V, nicht an 5 V: TNG schaltet keine eigenen Widerstände ein (constants.hpp:214), das Modul braucht +.']
-        : ['Die Mitte des Potis kommt an PF4 der OPT-Leiste (TNG constants.hpp:226, Pintabelle der Leiterkartenpiraten).', 'Die AiO+ misst mit 2,5 V: An 3,3 V ist ab etwa drei Vierteln des Drehwegs schon „ganz laut“. Das schadet nicht.'],
-      fehlt: {
-        warum: 'Woher 3,3 V und GND kommen, nennt nur ein Forumsbeitrag (14193 #1): die Stifte 3,3V, GND, 5V und WS am Button-Adapter. Die OPT-Leiste hat laut Pintabelle keinen Strom-Pin.',
-        beweis: 'Wer eine AiO+ hat: ein Foto vom Button-Adapter von oben, oder Durchgang messen: Stift „3,3V“ am Button-Adapter gegen „3.3V“ am NFC-Adapter.',
-      },
+        ? ['CLK kommt an PF2, DT an PF3 der Stiftleiste rechts (OPT): PF3 links in der 4. Reihe, PF2 rechts in der 5. Reihe.', '+ an 3V3 (rechts, 2. Reihe) und GND an GND (links, oben) derselben Leiste, nicht an 5 V: TNG schaltet keine eigenen Widerstände ein, das Modul braucht +.']  // Quelle: TNG constants.hpp:201–202; constants.hpp:214
+        : ['Die Mitte des Potis kommt an PF4 der Stiftleiste rechts (OPT, rechts in der 4. Reihe).', 'Die äußeren Beine an 3V3 und GND derselben Leiste. Die AiO+ misst mit 2,5 V: An 3,3 V ist ab etwa drei Vierteln des Drehwegs schon „ganz laut“. Das schadet nicht.'],  // Quelle: TNG constants.hpp:226
+      plan: knopfAioPlan(id, true),
     };
   return {
     ...base,
     text: dreh
       ? [
-          'CLK an V− (das ist A3), DT an V+ (A4) am Button-Adapter. So steht es in der Original-Firmware für die AiO (Lauter an A4, Leiser an A3) und in TNG (constants.hpp:209–210).',
+          'CLK an V− (das ist A3), DT an V+ (A4) am Button-Adapter. So steht es in der Original-Firmware für die AiO (Lauter an A4, Leiser an A3) und in TNG.',  // Quelle: constants.hpp:209–210
           '+ an 3V3 der Leiste „Diverse“, GND an GND daneben oder am Button-Adapter. SW bleibt frei.',
           'Geht nur mit 3 Tasten: V− und V+ sind sonst Leiser und Lauter.',
         ]
       : [
-          'Die Mitte an V− (A3) am Button-Adapter (TNG constants.hpp:232), die äußeren Beine an 3V3 und GND der Leiste „Diverse“.',
+          'Die Mitte an V− (A3) am Button-Adapter, die äußeren Beine an 3V3 und GND der Leiste „Diverse“.',  // Quelle: TNG constants.hpp:232
           'Die AiO misst mit 2,048 V: An 3,3 V ist ab gut der Hälfte des Drehwegs schon „ganz laut“. Abgeleitet, nicht ausprobiert. Besser ist der Drehregler.',
           'Geht nur mit 3 Tasten.',
         ],
+    plan: knopfAioPlan(id, false),
+  };
+}
+
+/** Drehknopf or poti on the AiO (button adapter V−/V+, header „Diverse“) or the AiO+ (header OPT). */
+function knopfAioPlan(id: 'drehgeber' | 'poti', plus: boolean): SchemaPlan {
+  const dreh = id === 'drehgeber';
+  const knopf = dreh ? kyTeil() : potiTeil();
+  const teile: STeil[] = plus
+    ? [{ id: 'opt', name: 'AiO+-Platine', notiz: ['Stiftleiste OPT'], x: 30, y: OBEN, w: STUMMEL_W, h: 56 + 4 * PITCH + 30, farbe: AIO, pins: pins('R', 56, PITCH, ['PF2', 'PF3', 'PF4', '3V3', 'GND']) }, knopf]
+    : [
+        { id: 'adapter', name: 'Button-Adapter', x: 30, y: OBEN, w: STUMMEL_W, h: 56 + PITCH + 30, farbe: '#161616', pins: pins('R', 56, PITCH, ['V-', 'V+']) },
+        { id: 'diverse', name: 'AiO-Platine', notiz: ['Leiste „Diverse“'], x: 30, y: OBEN + 200, w: STUMMEL_W, h: 56 + PITCH + 30, farbe: AIO, pins: pins('R', 56, PITCH, ['3V3', 'GND']) },
+        knopf,
+      ];
+  const o = plus ? 'AiO+ OPT' : 'AiO';
+  const strom = plus ? 'opt' : 'diverse';
+  const belStrom: BelegId[] = plus ? ['ap-foto-leisten'] : ['aio-diverse-3v3'];
+  const wo = plus ? '' : ' (Leiste „Diverse“)';
+  const kabel: SKabel[] = dreh
+    ? [
+        plus
+          ? { von: ['opt', 'PF2'], nach: ['ky', 'CLK'], farbe: F.sck, text: 'AiO+ PF2 (OPT, rechts, 5. Reihe) → Drehknopf CLK', belege: ['ap-enc-pf', 'ap-foto-leisten'] }
+          : { von: ['adapter', 'V-'], nach: ['ky', 'CLK'], farbe: F.sck, text: 'Button-Adapter V− (A3) → Drehknopf CLK', belege: ['aio-v-a3-a4'] },
+        plus
+          ? { von: ['opt', 'PF3'], nach: ['ky', 'DT'], farbe: F.so, text: 'AiO+ PF3 (OPT, links, 4. Reihe) → Drehknopf DT', belege: ['ap-enc-pf', 'ap-foto-leisten'] }
+          : { von: ['adapter', 'V+'], nach: ['ky', 'DT'], farbe: F.so, text: 'Button-Adapter V+ (A4) → Drehknopf DT', belege: ['aio-v-a3-a4'] },
+        { von: [strom, '3V3'], nach: ['ky', '+'], farbe: F.v33, text: `${o} 3V3${plus ? ' (rechts, 2. Reihe)' : wo} → Drehknopf +`, belege: plus ? [...belStrom, 'aio-diverse-3v3'] : belStrom },
+        { von: [strom, 'GND'], nach: ['ky', 'GND'], farbe: F.gnd, text: `${o} GND${plus ? ' (links, oben)' : wo} → Drehknopf GND`, belege: belStrom },
+      ]
+    : [
+        plus
+          ? { von: ['opt', 'PF4'], nach: ['poti', 'm'], farbe: LILA, text: 'AiO+ PF4 (OPT, rechts, 4. Reihe) → Poti Mitte (Schleifer)', belege: ['ap-poti-pf4', 'ap-foto-leisten'] }
+          : { von: ['adapter', 'V-'], nach: ['poti', 'm'], farbe: LILA, text: 'Button-Adapter V− (A3) → Poti Mitte (Schleifer)', belege: ['aio-v-a3-a4'] },
+        { von: [strom, '3V3'], nach: ['poti', 'e1'], farbe: F.v33, text: `${o} 3V3${plus ? ' (rechts, 2. Reihe)' : wo} → Poti, ein äußeres Beinchen`, belege: [...belStrom, plus ? 'ap-poti-enden' : 'aio-poti-enden'] },
+        { von: [strom, 'GND'], nach: ['poti', 'e2'], farbe: F.gnd, text: `${o} GND${plus ? ' (links, oben)' : wo} → Poti, anderes äußeres Beinchen`, belege: [...belStrom, plus ? 'ap-poti-enden' : 'aio-poti-enden'] },
+      ];
+  return {
+    id: dreh ? 'drehgeber' : 'poti',
+    breite: 1000,
+    hoehe: hoeheVon(teile),
+    teile,
+    kabel,
+    ...(dreh ? { frei: [{ farbe: null, text: 'Drehknopf SW bleibt frei', belege: [plus ? 'ap-enc-pf' : 'aio-v-a3-a4'] as BelegId[] }] } : {}),
   };
 }
 
@@ -1680,7 +1947,7 @@ function akku(w: LoetplanWahl): ExtraPlan {
       'Den Akku nur einstecken: Stecker in BATTERY (Nr. 11). Geladen wird über die USB-C-Buchse.',
       'Vorher nachsehen: Das rote Kabel muss auf der Seite mit + liegen. Manche Akku-Stecker sind verdreht.',
       'Nur LiFePO4-Akkus mit einer Zelle (3,2 V), Rundzelle, mit Schutzschaltung. Keine LiPo- oder Flachzellen.',
-      plus ? 'Die AiO+ misst die Akku-Spannung selbst und warnt, wenn er leer wird. Dafür musst du nichts löten.' : 'Laden nur unter Aufsicht.',
+      plus ? 'Die AiO+ misst die Akku-Spannung selbst und warnt, wenn er leer wird. Dafür ist nichts zu löten.' : 'Laden nur unter Aufsicht.',
     ],
     warnung: 'Falsch herum eingesteckt kann der Akku die Platine beschädigen. Laden nur unter Aufsicht, nicht über Nacht.',
     teile: ['LiFePO4-Akku 3,2 V, eine Zelle, mit Schutzschaltung und Stecker JST-PH 2 mm'],
@@ -1694,7 +1961,7 @@ export function extras(w: LoetplanWahl): ExtraPlan[] {
   const aioBoard = w.platine === 'aio' || w.platine === 'aioplus';
   const liste: ExtraPlan[] = aioBoard
     ? [knopfAio(w, 'drehgeber'), knopfAio(w, 'poti'), w.platine === 'aio' ? ringAio() : ringAioPlus(w), akku(w)]
-    : [drehgeber(w), poti(w), ringClassic(w), ledtasten(w), schalter(w), pololu(w), dauerled(w), akkuClassic(w), lsaus(w), hperkennung(w), wecker(w), akkumessung(), usbc(w)];
+    : [drehgeber(w), poti(w), ringClassic(w), ledtasten(w), schalter(w), pololu(w), dauerled(w), akkuClassic(w), lsaus(w), hperkennung(w), akkumessung(w), usbc(w)];
   return liste.sort((a, b) => EXTRAS.indexOf(a.id) - EXTRAS.indexOf(b.id));
 }
 
@@ -1713,7 +1980,7 @@ export function d6Konflikt(w: LoetplanWahl): string | undefined {
 export function a5Konflikt(w: LoetplanWahl): string | undefined {
   const ids = gewaehlteExtras(w).map((x) => x.id);
   return ids.includes('ledtasten') && ids.includes('akkumessung')
-    ? '„Tasten mit LED“ und „Akku-Anzeige“ brauchen beide A5: Dort hängt die LED von Play/Pause, und dort misst die Firmware den Akku. Schließe an A5 nur eins davon an.'
+    ? '„Tasten mit LED“ und „Akku-Anzeige“ brauchen beide A5: Dort hängt die LED von Play/Pause, und dort misst die Firmware den Akku. An A5 nur eins davon.'
     : undefined;
 }
 
@@ -1731,7 +1998,7 @@ export function firmwareText(w: LoetplanWahl): string {
   const v = w.tasten === 5 ? '5' : '3';
   if (w.platine === 'aio') return `Firmware: ${firmwareEnv('aio', v)}. Aufspielen in der Werkstatt unter „Firmware“.`;
   if (w.platine === 'aioplus') return `Firmware: ${firmwareEnv('aioplus', v)}. Aufspielen in der Werkstatt unter „Firmware“.`;
-  if (w.nano === 'every') return `Firmware: ${firmwareEnv('every', v)}. Den Nano Every kann ich noch nicht bespielen: mit der Arduino IDE oder PlatformIO aufspielen.`;
+  if (w.nano === 'every') return `Firmware: ${firmwareEnv('every', v)}. Den Nano Every mit der Arduino IDE oder PlatformIO aufspielen.`;
   return `Firmware: ${firmwareEnv('classic', v)}. Aufspielen in der Werkstatt unter „Firmware“.`;
 }
 
@@ -1756,8 +2023,8 @@ export function schemaText(w: LoetplanWahl): SchemaText {
       li: [
         'Alles wird mit Kabeln verbunden, ohne fertige Platine. Lochraster oder Steckbrett geht auch.',
         `Die Beinchen am ${mcu} sind beschriftet: nach dem Aufdruck löten, nicht nach der Lage im Bild.`,
-        ...(w.nano === 'every' ? ['Der Nano Every wird genau wie der Nano verdrahtet: Die Firmware nutzt bei beiden dieselben Pins (TNG constants.hpp:549).'] : []),
-        'Der MP3-Player hat meist keinen Aufdruck. Im Bild siehst du ihn von oben, also von der Seite mit dem SD-Karten-Schlitz. Die SD-Karte steckt rechts. Pin 1 (VCC) ist links unten und hat ein eckiges Lötauge. Gegenüber von 1 ist 16, gegenüber von 8 ist 9.',
+        ...(w.nano === 'every' ? ['Der Nano Every wird genau wie der Nano verdrahtet: Die Firmware nutzt bei beiden dieselben Pins.'] : []),  // Quelle: TNG constants.hpp:549
+        'Der MP3-Player hat meist keinen Aufdruck. Das Bild zeigt ihn von oben, also von der Seite mit dem SD-Karten-Schlitz. Die SD-Karte steckt rechts. Pin 1 (VCC) ist links unten und hat ein eckiges Lötauge. Gegenüber von 1 ist 16, gegenüber von 8 ist 9.',
         'Von unten, auf der Lötseite, ist der MP3-Player seitenverkehrt. Zähle die Pins dort immer vom eckigen Lötauge aus.',
         'D2 kommt an TX und D3 an RX, also über Kreuz. In die Leitung von D3 zu RX kommt ein Widerstand mit 1 kΩ.',
         'D4 an BUSY nicht vergessen: Ohne diese Leitung springt die Box nach wenigen Sekunden zum nächsten Titel.',

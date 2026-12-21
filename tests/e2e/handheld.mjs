@@ -50,7 +50,7 @@ export async function handheld(browser) {
     if (theme === 'light') {
       await page.getByRole('button', { name: 'Trotzdem ansehen' }).click();
       await page.locator('.leiste').waitFor();
-      check(await shown(page).getByText('Im Browser am Handy geht die SD-Karte nicht.').isVisible(), 'handheld: looking around, the start page says the card needs a computer');
+      check(await shown(page).getByText(/Im Browser am Handy geht die SD-Karte nicht/).first().isVisible(), 'handheld: looking around, the start page says the card needs a computer');
       check((await page.getByRole('button', { name: 'SD-Karte einlesen' }).count()) === 0, 'handheld: no Paket mode on a phone');
       await shot(page, 'handheld-02-look-around-390-light');
       await page.reload();

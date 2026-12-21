@@ -1,3 +1,4 @@
+import ohneSd from './ohne-sd.svg?raw';
 /**
  * The pictures of the app, drawn by hand: ink lines that wobble a little
  * (the filter from SketchDefs), flat colours of wood, paper and the forum
@@ -213,4 +214,9 @@ export function KisteArt({ width = 300 }: { width?: number }) {
       </g>
     </svg>
   );
+}
+
+/** The box with its small microSD card in front of it (prototype of the 7 agents, ohne-sd.svg): the page without a card. */
+export function OhneSdArt() {
+  return <span class="ohne-sd-art" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ohneSd }} />;
 }

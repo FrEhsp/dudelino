@@ -188,8 +188,8 @@ describe('Baukasten manifest', () => {
 
   it('pins the TNG version the official builds come from', () => {
     expect(manifest.format).toBe(1);
-    expect(manifest.tng.commit).toBe('d527ca5f3c5090a74ccdf5505202db352d7531c8');
-    expect(manifest.tng.versionString).toContain('V3.3.3');
+    expect(manifest.tng.commit).toBe('138831f84bae4ac77b73731e73de9a8e01c9a880');
+    expect(manifest.tng.versionString).toContain('V3.4.0');
     expect(manifest.tng.license).toBe('GPL-3.0');
     // The app calls this state checked: both must move together (docs/FIRMWARE-BAUKASTEN.md, „Geprüfter Stand“).
     expect(manifest.tng.versionString).toBe(CHECKED_TNG.versionString);
@@ -211,7 +211,8 @@ describe('Baukasten manifest', () => {
       expect(b.bytes).toBeLessThanOrEqual(b.board === 'classic' ? 32256 : 29696);
       expect(b.needsNewBootloader).toBe(b.board === 'classic' && b.bytes > 30720);
       expect(b.ram).toBeLessThan(2048 - 300);
-      const d = new Set(b.defines);
+      // In a config.hpp the ring names its number of LEDs (NEO_RING 24); the meaning is the same.
+      const d = new Set(b.defines.map((x) => x.replace(/^NEO_RING=\d+$/, 'NEO_RING')));
       expect(d.has(b.board === 'classic' ? 'TonUINO_Classic=1' : 'ALLinONE=1'), b.id).toBe(true);
       expect(d.has('ROTARY_ENCODER'), b.id).toBe(b.knob === 'encoder' || b.knob === 'encoderSkip');
       expect(d.has('ROTARY_ENCODER_LONGPRESS'), b.id).toBe(b.knob === 'encoderSkip');
@@ -276,8 +277,8 @@ describe('Baukasten manifest', () => {
     for (const chip of OTHER_CHIPS) {
       for (const [board, buttons] of BOARDS) {
         const s = choiceStatus(manifest, board, buttons, { chip });
-        // The AiO with 3x3 buttons is nearly full already (29666 of 29696 bytes): only LISP3 still fits.
-        expect(s.kind, `${board}-${buttons}-${chip}`).toBe(board === 'aio' && buttons === '3x3' && chip !== 'lisp3' ? 'too-big' : 'ok');
+        // TNG 3.4.0 logs less on the AiO, so every chip fits the AiO with 3x3 buttons now.
+        expect(s.kind, `${board}-${buttons}-${chip}`).toBe('ok');
         if (s.kind === 'ok') expect(s.build.needsNewBootloader).toBe(false);
       }
     }
@@ -316,7 +317,7 @@ describe('Baukasten manifest', () => {
 
   it('says where the firmware comes from (GPL)', () => {
     const b = findBuild(manifest, 'classic-3-encoder')!;
-    expect(sourceText(manifest, b)).toBe('TonUINO TNG 3.3.3 (https://github.com/tonuino/TonUINO-TNG, Commit d527ca5, freie Software unter der GPL-3.0), gebaut mit -D TonUINO_Classic=1 -D ROTARY_ENCODER');
+    expect(sourceText(manifest, b)).toBe('TonUINO TNG 3.4.0 (https://github.com/tonuino/TonUINO-TNG, Commit 138831f, freie Software unter der GPL-3.0), gebaut mit config.hpp: #define TonUINO_Classic 1, #define ROTARY_ENCODER');
     const wc = findBuild(manifest, 'classic-3-encoder-writeCard')!;
     expect(sourceText(manifest, wc)).toBe(
       'TonUINO TNG 3.3.3 (https://github.com/tonuino/TonUINO-TNG, Branch issue_345, Commit abfa307, Kartenschreiben von donschoof, freie Software unter der GPL-3.0), gebaut mit -D TonUINO_Classic=1 -D ROTARY_ENCODER -D SerialWriteCard',
@@ -333,7 +334,7 @@ describe('loading a build', () => {
     // An AVR image starts with the reset vector: a jmp (0x0c 0x94).
     expect([img.data[0], img.data[1]]).toEqual([0x0c, 0x94]);
     // The version string of TNG is in the image.
-    expect(new TextDecoder('latin1').decode(img.data)).toContain('V3.3.3');
+    expect(new TextDecoder('latin1').decode(img.data)).toContain('V3.4.0');
   });
 
   it('every pack is there and every build in it checks out', async () => {
@@ -373,5 +374,15 @@ describe('loading a build', () => {
   it('loads the manifest from next to the app', async () => {
     expect((await loadManifest(fileFetch, './')).builds.length).toBe(manifest.builds.length);
     await expect(loadManifest(async () => new Response(null, { status: 404 }), './')).rejects.toThrow(/404/);
+  });
+});
+
+describe('tngOfChoice (Prüfung 16.12.2026)', () => {
+  it('names the preview branch for write-card builds, the main stand otherwise', async () => {
+    const { tngOfChoice } = await import('../../src/core/firmware/baukasten');
+    const fs = await import('node:fs');
+    const m = JSON.parse(fs.readFileSync('public/firmware/baukasten/manifest.json', 'utf8'));
+    expect(tngOfChoice(m, { writeCard: true })).toEqual({ version: '3.3.3', date: '2026-10-08' });
+    expect(tngOfChoice(m, {})).toEqual({ version: m.tng.version, date: m.tng.date });
   });
 });

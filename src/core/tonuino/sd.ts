@@ -128,12 +128,32 @@ const JUNK_NAMES = new Set([
 export const OPEN_SUFFIX = '.tonuino-open';
 
 /**
+ * Empty file in the root while titles are copied into a folder
+ * („tonuino-studio-uebertragung-05“), removed once the catalog knows them
+ * (features/add/session.ts). Left behind, the transfer was cut off: the app
+ * was closed or crashed, or the card was pulled. The titles that arrived are on
+ * the card, but without names. Like other leftovers it is junk („Aufräumen“).
+ */
+export const TRANSFER_PREFIX = 'tonuino-studio-uebertragung-';
+
+export function transferMarker(folder: number): string {
+  return `${TRANSFER_PREFIX}${String(folder).padStart(2, '0')}`;
+}
+
+/** The folder of a transfer marker, or null. */
+export function parseTransferMarker(name: string): number | null {
+  const m = /^tonuino-studio-uebertragung-(\d{2,3})$/i.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+/**
  * Half-written files of an interrupted save: Chrome's "*.crswap" and the
  * desktop app's "*.tonuino-tmp" (the real file next to them is complete),
- * and markers of unfinished writes.
+ * GIO's ".goutputstream-*" (GTK app: the file itself was never written),
+ * and markers of unfinished writes and transfers.
  */
 export function isPartialFile(name: string): boolean {
-  return /\.(crswap|tonuino-tmp|tonuino-open)$/i.test(name);
+  return /\.(crswap|tonuino-tmp|tonuino-open)$/i.test(name) || /^\.goutputstream-/i.test(name) || parseTransferMarker(name) !== null;
 }
 
 /** Audio files whose write never finished: their marker lies next to them. Such markers are left out of the junk. */
@@ -382,6 +402,8 @@ export interface SdScan {
   /** Folders of rootOthers named almost like mp3 or advert ("advent"). */
   nearSystem: SdNearSystem[];
   tempDirs: SdTempDir[];
+  /** Folders whose transfer was cut off (TRANSFER_PREFIX marker left in the root), sorted. */
+  interruptedTransfers?: number[];
   hasCatalog: boolean;
   hasCovers: boolean;
   /** Root order of numbered folders and system folders as listed. */
@@ -462,6 +484,8 @@ export async function scanSd(
   for (const e of entries) {
     if (isJunk(e.name)) {
       scan.rootJunk.push(e);
+      const t = e.kind === 'file' ? parseTransferMarker(e.name) : null;
+      if (t !== null) (scan.interruptedTransfers ??= []).push(t);
       continue;
     }
     if (e.kind === 'directory') {
@@ -558,6 +582,7 @@ export async function scanSd(
 
   const hasTonuinoContent =
     scan.folders.length > 0 || systemEntries.length > 0 || scan.hasCatalog || scan.tempDirs.length > 0;
+  scan.interruptedTransfers?.sort((x, y) => x - y);
   if (hasTonuinoContent) scan.kind = 'tonuino';
   else if (scan.rootOthers.length === 0 && scan.invalidFolders.length === 0) scan.kind = 'empty';
   else scan.kind = 'foreign';

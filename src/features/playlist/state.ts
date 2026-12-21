@@ -28,7 +28,7 @@ const READ_PARALLEL = 4;
 /** Most list files read from one drop (an unpacked Spotify export has a few dozen). */
 const MAX_LIST_FILES = 100;
 
-const NOT_READABLE = 'Mit dieser Datei kann ich nichts anfangen. Wähle die ZIP-Datei von Spotify oder eine CSV-, M3U- oder Textdatei.';
+const NOT_READABLE = 'Diese Datei lässt sich nicht lesen. Passend sind die ZIP-Datei von Spotify oder eine CSV-, M3U- oder Textdatei.';
 
 /** A track list by its name: not audio, one of the list types. */
 export function isListFile(name: string): boolean {
@@ -248,7 +248,7 @@ export function createPlaylistImport(deps: PlaylistDeps) {
 
   function setLists(result: ParseResult) {
     if (!result.lists.length) {
-      listLoad.value = { status: 'failed', message: result.problem ?? 'In der Datei steht kein Titel, den ich lesen kann.' };
+      listLoad.value = { status: 'failed', message: result.problem ?? 'In der Datei steht kein lesbarer Titel.' };
       return;
     }
     lists.value = result.lists;
@@ -330,7 +330,7 @@ export function createPlaylistImport(deps: PlaylistDeps) {
 
   /** Reads the pasted titles. Returns a message when there is nothing to read (the field keeps the text then). */
   function readPasted(text: string = pasted.peek()): string | undefined {
-    if (busy.peek()) return 'Warte kurz, ich bin gerade noch beschäftigt.';
+    if (busy.peek()) return 'Noch beschäftigt.';
     if (!text.trim()) return 'Füge zuerst ein paar Titel ein, einen pro Zeile.';
     listSeq++;
     let result: ParseResult;
@@ -339,7 +339,7 @@ export function createPlaylistImport(deps: PlaylistDeps) {
     } catch {
       result = { lists: [] };
     }
-    if (!result.lists.length) return result.problem ?? 'In dem Text steht kein Titel, den ich lesen kann. Schreibe einen Titel pro Zeile, zum Beispiel „Künstler - Titel“.';
+    if (!result.lists.length) return result.problem ?? 'In dem Text steht kein lesbarer Titel. Ein Titel pro Zeile, zum Beispiel „Künstler - Titel“.';
     // The text stays in the field: after "Andere Liste" a typo can be put right.
     setLists(result);
     return undefined;
@@ -385,12 +385,12 @@ export function createPlaylistImport(deps: PlaylistDeps) {
     if (!audio.length) {
       libraryNote.value = {
         tone: 'warning',
-        text: directory ? 'In dem Ordner ist keine Musikdatei. Wähle den Ordner, in dem deine Lieder liegen, zum Beispiel deine kopierten CDs.' : 'Unter den Dateien ist keine Musikdatei.',
+        text: directory ? 'In dem Ordner ist keine Musikdatei. Passend ist der Ordner mit den Liedern, zum Beispiel mit den kopierten CDs.' : 'Unter den Dateien ist keine Musikdatei.',
       };
       return;
     }
     if (!fresh.length) {
-      libraryNote.value = { tone: 'neutral', text: 'Diese Dateien hab ich schon.' };
+      libraryNote.value = { tone: 'neutral', text: 'Diese Dateien sind schon da.' };
       return;
     }
     libraryNote.value = undefined;
@@ -421,7 +421,7 @@ export function createPlaylistImport(deps: PlaylistDeps) {
     const added = read.filter((f): f is LibraryFile => !!f);
     if (ac.signal.aborted) {
       libraryNote.value = added.length
-        ? { tone: 'neutral', text: `Abgebrochen. Ich hab ${added.length} von ${fresh.length} Dateien angesehen und nehme diese.` }
+        ? { tone: 'neutral', text: `Abgebrochen. ${added.length} von ${fresh.length} Dateien angesehen, diese kommen dazu.` }
         : { tone: 'neutral', text: 'Abgebrochen.' };
     }
     if (!added.length) return;
@@ -499,7 +499,7 @@ export function createPlaylistImport(deps: PlaylistDeps) {
       adding.value = false;
       if (result.cancelled) return result;
       if (!result.accepted) {
-        addError.value = 'Ich konnte keine der Dateien lesen. Prüfe, ob sie noch da sind, und versuche es noch einmal.';
+        addError.value = 'Keine der Dateien ließ sich lesen. Sind sie noch da?';
         return result;
       }
       reset();

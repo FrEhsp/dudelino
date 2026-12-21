@@ -83,7 +83,7 @@ describe('the cover of an added album', { timeout: 30_000 }, () => {
     const notes = doneNotes(session.value.result!);
     expect(notes).toEqual([
       {
-        text: 'Das Cover von „Bibi & Tina - Das Kürbisfest (Folge 50)“ konnte ich nicht speichern, Ordner 50 hat darum noch keins. Das Bild lässt sich nicht öffnen. Nimm ein JPG- oder PNG-Bild. Du kannst es auf der Seite des Ordners noch einmal festlegen.',
+        text: 'Das Cover von „Bibi & Tina - Das Kürbisfest (Folge 50)“ ließ sich nicht speichern, Ordner 50 hat noch keins. Das Bild lässt sich nicht öffnen. Ein JPG- oder PNG-Bild nehmen.',
         folder: 50,
       },
     ]);

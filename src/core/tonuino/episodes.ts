@@ -139,7 +139,7 @@ export function episodeProblems(episodes: readonly Episode[]): string[] {
     else if (e.last > MAX_TRACKS) out.push(`Folge ${n} endet bei Titel ${e.last}. Eine Karte kann nur Titel bis ${MAX_TRACKS} spielen.`);
     const before = episodes[i - 1];
     if (before && e.first <= before.last) out.push(`Folge ${n} fängt an, bevor Folge ${i} aufhört.`);
-    if (before && key(before.title) && key(before.title) === key(e.title)) out.push(`Folge ${i} und ${n} heißen gleich. Gib ihnen verschiedene Namen, sonst werden sie eine Folge.`);
+    if (before && key(before.title) && key(before.title) === key(e.title)) out.push(`Folge ${i} und ${n} heißen gleich. Abhilfe: verschiedene Namen, sonst werden sie eine Folge.`);
   });
   return out;
 }

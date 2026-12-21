@@ -211,9 +211,9 @@ export function scaleOff(cal: Partial<Calibration> | null | undefined): ScaleOff
 /** The warning for a print that is off in size: the print dialog scales, so set it to 100 % and print again. */
 export function scaleWarning(off: ScaleOff): string {
   return (
-    `Dein Drucker druckt etwa ${off.percent} % ${off.smaller ? 'zu klein' : 'zu groß'}. ` +
+    `Der Drucker druckt etwa ${off.percent} % ${off.smaller ? 'zu klein' : 'zu groß'}. ` +
     'Das macht fast immer der Druckdialog, etwa mit „An Seite anpassen“ oder dem Papierformat Letter. ' +
-    'Stelle dort „Tatsächliche Größe“ oder 100 % und A4 ein und drucke die Testseite noch einmal.'
+    'Richtig: „Tatsächliche Größe“ oder 100 % und A4.'
   );
 }
 
@@ -222,11 +222,11 @@ export function validateCalibration(cal: Partial<Calibration>): string[] {
   const problems: string[] = [];
   const finite = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v));
   if (![cal.offsetXMm, cal.offsetYMm, cal.scaleX, cal.scaleY].every(finite)) {
-    return ['Die Korrektur enthält keine gültige Zahl. Gib die Werte in Millimetern ein, z. B. 1,5 oder -0,5.'];
+    return ['Die Korrektur enthält keine gültige Zahl. Werte in Millimetern, z. B. 1,5 oder -0,5.'];
   }
   const c = normalizeCalibration(cal);
   if (Math.abs(c.offsetXMm) > 15 || Math.abs(c.offsetYMm) > 15) {
-    problems.push('Die Verschiebung ist größer als 15 mm. Prüfe, ob der Drucker mit „Tatsächliche Größe“ (100 %) druckt.');
+    problems.push('Die Verschiebung ist größer als 15 mm. Druckt der Drucker mit „Tatsächliche Größe“ (100 %)?');
   }
   const off = scaleOff(c);
   if (off) problems.push(scaleWarning(off));
@@ -252,9 +252,9 @@ function round(v: number, factor: number): number {
 // Test page
 
 export const TEST_PAGE_INSTRUCTIONS =
-  'Drucke diese Seite auf normales Papier mit „Tatsächliche Größe“ oder 100 %. ' +
-  'Lege sie gegen das Licht auf einen Etikettenbogen. ' +
-  'Liegen die Linien nicht genau auf den Etikettenrändern, miss den Versatz und trage ihn ein.';
+  'Diese Seite auf normales Papier drucken, mit „Tatsächliche Größe“ oder 100 %. ' +
+  'Gegen das Licht auf einen Etikettenbogen legen. ' +
+  'Liegen die Linien nicht genau auf den Etikettenrändern, den Versatz messen und eintragen.';
 
 export interface TestPageOptions {
   /** Deflate content streams (default true). Tests turn it off to read the drawing commands. */
@@ -455,8 +455,8 @@ function drawInstructions(
       text:
         (n > 1 ? `Die Skalen an Etikett 1 und ${n} zeigen Millimeter. ` : 'Die Skalen zeigen Millimeter. ') +
         (isIdentityCalibration(cal)
-          ? 'Lies an der echten Etikettenkante die Zahl ab und trage sie ein.'
-          : 'Lies an der echten Etikettenkante die Zahl ab und trage sie ein; sie wird zur aktuellen Korrektur dazugerechnet.'),
+          ? 'Zahl an der echten Etikettenkante ablesen und eintragen.'
+          : 'Zahl an der echten Etikettenkante ablesen und eintragen; sie wird zur aktuellen Korrektur dazugerechnet.'),
     },
     { text: `Aktuelle Korrektur: ${describeCalibration(cal)}.` },
   ];
@@ -891,7 +891,7 @@ export async function createPdfDocument(
     compress,
     putOnlyUsedFonts: true,
   });
-  doc.setProperties({ title: meta.title, subject: meta.subject ?? '', creator: 'TonUINO Studio' });
+  doc.setProperties({ title: meta.title, subject: meta.subject ?? '', creator: 'Dudelino' });
   doc.viewerPreferences({ PrintScaling: 'None' });
   return doc;
 }

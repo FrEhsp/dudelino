@@ -15,7 +15,7 @@ describe('Kopfhörer-Grenzen', () => {
   it('start with plugging in, and leave out the hint meant for the speaker', () => {
     const r = headphoneGuide('tng', HEADPHONE_PRESETS[0].volume, { max: 25, min: 5, init: 15 });
     if (!r.ok) throw new Error(r.reason);
-    expect(r.guide.steps[0].text).toMatch(/^Stecke einen Kopfhörer ein/);
+    expect(r.guide.steps[0].text).toMatch(/^Kopfhörer einstecken/);
     expect(r.guide.steps.length).toBeGreaterThan(3);
     expect(r.guide.notes.some((n) => n.includes('AiO+'))).toBe(false);
     expect(r.guide.notes.at(-1)).toContain('Kopfhörer abziehen');

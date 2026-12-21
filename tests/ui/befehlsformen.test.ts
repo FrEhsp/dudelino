@@ -58,7 +58,8 @@ function files(dir: string): string[] {
 /** Every word in imperative position in the app's texts, without code comments. */
 function imperatives(): Hit[] {
   const out: Hit[] = [];
-  for (const file of files(SRC)) {
+  // The known works are names of real audio plays and books („Frag doch mal die Maus“), no commands of the app.
+  for (const file of files(SRC).filter((f) => !/stickers[\\/]works(-mehr)?\.ts$/.test(f))) {
     readFileSync(file, 'utf8').split('\n').forEach((raw, i) => {
       const t = raw.trimStart();
       if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*') || t.startsWith('import ')) return;

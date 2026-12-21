@@ -19,6 +19,7 @@ import { folderName, freeFolderNumbers, REORDER_DONE_MARKER, type SdFolder } fro
 import type { ByteSource } from '../../platform/types';
 import { Button, Spinner } from '../../ui/components/controls';
 import { Dialog } from '../../ui/components/Dialog';
+import { Fenster } from '../../ui/components/Fenster';
 import { KisteArt } from '../../ui/components/Art';
 import { MenuButton, type MenuItem } from '../../ui/components/Menu';
 import { ChoiceList, NumberField, Screen } from '../../ui/components/Schlank';
@@ -28,14 +29,17 @@ import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
 import { formatBytes, formatDuration, plural } from '../../app/format';
 import { usePageShown } from '../../app/pageAlive';
 import { canChangeCard, chooseCardFolder, packageState, systemSoundsPending } from '../../app/pending';
-import { routeToHash } from '../../app/router';
-import { card, catalog, plat, platform, runRepair, settings, updateCatalog } from '../../app/state';
+import { navigate, routeToHash } from '../../app/router';
+import { playlist } from '../playlist/store';
+import { card, catalog, plat, platform, runRepair, settings, shelfOpen, updateCatalog } from '../../app/state';
 import { pickSdCard, SdZeile } from '../../app/Kopf';
 import { openPackageDialog } from '../box/PackageDialog';
 import { PackageWaitingPage } from '../box/PackageWaitingGate';
 import { lazyPage } from '../../app/lazyPage';
 import { useTrackRows, type TrackRow } from '../cards/trackTitles';
 import { Haken } from '../cards/KarteScreen';
+import { ShelfSticker } from '../covers/ShelfSticker';
+import ordnerArt from '../../ui/components/art/ordner.svg?raw';
 import { freeAfter, insertAt, minutesLeft, minutesLeftText, placedRows } from './musik';
 import {
   addSources,
@@ -139,6 +143,100 @@ async function placeNewTitles(folder: number, oldMax: number, at: number) {
   }
 }
 
+/* ------------------------------------------------------------------ the window over Meine Box (prototype) */
+
+/**
+ * „Was kommt auf die Box?“ (prototype of the 7 agents, 5.11.2026): on a
+ * computer the screen is a window over Meine Box, the ways onto the box on
+ * its left (from the computer, Entdecken, recording, a Spotify list), what
+ * is chosen on its right, the sentence and the button at its foot.
+ */
+function MusikFenster({ children, foot }: { children: ComponentChildren; foot?: ComponentChildren }) {
+  return (
+    <Fenster title="Was kommt auf die Box?" id="add-fenster-h" cls="add-fenster" onClose={close} foot={foot}>
+      <div class="fenster-mitte">
+        <Quellen />
+        <div class="quelle-inhalt">{children}</div>
+      </div>
+    </Fenster>
+  );
+}
+
+/** Back to Meine Box: what is chosen stays (and a copy runs on, shown under its stickers there). */
+function close() {
+  navigate({ page: 'box' });
+}
+
+/** The ways onto the box, as words; the one open has the marker. */
+function Quellen() {
+  const phone = useMedia(PHONE_QUERY);
+  return (
+    <nav class="quellen" aria-label="Woher">
+      <a class="quelle-tab" href={routeToHash({ page: 'musik' })} aria-current="true">
+        <b>{phone ? 'Aus Dateien' : 'Vom Computer'}</b>
+      </a>
+      {__SOURCES_ENABLED__ ? (
+        <a class="quelle-tab" href={routeToHash({ page: 'sources' })}>
+          <b>Kostenlos entdecken</b>
+        </a>
+      ) : null}
+      <a class="quelle-tab" href={routeToHash({ page: 'record' })}>
+        <b>Selbst aufnehmen</b>
+      </a>
+      <button
+        type="button"
+        class="quelle-tab"
+        onClick={() => {
+          playlist.open.value = true;
+          navigate({ page: 'add' });
+        }}
+      >
+        <b>Liste aus Spotify</b>
+      </button>
+    </nav>
+  );
+}
+
+/** One album that comes onto the box: its sticker, its name, how many titles and how long. */
+function KommtEintrag({ a }: { a: ImportAlbum }) {
+  const sec = a.tracks.reduce((n, t) => n + (t.info?.durationSec ?? 0), 0);
+  const title = shownTitle(a);
+  return (
+    <div class="kommt-eintrag">
+      <span class="kommt-sticker">
+        <ShelfSticker folder={a.target} title={a.title || title} size={240} />
+      </span>
+      <span>
+        <b>{title}</b>
+        <span class="muted">
+          {plural(trackCountOf(a).count, 'Titel', 'Titel')}
+          {sec ? ` · ${formatDuration(sec)}` : ''}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** „Eins kommt dazu, als Nr. 10“, „3 kommen dazu, als Nr. 10, 11 und 12“, „kommt zu 07 „Der Hobbit“ dazu“. */
+function kommtSatz(albums: ImportAlbum[], appending: boolean, title: string | undefined): ComponentChildren {
+  const count = albums.length === 1 ? 'Eins kommt dazu' : `${albums.length} kommen dazu`;
+  if (appending && albums.length === 1) {
+    const a = albums[0];
+    return (
+      <>
+        <b>{plural(trackCountOf(a).count, 'Titel kommt', 'Titel kommen')} dazu</b>, zu {folderName(a.target)} „{title || shownTitle(a)}“
+      </>
+    );
+  }
+  const nums = albums.map((a) => a.target).filter(Boolean);
+  const words = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} und ${nums[nums.length - 1]}` : String(nums[0] ?? '');
+  return (
+    <>
+      <b>{count}</b>, als Ordner {words}
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ the screen */
 
 export function MusikScreen() {
@@ -158,10 +256,15 @@ export function MusikScreen() {
     }
   }, [shown]);
 
+  // Behind the window Meine Box shows its list, not a sticker opened before (prototype).
+  useEffect(() => {
+    if (shown && !phone) shelfOpen.value = null;
+  }, [shown, phone]);
+
   const top = phone ? <SdZeile /> : undefined;
   if (!s || s.status !== 'ready' || !s.scan) return <NoCard top={top} />;
   if (!canChangeCard() && (sess.phase === 'pick' || sess.phase === 'reading' || sess.phase === 'review')) return <PackageWaitingPage />;
-  return <Working top={top} />;
+  return <Working />;
 }
 
 /** Without a card: where it goes, and the button to pick or read it. */
@@ -171,13 +274,8 @@ function NoCard({ top }: { top?: ComponentChildren }) {
   const auto = caps?.sdAutoDetect;
   // A phone, a tablet or a browser without any way to the card: say where it works (as Meine Box does).
   const never = !!caps && !caps.sd && !caps.sdPackage;
-  return (
-    <Screen
-      name="musik"
-      title="Musik auf die SD-Karte"
-      help={routeToHash({ page: 'help', topic: 'musik' })}
-      top={top}
-      big={
+  const phone = useMedia(PHONE_QUERY);
+  const field = (
         <div class="ablage leer">
           {/* The Android app reads the card through a card reader; the browser on a phone cannot (Prüfrunde 1, eltern B13). */}
           <p class="gross-satz">{never ? (platform.value?.handheld ? 'Im Browser am Handy geht die SD-Karte nicht.' : 'Dieser Browser kann keine SD-Karte lesen.') : 'Zuerst die SD-Karte.'}</p>
@@ -205,11 +303,26 @@ function NoCard({ top }: { top?: ComponentChildren }) {
               </Button>
             </div>
           )}
-          <div class="kiste nur-rechner">
-            <KisteArt width={300} />
-          </div>
+          {phone ? (
+            <div class="kiste nur-rechner">
+              <KisteArt width={300} />
+            </div>
+          ) : null}
         </div>
-      }
+  );
+  if (!phone)
+    return (
+      <div class="schirm-musik schirm-fenster">
+        <MusikFenster>{field}</MusikFenster>
+      </div>
+    );
+  return (
+    <Screen
+      name="musik"
+      title="Titel hinzufügen"
+      help={routeToHash({ page: 'help', topic: 'musik' })}
+      top={top}
+      big={field}
       foot={
         never ? undefined : (
           <Button variant="primary" class="xl wide" disabled>
@@ -221,7 +334,7 @@ function NoCard({ top }: { top?: ComponentChildren }) {
   );
 }
 
-function Working({ top }: { top?: ComponentChildren }) {
+function Working() {
   const s = card.value!;
   const scan = s.scan!;
   const sess = session.value;
@@ -244,6 +357,8 @@ function Working({ top }: { top?: ComponentChildren }) {
   const [trim, setTrim] = useState<{ folder: number; rows: TrackRow[]; file: string } | null>(null);
   /** „Zuschneiden …“ of a title still to be copied. */
   const [trimNew, setTrimNew] = useState<{ albumId: string; source: ByteSource } | null>(null);
+  /** „andere Nummer“ at the foot of the window: the folder's number with − and + over it. */
+  const [nummer, setNummer] = useState(false);
 
   // A number picked before the files came in counts for them.
   useEffect(() => {
@@ -281,57 +396,101 @@ function Working({ top }: { top?: ComponentChildren }) {
   else if (single) big = <Titles album={single} oldRows={appending ? oldRows : []} at={appending ? placeAt.value : null} add={add} over={over} onTrim={(file) => existing && setTrim({ folder: target, rows: oldRows, file })} onTrimNew={(t) => setTrimNew({ albumId: single.id, source: t.source })} />;
   else big = <Albums albums={albums} add={add} over={over} />;
 
-  return (
+  const trims = (
     <>
-      <Screen
-        name="musik"
-        title="Musik auf die SD-Karte"
-        help={routeToHash({ page: 'help', topic: 'musik' })}
-        top={top}
-        big={big}
-        handlers={handlers}
-        foot={
-          done ? (
-            <DoneFoot />
-          ) : writing ? (
-            <Progressing />
-          ) : (
-            <>
-              {found.length ? (
-                <p class="zeile-warn">
-                  {found[0].text}{' '}
-                  <a href={routeToHash({ page: 'add' })}>Genauer einstellen …</a>
-                </p>
-              ) : tooBig ? (
-                <p class="zeile-warn">Auf der Karte sind nur noch {formatBytes(room ?? 0)} frei.</p>
-              ) : !nothingYet ? (
-                <p class="zeile-klein">{needLine(albums, appending, bytes, room)}</p>
-              ) : null}
-              <Button variant="primary" class="xl wide" disabled={nothingYet || !!found.length || tooBig || !!reading || sess.phase !== 'review'} onClick={() => void copy()}>
-                {packaged ? 'Ins Paket für die Karte' : 'Auf die SD-Karte kopieren'}
-              </Button>
-            </>
-          )
-        }
-      >
-        {done ? <DoneQuestions /> : single || nothingYet ? <FolderQuestion target={target} existing={existing} title={entry?.title} free={free} files={!nothingYet} disabled={writing} onChange={setFolder} /> : <ManyQuestion albums={albums} />}
-        {!done && !writing && appending && (single || nothingYet) && existing ? <PlaceQuestion rows={oldRows} /> : null}
-        {!done && !nothingYet && !writing ? (
-          <a class="link-button mehr-link" href={routeToHash({ page: 'add' })}>
-            Genauer einstellen …
-          </a>
-        ) : null}
-        {writing ? null : <SoundsMissing />}
-        {!done && sess.rejected.length && !writing ? (
-          <p class="zeile-klein">
-            {plural(sess.rejected.filter((r) => !r.web).length || sess.rejected.length, 'Datei kommt', 'Dateien kommen')} nicht mit. Warum, steht unter „Genauer einstellen …“.
-          </p>
-        ) : null}
-      </Screen>
       {trim ? <TrimDialog folder={trim.folder} rows={trim.rows} file={trim.file} beforeSave={() => undefined} onClose={() => setTrim(null)} /> : null}
       {trimNew ? <TrimPendingDialog albumId={trimNew.albumId} source={trimNew.source} onClose={() => setTrimNew(null)} /> : null}
     </>
   );
+
+  {
+    // Straight onto the card: the window closes and the copy shows under the new stickers on Meine Box (prototype).
+    // In the Paket way nothing goes onto the card here: the window stays for the steps after it.
+    const copyFromWindow = () => {
+      if (!packaged) navigate({ page: 'box' });
+      void copy();
+    };
+    const warn = found.length ? (
+      <p class="zeile-warn">
+        {found[0].text} <a href={routeToHash({ page: 'add' })}>Genauer einstellen …</a>
+      </p>
+    ) : tooBig ? (
+      <p class="zeile-warn">Auf der Karte sind nur noch {formatBytes(room ?? 0)} frei.</p>
+    ) : null;
+    const foot = done ? (
+      <div class="fuss-fertig">
+        <DoneFoot />
+      </div>
+    ) : writing ? (
+      <div class="fuss-laeuft">
+        <Progressing />
+      </div>
+    ) : nothingYet ? undefined : (
+      <>
+        <div class="fuss-satz">
+          <p class="kommt-satz">
+            {kommtSatz(albums, appending, entry?.title)}
+            {single && !sess.forFolder ? (
+              <>
+                {' · '}
+                <button type="button" class="link-button" aria-expanded={nummer} onClick={() => setNummer(!nummer)}>
+                  anderer Ordner
+                </button>
+              </>
+            ) : null}
+          </p>
+          {warn ?? <p class="zeile-klein">{needLine(albums, appending, bytes, room)}</p>}
+        </div>
+        <Button variant="primary" size="lg" disabled={!!found.length || tooBig || !!reading || sess.phase !== 'review'} onClick={copyFromWindow}>
+          {packaged ? 'Ins Paket für die Karte' : 'Auf die SD-Karte kopieren'}
+        </Button>
+      </>
+    );
+    return (
+      <div class="schirm-musik schirm-fenster" {...handlers}>
+        <MusikFenster foot={foot}>
+          {writing ? null : <SoundsMissing />}
+          {done ? (
+            <>
+              <DoneQuestions />
+              <DoneList onTrim={setTrim} />
+            </>
+          ) : nothingYet ? (
+            big
+          ) : (
+            <>
+              <h2 class="kommt-h">Kommt dazu</h2>
+              <div class="kommt">
+                {albums.map((a) => (
+                  <KommtEintrag key={a.id} a={a} />
+                ))}
+              </div>
+              {nummer && single && !writing ? <FolderQuestion target={target} existing={existing} title={entry?.title} free={free} files disabled={writing} onChange={setFolder} /> : null}
+              {!writing && appending && single && existing ? <PlaceQuestion rows={oldRows} /> : null}
+              {single ? big : null}
+              {writing ? null : (
+                <p class="kommt-links">
+                  <button type="button" class="link-button" onClick={async () => add(await pick(false))}>
+                    Noch mehr auswählen
+                  </button>
+                  <a class="link-button" href={routeToHash({ page: 'add' })}>
+                    Genauer einstellen …
+                  </a>
+                </p>
+              )}
+            </>
+          )}
+          {!done && sess.rejected.length && !writing ? (
+            <p class="zeile-klein">
+              {plural(sess.rejected.filter((r) => !r.web).length || sess.rejected.length, 'Datei kommt', 'Dateien kommen')} nicht mit. Warum, steht unter „Genauer einstellen …“.
+            </p>
+          ) : null}
+        </MusikFenster>
+        {trims}
+      </div>
+    );
+  }
+
 }
 
 /** „Braucht etwa 260 MB, frei sind 21,2 GB.“, or for new titles of a folder „1 neuer Titel, 0:48“. */
@@ -444,18 +603,6 @@ function PlaceQuestion({ rows }: { rows: TrackRow[] }) {
   );
 }
 
-/** Several albums: each gets a folder of its own; the details are on „Musik genauer hinzufügen“. */
-function ManyQuestion({ albums }: { albums: ImportAlbum[] }) {
-  const targets = [...new Set(albums.map((a) => a.target).filter(Boolean))].sort((a, b) => a - b);
-  return (
-    <div class="frage">
-      <h2>Kommt in Ordner</h2>
-      <p class="satz">
-        {plural(albums.length, 'Album', 'Alben')}, jedes in einen eigenen Ordner: {foldersWords(targets)}.
-      </p>
-    </div>
-  );
-}
 
 /**
  * A new card without the folders mp3 and advert: the box would stay silent,
@@ -482,11 +629,10 @@ function SoundsMissing() {
 
 function Empty({ over, add }: { over: boolean; add: (s: ByteSource[]) => void }) {
   const handheld = !!platform.value?.handheld;
-  const wide = useMedia('(min-width: 1800px)');
   return (
-    <div class={`ablage leer ${over ? 'over' : ''}`}>
-      <p class="gross-satz">{handheld ? 'Suche ein Hörspiel oder Musik aus.' : 'Ziehe ein Hörspiel oder Musik hier hinein.'}</p>
-      <p>Einzelne Dateien oder ganze Ordner, MP3, M4A, FLAC, WAV. Was nicht MP3 ist, wandle ich um.</p>
+    <div class={`ablage leer ablage-fenster ${over ? 'over' : ''}`}>
+      <span class="ordner-zeichen" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ordnerArt }} />
+      <h2>{handheld ? 'Suche Dateien aus.' : 'Ordner oder Dateien hier hinein'}</h2>
       <div class="knopfzeile">
         <Button size="lg" onClick={async () => add(await pick(false))}>
           Dateien auswählen …
@@ -494,9 +640,6 @@ function Empty({ over, add }: { over: boolean; add: (s: ByteSource[]) => void })
         <button type="button" class="link-button" onClick={async () => add(await pick(true))}>
           Ganzen Ordner auswählen …
         </button>
-      </div>
-      <div class="kiste nur-rechner">
-        <KisteArt width={wide ? 420 : 300} />
       </div>
     </div>
   );

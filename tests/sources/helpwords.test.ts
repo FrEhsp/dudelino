@@ -16,7 +16,7 @@ describe('help of "Entdecken"', () => {
 
   it('speaks of recommendations only as something that may be there, and never calls a series "not free"', () => {
     const text = SOURCES_HELP.blocks.flatMap(blockTexts).join('\n');
-    expect(text).toContain('Wenn ich etwas besonders gut finde');
+    expect(text).toContain('Besonders Gutes steht oben unter „Empfehlungen“.');
     expect(text).not.toMatch(/sind nicht kostenlos|gibt es nicht kostenlos/);
     expect(text).toContain('darf man nicht frei herunterladen');
   });

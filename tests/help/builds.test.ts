@@ -33,14 +33,14 @@ describe('the help of the desktop app', () => {
     expect(allOf(topics)).not.toMatch(/yt-dlp|youtube|von einer webseite/i);
     for (const q of ['YouTube', 'yt-dlp']) expect(search.searchHelp(q).total, q).toBe(0);
     expect(topics.resolveHelp('youtube').kind).toBe('missing');
-    // A playlist is one put together from one's own files (cd-und-streaming).
-    expect(ids(search, 'Playlist')[0]).toBe('cd-und-streaming');
+    // The playlist import is gone (Frank): the help names none either.
+    expect(allOf(topics)).not.toMatch(/playlist/i);
   });
 
   it('names every menu item in the overview, "Entdecken" too', async () => {
     const { topics } = await helpOf({ __DESKTOP_BUILD__: true, __SOURCES_ENABLED__: true });
     const overview = topics.findSection('was-die-app-kann')!.section.blocks.flatMap(topics.blockTexts).join('\n');
-    for (const item of ['Meine Box', 'Hinzufügen', 'Entdecken', 'Sticker drucken', 'Karten beschreiben', 'Werkstatt']) expect(overview, item).toContain(`**${item}**`);
+    for (const item of ['Meine Box', 'Titel hinzufügen', 'Entdecken', 'Sticker drucken', 'Karte einrichten', 'Werkstatt']) expect(overview, item).toContain(`**${item}**`);
     expect(overview).toContain('(#/hilfe/entdecken)');
   });
 });
@@ -56,10 +56,16 @@ describe('the help of the web app', () => {
     expect(topics.resolveHelp('youtube').kind).toBe('missing');
   });
 
+  it('names no playlist import and no downloader (Frank)', async () => {
+    const { topics, search } = await helpOf({ __DESKTOP_BUILD__: false });
+    expect(allOf(topics)).not.toMatch(/playlist|downloader|spotdl/i);
+    for (const q of ['Playlist', 'SpotiDownloader']) expect(search.searchHelp(q).total, q).toBe(0);
+  });
+
   it('still says where music can come from: CDs, streaming and bought audiobooks', async () => {
     const { topics, search } = await helpOf({ __DESKTOP_BUILD__: false });
     expect(topics.findSection('cd-und-streaming')?.topic.id).toBe('musik');
-    for (const q of ['Spotify', 'Streaming', 'CD', 'Audible', 'Hörbuch kaufen', 'Playlist', 'Titelliste']) expect(ids(search, q)[0], q).toBe('cd-und-streaming');
+    for (const q of ['Spotify', 'Streaming', 'CD', 'Audible', 'Hörbuch kaufen']) expect(ids(search, q)[0], q).toBe('cd-und-streaming');
   });
 });
 
@@ -87,7 +93,7 @@ describe('the check for new versions in the privacy text', () => {
     const desktop = (await helpOf({ __DESKTOP_BUILD__: true })).topics;
     expect(privacy(desktop)).toContain('fragt die App höchstens einmal am Tag bei api.github.com nach');
     expect(privacy(desktop)).toContain('Ab Werk ist das aus.');
-    expect(privacy(desktop)).toContain('Die Desktop-App sucht nur dann nach neuen Versionen, wenn du es einschaltest.');
+    expect(privacy(desktop)).toContain('Die App sucht nur dann nach neuen Versionen, wenn es eingeschaltet ist.');
     expect(privacy(desktop)).not.toContain('sucht auch nicht von selbst');
 
     const web = (await helpOf({ __DESKTOP_BUILD__: false })).topics;
@@ -98,6 +104,6 @@ describe('the check for new versions in the privacy text', () => {
     vi.stubEnv('VITE_RELEASES_URL', '');
     const { topics } = await helpOf({ __DESKTOP_BUILD__: true });
     expect(privacy(topics)).not.toContain('Neue Versionen:');
-    expect(privacy(topics)).toContain('Die Desktop-App sucht auch nicht von selbst nach neuen Versionen.');
+    expect(privacy(topics)).toContain('Die App sucht auch nicht von selbst nach neuen Versionen.');
   });
 });

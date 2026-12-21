@@ -21,8 +21,21 @@ export interface FitAnswer {
 /** The widths to choose from, mm: from a hair to about a card's thickness three times over. */
 export const FIT_AMOUNTS: readonly number[] = [0.5, 1, 1.5, 2, 3];
 
-/** More than this in all, mm: the quick question is not enough, the test page measures it. */
+/** More than this one way, mm: the quick question is not enough, the test page measures it. */
 export const FIT_MAX_MM = 3;
+
+/**
+ * The answer less the white margin the sheet was printed with (margin.ts): with a margin of 1 mm every
+ * sticker is white 1 mm all round when it sits right, so only what is wider than that is the printer's
+ * offset (Frank, 29.10.2026: "das sollte das Programm beachten, ob Rand oder nicht eingestellt ist").
+ */
+export function lessMargin(answer: FitAnswer, marginMm: number): FitAnswer {
+  const m = Number.isFinite(marginMm) ? Math.max(0, marginMm) : 0;
+  const out: FitAnswer = {};
+  if (answer.vertical) out.vertical = { ...answer.vertical, mm: round2(Math.max(0, answer.vertical.mm - m)) };
+  if (answer.horizontal) out.horizontal = { ...answer.horizontal, mm: round2(Math.max(0, answer.horizontal.mm - m)) };
+  return out;
+}
 
 /** The correction after the answer, on top of the one the print was made with. */
 export function correctionFor(current: Partial<Calibration> | null | undefined, answer: FitAnswer): Calibration {
@@ -40,7 +53,7 @@ export function movesPrint(answer: FitAnswer): boolean {
   return (answer.vertical?.mm ?? 0) > 0 || (answer.horizontal?.mm ?? 0) > 0;
 }
 
-/** "Ich rücke den Druck 1,5 mm nach oben und 0,5 mm nach links." Empty when nothing moves. */
+/** "Der Druck rückt 1,5 mm nach oben und 0,5 mm nach links." Empty when nothing moves. */
 export function describeShift(answer: FitAnswer): string {
   const parts: string[] = [];
   const v = answer.vertical;
@@ -48,7 +61,7 @@ export function describeShift(answer: FitAnswer): string {
   // White at the top: the print moves up into it.
   if (v && v.mm > 0) parts.push(`${mm(v.mm)} nach ${v.side === 'top' ? 'oben' : 'unten'}`);
   if (h && h.mm > 0) parts.push(`${mm(h.mm)} nach ${h.side === 'left' ? 'links' : 'rechts'}`);
-  return parts.length ? `Ich rücke den Druck ${parts.join(' und ')}.` : '';
+  return parts.length ? `Der Druck rückt ${parts.join(' und ')}.` : '';
 }
 
 /** Key under which a printer counts as asked for one paper. */
@@ -67,4 +80,30 @@ function round2(v: number): number {
 
 function mm(v: number): string {
   return `${String(round2(v)).replace('.', ',')} mm`;
+}
+
+/**
+ * „Drucker einrichten“ (0.7, 07-entwuerfe 06-drucker-einrichten): the white
+ * strip as one measures it on a printed label, for the correction kept now.
+ * The inverse of `calibrationFromStrip`: a strip of the margin plus the shift,
+ * on the side the print moves to. No shift on a side: none there.
+ */
+export function stripFromCalibration(current: Partial<Calibration> | null | undefined, marginMm: number): FitAnswer {
+  const c = normalizeCalibration(current);
+  const m = Number.isFinite(marginMm) ? Math.max(0, marginMm) : 0;
+  const out: FitAnswer = {};
+  if (c.offsetYMm) out.vertical = { side: c.offsetYMm < 0 ? 'top' : 'bottom', mm: round2(Math.abs(c.offsetYMm) + m) };
+  if (c.offsetXMm) out.horizontal = { side: c.offsetXMm < 0 ? 'left' : 'right', mm: round2(Math.abs(c.offsetXMm) + m) };
+  return out;
+}
+
+/**
+ * The correction for the strip entered, in place of the one kept: what is
+ * entered counts, it is not added to the old one (Frank, 29.10.2026). The
+ * white margin of the stickers is taken off first; a printer scale from the
+ * test page stays.
+ */
+export function calibrationFromStrip(current: Partial<Calibration> | null | undefined, answer: FitAnswer, marginMm: number): Calibration {
+  const c = normalizeCalibration(current);
+  return correctionFor({ offsetXMm: 0, offsetYMm: 0, scaleX: c.scaleX, scaleY: c.scaleY }, lessMargin(answer, marginMm));
 }

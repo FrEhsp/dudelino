@@ -19,7 +19,7 @@ export const ARASAAC_STATIC = 'https://static.arasaac.org/pictograms';
 
 /** The line on a card that shows a pictogram. */
 /** A search that got no answer at all: no internet, or a filter that blocks ARASAAC (Hilfe „Internetfilter und Firewall“). */
-export const PICTOGRAM_NET_ERROR = `Die Suche hat nicht geklappt. Prüfe die Internetverbindung. Blockiert vielleicht ein Filter? Dann gib dort ${new URL(ARASAAC_API).host} und ${new URL(ARASAAC_STATIC).host} frei.`;
+export const PICTOGRAM_NET_ERROR = `Die Suche hat nicht geklappt. Keine Internetverbindung? Oder blockiert ein Filter? Dann dort ${new URL(ARASAAC_API).host} und ${new URL(ARASAAC_STATIC).host} freigeben.`;
 export const PICTOGRAM_CREDIT = 'Piktogramm: Sergio Palao, ARASAAC (arasaac.org), CC BY-NC-SA';
 
 /** The full credit as ARASAAC asks for it, for the app's thanks and help. */
@@ -116,12 +116,12 @@ export async function searchPictograms(query: string, o: PictogramSearchOptions)
   if (!q) return [];
   return get(o, searchUrl(q), async (res) => {
     if (res.status === 404) return [];
-    if (!res.ok) throw new PictogramError(`ARASAAC antwortet gerade nicht (Fehler ${res.status}). Versuche es später noch einmal.`);
+    if (!res.ok) throw new PictogramError(`ARASAAC antwortet gerade nicht (Fehler ${res.status}). Später noch einmal versuchen.`);
     let raw: unknown;
     try {
       raw = await res.json();
     } catch {
-      throw new PictogramError('ARASAAC hat etwas geschickt, das ich nicht lesen kann.');
+      throw new PictogramError('ARASAAC hat etwas Unlesbares geschickt.');
     }
     return parseSearch(raw, o.limit ?? 40);
   });
@@ -144,7 +144,7 @@ export async function downloadPictogram(id: number, o: PictogramSearchOptions): 
       last = e;
     }
   }
-  throw last instanceof PictogramError ? last : new PictogramError('Das Piktogramm ließ sich nicht laden. Bist du online?', true);
+  throw last instanceof PictogramError ? last : new PictogramError('Das Piktogramm ließ sich nicht laden. Keine Verbindung zum Internet?', true);
 }
 
 /**
@@ -162,7 +162,7 @@ async function get<T>(o: PictogramSearchOptions, url: string, use: (res: Respons
   const stop = () => ctl.abort();
   if (o.signal?.aborted) ctl.abort();
   o.signal?.addEventListener('abort', stop, { once: true });
-  const slow = () => new PictogramError('ARASAAC hat zu lange nicht geantwortet. Versuche es noch einmal.', true);
+  const slow = () => new PictogramError('ARASAAC hat zu lange nicht geantwortet. Noch einmal versuchen.', true);
   try {
     let res: Response;
     try {
@@ -170,7 +170,7 @@ async function get<T>(o: PictogramSearchOptions, url: string, use: (res: Respons
     } catch (e) {
       if (o.signal?.aborted) throw e;
       if (timedOut) throw slow();
-      throw new PictogramError('ARASAAC ist gerade nicht zu erreichen. Bist du online?', true);
+      throw new PictogramError('ARASAAC ist gerade nicht zu erreichen. Keine Verbindung zum Internet?', true);
     }
     try {
       return await use(res);

@@ -100,6 +100,17 @@ describe('planning', () => {
     expect(g.members.map((m) => m.cover)).toEqual([{ from: '02.jpg', to: 'folge-k1.jpg' }, { from: '07.jpg', to: 'folge-k2.jpg' }, undefined]);
   });
 
+  it('takes the titles from the tags where the catalog has none (click test 17.11.2026)', async () => {
+    const root = memDir(seriesCard());
+    const tags = new Map([['07', new Map([['001.mp3', 'Aus dem Tag'], ['002.mp3', 'Auch aus dem Tag']])], ['09', new Map([['001.mp3', 'Neun eins']])]]);
+    const p = await plan(root, seriesCatalog(), [2, 7, 9], 'Unter meinem Bett', { trackTitles: tags });
+    const [t2, t7, t9] = p.groups[0].members;
+    // The catalog's titles win; the tags fill in the rest.
+    expect(t2.own.map((r) => r.title)[0]).toBe('Anfang');
+    expect(t7.tracks.map((t) => t.title)).toEqual(['Erstes Lied', 'Zweites Lied']);
+    expect(t9.tracks.map((t) => t.title)[0]).toBe('Neun eins');
+  });
+
   it('keeps the file name text when the card does not want pure numbers', async () => {
     const root = memDir({ '01': { '001 Intro.mp3': 10 }, '02': { '001 Lied.mp3': 10, '002 Ende.wav': 10 } });
     const p = await plan(root, null, [1, 2], 'X', { pureNumbers: false });
@@ -131,13 +142,13 @@ describe('planning', () => {
     const root = memDir({ '01': tracks(1, 2), '02': { '001.mp3': 5, 'cover.jpg': 3 }, '03': {}, '04': { '001.mp3': 4, '01.mp3': 4 } });
     const p = await plan(root, null, [1, 2, 3, 4, 8], 'X');
     expect(p.problems).toEqual([
-      'In Ordner 02 liegen noch andere Dateien (cover.jpg). Räume ihn erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.',
+      'In Ordner 02 liegen noch andere Dateien (cover.jpg). Aufräumen unter „SD-Karte prüfen“.',
       'Ordner 03 ist leer.',
-      'In Ordner 04 liegen Titel ohne passende Nummer. Räume ihn erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.',
-      'Ordner 08 ist nicht mehr auf der Karte. Lies die Karte neu ein.',
+      'In Ordner 04 liegen Titel ohne passende Nummer. Aufräumen unter „SD-Karte prüfen“.',
+      'Ordner 08 ist nicht mehr auf der SD-Karte. SD-Karte neu einlesen.',
     ]);
-    expect((await plan(root, null, [1], 'X')).problems).toEqual(['Wähle mindestens zwei Ordner.']);
-    expect((await plan(memDir({ '01': tracks(1, 1), '02': tracks(2, 1) }), null, [1, 2], '  ')).problems).toEqual(['Gib dem Ordner einen Namen.']);
+    expect((await plan(root, null, [1], 'X')).problems).toEqual(['Mindestens zwei Ordner nötig.']);
+    expect((await plan(memDir({ '01': tracks(1, 1), '02': tracks(2, 1) }), null, [1, 2], '  ')).problems).toEqual(['Der Ordner hat noch keinen Namen.']);
   });
 
   it('gives episodes in a row with the same name different names', async () => {
@@ -439,7 +450,7 @@ describe('a run that stops', () => {
     const p = await plan(root, c, [2, 7]);
     await (await root.dir('07')).write('002.mp3', new Uint8Array(3));
     const result = await runPack(root, p, runner(c));
-    expect(result.error).toBe('In Ordner 07 hat sich etwas geändert. Lies die Karte neu ein.');
+    expect(result.error).toBe('In Ordner 07 hat sich etwas geändert. Karte neu einlesen.');
     expect((await scanSd(root)).folders.map((f) => [f.name, f.tracks.length])).toEqual([
       ['02', 3],
       ['05', 1],

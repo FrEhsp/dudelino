@@ -40,7 +40,11 @@ export async function drawStickerAhead(item: StickerItem, widthPx: number): Prom
   if (!finishedPreview(key)) await renderPreview(item, setup, k).catch(() => undefined);
 }
 
-export function StickerBild({ item, widthPx, style, name }: { item: StickerItem; widthPx: number; style?: StickerStyle; name?: string }) {
+/**
+ * `fallback` is drawn when `item` cannot be drawn (a picture that does not load, a word card turned
+ * „auto“): the small stickers to pick a style from must never stand empty (Frank, 0.6.4).
+ */
+export function StickerBild({ item, widthPx, style, name, fallback }: { item: StickerItem; widthPx: number; style?: StickerStyle; name?: string; fallback?: StickerItem }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     void loadLogoImage();
@@ -71,7 +75,13 @@ export function StickerBild({ item, widthPx, style, name }: { item: StickerItem;
         if (on) draw(src);
       })
       .catch(() => {
-        // The place stays empty and calm; the sticker page says what went wrong when it prints.
+        // Another sticker in its place, else the place stays empty and calm; the sticker page says what went wrong when it prints.
+        if (!on || !fallback || fallback === item) return;
+        renderPreview(fallback, setup, k)
+          .then((src) => {
+            if (on) draw(src);
+          })
+          .catch(() => undefined);
       });
     return () => {
       on = false;

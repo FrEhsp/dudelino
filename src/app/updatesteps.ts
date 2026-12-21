@@ -97,15 +97,15 @@ const DOWNLOAD_LABEL: Record<InstallKind, string> = {
 export function updateSteps(kind: InstallKind, release: Release, selfUpdate: boolean): UpdateSteps {
   const asset = pickAsset(kind, release.assets);
   const download = asset ? { label: DOWNLOAD_LABEL[kind], url: asset.url } : { label: 'Zur Download-Seite', url: release.url };
-  const file = asset ? `„${asset.name}“` : 'die Datei für dein System';
+  const file = asset ? `„${asset.name}“` : 'die Datei für dieses System';
   if (selfUpdate && canSelfUpdate(kind)) {
     return {
       self: true,
       download,
       steps: [
-        'Ich lade die neue Version und prüfe, ob sie wirklich von TonUINO Studio kommt.',
-        kind === 'windows' ? 'Dann schließt sich das Fenster kurz, und die neue Version startet von selbst.' : 'Danach schließt du die App und öffnest sie wieder.',
-        'Deine Einstellungen und gemerkten Karten bleiben.',
+        'Die neue Version wird geladen und geprüft, ob sie wirklich von Dudelino kommt.',
+        kind === 'windows' ? 'Dann schließt sich das Fenster kurz, und die neue Version startet von selbst.' : 'Danach die App schließen und wieder öffnen.',
+        'Einstellungen und gemerkte Karten bleiben.',
       ],
     };
   }
@@ -115,9 +115,9 @@ export function updateSteps(kind: InstallKind, release: Release, selfUpdate: boo
         self: false,
         download,
         steps: [
-          `Lade ${file} herunter und starte es.`,
-          'Warnt Windows, klicke auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“.',
-          'Das Setup ersetzt die alte Version. Deine Einstellungen bleiben.',
+          `${cap(file)} herunterladen und starten.`,
+          'Warnt Windows, auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“ klicken.',
+          'Das Setup ersetzt die alte Version. Die Einstellungen bleiben.',
         ],
       };
     case 'mac':
@@ -125,8 +125,8 @@ export function updateSteps(kind: InstallKind, release: Release, selfUpdate: boo
         self: false,
         download,
         steps: [
-          `Lade ${file} herunter und öffne sie.`,
-          'Ziehe TonUINO Studio in den Ordner „Programme“ und ersetze die alte Version.',
+          `${cap(file)} herunterladen und öffnen.`,
+          'Dudelino in den Ordner „Programme“ ziehen und die alte Version ersetzen.',
           'Beim ersten Start: Rechtsklick auf die App, dann „Öffnen“.',
         ],
       };
@@ -134,29 +134,29 @@ export function updateSteps(kind: InstallKind, release: Release, selfUpdate: boo
       return {
         self: false,
         download,
-        steps: [`Lade ${file} herunter.`, 'Mache sie in ihren Eigenschaften ausführbar und starte sie.', 'Die alte Datei kannst du danach löschen. Deine Einstellungen bleiben.'],
+        steps: [`${cap(file)} herunterladen.`, 'In ihren Eigenschaften ausführbar machen und starten.', 'Die alte Datei lässt sich danach löschen. Die Einstellungen bleiben.'],
       };
     case 'deb':
       return {
         self: false,
         download,
-        steps: [`Lade ${file} herunter.`, 'Öffne es mit der Softwareverwaltung und klicke auf „Installieren“.', 'Oder nimm das Terminal, im Ordner mit der Datei:'],
+        steps: [`${cap(file)} herunterladen.`, 'Mit der Softwareverwaltung öffnen und auf „Installieren“ klicken.', 'Oder im Terminal, im Ordner mit der Datei:'],
         command: `sudo apt install ./${asset ? shellName(asset.name) : 'tonuino-studio.deb'}`,
       };
     case 'rpm':
       return {
         self: false,
         download,
-        steps: [`Lade ${file} herunter.`, 'Öffne es mit der Softwareverwaltung und klicke auf „Installieren“.'],
+        steps: [`${cap(file)} herunterladen.`, 'Mit der Softwareverwaltung öffnen und auf „Installieren“ klicken.'],
       };
     case 'android':
       return {
         self: false,
         download,
         steps: [
-          `Lade ${file} herunter und tippe sie an.`,
-          'Android fragt, ob du die App aktualisieren möchtest. Tippe auf „Aktualisieren“.',
-          'Deine Einstellungen und gemerkten Karten bleiben.',
+          `${cap(file)} herunterladen und antippen.`,
+          'Android fragt, ob die App aktualisiert werden soll. Auf „Aktualisieren“ tippen.',
+          'Einstellungen und gemerkte Karten bleiben.',
         ],
       };
     case 'msi':
@@ -170,6 +170,11 @@ export function updateSteps(kind: InstallKind, release: Release, selfUpdate: boo
 }
 
 /** A file name as the shell takes it: names with spaces in quotes ("TonUINO Studio_0.6.0_amd64.deb"). */
+/** „die Datei …“ at the start of a step. */
+function cap(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function shellName(name: string): string {
   return /^[\w.+-]+$/.test(name) ? name : `'${name.replace(/'/g, `'\\''`)}'`;
 }

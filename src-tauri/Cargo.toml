@@ -1,11 +1,12 @@
 [package]
 name = "tonuino-studio"
-version = "0.6.0"
+version = "0.7.4"
 description = "TonUINO Studio"
 authors = ["TonUINO Studio"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.80"
+default-run = "tonuino-studio"
 
 [lib]
 name = "tonuino_studio_lib"
@@ -28,6 +29,7 @@ serde_json = "1"
 log = "0.4"
 symphonia = { version = "0.5", default-features = false, features = ["mp1", "mp2", "mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "pcm", "alac", "adpcm"] }
 thiserror = "2"
+base64 = "0.22"
 
 # Only on the computer: SD cards (sysinfo), the box over USB (serialport,
 # libudev), PC/SC card readers (pcsc) and the list of "Entdecken" built on the

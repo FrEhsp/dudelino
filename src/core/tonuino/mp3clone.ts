@@ -72,7 +72,7 @@ export interface CloneAdvice {
 export function cloneAdvice(f: CloneFinding, current?: Mp3Chip): CloneAdvice {
   const first = f.differ[0];
   const example = `Ordner ${String(first.folder).padStart(2, '0')}: Die Box zählt ${first.box} Titel, auf der SD-Karte sind ${first.sd}.`;
-  const other = 'Abhilfe: ein anderer MP3-Player. Frage, wer die Box gebaut hat. Die SD-Karte musst du dafür nicht ändern.';
+  const other = 'Abhilfe: ein anderer MP3-Player. Am besten bei dem nachfragen, der die Box gebaut hat. Die SD-Karte bleibt dafür, wie sie ist.';
   if (f.pattern === 'always-two') {
     return {
       title: 'Vermutlich ein nachgebauter MP3-Player',

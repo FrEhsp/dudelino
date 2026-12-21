@@ -52,6 +52,13 @@ describe('stickerFromCard', () => {
     expect(renderKey(s, setup, 10)).not.toBe(renderKey({ ...s, icon: KeyRound, flatColor: '#000000' }, setup, 10));
   });
 
+  it('gives a special card the look chosen for it, its text and colour stay', () => {
+    const [plain] = buildCardItems(undefined, null, [extra({ label: 'Schlummerkarte', mode: 1, special: 15 })], 'tng');
+    const [own] = buildCardItems(undefined, null, [extra({ label: 'Schlummerkarte', mode: 1, special: 15, sticker: { design: { style: 'blur' } } })], 'tng');
+    expect(stickerFromCard(plain).design).toBeUndefined();
+    expect(stickerFromCard(own)).toMatchObject({ design: { style: 'blur' }, title: stickerFromCard(plain).title, flatColor: stickerFromCard(plain).flatColor });
+  });
+
   it('gives a special card the pictogram chosen for it, its text and colour stay (TODO 0.3 #103)', () => {
     const [plain] = buildCardItems(undefined, null, [extra({ label: 'Schlummerkarte', mode: 1, special: 15 })], 'tng');
     const [withPicto] = buildCardItems(undefined, null, [extra({ label: 'Schlummerkarte', mode: 1, special: 15, sticker: { pictogram: 2369 } })], 'tng');

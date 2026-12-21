@@ -13,6 +13,8 @@ mod access;
 #[cfg(desktop)]
 mod audio;
 #[cfg(desktop)]
+mod dienst;
+#[cfg(desktop)]
 mod chapters;
 // Shared helpers: the Android app's few commands use only some of them.
 #[cfg_attr(mobile, allow(dead_code))]
@@ -383,6 +385,38 @@ pub fn run() {
             }
             #[cfg(mobile)]
             let _ = (app, event);
+        });
+}
+
+/// The backend without a visible window, for the GTK version (see dienst.rs).
+#[cfg(all(desktop, feature = "quellen"))]
+pub fn run_dienst() {
+    let state: SharedState = Arc::new(AppState::default());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .setup(|app| {
+            volumes::start_watcher(app.handle().clone());
+            dienst::serve(app.handle());
+            Ok(())
+        })
+        .invoke_handler(app_handlers!(
+            sources_net::sources_fetch,
+            sources_net::sources_cache_read,
+            sources_net::sources_cache_write,
+            cover_net::cover_fetch,
+            dienst::dienst_pick_files,
+            dienst::dienst_pick_folder,
+            dienst::dienst_save,
+            dienst::dienst_drop,
+        ))
+        .build(tauri::generate_context!("tauri.dienst.conf.json"))
+        .expect("error while running the TonUINO Studio service")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<SharedState>().player.shutdown();
+            }
         });
 }
 

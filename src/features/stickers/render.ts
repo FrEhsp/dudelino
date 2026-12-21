@@ -6,19 +6,16 @@
  */
 import { isCompact, pictureFrame, placementBox, stickerLayout, type Box, type Slot, type StickerGeometry, type StickerLayout } from '../../core/stickers/layout';
 import { ellipsize, fitLine, fitText, type Measure } from '../../core/stickers/text';
-import { BLACK, bestTextColor, contrast, fromHex, paperOf, darkeningFor, ensureContrast, inkOnPhoto, lightestCell, luminance, mix, toCss, WHITE, type RGB } from '../../core/stickers/color';
-import { blurredBackground, createCanvas, drawContain, drawImageHQ, fitContain, get2d, imageSize, placePicture, type CanvasLike, type Context2D, type DrawableImage, type RectPx } from '../../core/stickers/image';
+import { BLACK, bestTextColor, contrast, fromHex, oklabToRgb, panelColor, rgbToOklab, paperOf, darkeningFor, ensureContrast, inkOnPhoto, lightestCell, luminance, mix, toCss, WHITE, type Palette, type RGB } from '../../core/stickers/color';
+import { DEFAULT_FOCUS_Y, atPrintQuality, blurredBackground, createCanvas, drawContain, drawImageHQ, fitContain, get2d, imageSize, placePicture, type CanvasLike, type Context2D, type DrawableImage, type RectPx } from '../../core/stickers/image';
 import { EDGE_STRIP, flatness } from '../../core/covers/analyse';
-import { analyseImage } from '../../core/covers/build';
-import { paintCard } from '../../core/covers/paint';
-import { planCard } from '../../core/covers/plan';
-import { resolveLayout } from '../../core/covers/recipe';
 import { fontCss, wordmarkFont, type StickerFont } from './fonts';
 import type { StickerItem, PreparedPicture } from './content';
 import type { StickerDesign } from './design';
 import type { BackInk } from './backside';
-import { bandFitsCover, cassetteColors, drawNumberPlate, drawTapeLines, drawTapeParts, flapLine, PAPER, splitEpisode, tapeColors, withoutSeries } from './tape';
+import { bandFitsCover, cassetteColors, plainBand, vivid, drawNumberPlate, drawTapeLines, drawTapeParts, flapLine, PAPER, splitEpisode, tapeColors, withoutSeries } from './tape';
 import type { WorkColors } from '../../core/stickers/works';
+import { MM_PER_INCH } from '../../core/stickers/templates';
 
 /**
  * Version of the sticker drawing. Raise it whenever a sticker comes out
@@ -27,6 +24,9 @@ import type { WorkColors } from '../../core/stickers/works';
  * of showing the old look.
  */
 export const STICKER_LOOK = 11;
+
+/** The resolution of print (300 dpi): colours that are measured off the sticker are measured there, in preview too. */
+const MEASURE_PX_PER_MM = 300 / MM_PER_INCH;
 
 export interface RenderOptions {
   item: StickerItem;
@@ -43,6 +43,7 @@ export interface RenderOptions {
    * series brings for its title (Frank, 22.10.2026, TODO #114: „optischer Bug bei den Zahlen“). Missing: the title font.
    */
   numberFont?: StickerFont;
+  /** Narrow type for a long title on the flap of "Kassette". */
 }
 
 const MIN_TITLE_MM = 2.6;
@@ -50,24 +51,63 @@ const PILL_TEXT = { r: 20, g: 26, b: 40 };
 
 /**
  * "Bild unten abdunkeln": the darkening behind the text, as black over the
- * picture. At least a little, at most SCRIM_MAX; a picture that would need
- * more than SCRIM_LIMIT is too light under the text and gets the colour band.
+ * picture. At least a little, at most SCRIM_MAX (a light picture: the title keeps its shadow too). Vollbild
+ * always darkens now; only a sticker without a picture keeps the colour band.
  */
-const SCRIM_MIN = 0.2;
-const SCRIM_LIMIT = 0.45;
-const SCRIM_MAX = 0.66;
+/** The ink of a title on plain paper (Kassette without a cover). */
+const INK_ON_PAPER = fromHex('#23262c');
+// Frank 18.11.2026 („Findest du das gut mit dem schwarzen Schatten unten?“, „der Fokus bei Vollbild soll noch
+// stärker auf dem Cover liegen“): a low, light shade only right behind the writing; the writing carries its own
+// shadow. Somewhat more where cover lettering lies under the title, never a dark slab over half the picture.
+const SCRIM_MIN = 0.3;
+const SCRIM_MAX = 0.5;
+const SCRIM_BUSY_MAX = 0.68;
 /** The darkening fades in over this distance above the text, mm. */
-const SCRIM_FADE_MM = 6;
+const SCRIM_FADE_MM = 4.5;
+/** Share of the picture's height the title covers at the foot of Vollbild without band. */
+const TITLE_ZONE = 0.36;
+
+/**
+ * The darkening's colour: the cover's own colour, very dark (black over a white cover reads as a grey veil,
+ * Fable 17.11.2026); near black where the cover has no colour.
+ */
+/** How much drawing (lettering, outlines) lies in a region: mean brightness step between neighbours, 0–1. */
+function busyRegion(ctx: Context2D, x: number, y: number, w: number, h: number): number {
+  const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(ctx.canvas.width, Math.ceil(x + w)), y1 = Math.min(ctx.canvas.height, Math.ceil(y + h));
+  const W = x1 - x0, H = y1 - y0;
+  if (W < 3 || H < 3) return 0;
+  const d = ctx.getImageData(x0, y0, W, H).data;
+  const step = Math.max(1, Math.round(Math.min(W, H) / 60));
+  const lum = (i: number) => 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+  let sum = 0, n = 0;
+  for (let yy = 0; yy + step < H; yy += step)
+    for (let xx = 0; xx + step < W; xx += step) {
+      const i = (yy * W + xx) * 4;
+      sum += Math.abs(lum(i) - lum(i + 4 * step)) + Math.abs(lum(i) - lum(i + 4 * W * step));
+      n += 2;
+    }
+  return n ? sum / n / 255 : 0;
+}
+
+function scrimInk(palette: Palette): RGB {
+  const o = rgbToOklab(plainBand(palette));
+  const c = Math.hypot(o.a, o.b);
+  const keep = c > 0.001 ? Math.min(c, 0.085) / c : 0;
+  return oklabToRgb({ L: Math.min(o.L, 0.16), a: o.a * keep, b: o.b * keep });
+}
 
 /** Zoom of the picture: the sticker's own, else whole pictures (0) or filled (1) as the design says. */
 export function stickerZoom(item: StickerItem, design: StickerDesign): number {
   // A generated picture is always shown whole: its number and title strip must not be cut off; around it is the same flat colour.
   if (!item.picture) return 0;
+  // Vollbild fills its area unless the sticker was made smaller on purpose in „Sticker anpassen“; its colour then
+  // fills the room around (Frank 18.11.2026: „rein und rauszoomen ist schon ok … wenn das einer will, soll das gehen“).
   return item.zoom ?? designZoom(design);
 }
 
 /**
- * The zoom a sticker without one of its own follows. Vollbild always fills the sticker: shown whole, a square
+ * The zoom a sticker without one of its own follows. Vollbild fills the sticker unless made smaller per sticker: shown whole, a square
  * cover stood small between two colour panels, which a blind audit at print size called a layout error
  * (sticker style audit 20.10.2026, TODO #91); "Ganz gezeigt" is for the other styles.
  */
@@ -95,17 +135,21 @@ export function titleShown(item: StickerItem, design: StickerDesign): boolean {
 }
 
 /** `pictureAspect`: width / height of the picture, so tall pictures (cassette covers) lose less. */
-export function layoutFor(item: StickerItem, design: StickerDesign, geometry: StickerGeometry, hasLogo: boolean, pictureAspect?: number): StickerLayout {
+export function layoutFor(item: StickerItem, design: StickerDesign, geometry: StickerGeometry, hasLogo: boolean, pictureAspect?: number, badgeOn?: boolean): StickerLayout {
   return stickerLayout(geometry, {
     // Bildkarte draws itself (bildkarte.ts); on round and square labels, and for the print check of its
     // picture, it is placed as on Klassisch.
     style: design.style === 'bild' ? 'blur' : design.style,
     title: titleShown(item, design) && !!item.title.trim(),
-    badge: !!badgeText(item, design, isCompact(geometry)),
+    badge: badgeOn ?? !!badgeText(item, design, isCompact(geometry)),
     badgeWide: /·/.test(badgeText(item, design, isCompact(geometry)) ?? ''),
     logo: hasLogo,
     pictureAspect,
-    darken: design.darken,
+    // Vollbild is the whole picture with the title on it, no colour band (Frank 17.11.2026: „Ganzes Bild, kein
+    // Band“), always edge to edge (Frank 18.11.2026: a cover above a band is Kassette without its strip). The
+    // band stays for a sticker without a picture.
+    darken: design.style === 'full' ? true : design.darken,
+    spine: design.showSpine !== false,
   });
 }
 
@@ -116,15 +160,446 @@ export function layoutFor(item: StickerItem, design: StickerDesign, geometry: St
  * the flap says what is on the card as the inlay of a real cassette does.
  */
 export function tapeText(item: StickerItem): { spine?: string; meta?: string } {
-  const named = (item.series ?? item.subtitle)?.trim();
+  const own = item.spine?.trim();
+  if (own) return { spine: own, meta: item.part ? undefined : flapLine(item, !!(item.series && splitEpisode(item.series.trim())?.episode)) };
+  // The series, else the work or figure as a real tape has it (Fable 17.11.2026: „Max Kruse“ statt „Urmel“), else the artist.
+  const named = (item.spineAuto ?? item.series ?? item.subtitle)?.trim();
   // A further card of a folder keeps the folder on the spine and its own title alone.
   if (item.part) return { spine: named };
   const split = item.series ? splitEpisode(item.series.trim()) : undefined;
-  return { spine: split ? split.name : named, meta: flapLine(item, !!split?.episode) };
+  return { spine: item.spineAuto ?? (split ? split.name : named), meta: flapLine(item, !!split?.episode) };
 }
 
 export function hasLogo(design: StickerDesign, logo?: DrawableImage | null): boolean {
   return design.logo === 'text' ? !!design.logoText.trim() : design.logo === 'image' || design.logo === 'tonuino' ? !!logo : false;
+}
+
+/**
+ * Klassisch is the community's Covermaker look (Thorsten's online Covermaker, TonCov): the sharp cover on a
+ * strongly blurred, enlarged copy of itself, in the cover's own colours, so it stays clearly apart from Kassette
+ * and its flat colour field (Frank 17.11.2026: „näher an die Cover vom Covermaker, nur in bestmöglich“, „muss sich
+ * total klar von Kassette unterscheiden“). Like the Covermaker the copy is only a little enlarged and blurred wide,
+ * so it runs as a soft gradient in the cover's colours; doubled up and blurred less, single spots (a red jacket, a
+ * blue corner) became loud blotches and yellow went olive (Frank 21.11.2026: „wirkt nicht mehr ganz wie Cover Maker“).
+ * No milky white veil (Fable 17.11.2026): colours a little fuller, the darkest and lightest tones pulled in a little.
+ * Blur radius (mm), enlargement, lightness range (OKLab), colour gain and its top, the shade under white writing.
+ */
+const BLUR_MM = 10;
+const BLUR_ZOOM = 1.2;
+const BLUR_L: readonly [number, number] = [0.08, 0.9];
+const BLUR_GAIN = 1.35;
+const BLUR_MAX_C = 0.22;
+const BLUR_SHADE = 0.12;
+
+/** A band colour with real colour: vivid() of it; grey or black gives way to the cover's strong colour. */
+function vividBand(c: RGB, palette: PreparedPicture['palette']): RGB {
+  const o = rgbToOklab(c);
+  return Math.hypot(o.a, o.b) < 0.04 ? plainBand(palette) : vivid(c);
+}
+
+/** Blur radius (mm) for Unschärfe 0..1: 0.5 is BLUR_MM, 0 a light veil of 3 mm, 1 a wide 20 mm. */
+export function blurMmFor(amount = 0.5): number {
+  const a = Math.max(0, Math.min(1, amount));
+  return a <= 0.5 ? 3 + (BLUR_MM - 3) * (a / 0.5) : BLUR_MM + (20 - BLUR_MM) * ((a - 0.5) / 0.5);
+}
+/** The lightness range for Helligkeit 0..1: 0.5 is BLUR_L, darker or lighter by up to a quarter. */
+export function blurLFor(light = 0.5): readonly [number, number] {
+  const s = (Math.max(0, Math.min(1, light)) - 0.5) * 0.5;
+  return [Math.max(0, Math.min(0.85, BLUR_L[0] + s)), Math.max(0.3, Math.min(1, BLUR_L[1] + s))];
+}
+/** The Covermaker blur: each spot keeps its own colour, a little fuller, the lightness pulled into the range. */
+const coverBlurGrade = (L: readonly [number, number]) => (d: Uint8ClampedArray): void => {
+  for (let i = 0; i < d.length; i += 4) {
+    const o = rgbToOklab({ r: d[i]!, g: d[i + 1]!, b: d[i + 2]! });
+    const C = Math.hypot(o.a, o.b);
+    const g = C > 1e-4 ? Math.max(1, Math.min(BLUR_GAIN, BLUR_MAX_C / C)) : 1;
+    const c = oklabToRgb({ L: L[0] + (L[1] - L[0]) * o.L, a: o.a * g, b: o.b * g });
+    d[i] = c.r;
+    d[i + 1] = c.g;
+    d[i + 2] = c.b;
+  }
+};
+
+/** Rows of interest of a picture (edges: lettering, faces, figures), from top to bottom, summing to 1; cached per picture. */
+const interestCache = new WeakMap<object, { rows: number[]; cols: number[]; grid: number[]; edges: number[] }>();
+const INTEREST_ROWS = 48;
+function interestRows(img: DrawableImage, axis: 'rows' | 'cols' | 'grid' | 'edges' = 'rows'): number[] {
+  const hit = interestCache.get(img as object);
+  if (hit) return hit[axis];
+  const n = INTEREST_ROWS;
+  const c = createCanvas(n, n);
+  const x = get2d(c, { willReadFrequently: true });
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = 'high';
+  const { width, height } = imageSize(img);
+  x.drawImage(img, 0, 0, width, height, 0, 0, n, n);
+  const d = x.getImageData(0, 0, n, n).data;
+  const lum = (i: number) => 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+  // The ground of the picture (sky, a plain colour): the median of each channel. Figures stand out from it.
+  const med = [0, 1, 2].map((c) => {
+    const v: number[] = [];
+    for (let i = c; i < d.length; i += 4) v.push(d[i]!);
+    v.sort((a, b) => a - b);
+    return v[v.length >> 1]!;
+  });
+  const rows: number[] = [];
+  const cols: number[] = new Array(n).fill(0);
+  const grid: number[] = new Array(n * n).fill(0);
+  for (let y = 0; y < n; y++) {
+    let sum = 0;
+    for (let xx = 0; xx < n; xx++) {
+      const before = sum;
+      const i = (y * n + xx) * 4;
+      const v = lum(i);
+      if (xx + 1 < n) sum += Math.abs(v - lum(i + 4));
+      if (y + 1 < n) sum += Math.abs(v - lum(i + 4 * n));
+      // Lettering and figures differ from the ground (Fable round 4: the figure missing, only lettering shown).
+      sum += 0.5 * (Math.abs(d[i]! - med[0]!) + Math.abs(d[i + 1]! - med[1]!) + Math.abs(d[i + 2]! - med[2]!)) / 3;
+      // Skin: faces are what a cut must not go through (Fable round 5: cut at the mouth, the nose, the chin).
+      const r = d[i]!, gg = d[i + 1]!, b = d[i + 2]!;
+      if (r > 95 && gg > 40 && b > 20 && r > gg && r > b && r - Math.min(gg, b) > 15 && Math.abs(r - gg) > 15 && r - b < 170) sum += 60;
+      cols[xx]! += sum - before;
+      grid[y * n + xx] = sum - before;
+    }
+    rows.push(sum);
+  }
+  // Where lettering and outlines run: per cell the share of its pixels at a clear step in some colour, on a picture
+  // three times as fine (Frank 18.11.2026: a section's edge should not go through the cover's title or a figure).
+  const m = 3 * n;
+  const c3 = createCanvas(m, m);
+  const x3 = get2d(c3, { willReadFrequently: true });
+  x3.imageSmoothingEnabled = true;
+  x3.imageSmoothingQuality = 'high';
+  x3.drawImage(img, 0, 0, width, height, 0, 0, m, m);
+  const e = x3.getImageData(0, 0, m, m).data;
+  const edges: number[] = new Array(n * n).fill(0);
+  const step = (i: number, j: number) => Math.max(Math.abs(e[i]! - e[j]!), Math.abs(e[i + 1]! - e[j + 1]!), Math.abs(e[i + 2]! - e[j + 2]!));
+  for (let yy = 0; yy < m; yy++) {
+    for (let xx = 0; xx < m; xx++) {
+      const i = (yy * m + xx) * 4;
+      if ((xx + 1 < m && step(i, i + 4) > 40) || (yy + 1 < m && step(i, i + 4 * m) > 40)) edges[Math.floor(yy / 3) * n + Math.floor(xx / 3)]! += 1 / 9;
+    }
+  }
+  const total = rows.reduce((a, b) => a + b, 0) || 1;
+  const out = { rows: rows.map((r) => r / total), cols: cols.map((c) => c / total), grid: grid.map((c) => c / total), edges };
+  interestCache.set(img as object, out);
+  return out[axis];
+}
+
+/**
+ * Vollbild with its band (Fable 17.11.2026: the band cut through cover lettering, faces and figures on a third of
+ * the cards): the section of a cover shown above the band is chosen where the picture has the most to see, and its
+ * lower edge where it cuts through little. Returns focusY for the whole crop; `visible` is the share of the crop's
+ * height above the band.
+ */
+function autoFocusY(img: DrawableImage, cropShare: number, visible: number, under = 0, axis: 'rows' | 'cols' = 'rows'): number | undefined {
+  if (!(cropShare > 0 && cropShare < 0.98)) return undefined;
+  const rows = interestRows(img, axis);
+  const n = rows.length;
+  const at = (y: number) => rows[Math.max(0, Math.min(n - 1, Math.floor(y * n)))]!;
+  const span = cropShare * visible;
+  // The section as before (DEFAULT_FOCUS_Y): moved from it only as far as the picture asks for.
+  const usual = Math.max(0, Math.min(1 - cropShare, (axis === 'cols' ? 0.5 : DEFAULT_FOCUS_Y) - cropShare / 2));
+  let best = -Infinity, bestY0 = 0;
+  for (let step = 0; step <= 40; step++) {
+    const y0 = ((1 - cropShare) * step) / 40;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const y = (i + 0.5) / n;
+      if (y >= y0 && y < y0 + span) sum += rows[i]!;
+      // Under the title (no band): lettering or a face there collides with it, worse than cut off.
+      else if (under && y >= y0 + span && y < y0 + cropShare) sum -= under * rows[i]!;
+    }
+    // Where the band begins should cut through little; a slight lean to the top, where most covers have their title.
+    // The upper edge too, once the section leaves the cover's top (Fable round 4: a line of lettering cut there).
+    const edge = (y: number) => Math.max(at(y - 1 / n), at(y), at(y + 1 / n));
+    const end = y0 + span;
+    const cut = (visible < 1 || end < 1 - 0.5 / n ? edge(end) : 0) + (y0 > 0.5 / n ? edge(y0) : 0);
+    // Across, the middle is where a cover's motif mostly is; a section leaves it only for clearly more to see.
+    // Across (the middle) and down without a title (the usual section, Fable 18.11.2026: a cover-only sticker lost
+    // its title when moved for small gains) the section leaves its place only for clearly more to see.
+    const steady = axis === 'cols' || visible >= 1;
+    const score = steady ? sum - 2 * cut - Math.abs(y0 - usual) : sum - 6 * cut - 0.15 * Math.abs(y0 - usual);
+    if (score > best) { best = score; bestY0 = y0; }
+  }
+  return bestY0 + cropShare / 2;
+}
+
+/**
+ * Vollbild upright, cut (Fable 17.11.2026: cover lettering sliced mid-word at the card's edges, „TTERBAC“): the
+ * section, a little closer if that helps, that holds the motif and either all of a line of lettering or none of
+ * it, with nothing to see under the title. Returns zoom and centre, or undefined to keep the usual section.
+ */
+function autoWindow(img: DrawableImage, cw: number, ch: number): { zoom: number; x: number; y: number } | undefined {
+  const grid = interestRows(img, 'grid');
+  const n = Math.round(Math.sqrt(grid.length));
+  const cell = (x: number, y: number) => grid[y * n + x]!;
+  // Sums over cells whose centre lies in [x0, x1) × [y0, y1).
+  const at = (v: number) => Math.max(0, Math.min(n, Math.round(v * n)));
+  const area = (x0: number, x1: number, y0: number, y1: number) => {
+    let sum = 0;
+    for (let y = at(y0); y < at(y1); y++) for (let x = at(x0); x < at(x1); x++) sum += cell(x, y);
+    return sum;
+  };
+  const line = 1 / n;
+  let best: { score: number; zoom: number; x: number; y: number } | undefined;
+  for (const zoom of [1, 1.12, 1.25, 1.4]) {
+    const w = cw / zoom, h = ch / zoom;
+    if (w > 1.0001 || h > 1.0001) continue;
+    for (let i = 0; i <= 20; i++) {
+      const x0 = ((1 - w) * i) / 20;
+      for (let j = 0; j <= (h < 0.999 ? 20 : 0); j++) {
+        const y0 = ((1 - h) * j) / 20;
+        const foot = y0 + h * (1 - TITLE_ZONE);
+        const seen = area(x0, x0 + w, y0, foot);
+        const under = area(x0, x0 + w, foot, y0 + h);
+        // Cut through: the cells along each edge that leaves the picture.
+        const cut = (x0 > line / 2 ? area(x0 - line / 2, x0 + line / 2, y0, y0 + h) : 0) + (x0 + w < 1 - line / 2 ? area(x0 + w - line / 2, x0 + w + line / 2, y0, y0 + h) : 0)
+          + (y0 > line / 2 ? area(x0, x0 + w, y0 - line / 2, y0 + line / 2) : 0);
+        const score = seen - 0.6 * under - 3 * cut - 0.6 * Math.abs(x0 + w / 2 - 0.5) - 0.25 * (zoom - 1);
+        if (!best || score > best.score) best = { score, zoom, x: x0 + w / 2, y: y0 + h / 2 };
+      }
+    }
+  }
+  return best;
+}
+
+/** Sums of a grid of the picture (n × n cells) over the cells whose centre lies in [x0, x1) × [y0, y1). */
+function gridArea(grid: number[], x0: number, x1: number, y0: number, y1: number): number {
+  const n = Math.round(Math.sqrt(grid.length));
+  const at = (v: number) => Math.max(0, Math.min(n, Math.round(v * n)));
+  let sum = 0;
+  for (let y = at(y0); y < at(y1); y++) for (let x = at(x0); x < at(x1); x++) sum += grid[y * n + x]!;
+  return sum;
+}
+
+/**
+ * Vollbild upright, a square cover cut at the sides (Fable audit 0.5.5, V1: „Schlumpfspi…“, „Winte… in G…“): where
+ * lettering runs. Per cell of the grid, how much denser in clear steps it is than the rows a little above and below
+ * it, so a line of writing (dense in a narrow band, calm over and under it) stands out, a meadow, snow or a busy
+ * scene (dense everywhere) much less. Measured on a picture six times as fine as the grid; cached per picture.
+ */
+const letterCache = new WeakMap<object, number[]>();
+function letteringMap(img: DrawableImage): number[] {
+  const hit = letterCache.get(img as object);
+  if (hit) return hit;
+  const n = INTEREST_ROWS;
+  const m = 6 * n;
+  const c = createCanvas(m, m);
+  const x = get2d(c, { willReadFrequently: true });
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = 'high';
+  const { width, height } = imageSize(img);
+  // Scaled down properly: a plain scale-down in steps of pixels makes every fine texture look like writing.
+  drawImageHQ(x, img, 0, 0, width, height, 0, 0, m, m);
+  const d = x.getImageData(0, 0, m, m).data;
+  const step = (i: number, j: number) => Math.max(Math.abs(d[i]! - d[j]!), Math.abs(d[i + 1]! - d[j + 1]!), Math.abs(d[i + 2]! - d[j + 2]!)) > 48;
+  const S: number[] = new Array(n * n).fill(0);
+  for (let yy = 0; yy < m; yy++)
+    for (let xx = 0; xx < m; xx++) {
+      const i = (yy * m + xx) * 4;
+      const cell = Math.floor(yy / 6) * n + Math.floor(xx / 6);
+      if (xx + 1 < m && step(i, i + 4)) S[cell]! += 1 / 36;
+      if (yy + 1 < m && step(i, i + 4 * m)) S[cell]! += 1 / 36;
+    }
+  // Lettering runs on across: the mean over two cells either side.
+  const Sx: number[] = new Array(n * n).fill(0);
+  for (let y = 0; y < n; y++)
+    for (let xx = 0; xx < n; xx++) {
+      let sum = 0;
+      for (let k = -2; k <= 2; k++) if (xx + k >= 0 && xx + k < n) sum += S[y * n + xx + k]!;
+      Sx[y * n + xx] = sum / 5;
+    }
+  const rowsMean = (y0: number, y1: number, xx: number) => {
+    let sum = 0, cnt = 0;
+    for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) { sum += Sx[y * n + xx]!; cnt++; }
+    return cnt ? sum / cnt : 0;
+  };
+  const out: number[] = new Array(n * n).fill(0);
+  for (let y = 0; y < n; y++)
+    for (let xx = 0; xx < n; xx++) {
+      const here = rowsMean(y - 1, y + 2, xx);
+      // Calm over and under it (at the cover's edge there is nothing over or under).
+      const calm = y >= 4 && y + 4 < n ? Math.min(rowsMean(y - 5, y - 3, xx), rowsMean(y + 3, y + 5, xx)) : 0;
+      out[y * n + xx] = Math.max(0, here - calm - 0.05);
+    }
+  // A line of writing runs on across a good part of the cover (gaps between words of up to two cells); a short
+  // dense patch is a figure's stripes or a face, not a title (Pippi's stockings, Paddington's hat).
+  const lineMin = Math.round(n * 0.2);
+  for (let y = 0; y < n; y++) {
+    const on = (xx: number) => out[y * n + xx]! > 0.08;
+    let xx = 0;
+    while (xx < n) {
+      if (!on(xx)) { out[y * n + xx] = 0; xx++; continue; }
+      const start = xx;
+      let end = xx, gap = 0;
+      while (xx < n && gap <= 2) {
+        if (on(xx)) { end = xx; gap = 0; } else gap++;
+        xx++;
+      }
+      if (end - start + 1 < lineMin) for (let i = start; i <= end; i++) out[y * n + i] = 0;
+      // The gaps after the run are zeroed by the outer loop.
+      xx = end + 1;
+    }
+  }
+  letterCache.set(img as object, out);
+  return out;
+}
+
+/**
+ * How much lettering a section from grid column `xa` to `xb` cuts through: per row, each run of lettering that
+ * lies partly inside, by its strength and how evenly it is split (a word cut in half counts most, its last letter
+ * little, a word left out whole or kept whole nothing), its beginning cut off half again as much.
+ */
+function letterLoss(map: number[], xa: number, xb: number): number {
+  const n = Math.round(Math.sqrt(map.length));
+  let loss = 0;
+  for (let y = 0; y < n; y++) {
+    let xx = 0;
+    while (xx < n) {
+      if (!(map[y * n + xx]! > 0)) { xx++; continue; }
+      // Letters and words of one line belong together across gaps of up to two cells (as letteringMap finds lines).
+      const start = xx;
+      let sum = 0, end = xx, gap = 0;
+      while (xx < n && gap <= 2) {
+        const v = map[y * n + xx]!;
+        if (v > 0) { sum += v; end = xx; gap = 0; } else gap++;
+        xx++;
+      }
+      xx = end + 1;
+      const len = xx - start;
+      const inside = Math.max(0, Math.min(xx, xb) - Math.max(start, xa));
+      // A word that loses its beginning reads worse than one that loses its end („ndmännch“, „ippi“).
+      const before = Math.max(0, Math.min(xx, xa) - start);
+      loss += (sum / len) * (2 * Math.min(inside, len - inside) + Math.min(inside, before)) / n;
+    }
+  }
+  return loss;
+}
+
+/** Weight of cutting through a line of lettering at the sides, against what there is to see (V1). */
+const LETTER_CUT = 1;
+
+/**
+ * Vollbild upright (V1): a wide line of the cover's lettering that no section of the filled cover holds whole may
+ * make that one sticker a little smaller on its own, the cover's calm colour above and below it (the mechanism of a
+ * sticker made smaller in „Sticker anpassen“). Frank had said no to making pictures smaller by themselves before,
+ * so this one switch decides it; false: Vollbild always fills the sticker, only the section is chosen.
+ */
+export const VOLLBILD_AUTO_SMALLER = false;
+/** Made smaller at most so far that this share of the cover's width shows (a little colour above and below, no band). */
+const SMALLER_MAX_SHARE = 0.85;
+/** Lettering cut (letterLoss) from which a sticker is made smaller; smaller, at most this much may stay cut … */
+const SMALLER_FROM = 0.1;
+/** … or this share of what was cut before (a stray line of small print at the edge need not hold it back). */
+const SMALLER_GAIN = 0.2;
+
+/**
+ * The share of the cover's width (and its centre) that keeps a line of lettering whole which the filled section
+ * `w` cuts through, or undefined: nothing wide is cut, or it still would be at SMALLER_MAX_SHARE.
+ */
+function widerWindow(img: DrawableImage, w: number, x: number): { share: number; x: number } | undefined {
+  const map = letteringMap(img);
+  const edges = interestRows(img, 'edges');
+  const grid = interestRows(img, 'grid');
+  const n = Math.round(Math.sqrt(map.length));
+  const at = (v: number) => Math.max(0, Math.min(n, Math.round(v * n)));
+  const lossAt = (x0: number, ww: number) => letterLoss(map, at(x0), at(x0 + ww));
+  const now = lossAt(x - w / 2, w);
+
+  if (now <= SMALLER_FROM) return undefined;
+  const sumEdges = edges.reduce((a, b) => a + b, 0) || 1;
+  const look = edges.map((e, i) => 0.75 * (e / sumEdges) + 0.25 * grid[i]!);
+  const down = (c: number) => {
+    if (c <= 0 || c >= n) return 0;
+    let sum = 0;
+    for (let y = 0; y < n; y++) sum += Math.max(edges[y * n + c - 1]!, edges[y * n + c]!);
+    return sum / n;
+  };
+  for (const share of [0.7, 0.75, 0.8, 0.85, 0.9, 0.95]) {
+    if (share < w + 0.03 || share > SMALLER_MAX_SHARE + 1e-6) continue;
+    let best: { score: number; loss: number; x: number } | undefined;
+    for (let i = 0; i <= 24; i++) {
+      const x0 = ((1 - share) * i) / 24;
+      const loss = lossAt(x0, share);
+      const score = gridArea(look, x0, x0 + share, 0, 1) - 0.5 * (down(at(x0)) + down(at(x0 + share))) - LETTER_CUT * loss - 0.5 * Math.abs(x0 + share / 2 - 0.5);
+      if (!best || score > best.score) best = { score, loss, x: x0 + share / 2 };
+    }
+    // Only for clearly less cut, and then as little smaller as that takes.
+    if (best && best.loss <= Math.max(SMALLER_FROM, SMALLER_GAIN * now)) return { share, x: best.x };
+  }
+  return undefined;
+}
+
+/**
+ * Vollbild with only the cover (Frank 18.11.2026: „dass häufiger alles so geschoben ist, dass der Titel gut lesbar
+ * ist und die Figuren im besten Falle noch erkennbar sind“): the section, a little closer if that helps, whose
+ * edges run where the cover is calm, between lines of lettering and beside figures, not through them; near the
+ * cover's top, where its title mostly is, and with little under the pills of logo and number. `pills` are their
+ * rows at the foot, as shares of the section: height, width at the left and at the right.
+ */
+function coverWindow(img: DrawableImage, cw: number, ch: number, pills?: { h: number; left: number; right: number }, ownZoom = false): { zoom: number; x: number; y: number } | undefined {
+  const grid = interestRows(img, 'grid');
+  const edges = interestRows(img, 'edges');
+  const n = Math.round(Math.sqrt(edges.length));
+  const D = (x: number, y: number) => edges[y * n + x]!;
+  const map = letteringMap(img);
+  const at = (v: number) => Math.max(0, Math.min(n, Math.round(v * n)));
+  // What there is to see: lettering and outlines first; colour and skin only add to them (with skin alone the
+  // section went to a face and left the title, Kugelblitz and Jim Knopf).
+  const sumEdges = edges.reduce((a, b) => a + b, 0) || 1;
+  const look = edges.map((e, i) => 0.75 * (e / sumEdges) + 0.25 * grid[i]!);
+  // How much of a line of cells along an edge of the section is lettering or outline; nothing where it is the cover's.
+  const across = (r: number, xa: number, xb: number) => {
+    if (r <= 0 || r >= n || xb <= xa) return 0;
+    let sum = 0;
+    for (let x = xa; x < xb; x++) sum += Math.max(D(x, r - 1), D(x, r));
+    return sum / (xb - xa);
+  };
+  const down = (c: number, ya: number, yb: number) => {
+    if (c <= 0 || c >= n || yb <= ya) return 0;
+    let sum = 0;
+    for (let y = ya; y < yb; y++) sum += Math.max(D(c - 1, y), D(c, y));
+    return sum / (yb - ya);
+  };
+  let best: { score: number; zoom: number; x: number; y: number } | undefined;
+  for (const zoom of cw < 0.98 && !ownZoom ? [1, 1.12, 1.25] : [1]) {
+    const w = cw / zoom, h = ch / zoom;
+    if (w > 1.0001 || h > 1.0001) continue;
+    for (let i = 0; i <= (w < 0.999 ? 24 : 0); i++) {
+      const x0 = ((1 - w) * i) / 24;
+      for (let j = 0; j <= (h < 0.999 ? 24 : 0); j++) {
+        const y0 = ((1 - h) * j) / 24;
+        const xa = at(x0), xb = at(x0 + w), ya = at(y0), yb = at(y0 + h);
+        const seen = gridArea(look, x0, x0 + w, y0, y0 + h);
+        const cut = across(ya, xa, xb) + across(yb, xa, xb) + down(xa, ya, yb) + down(xb, ya, yb);
+        const foot = pills ? y0 + h * (1 - pills.h) : 0;
+        const under = pills ? gridArea(look, x0, x0 + w * pills.left, foot, y0 + h) + gridArea(look, x0 + w * (1 - pills.right), x0 + w, foot, y0 + h) : 0;
+        // The middle, where a cover's figures mostly are (a lean to the left, for a title's beginning, lost
+        // Rotkäppchen, Pinocchio and the vampire).
+        // A line of lettering cut through at the sides (V1): a whole word left or right rather than half of two.
+        const letters = w < 0.999 ? letterLoss(map, xa, xb) : 0;
+        const score = seen - 0.5 * cut - 0.5 * under - LETTER_CUT * letters - 0.5 * Math.abs(x0 + w / 2 - 0.5) - 0.3 * y0 - 0.25 * (zoom - 1);
+        if (!best || score > best.score) best = { score, zoom, x: x0 + w / 2, y: y0 + h / 2 };
+      }
+    }
+  }
+  return best;
+}
+
+/** The sticker's zoom below 1 that shows `share` of the picture's width (as „Sticker anpassen“ makes it smaller). */
+function zoomForShare(share: number, layout: StickerLayout, g: StickerGeometry, sw: number, sh: number): number {
+  const shown = (z: number) => {
+    const f = placementBox(layout, g, z);
+    return placePicture(sw, sh, f.width, f.height, { zoom: z }).src.width / sw;
+  };
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (shown(mid) > share) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 export function renderSticker(o: RenderOptions): CanvasLike {
@@ -147,11 +622,112 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const l = layout.logo;
     layout = { ...layout, logo: { ...l, x: W - g.safeMm - l.width, y: g.safeMm, align: 'right', valign: 'top' } };
   }
+  // Kassette without a cover (7-agenten S6, B22): no number tile; the number small on the spine's plate, the
+  // title big in ink on paper tinted with the folder's colour, across the cover's window and the flap.
+  const plain = design.style === 'tape' && picture.generated && !!layout.tape && !layout.tape.foot && !!layout.text && !layout.text.up && !item.part;
+  if (plain) {
+    layout = layoutFor(item, design, g, logoOn, source.width / source.height, design.showNumber && !!item.number);
+    const p = layout.picture;
+    const t = layout.text;
+    const l = layout.logo;
+    const x = p.x + Math.max(1.6, g.safeMm * 0.6);
+    if (t) layout = { ...layout, text: { ...t, x, width: Math.max(1, t.x + t.width - x), maxLines: 3, maxSize: 7.2, cap: 7.2 } };
+    if (l && layout.logo) layout = { ...layout, logo: { ...l, x, width: Math.max(1, l.x + l.width - x), align: 'right' } };
+  }
   const focus = { focusX: item.focusX, focusY: item.focusY, zoom: stickerZoom(item, design) };
+  // Made smaller by itself (V1): above and below the colour of the cover's own edge there, flat or not.
+  let autoSmaller = false;
+  const coverOnly = design.style === 'full' && !layout.text && !layout.band && layout.background === 'picture' && !picture.generated;
+  if (coverOnly && item.focusX === undefined && item.focusY === undefined && focus.zoom >= 1) {
+    const frame = placementBox(layout, g, focus.zoom);
+    const crop = placePicture(source.width, source.height, frame.width, frame.height, { ...focus, focusX: 0.5, focusY: 0.5 }).src;
+    const cw = crop.width / source.width, ch = crop.height / source.height;
+    // Across, the section stays at the cover's top, where its title mostly is: the edges of a busy cover are
+    // busy everywhere, and moved down it lost the title more often than it kept one (Kugelblitz, Jim Knopf, Momo).
+    if (cw < 0.98) {
+      const row = layout.badge ?? layout.logo;
+      const pillH = row ? row.height : 0;
+      const logoW = layout.logo && o.logo ? pillH * 0.84 + (imageSize(o.logo).width / imageSize(o.logo).height) * pillH * 0.5 : 0;
+      const pills = row ? { h: (pillH + g.safeMm) / H, left: (g.safeMm + logoW) / W, right: (g.safeMm + (layout.badge ? pillH * 2.2 : 0)) / W } : undefined;
+      const win = coverWindow(picture.image, cw, ch, pills, item.zoom !== undefined);
+      if (win) Object.assign(focus, { zoom: focus.zoom * win.zoom, focusX: win.x, focusY: win.y });
+      // Still cut through a wide line of lettering: this sticker a little smaller, if the switch allows it (V1).
+      const wider = VOLLBILD_AUTO_SMALLER && win && item.zoom === undefined && ch >= 0.98 ? widerWindow(picture.image, cw / win.zoom, win.x) : undefined;
+      if (wider) {
+        Object.assign(focus, { zoom: zoomForShare(wider.share, layout, g, source.width, source.height), focusX: wider.x, focusY: 0.5 });
+        autoSmaller = true;
+      }
+    }
+  }
+  // Vollbild with a band and no section chosen: the section where the cover has the most to see above the band.
+  else if ((layout.band || layout.scrim || (design.style === 'full' && g.heightMm > g.widthMm)) && layout.background === 'picture' && item.focusY === undefined && !picture.generated && focus.zoom >= 1) {
+    const frame = placementBox(layout, g, focus.zoom);
+    const crop = placePicture(source.width, source.height, frame.width, frame.height, { ...focus, focusY: 0.5 }).src;
+    // Without a band all of the picture shows; the title lies over its lowest part, where the motif should not be.
+    const visible = layout.band ? (layout.band.y - frame.y) / frame.height : layout.scrim ? 1 - TITLE_ZONE : 1;
+    const y = autoFocusY(picture.image, crop.height / source.height, Math.max(0.1, Math.min(1, visible)), layout.scrim ? 1 : 0);
+    if (y !== undefined) focus.focusY = y;
+    // Cut at the sides (a square cover on an upright sticker, Frank 17.11.2026: „hochkant zugeschnitten“): the
+    // section across where the cover has the most to see, its edges where they cut through little.
+    if (item.focusX === undefined && !layout.band && g.heightMm > g.widthMm && item.zoom === undefined && crop.width / source.width < 0.98) {
+      const win = autoWindow(picture.image, crop.width / source.width, crop.height / source.height);
+      if (win) Object.assign(focus, { zoom: win.zoom, focusX: win.x, focusY: win.y });
+    } else if (item.focusX === undefined) {
+      const x = autoFocusY(picture.image, crop.width / source.width, 1, 0, 'cols');
+      if (x !== undefined) focus.focusX = x;
+    }
+  }
+  // The pills of logo and number at the foot hide nothing that matters (Frank 18.11.2026): where the cover is busier
+  // there, lettering, a face or a figure, than at its top, a pill moves to the top.
+  if (coverOnly && (layout.logo || layout.badge)) {
+    const frame = placementBox(layout, g, focus.zoom);
+    const src = placePicture(source.width, source.height, frame.width, frame.height, focus).src;
+    const grid = interestRows(picture.image, 'grid');
+    const edges = interestRows(picture.image, 'edges');
+    // A box of the sticker (mm) as shares of the picture, and how much there is to see in it.
+    const share = (r: Box) => ({
+      x0: (src.x + ((r.x - frame.x) / frame.width) * src.width) / source.width,
+      x1: (src.x + ((r.x + r.width - frame.x) / frame.width) * src.width) / source.width,
+      y0: (src.y + ((r.y - frame.y) / frame.height) * src.height) / source.height,
+      y1: (src.y + ((r.y + r.height - frame.y) / frame.height) * src.height) / source.height,
+    });
+    const lines = (r: Box) => {
+      const { x0, x1, y0, y1 } = share(r);
+      return gridArea(edges, x0, x1, y0, y1) / Math.max(1, (x1 - x0) * (y1 - y0) * edges.length);
+    };
+    const busy = (r: Box) => {
+      const { x0, x1, y0, y1 } = share(r);
+      return gridArea(grid, x0, x1, y0, y1) / Math.max(1e-6, (x1 - x0) * (y1 - y0) * 4) + lines(r);
+    };
+    const logoW = layout.logo && o.logo ? Math.min(layout.logo.width, layout.logo.height * 0.84 + (imageSize(o.logo).width / imageSize(o.logo).height) * layout.logo.height * 0.5) : 0;
+    const badgeW = layout.badge ? Math.min(layout.badge.width, layout.badge.height * 2.2) : 0;
+    const pills: Box[] = [];
+    if (layout.logo) pills.push({ x: layout.logo.x, y: layout.logo.y, width: logoW, height: layout.logo.height });
+    if (layout.badge) pills.push({ x: layout.badge.x + layout.badge.width - badgeW, y: layout.badge.y, width: badgeW, height: layout.badge.height });
+    // Each pill on its own: to the top only where it is clearly calmer there and no lettering runs (Momo: the
+    // logo off the castle, the number staying on the calm night).
+    const top = g.safeMm;
+    // Around it too: lettering that starts beside the pill (Karlsson, Mio: the banner „Astrid Lindgren“).
+    const near = (r: Box) => ({ x: Math.max(-B, r.x - r.width * 0.25), y: Math.max(-B, r.y - r.height * 0.3), width: r.width * 1.5, height: r.height * 1.6 });
+    const moved = pills.map((r) => {
+      const head = { ...r, y: top };
+      // Strict: soft or thin lettering (Bluey, Die unendliche Geschichte) shows only few clear steps.
+      return busy(near(head)) < 0.4 * busy(r) && lines(near(head)) < 0.06;
+    });
+    if (moved.some(Boolean)) {
+      let i = 0;
+      const logoUp = layout.logo ? moved[i++] : false;
+      const badgeUp = layout.badge ? moved[i++] : false;
+      layout = { ...layout, logo: layout.logo && (logoUp ? { ...layout.logo, y: top } : layout.logo), badge: layout.badge && (badgeUp ? { ...layout.badge, y: top } : layout.badge) };
+    }
+  }
   // "Kassette" in flat colours: the colours of a calm cover edge run on, else the colour the cover is in.
   const flat = !!layout.tape && !picture.generated;
   const frame = flat ? { ...layout.picture, ...pictureFrame(layout.picture, g, focus.zoom) } : undefined;
   const upright = !!layout.tape?.foot;
+  // Landscape Kassette with a cover: the logo's row at the flap's foot, the running time boxed above it. A white strip
+  // under the logo looked stuck on (Frank 17.11.2026: „Dieses weiße Tonuino Logo ist schon komisch“).
+  const stripTop = flat && !upright && layout.logo && logoOn && layout.text && !layout.text.up ? layout.logo.y - STRIP_PAD : undefined;
   const coverSrc = frame ? placePicture(source.width, source.height, frame.width, frame.height, focus).src : undefined;
   // The right edge decides the colours in both orientations, so a sticker looks the same upright and across
   // (Frank 17.10.2026: „warum so anders“); upright, the bottom edge only decides the seam under the cover.
@@ -167,13 +743,29 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   const own = !!item.color || !!work?.band;
   let tape = layout.tape
     ? flat
-      ? cassetteColors({ palette: picture.palette, calm: calmEdge, own: own ? picture.base : undefined, work })
+      ? cassetteColors({ palette: picture.palette, calm: calmEdge, own: item.bandColor ? fromHex(item.bandColor) : own ? (item.color ? picture.base : vivid(picture.base)) : undefined, work })
       : tapeColors(picture.base, work)
     : undefined;
-  const base = tape && flat ? tape.band : picture.base;
+  // Klassisch: the cover's own strong colour, as a band of Kassette gets it, unless a colour was chosen or
+  // the work has one (Fable 17.11.2026: pale, dusty and muddy colours looked generated next to real cassettes and CDs).
+  const coverBand = !tape && !picture.generated && !item.color ? plainBand(picture.palette) : undefined;
+  // A known work's colour only where it suits this cover (as on Kassette; Fable 17.11.2026: dark red on sage green).
+  const workBand = item.work?.band && /^#[0-9a-f]{6}$/i.test(item.work.band) ? fromHex(item.work.band) : undefined;
+  // Only for Klassisch: Vollbild keeps its panel colour, which stands out from the picture (blind test 17.11.2026: the
+  // cover's own strong colour laid blue on blue and green on green there).
+  const strong = layout.background === 'blur' && coverBand && !(workBand && bandFitsCover(workBand, picture.palette, coverBand)) ? coverBand : undefined;
+  // Vollbild: the band in a full colour of the cover, never black, brown, olive or pastel (Fable 17.11.2026, upright
+  // with the whole cover above it, as on a CD); a known work's colour only where it suits the cover.
+  const fullBand = layout.band && !tape && !picture.generated && !item.color ? vividBand(workBand && coverBand && bandFitsCover(workBand, picture.palette, coverBand) ? workBand : panelColor(picture.palette), picture.palette) : undefined;
+  const base = tape && flat ? tape.band : (strong ?? fullBand ?? picture.base);
   // Strong blur on a slightly enlarged picture: colour and light, no recognisable shapes behind the text.
-  const blurred = () =>
-    blurredBackground(picture.backdrop ?? picture.image, canvas.width, canvas.height, 5 * k, { ...focus, zoom: Math.max(1, focus.zoom) * 1.3 });
+  // Klassisch is always washed out; Unschärfe and Helligkeit fine-tune it (Frank 01.12.2026).
+  const klassisch = design.style === 'blur';
+  const grade = layout.background === 'blur' && !picture.generated ? coverBlurGrade(klassisch ? blurLFor(design.blurLight) : BLUR_L) : undefined;
+  const blurMm = klassisch ? blurMmFor(design.blurAmount) : BLUR_MM;
+  const groundAt = (width: number, height: number, kk: number) =>
+    blurredBackground(picture.backdrop ?? picture.image, width, height, blurMm * kk, { ...focus, zoom: Math.max(1, focus.zoom) * BLUR_ZOOM }, grade);
+  const blurred = () => groundAt(canvas.width, canvas.height, k);
   // The picture as background, in its box (all of the sticker, or above the band of Vollbild).
   const drawPictureBackground = (l: StickerLayout) => {
     const box = l.picture;
@@ -183,11 +775,11 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const place = placePicture(source.width, source.height, frame.width, frame.height, focus);
     const d = { x: frame.x + place.dest.x, y: frame.y + place.dest.y, width: place.dest.width, height: place.dest.height };
     // The whole picture leaves room around it: a flat edge colour runs on there, else a flat panel colour (never smeared).
-    if (leavesRoom(d, box)) edgeFill(ctx, picture.image, place.src, d, box, X, Y, k, base);
-    // A square cover on a portrait Vollbild of a folder: built with its recipe, as the shelf's card.
-    if (l.extend && recipeArea(ctx, picture.image, item, l, g, k, font, base)) return;
-    // Else above it its top edge runs on when it is one flat colour, else the panel colour.
-    if (l.extend) edgeFill(ctx, picture.image, place.src, d, { ...box, y: l.extend.y, height: box.y + box.height - l.extend.y }, X, Y, k, base);
+    // On Vollbild a colour chosen for the sticker fills all the room around (Frank 18.11.2026).
+    if (leavesRoom(d, box) && design.style === 'full' && item.color) {
+      ctx.fillStyle = toCss(fromHex(item.color));
+      ctx.fillRect(X(box.x), Y(box.y), box.width * k, box.height * k);
+    } else if (leavesRoom(d, box)) edgeFill(ctx, picture.image, place.src, d, box, X, Y, k, base, autoSmaller);
     ctx.save();
     ctx.beginPath();
     ctx.rect(X(box.x), Y(box.y), box.width * k, box.height * k);
@@ -222,7 +814,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
 
   // Darkened Vollbild: only behind the text, only as much as the picture there needs. Too light there
   // (or a picture drawn here, one flat colour), and the sticker takes the colour band instead.
-  let scrim: { top: number; alpha: number } | undefined;
+  let scrim: { top: number; alpha: number; ink: RGB } | undefined;
   if (layout.scrim && layout.text) {
     const t = layout.text;
     const fitted = fitTitle(t, item, measureTitle, measureText);
@@ -232,11 +824,14 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const right = layout.badge ? layout.badge.x + layout.badge.width : t.x + Math.min(t.width, Math.max(1, ...lines));
     const under = lightestRegion(ctx, X(t.x), Y(top), (right - t.x) * k, (t.y + t.height - top) * k);
     const need = darkeningFor(under);
-    if (picture.generated || need > SCRIM_LIMIT) {
+    // Lettering or drawing of the cover under the title (Fable 17.11.2026: cover titles shone through ours):
+    // the busier it is there, the more the darkening covers it.
+    const busy = Math.min(1, Math.max(0, (busyRegion(ctx, X(t.x), Y(top), (right - t.x) * k, (t.y + t.height - top) * k) - 0.03) / 0.05));
+    if (picture.generated) {
       layout = layoutFor(item, { ...design, darken: false }, g, logoOn, source.width / source.height);
       // The band takes the foot: the picture again, in the room above it.
       drawPictureBackground(layout);
-    } else scrim = { top: Math.max(layout.scrim.y, top - SCRIM_FADE_MM), alpha: Math.max(SCRIM_MIN, need) };
+    } else scrim = { top: Math.max(layout.scrim.y, top - SCRIM_FADE_MM), alpha: Math.min(busy > 0.3 ? SCRIM_BUSY_MAX : SCRIM_MAX, Math.max(SCRIM_MIN, need, 0.36 + 0.32 * busy)), ink: scrimInk(picture.palette) };
   }
 
   // Colours of text and number.
@@ -256,18 +851,33 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   } else if (layout.surface === 'blur') {
     // Text sits on the blurred picture: pick the colour from what is really there, then calm the background.
     const region = layout.text ?? layout.badge ?? layout.logo;
-    const avg = region ? averageRegion(ctx, X(region.x), Y(region.y), region.width * k, region.height * k) : picture.palette.dominant;
-    text = bestTextColor(avg);
+    // Measured as in print whatever this canvas is: the blur differs a little with px/mm and with the preview's
+    // faster filter (GTK), and a colour near the limit tipped between preview and PDF (Stilcheck F1, 14.11.2026).
+    // Klassisch is frozen: print decides. The PDF itself measures on its own canvas, as before.
+    let avg = picture.palette.dominant;
+    if (region && Math.abs(k - MEASURE_PX_PER_MM) < 1e-6) avg = averageRegion(ctx, X(region.x), Y(region.y), region.width * k, region.height * k);
+    else if (region) {
+      const m = MEASURE_PX_PER_MM;
+      avg = atPrintQuality(() => {
+        const ref = groundAt((W + 2 * B) * m, (H + 2 * B) * m, m);
+        return averageRegion(get2d(ref, { willReadFrequently: true }), (region.x + B) * m, (region.y + B) * m, region.width * m, region.height * m);
+      });
+    }
+    // White writing as on real covers whenever it reads well enough on the blur (with the shade below); dark writing
+    // on a middle blue or terracotta looked wrong (Fable round 5).
+    text = picture.generated || contrast(WHITE, avg) < 3 ? bestTextColor(avg) : WHITE;
     const lightText = text.r > 128;
     // A generated picture lies on its own flat colour: nothing to calm down there.
-    if (!picture.generated) {
-      ctx.fillStyle = lightText ? 'rgb(0 0 0 / 0.2)' : 'rgb(255 255 255 / 0.28)';
+    // No white veil any more: it made every ground milky (Fable 17.11.2026). White writing gets a little shade.
+    if (!picture.generated && lightText && BLUR_SHADE > 0) {
+      ctx.fillStyle = `rgb(0 0 0 / ${BLUR_SHADE})`;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     soft = text;
     accent = text;
   } else if (layout.band) {
-    text = bestTextColor(base);
+    // White writing on the band whenever it reads (Fable: black on a middle blue read weakly).
+    text = picture.generated || contrast(WHITE, base) < 3 ? bestTextColor(base) : WHITE;
     soft = text;
     accent = text;
   } else {
@@ -276,8 +886,17 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     accent = WHITE;
   }
 
+  if (plain && tape) {
+    // The paper beside the spine, tinted with the folder's colour; the title is written in ink on it.
+    const paper = mix(base, PAPER, 0.85);
+    ctx.fillStyle = toCss(paper);
+    ctx.fillRect(X(layout.picture.x), 0, canvas.width - X(layout.picture.x), canvas.height);
+    drawTapeLines(ctx, layout.tape!, X, Y, k);
+    tape = { ...tape, onPaper: ensureContrast(INK_ON_PAPER, paper, 7) };
+    text = soft = accent = tape.onPaper;
+  }
   // The picture on its own (styles blur, color and tape). Shown whole, it keeps its own shape inside the area.
-  if (layout.background !== 'picture') {
+  else if (layout.background !== 'picture') {
     const p = { ...layout.picture, ...pictureFrame(layout.picture, g, focus.zoom) };
     const place = placePicture(source.width, source.height, p.width, p.height, focus);
     const v = { x: p.x + place.dest.x, y: p.y + place.dest.y, width: place.dest.width, height: place.dest.height };
@@ -286,8 +905,9 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     if (layout.tape && leavesRoom(v, layout.picture)) edgeFill(ctx, picture.image, place.src, v, layout.picture, X, Y, k, tape?.field ?? base);
     if (p.shadow && !picture.generated) {
       ctx.save();
-      ctx.shadowColor = 'rgb(0 0 0 / 0.32)';
-      ctx.shadowBlur = 1.8 * k;
+      // On the blur a little stronger, so a cover in the same tones as its ground stands out (Fable 17.11.2026).
+      ctx.shadowColor = layout.background === 'blur' ? 'rgb(0 0 0 / 0.45)' : 'rgb(0 0 0 / 0.32)';
+      ctx.shadowBlur = (layout.background === 'blur' ? 2.4 : 1.8) * k;
       ctx.shadowOffsetY = 0.5 * k;
       roundRect(ctx, X(v.x), Y(v.y), v.width * k, v.height * k, r);
       ctx.fillStyle = toCss(base);
@@ -310,7 +930,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
           : undefined;
       if (upright) drawFoot(tape.field, seam, ctx, Y(v.y + v.height), canvas.width, canvas.height, k);
       else drawFlap(tape.field, seam, ctx, X(v.x + v.width), canvas.width, canvas.height, k);
-      const spot = layout.logo ?? layout.text;
+      const spot = stripTop !== undefined ? layout.text : (layout.logo ?? layout.text);
       if (spot) {
         // The writing colour of the field, kept readable on what is really under it.
         const under = averageRegion(ctx, X(spot.x), Y(spot.y), spot.width * k, spot.height * k);
@@ -334,9 +954,12 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const s = layout.scrim;
     const bottom = s.y + s.height;
     const grad = ctx.createLinearGradient(0, Y(scrim.top), 0, Y(bottom));
-    grad.addColorStop(0, 'rgb(0 0 0 / 0)');
-    grad.addColorStop(Math.min(1, SCRIM_FADE_MM / (bottom - scrim.top)), `rgb(0 0 0 / ${scrim.alpha})`);
-    grad.addColorStop(1, `rgb(0 0 0 / ${Math.min(SCRIM_MAX, scrim.alpha + 0.08)})`);
+    const ink = (a: number) => `rgb(${Math.round(scrim.ink.r)} ${Math.round(scrim.ink.g)} ${Math.round(scrim.ink.b)} / ${a.toFixed(3)})`;
+    const fade = Math.min(1, SCRIM_FADE_MM / (bottom - scrim.top));
+    // Eased in, so no edge shows where it begins.
+    for (const t of [0, 0.25, 0.5, 0.75]) grad.addColorStop(fade * t, ink(scrim.alpha * t * t * (3 - 2 * t)));
+    grad.addColorStop(fade, ink(scrim.alpha));
+    grad.addColorStop(1, ink(Math.min(0.78, scrim.alpha + 0.1)));
     ctx.fillStyle = grad;
     ctx.fillRect(X(s.x), Y(scrim.top), s.width * k, (bottom - scrim.top) * k);
   }
@@ -347,19 +970,22 @@ export function renderSticker(o: RenderOptions): CanvasLike {
 
   // Number or detail first: the logo in the same row must leave room for it.
   let badgeLeft = Infinity;
-  const badge = badgeText(item, design, isCompact(g));
+  const badge = plain ? (design.showNumber ? item.number : undefined) : badgeText(item, design, isCompact(g));
   if (layout.badge && badge) {
     const b = layout.badge;
     if (b.kind === 'plate' && layout.tape?.plate && tape) {
       // The number as on Vollbild, on a light rounded plate, in the colours of the work.
       const p = layout.tape.plate;
-      drawNumberPlate(ctx, X(p.x), Y(p.y), p.width * k, p.height * k, tape.plate, k, tape.band);
+      // With a cover always a white plate with the digits in the spine's colour, as the episode circle of real
+      // series (Fable 17.11.2026: cream, yellow and blue plates changed from card to card).
+      const plateColour = flat ? WHITE : tape.plate;
+      drawNumberPlate(ctx, X(p.x), Y(p.y), p.width * k, p.height * k, plateColour, k, tape.band);
       const digits = numeric(badge);
       const face = (o.numberFont ?? font).title;
       // As large as the pill of Vollbild (0.58 of its height); a word such as "15 Min." smaller.
       const size = fitLine(badge, measureWith(face), b.width, Math.min(p.height * (digits ? 0.62 : 0.42), b.height / 0.72), 1.4);
       ctx.font = fontCss(face, size * k);
-      ctx.fillStyle = toCss(tape.digits);
+      ctx.fillStyle = toCss(flat ? ensureContrast(tape.band, WHITE, 3.5) : tape.digits);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(badge, X(b.x + b.width / 2), Y(p.y + p.height / 2 + capHeight(size) / 2));
@@ -388,7 +1014,10 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     } else if (layout.background === 'blur' && numeric(badge)) {
       // Klassisch: the number on the same light plate as Kassette and Vollbild, in the work's colours
       // (Frank, 17.10.2026: „War hier das mit der Zahl nicht mal einheitlich zu Hörspiel?“).
-      const own = tapeColors(base, item.color ? undefined : item.work);
+      // Always a white plate with the digits in the sticker's colour (Fable 17.11.2026: cream, yellow, grey and
+      // greenish plates looked random, some hardly read); a known work keeps its own plate.
+      const work = item.color ? undefined : item.work;
+      const own = { plate: WHITE, digits: ensureContrast(work?.digits && /^#[0-9a-f]{6}$/i.test(work.digits) ? fromHex(work.digits) : base, WHITE, 3.5) };
       const h = Math.min(b.height, 8);
       const size = fitLine(badge, measureTitle, b.width - h * 0.6, h * 0.62, 1.4);
       const w = Math.max(h * 1.5, measureTitle(badge, size) + h * 0.6);
@@ -426,8 +1055,12 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   // Only with the flap's line shown does the episode leave the spine: it must stay on the sticker.
   const said = layout.tape && layout.text && !layout.text.up ? tapeText(item) : undefined;
   // A known work names the spine when the folder says no series (TODO #127: „Benjamin Blümchen - …“ as title).
-  const named = said ? (said.spine ?? item.work?.name) : (item.series ?? item.subtitle)?.trim();
-  const series = named || (!layout.text ? item.title.trim() : '');
+  const named = said ? (said.spine ?? item.work?.name) : (item.spine ?? item.spineAuto ?? item.series ?? item.subtitle)?.trim();
+  const foldName = (x?: string) => (x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  // The spine would only repeat the title ("Das Einhorn-Einschlafbuch" twice): it names who wrote or sings it,
+  // as a real tape's spine does (Fable 17.11.2026).
+  const byAuthor = flat && !item.work && !!said && !!named && !!item.byline && foldName(named) === foldName(item.title) && foldName(item.byline) !== foldName(named);
+  const series = byAuthor ? item.byline! : named || (!layout.text ? item.title.trim() : '');
   if (head && tape && series) {
     ctx.save();
     let slot: Box = head;
@@ -438,7 +1071,10 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       ctx.translate(-X(0), -Y(0));
       slot = { x: 0, y: 0, width: head.height, height: head.width };
     }
-    const fitted = headLines(series, measureTitle, slot);
+    // With a cover the spine in capitals, as the series name on a real tape's spine.
+    // A name too long for capitals keeps its own spelling rather than being cut short.
+    const upper = flat ? headLines(series.toLocaleUpperCase('de-DE'), measureTitle, slot) : undefined;
+    const fitted = upper && upper.lines[0] === series.toLocaleUpperCase('de-DE') ? upper : headLines(series, measureTitle, slot);
     ctx.font = fontCss(font.title, fitted.size * k);
     ctx.fillStyle = toCss(tape.onBand);
     ctx.textAlign = 'left';
@@ -446,13 +1082,17 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const lh = fitted.size * HEAD_LINE_HEIGHT;
     const block = capHeight(fitted.size) + (fitted.lines.length - 1) * lh;
     const first = slot.y + (slot.height - block) / 2 + capHeight(fitted.size);
-    fitted.lines.forEach((line, i) => ctx.fillText(line, X(slot.x), Y(first + i * lh)));
+    // With a cover the name stands in the middle of the spine, as on a tape on the shelf.
+    if (flat) {
+      ctx.textAlign = 'center';
+      fitted.lines.forEach((line, i) => ctx.fillText(line, X(slot.x + slot.width / 2), Y(first + i * lh)));
+    } else fitted.lines.forEach((line, i) => ctx.fillText(line, X(slot.x), Y(first + i * lh)));
     ctx.restore();
     const sub = item.subtitle?.trim().toLowerCase();
     const full = (item.series ?? item.subtitle)?.trim().toLowerCase();
     if (named && (!sub || named.toLowerCase().includes(sub) || full?.includes(sub))) titled = { ...item, subtitle: undefined };
     // The spine says the series: the flap's title does not say it again (TODO #117, #127).
-    if (said && named) {
+    if (said && named && !byAuthor) {
       const series = item.series ? splitEpisode(item.series.trim()).name : undefined;
       titled = { ...titled, title: withoutSeries(item.title, [named, series, item.work?.name]) };
     }
@@ -471,8 +1111,46 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const size = fitLine(said.meta, measureText, room, ASIDE_MIN_MM, 2.1);
     if (measureText(said.meta, size) <= room) footLine = { text: said.meta, size };
   }
+  // The spine already says the title ("Der kleine Vampir" twice): the flap names who wrote or sings it, as
+  // real tapes and CDs do, and the small line goes under it (Fable 17.11.2026).
+  const fold = (x?: string) => (x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const bylined = !byAuthor && !!(said?.spine && item.byline && layout.text && !layout.text.up && !titled.subtitle && fold(said.spine) === fold(titled.title) && fold(item.byline) !== fold(said.spine));
+  if (bylined) titled = { ...titled, subtitle: item.byline };
+  // On the flap a title reads as printed, without the quotation marks of a file name.
+  if (stripTop !== undefined) titled = { ...titled, title: titled.title.replace(/["„“”»«]/g, '').replace(/\s{2,}/g, ' ').trim() };
+  // A part in brackets („Voll verhext! (Der Original-Soundtrack zum Kinofilm)“) goes small under the title, as on a
+  // real CD: the title keeps the size of every other card (Frank 26.11.2026: „ne Maximalgröße … einheitlich“).
+  if (said && layout.text && !titled.subtitle) {
+    const m = /^(.{3,}?)\s*\(([^()]{3,})\)\s*$/u.exec(titled.title);
+    if (m) titled = { ...titled, title: m[1].trim(), subtitle: m[2].trim() };
+  }
+  // Over the white strip the running time stands in a small framed box, as „Spieldauer ca. …“ on tape inlays.
+  let boxMeta: { text: string; size: number; top: number; height: number } | undefined;
+  let kindLine: { text: string; top: number } | undefined;
+  if (stripTop !== undefined && said?.meta && layout.text) {
+    const t = layout.text;
+    const room = t.width - 2 * BOX_PAD;
+    // Too long for the box ("17 Titel · 1 Std. 4 Min."): the running time alone.
+    const line = [said.meta, said.meta.split(' · ').pop()!].find((m) => measureText(m, fitLine(m, measureText, room, BOX_TEXT, ASIDE_MIN_MM * 0.9)) <= room);
+    if (line) {
+      const size = fitLine(line, measureText, room, BOX_TEXT, ASIDE_MIN_MM * 0.9);
+      const height = size * 1.55;
+      const top = stripTop - BOX_GAP - height;
+      boxMeta = { text: line, size, top, height };
+      // The kind small in capitals over the title, as „HÖRSPIEL“ on a real inlay; whole words, no hyphenated title.
+      const kindTop = item.kindWord && !item.part ? t.y : undefined;
+      const y = kindTop !== undefined ? t.y + KIND_SIZE * 1.9 : t.y;
+      if (kindTop !== undefined) kindLine = { text: item.kindWord!.toLocaleUpperCase('de-DE'), top: kindTop };
+      layout = { ...layout, text: { ...t, y, height: Math.max(1, top - 1.2 - y), valign: 'top', hyphenGain: 1.15, maxLines: 4 } };
+      // The title at the top and the running time right under it, as on a tape inlay (Frank 01.12.2026: „Ich versteh
+      // diese mittigen Titel nicht, müssten die nicht oben sein und die Länge darunter?“). The room for the title still
+      // ends above the lowest place of the box, so a long title is never made smaller for it.
+      const block = fitTitle(layout.text!, titled, measureTitle, measureText).height;
+      boxMeta = { ...boxMeta, top: Math.min(top, y + block + BOX_GAP) };
+    }
+  }
   // Else the flap's small line takes the place of the subtitle, never making the title smaller.
-  if (said?.meta && !footLine && layout.text && !layout.text.up && !titled.subtitle) {
+  if (said?.meta && !boxMeta && !footLine && layout.text && !layout.text.up && !titled.subtitle) {
     titled = { ...titled, subtitle: said.meta };
     layout = { ...layout, text: { ...layout.text, aside: true } };
   }
@@ -487,6 +1165,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     titled = { ...titled, subtitle: named };
     meta = t.meta;
   }
+  if (bylined && !footLine && !boxMeta) meta = said?.meta;
   // Title and subtitle.
   if (layout.text?.up && tape) {
     // Along the spine, from bottom to top: the box turned a quarter to the left.
@@ -498,7 +1177,37 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const turned = { ...t, x: 0, y: 0, width: t.height, height: t.width };
     drawTitle(ctx, turned, titled, { measureTitle, measureText, font, k, X: local, Y: local, text: tape.onBand, soft: tape.onBand, onPicture: false });
     ctx.restore();
-  } else if (layout.text) drawTitle(ctx, layout.text, titled, { measureTitle, measureText, font, k, X, Y, text, soft, onPicture: textOnPicture, meta });
+  } else if (layout.text) {
+    // One type on every card, never a narrow one for long titles (Frank 26.11.2026: „Das mit der Schrift ist doch immer noch nicht gut“).
+    const face = font;
+    const measureFace = measureTitle;
+    drawTitle(ctx, layout.text, titled, { measureTitle: measureFace, measureText, font: face, k, X, Y, text, soft, onPicture: textOnPicture, meta });
+  }
+  if (kindLine && layout.text) {
+    ctx.save();
+    ctx.font = fontCss(font.text, KIND_SIZE * k);
+    try { (ctx as unknown as { letterSpacing: string }).letterSpacing = `${(KIND_SIZE * 0.12 * k).toFixed(1)}px`; } catch { /* not every canvas spaces letters */ }
+    ctx.fillStyle = toCss(text, 0.85);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(kindLine.text, X(layout.text.x), Y(kindLine.top + capHeight(KIND_SIZE)));
+    ctx.restore();
+  }
+  if (boxMeta && layout.text) {
+    const b = boxMeta;
+    const w = measureText(b.text, b.size) + 2 * BOX_PAD;
+    ctx.save();
+    roundRect(ctx, X(layout.text.x), Y(b.top), w * k, b.height * k, BOX_RADIUS * k);
+    ctx.lineWidth = Math.max(1, BOX_LINE * k);
+    ctx.strokeStyle = toCss(text);
+    ctx.stroke();
+    ctx.font = fontCss(font.text, b.size * k);
+    ctx.fillStyle = toCss(text);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(b.text, X(layout.text.x + BOX_PAD), Y(b.top + b.height / 2 + capHeight(b.size) / 2));
+    ctx.restore();
+  }
   if (footLine && layout.text && mark) {
     ctx.font = fontCss(font.text, footLine.size * k);
     ctx.fillStyle = toCss(text);
@@ -529,6 +1238,26 @@ export function renderSticker(o: RenderOptions): CanvasLike {
         // Straight on the photo: white letters with a dark outline, as titles stand on real covers.
         const outline = photo ? mix(base, BLACK, 0.7) : undefined;
         drawWordmark(ctx, word, { ...l, width: avail, x: l.align === 'right' ? l.x + l.width - avail : l.x }, measureMark, photo ? WHITE : inkAt(l), outline, X, Y, k, font);
+      } else if (o.logo && photo && design.style === 'full' && !layout.text && hasClearBackground(o.logo)) {
+        // Vollbild with only the cover (Frank 18.11.2026: the focus on the cover; as in the forum, no title): the
+        // logo on the same white pill as the number, so it reads on any cover without darkening it.
+        const h = l.height;
+        const pad = h * 0.42;
+        const size = imageSize(o.logo);
+        const lh = h * 0.5;
+        const lw = Math.min(avail - 2 * pad, (size.width / size.height) * lh);
+        const lhh = lw / (size.width / size.height);
+        const w = lw + 2 * pad;
+        const x = l.align === 'right' ? l.x + l.width - w : l.x;
+        const y = l.y + l.height - h;
+        ctx.save();
+        ctx.shadowColor = 'rgb(0 0 0 / 0.25)';
+        ctx.shadowBlur = 0.8 * k;
+        roundRect(ctx, X(x), Y(y), w * k, h * k, (h / 2) * k);
+        ctx.fillStyle = 'rgb(255 255 255 / 0.94)';
+        ctx.fill();
+        ctx.restore();
+        drawContain(ctx, tinted(o.logo, PILL_TEXT), X(x + pad), Y(y + (h - lhh) / 2), lw * k, lhh * k, { alignX: 0.5, alignY: 0.5 });
       } else if (o.logo) {
         const h = Math.min(l.height * 0.8, 7.5);
         const box = { x: l.align === 'right' ? l.x + l.width - avail : l.x, y: l.valign === 'top' ? l.y : l.valign === 'middle' ? l.y + (l.height - h) / 2 : l.y + l.height - h, width: avail, height: h };
@@ -581,7 +1310,7 @@ function drawTitle(
     if (subtitle) {
       y += gap;
       ctx.font = fontCss(c.font.text, subtitle.size * c.k);
-      ctx.fillStyle = toCss(c.soft, slot.aside ? 1 : 0.8);
+      ctx.fillStyle = toCss(c.soft, slot.aside ? 1 : 0.9);
       for (const line of subtitle.lines) {
         ctx.fillText(line, c.X(ax), c.Y(y + lineBaseline(subtitle.size, subtitle.lineHeight)));
         y += subtitle.size * subtitle.lineHeight;
@@ -606,8 +1335,8 @@ function drawTitle(
  * short, or the subtitle does not fit after all, the title gets all of the
  * slot and the subtitle is left out.
  */
-export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; aside?: boolean }, item: Pick<StickerItem, 'title' | 'subtitle'>, measureTitle: Measure, measureText: Measure) {
-  const maxSize = Math.min(5.4, slot.height * 0.42, slot.maxSize ?? Infinity);
+export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number }, item: Pick<StickerItem, 'title' | 'subtitle'>, measureTitle: Measure, measureText: Measure) {
+  const maxSize = Math.min(slot.cap ?? 5.4, slot.height * 0.42, slot.maxSize ?? Infinity);
   const sub = item.subtitle?.trim();
   const fit = (reserve: number) =>
     fitText(item.title.trim(), measureTitle, {
@@ -618,20 +1347,23 @@ export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; asid
       minSize: MIN_TITLE_MM,
       lineHeight: 1.08,
       // In a narrow column (the flap of "Kassette") whole words read better than a larger, chopped title.
-      hyphenGain: slot.width < 26 ? 1.6 : undefined,
+      hyphenGain: slot.hyphenGain ?? (slot.width < 26 ? 1.6 : undefined),
+      // Long words break only where the parts of a compound meet ("Regenbogen-fisch", never "Regenbo-genfisch").
+      compound: true,
     });
   // Reserve room for at least one subtitle line while fitting the title; a small aside (the flap's line
   // of "Kassette") never makes the title smaller: it goes where room is left, or not at all.
   let title = fit(sub && !slot.aside ? Math.max(2.2, maxSize * 0.62) * 1.6 : 0);
   let subtitle: ReturnType<typeof fitText> | null = null;
   if (sub) {
-    const size = Math.min(3.3, Math.max(slot.aside ? ASIDE_MIN_MM : 2.1, title.size * 0.62));
+    // On the flap of "Kassette" the author stays clearly under the title: at most half its size (Fable 17.11.2026).
+    const size = slot.hyphenGain !== undefined ? Math.max(2.1, Math.min(3.1, title.size * 0.58)) : Math.min(3.3, Math.max(slot.aside ? ASIDE_MIN_MM : 2.1, title.size * 0.62));
     const room = slot.height - title.height - title.size * 0.38;
     if (room >= size * 1.15) {
       const fitSub = (maxLines: number, minSize: number) => fitText(sub, measureText, { maxWidth: slot.width, maxHeight: room, maxLines, maxSize: size, minSize, lineHeight: 1.15 });
       // The flap's small line stays one line where it can, a breath smaller rather than broken ("Folge 50 · 44 Min.").
       const one = slot.aside ? fitSub(1, ASIDE_MIN_MM) : undefined;
-      subtitle = one && !one.truncated ? one : fitSub(2, Math.min(size, 2.1));
+      subtitle = one && !one.truncated ? one : fitSub(slot.hyphenGain !== undefined ? 3 : 2, Math.min(size, 2.1));
       if (!subtitle.lines.length) subtitle = null;
     }
     if (title.truncated || !subtitle) {
@@ -665,8 +1397,8 @@ function withShadow(ctx: Context2D, on: boolean, k: number, draw: () => void, in
   }
   const light = luminance(ink) > 0.5;
   ctx.save();
-  ctx.shadowColor = light ? 'rgb(0 0 0 / 0.45)' : 'rgb(255 255 255 / 0.6)';
-  ctx.shadowBlur = 0.9 * k;
+  ctx.shadowColor = light ? 'rgb(0 0 0 / 0.6)' : 'rgb(255 255 255 / 0.6)';
+  ctx.shadowBlur = 1.3 * k;
   ctx.shadowOffsetY = light ? 0.15 * k : 0;
   draw();
   ctx.restore();
@@ -831,49 +1563,10 @@ function leavesRoom(d: Box, box: Box): boolean {
  * that room gets the sticker's flat colour instead, so the whole cover
  * stands next to a plain colour panel (the safe form of the cover recipes,
  * src/core/covers). `src` is the part of the image drawn at `d` (mm); `box`
- * the area to fill around it; `panel` the colour for edges that are not flat.
+ * the area to fill around it; `panel` the colour for edges that are not flat, unless `ownEdge` (a Vollbild made
+ * smaller by itself): then every edge runs on in its main colour, plain, so the cover keeps its own colours.
  */
-/**
- * A square cover on a portrait Vollbild of a folder: the area above the band
- * is built like the shelf's cards (src/core/covers), with the folder's
- * recipe: the printed frame comes off, a flat edge runs on and real parts
- * move into the room where the check allows it, else the whole cover stands
- * next to a flat panel in its colour. Nothing is smeared or stretched.
- * Title and number stay the sticker's (on the band). False when there is no
- * recipe to build with: the plain edge fill then.
- */
-function recipeArea(ctx: Context2D, img: DrawableImage, item: StickerItem, l: StickerLayout, g: StickerGeometry, k: number, font: StickerFont, band: RGB): boolean {
-  const r = item.recipe;
-  if (!r) return false;
-  const B = g.bleedMm;
-  const area = { w: g.widthMm + 2 * B, h: l.picture.y + l.picture.height + B };
-  try {
-    const layout = { ...resolveLayout(r.recipe, 'hoch', r.episode), titel: false, nummer: 'keine' as const };
-    const seed = 1 + (item.folder ?? 0);
-    const analysis = analyseImage(img);
-    const plan = planCard({
-      analysis,
-      layout,
-      format: 'hoch',
-      geometry: { widthMm: area.w, heightMm: area.h, cutMm: B + g.safeMm },
-      text: { title: item.title },
-      sourceSize: imageSize(img),
-      seed,
-    });
-    // A panel in a colour of its own (no flat edge running on, no colour set by the recipe, no printed
-    // frame found for "rahmen") takes the band's colour: one plain area under the cover, not two colours.
-    const ownColour = !layout.farbe || layout.farbe === 'auto' || (layout.farbe === 'rahmen' && !analysis.frame);
-    if (plan.form === 'farbfeld' && !plan.seams.length && ownColour) plan.ground = band;
-    const c = paintCard(plan, img, { pxPerMm: k, faces: () => ({ title: font.title, text: font.text }), seed });
-    // X(-B) and Y(-B) are 0: the area starts in the bleed.
-    ctx.drawImage(c as CanvasImageSource, 0, 0, area.w * k, area.h * k);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function edgeFill(ctx: Context2D, img: DrawableImage, src: RectPx, d: Box, box: Box, X: (mm: number) => number, Y: (mm: number) => number, k: number, panel: RGB) {
+function edgeFill(ctx: Context2D, img: DrawableImage, src: RectPx, d: Box, box: Box, X: (mm: number) => number, Y: (mm: number) => number, k: number, panel: RGB, ownEdge = false) {
   // How deep into the picture the edge is measured, as a share of it (as for the cover recipes).
   const depth = EDGE_STRIP;
   const fill = (sx: number, sy: number, sw: number, sh: number, to: Box, along: boolean) => {
@@ -882,7 +1575,7 @@ function edgeFill(ctx: Context2D, img: DrawableImage, src: RectPx, d: Box, box: 
     const g = get2d(c, { willReadFrequently: true });
     g.drawImage(img as CanvasImageSource, sx, sy, Math.max(1, sw), Math.max(1, sh), 0, 0, c.width, c.height);
     const edge = flatness(g.getImageData(0, 0, c.width, c.height), undefined, along);
-    ctx.fillStyle = toCss(edge.flat ? edge.color : panel);
+    ctx.fillStyle = toCss(edge.flat || ownEdge ? edge.color : panel);
     ctx.fillRect(X(to.x), Y(to.y), to.width * k, to.height * k);
   };
   const dh = Math.max(1, src.height * depth);
@@ -965,7 +1658,7 @@ function drawFoot(field: RGB, seam: { width: number; color: RGB } | undefined, c
  * "Bibi & Tina" next to a green cover); the cover's own colours then, as for a work nobody knows.
  */
 function fittingWork(item: StickerItem, picture: PreparedPicture, calm: RGB | undefined): WorkColors | undefined {
-  const w = item.color ? undefined : item.work;
+  const w = item.color ? undefined : item.bandColor && item.work ? { ...item.work, band: '' } : item.work;
   if (!w?.band || !/^#[0-9a-f]{6}$/i.test(w.band)) return w;
   const fromCover = cassetteColors({ palette: picture.palette, calm }).band;
   return bandFitsCover(fromHex(w.band), picture.palette, fromCover) ? w : undefined;
@@ -1005,6 +1698,17 @@ export function headLines(series: string, measure: Measure, head: Pick<Box, 'wid
 
 /** The flap's line of "Kassette" is written at least this large, mm (audit 20.10.2026: 2.1 mm read too faint). */
 const ASIDE_MIN_MM = 2.4;
+/** The logo's row at the foot of Kassette's flap starts this far above the logo, mm. */
+const STRIP_PAD = 1.1;
+/** The running-time box: text size, padding, gap to the strip, frame line and corner, mm. */
+const BOX_TEXT = 2.3;
+/** The kind over the title („HÖRSPIEL“), mm. */
+const KIND_SIZE = 1.75;
+/** A flap title smaller than this (mm) tries the narrow type. */
+const BOX_PAD = 0.9;
+const BOX_GAP = 1.4;
+const BOX_LINE = 0.28;
+const BOX_RADIUS = 0.7;
 
 /**
  * The back side in the colours of the front of "Kassette" (Frank, 17.10.2026: „ähnliche Farben wie vorn“;
@@ -1017,7 +1721,7 @@ export function backInk(item: StickerItem, picture: PreparedPicture): BackInk {
   const calm = edge && edge.share >= EDGE_CALM ? paperOf(edge.color) : undefined;
   const work = picture.generated ? (item.color ? undefined : item.work) : fittingWork(item, picture, calm);
   const own = !!item.color || !!work?.band;
-  const t = picture.generated ? tapeColors(picture.base, work) : cassetteColors({ palette: picture.palette, calm, own: own ? picture.base : undefined, work });
+  const t = picture.generated ? tapeColors(picture.base, work) : cassetteColors({ palette: picture.palette, calm, own: item.bandColor ? fromHex(item.bandColor) : own ? (item.color ? picture.base : vivid(picture.base)) : undefined, work });
   const light = luminance(t.field) > 0.6;
   // A dark front: a light tint of the spine on the warm paper of inlays, not a cold grey (final audit 20.10.2026).
   const paper = light ? t.field : mix(t.band, PAPER, 0.86);
@@ -1026,3 +1730,4 @@ export function backInk(item: StickerItem, picture: PreparedPicture): BackInk {
   const soft = ensureContrast(mix(text, paper, 0.35), paper, 4.5);
   return { paper: toCss(paper), plate: toCss(t.band), digits: toCss(t.onBand), text: toCss(text), soft: toCss(soft), rule: toCss(mix(t.band, paper, 0.6)) };
 }
+

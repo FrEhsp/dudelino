@@ -1,74 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import type { LucideIcon } from 'lucide-preact';
 // Only for the sample sticker: its glyph is drawn onto the sticker like those of the special cards.
 import { Image as ImageIcon } from 'lucide-preact';
 import type { BackMode } from '../../core/stickers/backside';
-import { describeCalibration, isIdentityCalibration } from '../../core/stickers/calibration';
-import { compactLogoFits, isCompact, type StickerStyle } from '../../core/stickers/layout';
+import { compactLogoFits, isCompact } from '../../core/stickers/layout';
 import { sniffImageType } from '../../core/stickers/image';
 import { marginChoices } from '../../core/stickers/margin';
 import { slotsPerSheet } from '../../core/stickers/slots';
 import { BUILTIN_TEMPLATES, getTemplate, type LabelTemplate } from '../../core/stickers/templates';
 import { softHyphens } from '../../core/stickers/text';
 import type { ByteSource } from '../../platform/types';
-import { Button, Callout, Field, IconButton, Progress, Segmented } from '../../ui/components/controls';
+import { Button, Callout, Field, IconButton, Segmented } from '../../ui/components/controls';
 import { PenCheck } from '../../ui/components/Hand';
-import { PhoneFold } from '../../ui/components/PhoneFold';
-import { Bild, Drucker, Hinweis, Kreuz, Links, Lupe, Muelleimer, Plus, Speichern, Stift, Weiter, Winkel } from '../../ui/icons';
+import { Bild, Hinweis, Kreuz, Muelleimer, Plus, Stift } from '../../ui/icons';
 import { Cover, inkOn } from '../../ui/components/Cover';
 import { Dialog } from '../../ui/components/Dialog';
-import { toast, toastError, toastSaved } from '../../ui/components/Toast';
-import { useFileDrop } from '../../ui/useFileDrop';
-import { card, catalog, coverUrlFor, plat, selection, settings, shownMemory, stickerToEdit } from '../../app/state';
+import { toast, toastError } from '../../ui/components/Toast';
+import { card, catalog, coverUrlFor, plat, selection } from '../../app/state';
 import { plural } from '../../app/format';
 import { cardItems, isSelected, selectAll, setSelected, type CardItem } from '../cards/items';
-import { RememberedBoxes, RememberedNote } from '../box/Remembered';
-import { SpecialCardDialog } from '../cards/SpecialCardDialog';
 import type { BulkTarget } from '../../core/stickers/bulkcover';
-import { BulkCoverDialog, useCoverless } from './BulkCoverDialog';
+import { useCoverless } from './BulkCoverDialog';
 import { CoverSearch } from '../box/CoverSearch';
-import { CalibrationDialog } from './CalibrationDialog';
-import { FitCheckDialog, fitQuestion, fitQuestionAfterPrint, type FitQuestion } from './FitCheckDialog';
 import { PaperCodeSearch } from './PaperCodeSearch';
-import { CustomSizeDialog } from './CustomSizeDialog';
-import { addLooseStickers, folderSticker, IMAGE_EXTENSIONS, imageBlobOf, isWordSticker, looseStickers, measurePictures, removeAllLooseStickers, removeFromSheet, removeLooseSticker, setLooseSelected, stickerFromCard, stickerItems, type LooseSticker, type StickerItem } from './content';
-import { restoreLooseStickers } from './looseStore';
-import { loadPrinted, markPrinted, neverPrinted, printedRecord } from './printedStore';
-import { calibration, changedDesign, design, loadLogoImage, logoImage, ownTemplate, printOptions, printSetup, setLogoImage, setMargin, template, toggleUsedSlot, updateDesign, updatePrint, usedSlots, type StickerDesign } from './design';
-import { loadAllTitleFaces, STICKER_FONTS } from './fonts';
-import { buildPdf, buildPhotoSheets, buildZip, printsBlurry, type Progress as JobProgress, type RenderSetup, type SheetSetup } from './pipeline';
-import { canPrint, printDocument } from './print';
-import { PrintChecklist, printedOnce, TrialDialog } from './PrintNotes';
-import { SheetPreview, StickerThumb } from './Preview';
+import { addLooseStickers, folderSticker, IMAGE_EXTENSIONS, imageBlobOf, isWordSticker, looseStickers, removeAllLooseStickers, removeLooseSticker, setLooseSelected, stickerFromCard, stickerItems, type LooseSticker, type StickerItem } from './content';
+import { neverPrinted, printedRecord } from './printedStore';
+import { design, logoImage, ownTemplate, printOptions, printSetup, setLogoImage, setMargin, template, toggleUsedSlot, updateDesign, updatePrint, usedSlots, type StickerDesign } from './design';
+import { STICKER_FONTS } from './fonts';
 import { SheetDiagram } from './SheetDiagram';
-import { StickerEditDialog } from './StickerEditDialog';
-import { WordCardDialog } from './WordCardDialog';
-import { backMode } from './backside';
-import { BackSheetPreview } from './BackPreview';
-import { placeSticker, placement, printPins, resetPlacement } from './placement';
-import { keyHint, type CarryVia } from './sheetMove';
-import { folderRuns, paperName, paperSize } from './summary';
-import { motifOf } from './bildkarte';
 import '../../ui/styles/stickers.css';
-import { BackToWorkshop } from '../../ui/components/BackToWorkshop';
-
-// In the order of STICKER_STYLES: "Kassette" right after "Klassisch".
-const STYLES: { id: StickerStyle; name: string; text: string }[] = [
-  { id: 'blur', name: 'Klassisch', text: 'Bild auf weichem Hintergrund' },
-  { id: 'tape', name: 'Kassette', text: 'Wie eine Hörspielkassette' },
-  { id: 'bild', name: 'Bildkarte', text: 'Ein Bild und ein Wort, auch für Karten ohne Cover' },
-  { id: 'full', name: 'Vollbild', text: 'Bild bis zum Rand' },
-];
 
 const PAPER_GROUPS: { label: string; ids: string[] }[] = [
   { label: 'Etikettenbogen', ids: ['herma-5028', 'labelident-85x55'] },
   { label: 'Zum Ausschneiden', ids: ['card-a4', 'film-a4', 'round-30', 'round-25'] },
   { label: 'Fotodrucker und Fotoservice', ids: ['selphy-card', 'photo-13x18', 'photo-sticker-82x57'] },
 ];
-
-/** Up to this many sheets the pager shows each one as a small sheet; more get arrows. */
-const MAX_MINIS = 8;
 
 /** Shown in the style picker while nothing is selected and no card with covers is in. */
 export const SAMPLE: StickerItem = {
@@ -89,423 +55,6 @@ export function cardSample(): StickerItem | undefined {
     if (Number.isInteger(n) && coverUrlFor(n)) return folderSticker(n, folders[name].title || name);
   }
   return undefined;
-}
-
-/**
- * "Sticker drucken" as a workbench (design B of 0.4.1): the tools on the
- * left in one column of fixed width (three questions, everything else under
- * "Mehr …"), the sheet on the right, as large as the column allows and
- * starting at the top. The page scrolls; the print buttons stay at the
- * bottom of the sheet while it does.
- */
-export function StickerPage() {
-  const items = stickerItems.value;
-  const t = template.value;
-  const d = design.value;
-  const print = printOptions.value;
-  const logo = logoImage.value;
-  const used = usedSlots.value;
-  // With backs, a Bildkarte names the source of its pictogram there, else on its front.
-  const backs = backMode.value;
-  const setup: RenderSetup = useMemo(() => ({ design: d, template: t, bleedMm: print.bleedMm, marginMm: print.marginMm, logo, back: backs }), [d, t, print.bleedMm, print.marginMm, logo, backs]);
-  const perSheet = slotsPerSheet(t);
-  // Which sticker on which label: in order, or as moved on the sheet (placement.ts).
-  const { pages, moved } = placement.value;
-  const [sheet, setSheet] = useState(0);
-  const [editing, setEditing] = useState<StickerItem | null>(null);
-  // Also for the remembered box: what is changed without the card goes onto it when it is open again (app/remembered.ts).
-  const edit = (i: StickerItem) => setEditing(i);
-  const [calibrating, setCalibrating] = useState(false);
-  // „Sitzt es?“ (#128): asked once per printer and paper, right after the first print.
-  const [fit, setFit] = useState<FitQuestion | null>(null);
-  const [ownSize, setOwnSize] = useState(false);
-  const [addSpecial, setAddSpecial] = useState(false);
-  const [addWord, setAddWord] = useState(false);
-  const [searchCover, setSearchCover] = useState(false);
-  // "Welche Sticker?": the list of everything to choose from, in a dialog. Dialogs opened from it
-  // (adjusting a sticker, covers, a special card) take its place for a while, then it comes back.
-  const [picking, setPicking] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const [job, setJob] = useState<(JobProgress & { label: string }) | null>(null);
-  // After "Erst auf Normalpapier probieren": the one question whether it fits.
-  const [trialDone, setTrialDone] = useState(false);
-  // Chosen folders without a cover: asked once per visit before the first file is saved.
-  const coverless = useCoverless();
-  const [coverAsked, setCoverAsked] = useState(false);
-  const [askCovers, setAskCovers] = useState<{ targets: readonly BulkTarget[]; save: () => void; printing: boolean } | null>(null);
-  const [findCovers, setFindCovers] = useState<readonly BulkTarget[] | null>(null);
-  // "Mehr …" in the tool column; "ändern" beside the paper opens it at the paper.
-  const [more, setMore] = useState(() => usedSlots.value.length > 0);
-  const photo = t.output === 'jpeg';
-  // Photo stickers: every sticker is its own picture, there are no sheets.
-  const images = t.output === 'images';
-
-  useEffect(() => {
-    void loadLogoImage();
-    void loadAllTitleFaces();
-    void restoreLooseStickers();
-    void loadPrinted();
-  }, []);
-  useEffect(() => setSheet((s) => Math.min(s, Math.max(0, pages.length - 1))), [pages.length]);
-  // "Sticker anpassen" from a folder page: open that folder's sticker right away.
-  const toEdit = stickerToEdit.value;
-  useEffect(() => {
-    if (toEdit === null) return;
-    stickerToEdit.value = null;
-    const own = cardItems.value.find((c) => c.key === `f${toEdit}`);
-    if (own) setEditing(stickerFromCard(own));
-  }, [toEdit]);
-  // Picture sizes for the hint about pictures too small to print sharply.
-  useEffect(() => void measurePictures(items), [items]);
-  const blurry = items.filter((i) => printsBlurry(i, setup));
-  const blurryKeys = new Set(blurry.map((i) => i.key));
-
-  const { over, handlers } = useFileDrop((sources) => void addImages(sources));
-
-  const page = pages[sheet] ?? new Array<StickerItem | null>(perSheet).fill(null);
-  // A sticker is being carried: by pointer the small sheets of the pager turn the sheet.
-  const [carrying, setCarrying] = useState<CarryVia | null>(null);
-  // The print bar keeps its height while a sticker is carried: the line on how to put it down took the
-  // place of the list for the print dialog, the bar got lower and its top jumped (TODO #83).
-  const bar = useRef<HTMLDivElement>(null);
-  const [barHeight, setBarHeight] = useState<number | null>(null);
-  const onCarry = (via: CarryVia | null) => {
-    setBarHeight(via ? (bar.current?.offsetHeight ?? null) : null);
-    setCarrying(via);
-  };
-  // Extra "Sticker-Rückseite": the preview shows the front or the back of the sheet.
-  const back = backs;
-  const [side, setSide] = useState<'front' | 'back'>('front');
-  const backShown = back !== 'none' && side === 'back' ? back : undefined;
-
-  const run = async (label: string, work: (progress: (p: JobProgress) => void) => Promise<void>, failed = 'Speichern hat nicht geklappt') => {
-    setJob({ label, done: 0, total: items.length });
-    try {
-      await work((p) => setJob({ label, ...p }));
-    } catch (e) {
-      toastError(failed, e);
-    } finally {
-      setJob(null);
-    }
-  };
-
-  const sheetSetup = (): SheetSetup => ({
-    ...setup,
-    usedSlots: used,
-    pins: printPins.value,
-    // Read when the file is made: the desktop app's print dialog chooses the printer first (TODO #128).
-    calibration: () => calibration.value,
-    cutMarks: print.cutMarks,
-    cutLines: print.cutLines,
-    title: catalog.value?.name ? `Sticker für ${catalog.value.name}` : 'TonUINO-Sticker',
-    back,
-  });
-  const base = fileBase(catalog.value?.name, t);
-  // Saved or sent to the printer: these folders count as printed (printedStore.ts).
-  const printedNow = () => markPrinted(catalog.value?.id, cardItems.value.filter(isSelected));
-
-  const savePrint = () =>
-    run('Sticker werden gezeichnet', async (progress) => {
-      if (images) {
-        const zip = await buildZip(items, setup, progress);
-        if (await plat().files.save(`${base}.zip`, zip)) {
-          printedNow();
-          toast.success('Bilder gespeichert', 'Entpacke die ZIP-Datei und lade die Bilder beim Fotoservice als Fotosticker hoch.');
-        }
-      } else if (photo) {
-        const sheets = await buildPhotoSheets(items, sheetSetup(), progress);
-        let saved = 0;
-        for (const [i, blob] of sheets.entries()) {
-          if (await plat().files.save(sheets.length > 1 ? `${base} Bogen ${i + 1}.jpg` : `${base}.jpg`, blob)) saved++;
-        }
-        if (saved) {
-          printedNow();
-          toastSaved(saved > 1 ? `${saved} Bilder gespeichert` : 'Bild gespeichert', 'Bestelle es als Abzug in 13 × 18 cm, ohne Rand.');
-        }
-      } else {
-        const pdf = await buildPdf(items, sheetSetup(), progress);
-        if (await plat().files.save(`${base}.pdf`, pdf)) {
-          printedNow();
-          toastSaved('PDF gespeichert', 'Drucke mit „Tatsächliche Größe“ (100 %), nicht „An Seite anpassen“.');
-        }
-      }
-    });
-
-  /** Straight to the print dialog, in real size (paper sheets only). */
-  const printNow = () =>
-    run('Sticker werden gezeichnet', async (progress) => {
-      if (!(await sendToPrinter(sheetSetup(), progress))) return;
-      printedNow();
-      printedOnce();
-      setFit(fitQuestionAfterPrint(template.value));
-    }, 'Drucken hat nicht geklappt');
-
-  /**
-   * "Erst auf Normalpapier probieren": the real sheets with a thin outline
-   * around every label, to hold against a label sheet before a sheet of
-   * labels is spent. Fronts only, and nothing counts as printed.
-   */
-  const printTrial = () =>
-    run('Probedruck wird gezeichnet', async (progress) => {
-      if (await sendToPrinter({ ...sheetSetup(), outlines: true, back: 'none', title: 'Probedruck auf Normalpapier' }, progress)) setTrialDone(true);
-    }, 'Drucken hat nicht geklappt');
-
-  /** Resolves false when the user stopped in the app's own print dialog. */
-  const sendToPrinter = (s: SheetSetup, progress: (p: JobProgress) => void) =>
-    printDocument(plat(), {
-      name: `${base}.pdf`,
-      page: setup.template.page,
-      twoSided: !!s.back && s.back !== 'none',
-      pages: pages.length * (s.back && s.back !== 'none' ? 2 : 1),
-      pdf: () => buildPdf(items, s, progress),
-      pictures: () => buildPhotoSheets(items, s, progress),
-    });
-
-  const saveZip = () =>
-    run('Einzelbilder werden gezeichnet', async (progress) => {
-      // In the order of the sheets, as placed.
-      const placed = pages.flat().filter((i): i is StickerItem => i !== null);
-      const zip = await buildZip(placed, setup, progress);
-      if (await plat().files.save(`${base} Einzelbilder.zip`, zip)) {
-        printedNow();
-        toastSaved('Einzelbilder gespeichert', setup.marginMm ? `Jeder Sticker als eigenes Bild, mit ${setup.marginMm}\u00a0mm weißem Rand.` : 'Jeder Sticker als eigenes Bild, mit Rand zum Beschneiden.');
-      }
-    });
-
-  /** Saves, unless chosen folders have no cover yet: then it asks first (once). */
-  const askingCovers = (save: () => void, printing = false) => () => {
-    const bare = new Set(items.filter((i) => i.folder !== undefined && !i.picture).map((i) => i.folder));
-    const targets = coverless.filter((c) => bare.has(c.folder));
-    if (coverAsked || !targets.length) return save();
-    setCoverAsked(true);
-    setAskCovers({ targets, save, printing });
-  };
-
-  /** "ändern" beside the paper: "Mehr …" opens and shows the paper. */
-  const changePaper = () => {
-    setMore(true);
-    requestAnimationFrame(() => document.getElementById('st-paper')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  };
-
-  // The page's one main button prints; without a printer here, saving is the main thing.
-  const printsHere = !images && !photo && canPrint(plat());
-  const none = !items.length || !!job;
-  const zipLink = images ? null : (
-    <button type="button" class="link-button" disabled={none} onClick={askingCovers(saveZip)}>
-      Einzelbilder (ZIP)
-    </button>
-  );
-  // Sheets of A4 and the like get the short list for the print dialog; a single sticker (SELPHY) only the size.
-  const sizeNote = images || photo ? null : t.kind === 'single' ? <span class="soft print-bar-note">Druckgröße 100 %, nicht „An Seite anpassen“</span> : <PrintChecklist template={t} />;
-  // Labels are dear: on a pre-cut sheet the first try goes on plain paper.
-  const trialLink =
-    printsHere && t.kind === 'die-cut' ? (
-      <button type="button" class="link-button" disabled={none} onClick={printTrial}>
-        Erst auf Normalpapier probieren
-      </button>
-    ) : null;
-  // While a sticker is carried, the line in the print bar says how to put it down.
-  const carryNote =
-    carrying === 'keys' ? keyHint(pages.length) : carrying && pages.length > 1 ? 'Zu einem anderen Bogen? Halte den Sticker kurz über einen der kleinen Bögen oben.' : null;
-  const childOpen = !!editing || !!findCovers || addSpecial || addWord || confirmRemove;
-
-  return (
-    <div class={`page sticker-bench ${items.length ? '' : 'is-empty'} ${over ? 'drop-over' : ''}`} {...handlers}>
-      <header class="bench-head">
-        <BackToWorkshop />
-        <h1>Sticker drucken</h1>
-        <p>Drei Fragen, dann drucken. Der Bogen zeigt genau, was aus dem Drucker kommt.</p>
-      </header>
-
-      <section class="bench-tools" aria-label="Einstellungen der Sticker">
-        {card.value ? null : shownMemory.value ? <RememberedNote page="stickers" /> : <RememberedBoxes compact />}
-        <div class="card bench-card">
-          <WhichQuestion
-            pages={pages.length}
-            blurry={blurry}
-            onPick={() => setPicking(true)}
-            onEdit={edit}
-            onFindCovers={setFindCovers}
-            onAddImages={() => void pickImages()}
-            onSearchCover={() => setSearchCover(true)}
-            onAddSpecial={() => setAddSpecial(true)}
-            onAddWord={() => setAddWord(true)}
-          />
-          <LookFold>
-            <StyleQuestion setup={setup} sample={items[0] ?? cardSample() ?? SAMPLE} coverless={items.find((i) => !i.picture && motifOf(i))} />
-            <TextQuestion />
-          </LookFold>
-          <MoreTools open={more} onToggle={setMore} onCalibrate={() => setCalibrating(true)} onOwnSize={() => setOwnSize(true)} onFitCheck={() => setFit(fitQuestion(template.value))} />
-        </div>
-        {items.length ? (
-          <p class="bench-tip soft">
-            {images ? 'Ein Sticker soll anders aussehen? Klicke ihn an.' : 'Ein Sticker soll anders aussehen? Klicke ihn im Bogen an. Ziehst du ihn auf ein anderes Etikett, wandert er dorthin.'}
-          </p>
-        ) : null}
-      </section>
-
-      <section class="bench-piece" aria-label="Vorschau">
-        <div class="bench-piece-head">
-          <div class="bench-piece-title">
-            <h2>{images ? 'So sehen deine Sticker aus' : 'So sieht dein Bogen aus'}</h2>
-            {/* The paper shows from the start, with what it is (audit 0.4 #13); it is changed under "Mehr …". */}
-            <p class="soft paper-line">
-              Papier: <b>{paperName(t)}</b>
-              {paperSize(t, perSheet, images)} ·{' '}
-              <button type="button" class="link-button" onClick={changePaper}>
-                ändern
-              </button>
-            </p>
-            {back !== 'none' && items.length ? (
-              <div class="sheet-side">
-                <Segmented<'front' | 'back'>
-                  label="Seite des Bogens"
-                  value={side}
-                  options={[
-                    { value: 'front', label: 'Vorderseite' },
-                    { value: 'back', label: 'Rückseite' },
-                  ]}
-                  onChange={setSide}
-                />
-                {backShown ? <span class="soft">Die Rückseiten stehen spiegelverkehrt. Nach dem Wenden an der langen Kante liegt jede hinter ihrem Sticker.</span> : null}
-              </div>
-            ) : null}
-          </div>
-          {items.length ? (
-            <SheetPager
-              template={t}
-              pages={pages}
-              sheet={sheet}
-              used={used}
-              images={images}
-              carrying={carrying === 'pointer'}
-              onSheet={setSheet}
-              reset={moved && !images ? resetPlacement : undefined}
-            />
-          ) : null}
-        </div>
-
-        {/* The sheet and its bar: the bar may lie over the sheet, never over the title and the paper line above it. */}
-        <div class="bench-stage">
-          <div class="bench-sheet">
-            {backShown ? (
-              <BackSheetPreview template={t} page={page} setup={setup} mode={backShown} />
-            ) : (
-              <SheetPreview
-                template={t}
-                pages={pages}
-                sheet={sheet}
-                used={used}
-                setup={setup}
-                onEdit={edit}
-                onRemove={removeFromSheet}
-                onToggleUsed={sheet === 0 && perSheet > 1 ? toggleUsedSlot : undefined}
-                onPlace={images ? undefined : placeSticker}
-                onSheet={setSheet}
-                onCarry={onCarry}
-              />
-            )}
-          </div>
-
-          {/* The buttons stay at the bottom of the sheet while the page scrolls (design B). */}
-          <div class="card print-bar" ref={bar} style={barHeight ? { minHeight: barHeight } : undefined}>
-            {printsHere ? (
-              <Button variant="primary" size="lg" icon={Drucker} disabled={none} onClick={askingCovers(printNow, true)}>
-                Drucken
-              </Button>
-            ) : null}
-            <Button variant={printsHere ? 'default' : 'primary'} size="lg" icon={Speichern} disabled={none} onClick={askingCovers(savePrint)}>
-              {images ? 'Bilder speichern (ZIP)' : photo ? (pages.length > 1 ? 'Bilder speichern' : 'Bild speichern') : 'PDF speichern'}
-            </Button>
-            {job ? (
-              <div class="print-bar-job">
-                <span class="small">
-                  {job.label}: {job.done} von {job.total}
-                </span>
-                <Progress value={job.done} max={Math.max(1, job.total)} label={job.label} />
-              </div>
-            ) : (
-              <div class="print-bar-extra">
-                {/* While carrying only the line on how to put it down, beside the buttons: the bar stays as it was. */}
-                {carryNote ? null : zipLink}
-                {carryNote ? null : trialLink}
-                {carryNote ? <span class="print-bar-note carry-note">{carryNote}</span> : sizeNote && t.kind !== 'single' && !images && !photo ? <PrintChecklist template={t} inBar /> : sizeNote}
-              </div>
-            )}
-          </div>
-        </div>
-        {/* Phones: the links and the note under the bar, which has room only for the two buttons. */}
-        {trialLink || zipLink || sizeNote ? (
-          <div class="print-extra-phone">
-            {zipLink}
-            {trialLink}
-            {sizeNote}
-          </div>
-        ) : null}
-      </section>
-
-      {picking && !childOpen ? (
-        <PickDialog
-          blurry={blurryKeys}
-          onClose={() => setPicking(false)}
-          onEdit={edit}
-          onFindCovers={setFindCovers}
-          onRemoveAll={() => setConfirmRemove(true)}
-          onAddSpecial={() => setAddSpecial(true)}
-          onAddImages={() => void pickImages()}
-          onAddWord={() => setAddWord(true)}
-        />
-      ) : null}
-      {editing ? <StickerEditDialog item={editing} setup={setup} onClose={() => setEditing(null)} /> : null}
-      {searchCover ? <LooseCoverDialog onClose={() => setSearchCover(false)} /> : null}
-      {askCovers ? (
-        <Dialog
-          title={`${plural(askCovers.targets.length, 'Sticker hat', 'Sticker haben')} kein Cover`}
-          onClose={() => setAskCovers(null)}
-          footer={
-            <>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setAskCovers(null);
-                  askCovers.save();
-                }}
-              >
-                {askCovers.printing ? 'So drucken' : 'So speichern'}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setAskCovers(null);
-                  setFindCovers(askCovers.targets);
-                }}
-              >
-                Cover suchen
-              </Button>
-            </>
-          }
-        >
-          <p>Cover suchen oder so {askCovers.printing ? 'drucken' : 'speichern'}? Ohne Cover bekommt der Sticker eine Farbfläche mit seiner Nummer.</p>
-        </Dialog>
-      ) : null}
-      {confirmRemove ? <RemoveLooseDialog count={looseStickers.value.length} onClose={() => setConfirmRemove(false)} /> : null}
-      {findCovers ? <BulkCoverDialog targets={findCovers} onClose={() => setFindCovers(null)} /> : null}
-      {trialDone ? (
-        <TrialDialog
-          onClose={() => setTrialDone(false)}
-          onPrint={() => {
-            setTrialDone(false);
-            askingCovers(printNow, true)();
-          }}
-        />
-      ) : null}
-      {fit ? <FitCheckDialog question={fit} onClose={() => setFit(null)} onAlign={() => setCalibrating(true)} /> : null}
-      {calibrating ? <CalibrationDialog onClose={() => setCalibrating(false)} /> : null}
-      {ownSize ? <CustomSizeDialog onClose={() => setOwnSize(false)} /> : null}
-      {addSpecial ? <SpecialCardDialog onClose={() => setAddSpecial(false)} /> : null}
-      {addWord ? <WordCardDialog onClose={() => setAddWord(false)} /> : null}
-    </div>
-  );
 }
 
 export async function pickImages() {
@@ -533,238 +82,6 @@ export function fileBase(name: string | undefined, t: LabelTemplate): string {
   return `Sticker ${box} (${t.name.replace(/\s*\(.*\)$/, '').replace(/[\\/:*?"<>|]+/g, ' ')})`;
 }
 
-/* ------------------------------------------------------------------ the paper line and the pager */
-
-/**
- * Above the sheet: which one shows, each sheet as a small sheet to click,
- * its labels filled as on the big one. While a sticker is carried, holding
- * it over a small sheet turns to that sheet (sheetMove.ts, data-sheet-to).
- * Many sheets, or single pictures for a photo service, get arrows instead.
- */
-function SheetPager({
-  template: t,
-  pages,
-  sheet,
-  used,
-  images,
-  carrying,
-  onSheet,
-  reset,
-}: {
-  template: LabelTemplate;
-  pages: (StickerItem | null)[][];
-  sheet: number;
-  used: number[];
-  images: boolean;
-  carrying: boolean;
-  onSheet: (n: number) => void;
-  reset?: () => void;
-}) {
-  const count = Math.max(1, pages.length);
-  const minis = !images && count > 1 && count <= MAX_MINIS;
-  if (count === 1 && !reset) return null;
-  return (
-    <div class={`sheet-pager ${carrying ? 'flip-target' : ''}`}>
-      <span class="soft sheet-count">
-        {count > 1 ? (
-          <>
-            {images ? 'Sticker' : 'Bogen'} <b>{sheet + 1}</b> von {count}
-          </>
-        ) : null}
-        {reset ? (
-          <>
-            {count > 1 ? ' · ' : null}
-            <button type="button" class="link-button" onClick={reset}>
-              Reihenfolge zurücksetzen
-            </button>
-          </>
-        ) : null}
-      </span>
-      {minis ? (
-        <div class="sheet-minis">
-          {pages.map((p, i) => (
-            <button
-              type="button"
-              class="sheet-mini"
-              key={i}
-              aria-label={`Bogen ${i + 1}`}
-              aria-current={i === sheet ? 'true' : undefined}
-              data-sheet-to={i}
-              onClick={() => onSheet(i)}
-            >
-              <SheetDiagram template={t} height={44} used={i === 0 ? used : undefined} filled={p.map(Boolean)} />
-            </button>
-          ))}
-        </div>
-      ) : count > 1 ? (
-        <div class="row tight sheet-arrows">
-          <IconButton label={images ? 'Vorheriger Sticker' : 'Vorheriger Bogen'} icon={Links} size="sm" disabled={sheet === 0} onClick={() => onSheet(sheet - 1)} data-flip="-1" />
-          <IconButton label={images ? 'Nächster Sticker' : 'Nächster Bogen'} icon={Weiter} size="sm" disabled={sheet >= count - 1} onClick={() => onSheet(sheet + 1)} data-flip="1" />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ 1: which stickers */
-
-/**
- * The first question in short: what is chosen and on how many sheets, and
- * "Ändern …" for the whole list. Without a card the own pictures and the
- * special cards are the way in, so their buttons stay in view here.
- */
-function WhichQuestion({
-  pages,
-  blurry,
-  onPick,
-  onEdit,
-  onFindCovers,
-  onAddImages,
-  onSearchCover,
-  onAddSpecial,
-  onAddWord,
-}: {
-  pages: number;
-  blurry: StickerItem[];
-  onPick: () => void;
-  onEdit: (i: StickerItem) => void;
-  onFindCovers: (targets: readonly BulkTarget[]) => void;
-  onAddImages: () => void;
-  onSearchCover: () => void;
-  onAddSpecial: () => void;
-  onAddWord: () => void;
-}) {
-  const items = cardItems.value;
-  const loose = looseStickers.value;
-  const t = template.value;
-  const images = t.output === 'images';
-  const folders = items.filter((i) => i.folder !== undefined);
-  const chosen = items.filter(isSelected);
-  const chosenFolders = chosen.filter((i) => i.folder !== undefined);
-  const chosenSpecial = chosen.length - chosenFolders.length;
-  const chosenLoose = loose.filter((l) => !l.off);
-  const count = chosen.length + chosenLoose.length;
-  const offer = items.length + loose.length;
-  // "Cover suchen": the picked folders without a cover, or else every folder without one.
-  const coverless = useCoverless();
-  const picked = selection.value;
-  const pickedCoverless = coverless.filter((c) => picked.has(c.folder));
-  const coverTargets = pickedCoverless.length ? pickedCoverless : coverless;
-
-  const what: string[] = [];
-  if (chosenFolders.length) what.push(chosenFolders.length === folders.length && folders.length > 1 ? `Alle ${folders.length} Ordner` : plural(chosenFolders.length, 'Ordner', 'Ordner'));
-  if (chosenSpecial) what.push(plural(chosenSpecial, 'Spezialkarte', 'Spezialkarten'));
-  const chosenWords = chosenLoose.filter(isWordSticker).length;
-  if (chosenLoose.length > chosenWords) what.push(plural(chosenLoose.length - chosenWords, 'eigenes Bild', 'eigene Bilder'));
-  if (chosenWords) what.push(plural(chosenWords, 'Wortkarte', 'Wortkarten'));
-  const which = chosenFolders.length ? folderRuns(chosenFolders.map((i) => i.folder!)) : chosenLoose.length ? chosenLoose.slice(0, 2).map((l) => l.title).join(', ') + (chosenLoose.length > 2 ? ' …' : '') : '';
-  const amount = images ? plural(count, 'Bild', 'Bilder') : plural(Math.max(1, pages), 'Bogen', 'Bögen');
-
-  return (
-    <div class="bench-question" aria-labelledby="st-1">
-      <h2 id="st-1" class="bench-q">
-        <span class="bench-num">1</span> Welche Sticker?
-      </h2>
-      {offer ? (
-        <div class="pick-summary">
-          <div class="pick-summary-text">
-            {count ? (
-              <>
-                <b>{what.join(', ').replace(/, ([^,]*)$/, ' und $1')}</b>
-                <span class="soft">
-                  {which ? `${which} · ` : null}
-                  <span class="nowrap">{amount}</span>
-                </span>
-              </>
-            ) : (
-              <>
-                <b>Noch keine ausgewählt</b>
-                <span class="soft">{folders.length ? `${plural(folders.length, 'Ordner', 'Ordner')} auf der Karte` : plural(offer, 'Sticker', 'Sticker') + ' zur Auswahl'}</span>
-              </>
-            )}
-          </div>
-          <Button onClick={onPick}>{count ? 'Ändern …' : 'Auswählen …'}</Button>
-        </div>
-      ) : (
-        <p class="soft">
-          {card.value
-            ? 'Auf der SD-Karte sind noch keine Ordner. Eigene Bilder gehen trotzdem.'
-            : "Ohne SD-Karte geht's auch: Suche ein Cover oder ziehe eigene Bilder hierher. Aus dem Dateinamen wird der Titel, eine Zahl vorne wird die Nummer."}
-        </p>
-      )}
-      {offer > 1 && !count ? (
-        <button
-          type="button"
-          class="link-button pick-all"
-          onClick={() => {
-            selectAll(items, true);
-            setLooseSelected(true);
-          }}
-        >
-          {folders.length && !loose.length ? `Alle ${folders.length} Ordner nehmen` : 'Alle nehmen'}
-        </button>
-      ) : null}
-      {/* Without a card, pictures and special cards are the way in; with one they are in the list. */}
-      {!card.value || !offer ? (
-        <div class="row wrap pick-add">
-          {/* Without a card no folder has a cover to find, so the online search makes stickers of its own (TODO #76). */}
-          {card.value ? null : (
-            <Button icon={Lupe} onClick={onSearchCover}>
-              Cover suchen
-            </Button>
-          )}
-          <Button icon={Bild} onClick={onAddImages}>
-            Bilder hinzufügen
-          </Button>
-          <Button icon={Plus} onClick={onAddSpecial}>
-            Spezialkarte
-          </Button>
-          <Button icon={Stift} onClick={onAddWord}>
-            Wort + Piktogramm
-          </Button>
-        </div>
-      ) : null}
-      {coverTargets.length ? (
-        <p class="bench-hint">
-          <Hinweis size={18} />
-          <span>
-            {pickedCoverless.length
-              ? `${plural(pickedCoverless.length, 'ausgewählter Ordner hat', 'ausgewählte Ordner haben')} noch kein Cover.`
-              : `${plural(coverless.length, 'Ordner hat', 'Ordner haben')} noch kein Cover.`}{' '}
-            <button type="button" class="link-button" onClick={() => onFindCovers(coverTargets)}>
-              Cover suchen
-            </button>
-          </span>
-        </p>
-      ) : null}
-      {blurry.length ? <BlurryNote items={blurry} onEdit={onEdit} /> : null}
-    </div>
-  );
-}
-
-/** Stickers whose pictures are too small to print sharply, each a shortcut to "Sticker anpassen". */
-function BlurryNote({ items, onEdit }: { items: StickerItem[]; onEdit: (i: StickerItem) => void }) {
-  const shown = items.slice(0, 5);
-  return (
-    <p class="bench-hint warn">
-      <Hinweis size={18} />
-      <span>
-        {items.length === 1 ? 'Ein Bild ist zu klein und wird unscharf gedruckt: ' : `${items.length} Bilder sind zu klein und werden unscharf gedruckt: `}
-        {shown.map((item, n) => (
-          <span key={item.key}>
-            {n ? ', ' : null}
-            <button type="button" class="inline-link" onClick={() => onEdit(item)}>
-              {item.title}
-            </button>
-          </span>
-        ))}
-        {items.length > shown.length ? ` und ${items.length - shown.length} weitere` : null}. Klicke auf einen Namen, um ein größeres Bild zu wählen.
-      </span>
-    </p>
-  );
-}
-
-/** In the pick list: the picture is too small to print sharply. Opens "Sticker anpassen". */
 function BlurryBadge({ title, onClick }: { title: string; onClick: () => void }) {
   return (
     <button type="button" class="badge warning blurry-badge" title="Das Bild ist zu klein und wird unscharf gedruckt." aria-label={`„${title}“: Bild zu klein, wird unscharf gedruckt. Anpassen`} onClick={onClick}>
@@ -894,7 +211,7 @@ export function PickDialog({
           Wort + Piktogramm
         </Button>
         {/* The same examples as under „Karten beschreiben“: the word alone said nothing (audit 0.4 #12). */}
-        <span class="soft small">Schlummerkarte, Stopptanz, Kita-Modus, Admin-Karte …</span>
+        <span class="soft small">Schlummerkarte, Stopptanz, KiTa-Modus, Admin-Karte …</span>
       </div>
     </Dialog>
   );
@@ -1000,70 +317,13 @@ function isCompactTemplate(t: LabelTemplate): boolean {
 const shapeNameOf = (t: LabelTemplate) => (t.label.shape === 'round' ? 'Runde' : 'Quadratische');
 
 /** The four styles as real small stickers, drawn by the renderer of the sheet. */
-/**
- * `coverless`: a chosen card without a cover that has a motif (a Schlummerkarte, "Gute Nacht"): the
- * tile of Bildkarte shows it, as that is what the style is for.
- */
-function StyleQuestion({ setup, sample, coverless }: { setup: RenderSetup; sample: StickerItem; coverless?: StickerItem }) {
+/** „Was steht drauf?“: title and number, under „Mehr“ of the sticker page. */
+export function TextChecks() {
   const d = design.value;
   const t = template.value;
   const compact = isCompactTemplate(t);
   return (
-    <div class="bench-question" aria-labelledby="st-2">
-      <h2 id="st-2" class="bench-q">
-        <span class="bench-num">2</span> Welcher Stil?
-      </h2>
-      {compact ? (
-        // Round and square stickers look the same in every style: nothing to choose.
-        <div class="row compact-style">
-          <StickerThumb item={sample} setup={setup} size={120} label="Beispiel" />
-          <p class="soft">{shapeNameOf(t)} Sticker haben nur einen Stil. Das Bild füllt den ganzen Sticker, unten steht die Nummer.</p>
-        </div>
-      ) : (
-        <div class="style-grid" role="radiogroup" aria-label="Stil">
-          {STYLES.map((s) => (
-            <button type="button" role="radio" aria-checked={d.style === s.id} class="style-choice" key={s.id} title={s.text} onClick={() => updateDesign({ style: s.id })}>
-              <StickerThumb item={s.id === 'bild' && coverless ? coverless : sample} setup={{ ...setup, design: changedDesign(d, { style: s.id }) }} size={136} fluid label={`Beispiel: ${s.name}`} />
-              <span class="style-name">{s.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Phones: style and text, set once, in one line with „ändern“ (handy-regeln.md, rule 8); elsewhere as they are. */
-function LookFold({ children }: { children: ComponentChildren }) {
-  const d = design.value;
-  const compact = isCompactTemplate(template.value);
-  const text = compact ? (d.showNumber ? 'Bild und Nummer' : 'nur Bild') : d.showTitle && d.showNumber ? 'Titel und Nummer' : d.showTitle ? 'nur Titel' : d.showNumber ? 'nur Nummer' : 'ohne Text';
-  return (
-    <PhoneFold
-      label="Stil und Text"
-      summary={
-        <>
-          <span class="bench-num">2</span>
-          <span class="ellipsis">
-            {compact ? shapeNameOf(template.value) : STYLES.find((s) => s.id === d.style)?.name} · {text}
-          </span>
-        </>
-      }
-    >
-      {children}
-    </PhoneFold>
-  );
-}
-
-function TextQuestion() {
-  const d = design.value;
-  const t = template.value;
-  const compact = isCompactTemplate(t);
-  return (
-    <div class="bench-question" aria-labelledby="st-3">
-      <h2 id="st-3" class="bench-q">
-        <span class="bench-num">3</span> Was steht drauf?
-      </h2>
+    <Field label="Was steht drauf?">
       <div class="row wrap bench-checks">
         {compact ? null : (
           <PenCheck checked={d.showTitle} onChange={(v) => updateDesign({ showTitle: v })}>
@@ -1075,45 +335,35 @@ function TextQuestion() {
         </PenCheck>
       </div>
       {compact ? <p class="soft small">{shapeNameOf(t)} Sticker zeigen nur Bild und Nummer, ohne Titel.</p> : null}
-    </div>
+    </Field>
   );
 }
 
-/* ------------------------------------------------------------------ Mehr …: everything else */
-
-/**
- * What is set once and then rarely touched: format, picture, font, logo,
- * the paper, labels already gone, aligning the printer and the backs. In
- * the controls of 0.3.1 (switches of two or three, tiles, ticks).
- */
-function MoreTools({ open, onToggle, onCalibrate, onOwnSize, onFitCheck }: { open: boolean; onToggle: (open: boolean) => void; onCalibrate: () => void; onOwnSize: () => void; onFitCheck: () => void }) {
+/** The white margin round each sticker, under „Mehr“ of the sticker page (it stood with the paper until 0.6). */
+export function MarginField() {
   const t = template.value;
-  const cal = calibration.value;
-  const calibrated = !isIdentityCalibration(cal);
-  const backs = settings.value.stickerBacks;
-  const what = ['Format', 'Schrift', 'Logo', 'Papier', ...(backs ? ['Rückseite'] : []), ...(t.output === 'images' ? [] : ['Ausrichten'])];
-  const margin = printOptions.value.marginMm;
+  const print = printOptions.value;
+  const margins = marginChoices(t.label);
+  if (margins.length < 2) return null;
   return (
-    <div class={`bench-more ${open ? 'open' : ''}`}>
-      <button type="button" class="bench-more-toggle" aria-expanded={open} aria-controls="st-more" onClick={() => onToggle(!open)}>
-        <Winkel size={20} strokeWidth={2.4} class="bench-more-arrow" aria-hidden="true" />
-        <span>
-          <b>Mehr …</b> <span class="soft">{what.join(', ')}</span>
-          {calibrated ? <span class="soft"> · Drucker-Korrektur an</span> : null}
-          {margin ? <span class="soft"> · Weißer Rand {margin} mm</span> : null}
-        </span>
-      </button>
-      {open ? (
-        <div class="bench-more-body" id="st-more">
-          <LookMore />
-          <PaperMore onCalibrate={onCalibrate} onOwnSize={onOwnSize} onFitCheck={onFitCheck} />
-        </div>
-      ) : null}
-    </div>
+    <Field
+      label="Weißer Rand"
+      hint={
+        print.marginMm && printSetup.value.margins?.[t.id] === undefined
+          ? `Die Etiketten liegen hier dicht an dicht, darum ist ${print.marginMm}\u00a0mm voreingestellt.`
+          : print.marginMm
+            ? `Rundherum bleiben ${print.marginMm}\u00a0mm weiß. Verrutscht ein Sticker um bis zu ${print.marginMm}\u00a0mm, landet trotzdem nichts auf dem Nachbarn.`
+            : 'Hilft, wenn der Drucker manche Sticker ein Stück daneben setzt.'
+      }
+    >
+      <Segmented<number> label="Weißer Rand" value={print.marginMm} options={margins.map((m) => ({ value: m, label: m ? `${m} mm` : 'Ohne' }))} onChange={(m) => setMargin(t.id, m)} />
+    </Field>
   );
 }
 
-function LookMore() {
+/* ------------------------------------------------------------------ Mehr: what is set once */
+
+export function LookMore() {
   const d = design.value;
   const t = template.value;
   const logo = logoImage.value;
@@ -1240,18 +490,15 @@ function LookMore() {
   );
 }
 
-export function PaperMore({ onCalibrate, onOwnSize, onFitCheck }: { onCalibrate: () => void; onOwnSize: () => void; onFitCheck?: () => void }) {
+export function PaperMore({ onOwnSize }: { onOwnSize: () => void }) {
   const t = template.value;
   const own = ownTemplate.value;
   const print = printOptions.value;
   const used = usedSlots.value;
-  const cal = calibration.value;
   const multi = slotsPerSheet(t) > 1;
   const cutting = t.kind === 'cut-yourself' || t.kind === 'photo';
   // Single pictures for a photo service: nothing to align or mark.
   const images = t.output === 'images';
-  const calibrated = !isIdentityCalibration(cal);
-  const margins = marginChoices(t.label);
   return (
     <>
       <div class="field bench-paper" id="st-paper">
@@ -1308,50 +555,12 @@ export function PaperMore({ onCalibrate, onOwnSize, onFitCheck }: { onCalibrate:
         </Field>
       ) : null}
 
-      {margins.length > 1 ? (
-        <Field
-          label="Weißer Rand"
-          hint={
-            print.marginMm && printSetup.value.margins?.[t.id] === undefined
-              ? `Die Etiketten liegen hier dicht an dicht, darum ist ${print.marginMm}\u00a0mm voreingestellt.`
-              : print.marginMm
-                ? `Rundherum bleiben ${print.marginMm}\u00a0mm weiß. Verrutscht ein Sticker um bis zu ${print.marginMm}\u00a0mm, landet trotzdem nichts auf dem Nachbarn.`
-                : 'Hilft, wenn der Drucker manche Sticker ein Stück daneben setzt.'
-          }
-        >
-          <Segmented<number>
-            label="Weißer Rand"
-            value={print.marginMm}
-            options={margins.map((m) => ({ value: m, label: m ? `${m} mm` : 'Ohne' }))}
-            onChange={(m) => setMargin(t.id, m)}
-          />
-        </Field>
-      ) : null}
-
-      {images ? null : (
-        <Field label="Drucker ausrichten">
-          <div class="row wrap calibrate-row">
-            <Button onClick={onCalibrate}>Drucker ausrichten</Button>
-            <span class="soft small">{calibrated ? `Korrektur aktiv: ${describeCalibration(cal)}.` : 'Druckt dein Drucker etwas daneben? Mit einer Testseite gleichst du das aus.'}</span>
-          </div>
-          {onFitCheck && t.output === 'pdf' ? (
-            <p class="soft small">
-              Sitzen die gedruckten Sticker nicht auf den Etiketten?{' '}
-              <button type="button" class="link-button" onClick={onFitCheck}>
-                Beschreiben, was nicht passt
-              </button>
-            </p>
-          ) : null}
-        </Field>
-      )}
-
-      {settings.value.stickerBacks ? <BackChoice template={t} /> : null}
     </>
   );
 }
 
 /** Extra "Sticker-Rückseite": what goes on the back, and how to print on both sides. */
-function BackChoice({ template: t }: { template: LabelTemplate }) {
+export function BackChoice({ template: t }: { template: LabelTemplate }) {
   const value = printSetup.value.back ?? 'none';
   if (t.output !== 'pdf') {
     return <p class="soft small">Rückseiten gibt es nur, wenn du selbst auf Papier druckst, nicht beim Fotoservice.</p>;

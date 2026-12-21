@@ -8,7 +8,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ArrowLeft, FileUp, RotateCcw } from 'lucide-preact';
-import { WRITE_CARD_TEXT, choiceStatus, normalizeChoice, type BaukastenManifest, type ExtrasChoice, type KnobKind, type LightKind } from '../../core/firmware/baukasten';
+import { WRITE_CARD_TEXT, choiceStatus, tngOfChoice, normalizeChoice, type BaukastenManifest, type ExtrasChoice, type KnobKind, type LightKind } from '../../core/firmware/baukasten';
 import type { FlashProblem } from '../../core/firmware/flash';
 import { CHIP_SYMPTOM_TEXT, CHIP_TEXTS, MH2024K16SS_TEXT } from '../../core/firmware/mp3chip';
 import { VARIANTS, askShutdown, type BoardInfo, type ShutdownKind, type Stk500Board } from '../../core/firmware/variants';
@@ -230,7 +230,7 @@ export function BaukastenSchirm({ s, board, vorab = false }: { s: WizardState; b
       choice={choice}
       pins={b.board}
       shutdown={asked ? s.shutdown : undefined}
-      name={manifest && manifest !== 'failed' ? firmwareName(manifest.tng.version, b.board, b.buttons, choice) : undefined}
+      name={manifest && manifest !== 'failed' ? firmwareName(tngOfChoice(manifest, choice).version, b.board, b.buttons, choice) : undefined}
     />
   );
 
@@ -606,7 +606,7 @@ export function VerhaltenSchirm({ s, board }: { s: WizardState; board: Stk500Boa
   const b = baukastenChoice(s);
   const box = knowledge();
   const keys = keyCount(s.variant);
-  const invert = manifest && manifest !== 'failed' && (s.variant === '3' || s.variant === '5' || s.variant === '3x3') ? invertKind({ buttons: s.variant, version: manifest.tng.version, date: manifest.tng.date }) : undefined;
+  const invert = manifest && manifest !== 'failed' && (s.variant === '3' || s.variant === '5' || s.variant === '3x3') ? invertKind({ buttons: s.variant, ...tngOfChoice(manifest, b?.choice) }) : undefined;
   const d: Draft = verhalten.value ?? draftFrom(box.values, invert);
   const setDraft = (patch: Partial<Draft>) => (verhalten.value = { ...d, ...patch });
   const fits = (c: ExtrasChoice) => !!b && !!manifest && manifest !== 'failed' && choiceStatus(manifest, b.board, b.buttons, c).kind === 'ok';

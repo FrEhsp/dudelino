@@ -1,4 +1,21 @@
 {
  "format": 1,
- "hashes": {}
+ "hashes": {
+  "https://www.kakadu.de/nutzungsbedingungen-106.html": {
+   "sha256": "a8dbd28511b51bd464769e067668f4ed174295cfed935f25e8c156dcdaf38b7c",
+   "checkedAt": "2026-11-14"
+  },
+  "https://www.ardsounds.de/nutzungsbedingungen/": {
+   "sha256": "3d7889e661bab769540535749de86f549b45280d225d83a472ea1b0982e02bcb",
+   "checkedAt": "2026-11-14"
+  },
+  "https://www.srgssr.ch/de/nutzungsbedingungen": {
+   "sha256": "9dd37a0426dde14f868841445be21751f53481bb5c055b2d249a7e694f99afe6",
+   "checkedAt": "2026-11-14"
+  },
+  "https://www.ohrka.de/impressum": {
+   "sha256": "56a1fe2a5deed3f1c18958157ed4abb79a36d605795e20e9a4bc0596ccdb9643",
+   "checkedAt": "2026-11-14"
+  }
+ }
 }

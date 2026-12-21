@@ -38,8 +38,8 @@ export function ShelfViewChoice() {
 }
 
 /** The folders as the chosen view shows them; `addTile`: the empty "Hinzufügen" card at the end of the cards. */
-export function FolderShelf({ items, onOpen, addTile = false }: { items: readonly ShelfItem[]; onOpen: Open; addTile?: boolean }) {
-  const view = shelfView.value;
+export function FolderShelf({ items, onOpen, addTile = false, view: forced, chosen }: { items: readonly ShelfItem[]; onOpen: Open; addTile?: boolean; view?: ShelfView; chosen?: number }) {
+  const view = forced ?? shelfView.value;
   const shelf = useRef<HTMLDivElement>(null);
   const shown = usePageShown();
   useLayoutEffect(() => (shown ? nearFirst(shelf.current) : undefined), [shown, view]);
@@ -54,13 +54,13 @@ export function FolderShelf({ items, onOpen, addTile = false }: { items: readonl
   }
   return (
     <div class={`shelf shelf-${view}`} ref={shelf}>
-      {items.map((item) => (view === 'sticker' ? <Tile item={item} onOpen={onOpen} key={item.number} /> : <CoverTile item={item} onOpen={onOpen} key={item.number} />))}
+      {items.map((item) => (view === 'sticker' ? <Tile item={item} onOpen={onOpen} chosen={chosen === item.number} key={item.number} /> : <CoverTile item={item} onOpen={onOpen} key={item.number} />))}
       {addTile ? (
-        <button class="tile add" onClick={() => navigate({ page: 'add' })}>
+        <button class="tile add" onClick={() => navigate({ page: 'musik' })}>
           <div class="tile-cover">
             <div class="stack" style={{ alignItems: 'center' }}>
               <Plus size={34} />
-              <b>Hinzufügen</b>
+              <b>Musik dazu</b>
             </div>
           </div>
         </button>
@@ -163,21 +163,23 @@ const keepTail = (title: string) => title.replace(/ (\S{1,3})$/, ' $1');
  * under the sticker, on the card's paper, its number, name and facts
  * (draft B: no text on the wood).
  */
-function Tile({ item, onOpen }: { item: ShelfItem; onOpen: Open }) {
+function Tile({ item, onOpen, chosen }: { item: ShelfItem; onOpen: Open; chosen?: boolean }) {
+  const facts = folderFacts(item, false);
+  // Prototype of the 7 agents: the sticker as printed and nothing else on it, no labels; on a phone its name under it.
   return (
-    <button class="tile" onClick={() => onOpen(item)} title={item.title}>
-      {/* Each folder's card gets a frame of its own (src/ui/drawnFrames.ts). */}
+    <button
+      class={`tile stk-tile ${chosen ? 'gewaehlt' : ''}`}
+      // Each a little askew, its own way, as stuck on by hand (prototype: ±0.6°, straight on a phone).
+      style={{ '--kipp': `${(((item.number * 37) % 13) - 6) / 10}deg` }}
+      onClick={() => onOpen(item)}
+      title={facts ? `${item.title} · ${facts}` : item.title}
+      aria-pressed={chosen ? 'true' : undefined}
+    >
       <div class="tile-cover sticker" data-frame-seed={item.number}>
         <ShelfSticker folder={item.number} title={item.title} />
-        <span class="tile-foot">
-          <span class="tile-num">{item.name}</span>
-          {/* Soft hyphens: on a narrow card a long word breaks at a syllable instead of ending in "…". */}
-          <span class="tile-title">{softHyphens(keepTail(item.title))}</span>
-          {/* The card's paper has room for one line: the note stays in the list, the tooltip and the folder page. */}
-          <span class="tile-meta">{folderFacts(item, true, false)}</span>
-        </span>
-        <FolderFlag item={item} />
       </div>
+      <span class="tile-num visually-hidden">{item.name}</span>
+      <span class="tile-unter">{item.title}</span>
     </button>
   );
 }

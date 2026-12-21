@@ -198,7 +198,7 @@ describe('texts about the keys', () => {
     const texts = staticTexts();
     expect(texts.filter((t) => COUNTED.test(t))).toEqual([]);
     // The erase at power-on: the keys of isReset().
-    expect(texts.join('\n')).toContain(`beim Einschalten ${RESET_KEYS} gedrückt`);
+    expect(texts.join('\n')).toContain(`${RESET_KEYS} beim Einschalten gedrückt`);
   });
 
   it('no source file counts the keys of the admin menu', () => {

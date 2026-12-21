@@ -12,6 +12,16 @@ afterEach(() => {
 });
 
 describe('"Anderes Bild" for an own picture', () => {
+  it('keeps artist and length of a sticker from a cover search with another picture (audit R3 Sticker 4)', () => {
+    const length = { tracks: 12, seconds: 1440 } as never;
+    addLooseStickers([{ name: 'Vogelhochzeit.jpg', title: 'Vogelhochzeit', artist: 'Igel-Bande', length, blob: new Blob([tinyJpeg() as BlobPart], { type: 'image/jpeg' }) }]);
+    const id = looseStickers.value.find((l) => l.title === 'Vogelhochzeit')!.id;
+    replaceLoosePicture(id, new Blob([tinyPng() as BlobPart], { type: 'image/png' }));
+    const after = looseStickers.value.find((l) => l.id === id)!;
+    expect(after).toMatchObject({ artist: 'Igel-Bande', length });
+    removeLooseSticker(id);
+  });
+
   it('takes the new picture and keeps title and number', () => {
     addLooseStickers([{ name: '05_Bibi Blocksberg.jpg', blob: new Blob([tinyJpeg() as BlobPart], { type: 'image/jpeg' }) }]);
     const [before] = stickerItems.value;

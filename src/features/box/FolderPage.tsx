@@ -206,7 +206,7 @@ function FolderView({ folder }: { folder: number }) {
       { touchFolders: entry ? [] : [folder] },
     ).catch((e) => toastError('Speichern hat nicht geklappt', e));
 
-  const select = (page: 'cards' | 'sticker' | 'stickers') => {
+  const select = (page: 'cards' | 'sticker') => {
     selection.value = new Set([folder]);
     // "Karte beschreiben" means this folder's card only: special cards picked before stay in the list, unticked.
     if (page === 'cards') extraSelection.value = new Set();
@@ -320,7 +320,7 @@ function FolderView({ folder }: { folder: number }) {
                   icon: Printer,
                   onSelect: () => {
                     stickerToEdit.value = folder;
-                    select('stickers');
+                    select('sticker');
                   },
                 },
                 ...(rows.some((r) => isMp3(r.file))
@@ -1024,7 +1024,7 @@ function SaveOrderDialog({
         <p>{numbers}</p>
         <Callout tone="warning">
           {numberedCards
-            ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzeltitel oder von … bis …). Diese Karten musst du danach neu beschreiben.'
+            ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzel oder von-bis). Diese Karten musst du danach neu beschreiben.'
             : 'Karten, die einen bestimmten Titel oder einen Bereich von … bis … abspielen, zeigen danach eventuell auf andere Titel.'}
         </Callout>
       </div>

@@ -120,27 +120,28 @@ describe('a cover without a picture', () => {
   });
 });
 
-describe('the bars of 0.6 (06-entwuerfe)', () => {
-  it('have exactly the three tasks in front, in their order and colours', async () => {
+describe('the bars of 0.7.3 (prototype of the 7 agents)', () => {
+  it('have exactly the two pages in front, in their order and colours', async () => {
     const { TASKS } = await import('../../src/app/Kopf');
     expect(TASKS.map((t) => [t.route.page, t.label, t.short, t.cap])).toEqual([
-      ['musik', 'Musik auf die SD-Karte', 'Musik', 'gelb'],
-      ['karte', 'Karte beschreiben', 'Karte', 'blau'],
+      ['box', 'Meine Box', 'Meine Box', 'gelb'],
       ['sticker', 'Sticker drucken', 'Sticker', 'rot'],
     ]);
   });
 
-  it('put every other page behind „Werkstatt“ („Mehr“ on a phone)', async () => {
+  it('put each page under its task, „Mehr“ or the Werkstatt', async () => {
     const { taskOf } = await import('../../src/app/Kopf');
-    expect(taskOf('musik')).toBe('musik');
+    for (const page of ['box', 'folder', 'musik', 'add'] as const) expect(taskOf(page), page).toBe('box');
     expect(taskOf('sticker')).toBe('sticker');
-    for (const page of ['box', 'folder', 'add', 'sources', 'stickers', 'cards', 'record', 'workshop', 'help', 'settings'] as const) expect(taskOf(page), page).toBe('workshop');
+    expect(taskOf('karte')).toBe('karte');
+    for (const page of ['workshop', 'cards'] as const) expect(taskOf(page), page).toBe('workshop');
+    for (const page of ['sources', 'record', 'help', 'settings', 'more'] as const) expect(taskOf(page), page).toBe('more');
   });
 
-  it('start at the music on a computer and at the cards on the phone', async () => {
+  it('start at Meine Box everywhere', async () => {
     const { startPage } = await import('../../src/app/Kopf');
-    expect(startPage(false)).toEqual({ page: 'musik' });
-    expect(startPage(true)).toEqual({ page: 'karte' });
+    expect(startPage(false)).toEqual({ page: 'box' });
+    expect(startPage(true)).toEqual({ page: 'box' });
   });
 
   it('keep every cap in its full colour: no unlit cap any more', () => {

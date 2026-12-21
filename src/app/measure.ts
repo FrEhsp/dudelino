@@ -275,7 +275,6 @@ const PAGES: { name: string; route: Route }[] = [
   { name: 'Werkstatt', route: { page: 'workshop' } },
   { name: 'Meine Box', route: { page: 'box' } },
   { name: 'Hinzufügen', route: { page: 'add' } },
-  { name: 'Sticker mit allen Einstellungen', route: { page: 'stickers' } },
   { name: 'Viele Karten auf einmal', route: { page: 'cards' } },
   { name: 'Hilfe', route: { page: 'help' } },
   { name: 'Einstellungen', route: { page: 'settings' } },

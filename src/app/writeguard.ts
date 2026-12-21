@@ -15,16 +15,16 @@ export type WriteKind = 'firmware' | 'sounds' | 'repair' | 'order' | 'tracks' | 
 
 /** What closing in the middle of a write would do, most serious first. */
 export const CLOSE_RISKS: Readonly<Record<WriteKind, string>> = {
-  firmware: 'Gerade wird die Firmware aufgespielt. Wenn du jetzt schließt, kann die Box danach nicht mehr starten.',
-  sounds: 'Gerade werden die Systemansagen auf die SD-Karte geschrieben. Wenn du jetzt schließt, fehlen der Box danach Ansagen.',
-  repair: 'Gerade wird die SD-Karte repariert. Wenn du jetzt schließt, bleibt die Reparatur halb fertig. Dann findet die Box manche Titel nicht.',
-  order: 'Gerade werden Titel neu sortiert. Wenn du jetzt schließt, fehlen danach Titel auf der Karte.',
-  tracks: 'Gerade werden Titel auf die SD-Karte geschrieben. Wenn du jetzt schließt, ist danach nur ein Teil davon auf der Karte.',
-  tags: 'Gerade werden Titel-Infos in die Dateien auf der SD-Karte geschrieben. Wenn du jetzt schließt, haben nur manche Titel die neuen Infos.',
-  downloads: 'Gerade lade ich Titel aus „Entdecken“, oder geladene Titel warten noch auf die SD-Karte. Wenn du jetzt schließt, musst du sie noch einmal laden.',
-  covers: 'Gerade werden Cover auf die SD-Karte geschrieben. Wenn du jetzt schließt, fehlen danach die neuen Cover.',
+  firmware: 'Gerade wird die Firmware aufgespielt. Beim Schließen startet die Box danach nicht mehr.',
+  sounds: 'Gerade werden die Systemansagen auf die SD-Karte geschrieben. Beim Schließen fehlen danach Ansagen.',
+  repair: 'Gerade wird die SD-Karte repariert. Beim Schließen bleibt die Reparatur halb fertig.',
+  order: 'Gerade werden Titel neu sortiert. Beim Schließen fehlen danach Titel.',
+  tracks: 'Gerade werden Titel auf die SD-Karte geschrieben. Beim Schließen ist nur ein Teil davon auf der Karte.',
+  tags: 'Gerade werden Titel-Infos in die Dateien auf der SD-Karte geschrieben. Beim Schließen haben nur manche Titel die neuen Infos.',
+  downloads: 'Titel aus „Entdecken“ laden noch oder warten auf die SD-Karte. Beim Schließen sind sie weg.',
+  covers: 'Gerade werden Cover auf die SD-Karte geschrieben. Beim Schließen fehlen die neuen Cover.',
   // Nothing is written yet: the files picked under „Hinzufügen“ live only in the app.
-  selection: 'Gerade wartet deine Auswahl unter „Musik auf die SD-Karte“. Wenn du jetzt schließt, musst du die Dateien neu auswählen.',
+  selection: 'Die Auswahl unter „Titel hinzufügen“ wartet noch. Beim Schließen ist sie weg.',
 };
 
 const ORDER = Object.keys(CLOSE_RISKS) as WriteKind[];

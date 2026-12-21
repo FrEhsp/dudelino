@@ -52,7 +52,7 @@ describe('help for "Entdecken"', () => {
   it('uses only the allowed words about age and protection', () => {
     const text = JSON.stringify(SOURCES_HELP);
     expect(text).not.toMatch(/kindersicher|\bsicher\b|FSK|freigegeben|unbedenklich/i);
-    expect(text).toContain('oder meine Schätzung');
+    expect(text).toContain('oder eine Schätzung');
     // There is no editorial team: the list is one person's choice.
     expect(text).not.toMatch(/Redaktion/);
   });
@@ -66,7 +66,7 @@ describe('help for "Entdecken"', () => {
 
   it('keeps private episodes out of the Kita and says where the credit stands', () => {
     const text = JSON.stringify(SOURCES_HELP);
-    expect(text).toContain('Spiele sie nicht öffentlich ab, zum Beispiel nicht in der Kita');
+    expect(text).toContain('nicht öffentlich abspielen, zum Beispiel nicht in der Kita');
     expect(text).not.toContain('etwa für die Kita');
     expect(text).toContain('Dann stehen die Angaben nur in der Liste.');
     expect(text).toContain('„Datei öffnen“');
@@ -76,7 +76,7 @@ describe('help for "Entdecken"', () => {
     expect(PRIVACY_ONLINE).toContain('IP-Adresse');
     expect(PRIVACY_ONLINE).toContain('Cookies');
     // ARD's player loads only after a click, and the text says what ARD then sees.
-    expect(PRIVACY_ONLINE).toContain('lädt die App den Player von ARD Sounds. Erst dann sieht ARD Sounds deine IP-Adresse');
+    expect(PRIVACY_ONLINE).toContain('lädt die App den Player von ARD Sounds. Erst dann sieht ARD Sounds die IP-Adresse');
   });
 
   it('says that the covers on "Entdecken" come from the sources’ servers', () => {
@@ -113,14 +113,13 @@ describe('"Entdecken" in the help centre', () => {
     // The desktop app builds the list itself.
     const desktop = await helpOf({ __LOCAL_SOURCES__: true });
     expect(sectionText(desktop.topics, 'datenschutz')).toContain('höchstens einmal am Tag selbst zusammen');
-    expect(sectionText(desktop.topics, 'entdecken')).toContain('Download-Ordner');
+    expect(sectionText(desktop.topics, 'entdecken')).toContain('Die Hörbücher von OHRKA lädt die App am Computer selbst.');
     // A desktop build pointed at a published list (VITE_SOURCES_INDEX_URL) loads that one.
     const published = await helpOf({ __LOCAL_SOURCES__: false });
     expect(sectionText(published.topics, 'datenschutz')).toContain('lädt die App die Liste von ihrer eigenen Webseite');
     expect(sectionText(published.topics, 'datenschutz')).not.toContain('selbst zusammen');
     const web = await helpOf({ __DESKTOP_BUILD__: false });
     expect(sectionText(web.topics, 'datenschutz')).not.toContain('selbst zusammen');
-    expect(sectionText(web.topics, 'entdecken')).not.toContain('Download-Ordner');
   });
 
   it('tells about „Melden“ only when the build has a contact address', async () => {
@@ -129,8 +128,8 @@ describe('"Entdecken" in the help centre', () => {
     expect(sectionText(without.topics, 'datenschutz')).not.toContain('Melden');
 
     const withContact = await helpOf({}, { VITE_SOURCES_CONTACT: 'quellen@tonuino-studio.example' });
-    expect(sectionText(withContact.topics, 'entdecken')).toContain('schreibe uns über „Melden“');
-    expect(sectionText(withContact.topics, 'datenschutz')).toContain('„Melden“ öffnet dein E-Mail-Programm');
+    expect(sectionText(withContact.topics, 'entdecken')).toContain('dann „Melden“ unten auf der Seite oder bei einer Folge');
+    expect(sectionText(withContact.topics, 'datenschutz')).toContain('„Melden“ öffnet das E-Mail-Programm');
   });
 
   it('leaves "Entdecken" out of a build without it', async () => {

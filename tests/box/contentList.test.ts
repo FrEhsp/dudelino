@@ -28,7 +28,7 @@ describe('the list of what is on the card', () => {
     const rows = contentRows(await sample());
     expect(rows.map((r) => [r.name, r.title, r.tracks, r.minutes, r.card])).toEqual([
       ['01', 'Die Olchis', 2, 53, 'Hörbuch'],
-      ['02', 'Schlaflieder', 1, 1, 'Einzeltitel · Titel 1'],
+      ['02', 'Schlaflieder', 1, 1, 'Einzel · Titel 1'],
       ['04', 'Ordner 04', 1, undefined, undefined],
       ['05', 'Ordner 05', 0, undefined, undefined],
     ]);
@@ -36,7 +36,7 @@ describe('the list of what is on the card', () => {
 
   it('says it in one short line per folder', async () => {
     const rows = contentRows(await sample());
-    expect(rows.map(rowDetails)).toEqual(['2 Titel · 53 Min. · Karte: Hörbuch', '1 Titel · 1 Min. · Karte: Einzeltitel · Titel 1', '1 Titel', 'leer']);
+    expect(rows.map(rowDetails)).toEqual(['2 Titel · 53 Min. · Karte: Hörbuch', '1 Titel · 1 Min. · Karte: Einzel · Titel 1', '1 Titel', 'leer']);
     expect(rowDetails({ number: 7, name: '07', title: 'Lang', tracks: 30, minutes: 125 })).toBe('30 Titel · 2 Std. 5 Min.');
   });
 

@@ -77,3 +77,10 @@ async function loadCoversFrom(read: (name: string) => Promise<Uint8Array>) {
   await copy.write(COVERS_FILE, await read(COVERS_FILE));
   return loadCovers(copy);
 }
+
+describe('the message of an unreadable app file', () => {
+  it('says „SD-Karte“: „Karte“ alone is the NFC card (audit 1b M9)', () => {
+    expect(new UnreadableCardFile(CATALOG_FILE).message).toBe('Namen auf der SD-Karte nicht lesbar.');
+    expect(new UnreadableCardFile(COVERS_FILE).message).toBe('Cover auf der SD-Karte nicht lesbar.');
+  });
+});

@@ -39,6 +39,8 @@ pub const ALLOWED_HOSTS: &[(&str, bool)] = &[
     // feedUrl of the active podcasts (Deutschlandfunk Kultur). The ARD shows
     // are read from their pages on ARD Sounds, not from the broadcasters' feeds.
     ("www.kakadu.de", false),
+    // feedUrl of SRF Kids Hörspiele (files are saved on the SRF page, not by the app).
+    ("www.srf.ch", false),
     // series.urls of the active link entries and their title pages (src/core/sources/pages.ts).
     ("www.ardsounds.de", false),
     ("www.ohrka.de", false),

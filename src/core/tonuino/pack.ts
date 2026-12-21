@@ -134,6 +134,11 @@ export interface PackInput {
   covers?: ReadonlySet<string>;
   /** Ids for the new cards (tests). */
   makeId?: () => string;
+  /**
+   * Titles the files' own tags give, by folder name and lower-case file name: for tracks the catalog has no title
+   * for, which would otherwise become „Titel 3“ (click test 17.11.2026).
+   */
+  trackTitles?: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
 const pad3 = (n: number) => String(n).padStart(3, '0');
@@ -144,11 +149,11 @@ const nameKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('
 /** Why a folder cannot be packed, in plain German; undefined when it can. */
 export function packBlocker(scan: SdScan, folder: SdFolder, entry?: CatalogFolder): string | undefined {
   const name = folder.name;
-  const tidy = 'Räume ihn erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.';
+  const tidy = 'Aufräumen unter „SD-Karte prüfen“.';
   if (scan.tempDirs.some((t) => t.folder === folder.number || t.folder === null) || entry?.renumbered) {
-    return `Eine frühere Änderung an Ordner ${name} wurde unterbrochen. Lege erst die Dateien zurück, unter „Meine Box“ mit „Ansehen und reparieren“.`;
+    return `Eine frühere Änderung an Ordner ${name} wurde unterbrochen. Erst die Dateien zurücklegen, unter „SD-Karte prüfen“.`;
   }
-  if (scan.readOnly?.some((p) => p === name || p.startsWith(`${name}/`))) return `Ordner ${name} ist schreibgeschützt. Hebe den Schutz erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.`;
+  if (scan.readOnly?.some((p) => p === name || p.startsWith(`${name}/`))) return `Ordner ${name} ist schreibgeschützt. Den Schutz erst unter „SD-Karte prüfen“ aufheben.`;
   if (!folder.tracks.length) return `Ordner ${name} ist leer.`;
   if (folder.subfolders.length) return `In Ordner ${name} liegen Unterordner. ${tidy}`;
   if (folder.wrongDigits.length || folder.unnumbered.length) return `In Ordner ${name} liegen Titel ohne passende Nummer. ${tidy}`;
@@ -201,7 +206,7 @@ export function planPack(i: PackInput): PackPlan {
   for (const n of numbers) {
     const f = i.scan.folders.find((x) => x.number === n);
     if (!f) {
-      problems.push(`Ordner ${folderName(n)} ist nicht mehr auf der Karte. Lies die Karte neu ein.`);
+      problems.push(`Ordner ${folderName(n)} ist nicht mehr auf der SD-Karte. SD-Karte neu einlesen.`);
       continue;
     }
     const why = packBlocker(i.scan, f, i.catalog?.folders[f.name]);
@@ -209,9 +214,9 @@ export function planPack(i: PackInput): PackPlan {
     folders.push(f);
   }
   const modes = episodeModesFor(i.profile);
-  if (!modes.length) problems.push('Deine Box kennt keine Karten, die nur einen Teil eines Ordners spielen. Ohne sie geht Packen nicht.');
-  if (folders.length < 2) problems.push('Wähle mindestens zwei Ordner.');
-  else if (!name) problems.push('Gib dem Ordner einen Namen.');
+  if (!modes.length) problems.push('Die Box kennt keine Karten, die nur einen Teil eines Ordners spielen. Ohne sie geht Packen nicht.');
+  if (folders.length < 2) problems.push('Mindestens zwei Ordner nötig.');
+  else if (!name) problems.push('Der Ordner hat noch keinen Namen.');
 
   // Into parts of at most MAX_TRACKS tracks, in order. The lowest number of a part keeps its tracks where they
   // are while the others arrive behind them (gaps included), so it counts with its highest track number.
@@ -239,7 +244,11 @@ export function planPack(i: PackInput): PackPlan {
     const members: PackMember[] = part.map((f, mi) => {
       const entry = i.catalog?.folders[f.name];
       const own = entry?.title?.trim() || `Ordner ${f.name}`;
-      const rows = trackRows(f, entry).sort((a, b) => a.number - b.number);
+      const known = new Set((entry?.tracks ?? []).filter((t) => t.title?.trim()).map((t) => t.file.toLowerCase()));
+      const tagged = i.trackTitles?.get(f.name);
+      const rows = trackRows(f, entry)
+        .map((r) => (known.has(r.file.toLowerCase()) ? r : { ...r, title: tagged?.get(r.file.toLowerCase())?.trim() || r.title }))
+        .sort((a, b) => a.number - b.number);
       const mode = modes.some((m) => m.code === episodeModeFor(folderMode(entry))) ? episodeModeFor(folderMode(entry)) : (modes[0]?.code ?? 8);
       const map = new Map<number, number>();
       const tracks: PackTrack[] = [];
@@ -543,11 +552,11 @@ export async function runPack(root: Dir, plan: PackPlan, opts: PackRunOptions): 
         // The card as planned: every track still there, with its size; no name in the target taken.
         const now = new Map((await dir.list()).map((e) => [e.name.toLowerCase(), e.size]));
         for (const t of member.tracks) {
-          if (now.get(t.from.toLowerCase()) !== t.size) throw new Error(`In Ordner ${member.name} hat sich etwas geändert. Lies die Karte neu ein.`);
+          if (now.get(t.from.toLowerCase()) !== t.size) throw new Error(`In Ordner ${member.name} hat sich etwas geändert. Karte neu einlesen.`);
         }
         const there = new Set((await target.list()).map((e) => e.name.toLowerCase()));
         const taken = member.tracks.find((t) => there.has(t.to.toLowerCase()));
-        if (taken) throw new Error(`In Ordner ${group.name} gibt es ${taken.to} schon. Lies die Karte neu ein.`);
+        if (taken) throw new Error(`In Ordner ${group.name} gibt es ${taken.to} schon. Karte neu einlesen.`);
 
         if (opts.how === 'move') {
           for (const t of member.tracks) await dir.move(t.from, target, t.to);

@@ -256,7 +256,7 @@ function RememberedTracks({ item, onClose }: { item: ShelfItem; onClose: () => v
 }
 
 /** On "Karten beschreiben" and "Sticker drucken" while the remembered box stands in for the card. */
-export function RememberedNote({ page }: { page: 'cards' | 'stickers' }) {
+export function RememberedNote({ page }: { page: 'cards' | 'sticker' }) {
   const view = shownMemory.value;
   if (!view) return null;
   const what = page === 'cards' ? 'Karten beschreiben geht damit wie mit der Karte.' : 'Sticker drucken, anpassen und Cover suchen geht damit wie mit der Karte.';

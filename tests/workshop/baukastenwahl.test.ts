@@ -114,7 +114,8 @@ describe('the Lötplan with the same extras', () => {
     expect(w.platine).toBe('classic');
     expect(w.tasten).toBe(3);
     expect(w.kh).toBe('buchse');
-    expect(w.extras).toEqual(['drehgeber', 'ring', 'pololu', 'lsaus', 'hperkennung']);
+    // Speaker switch and headphone detection both take the speaker wires: only the first one goes to the Lötplan (L6).
+    expect(w.extras).toEqual(['drehgeber', 'ring', 'pololu', 'lsaus']);
   });
 
   it('keeps the Classic without board, and takes the AiO and 5 buttons', () => {
@@ -124,5 +125,26 @@ describe('the Lötplan with the same extras', () => {
     expect(aio.tasten).toBe(5);
     expect(aio.extras).toEqual([]);
     expect(loetplanFuer(DEFAULT_WAHL, 'classic', '3', { light: 'ledButtons', alarm: true }).extras).toEqual(['ledtasten', 'wecker']);
+  });
+});
+
+describe('the start of „Firmware aufspielen“ from the Lötplan (Frank 14.11.2026)', () => {
+  it('without a choice: no extras, switch or power bank', async () => {
+    const { wahlAusLoetplan } = await import('../../src/features/workshop/baukastenWahl');
+    const { DEFAULT_WAHL } = await import('../../src/features/workshop/loetplan');
+    expect(wahlAusLoetplan(DEFAULT_WAHL, 'classic', '3')).toEqual({ extras: {}, shutdown: 'switch' });
+  });
+  it('takes the extras of the Lötplan, and the Pololu as the way it switches off', async () => {
+    const { wahlAusLoetplan } = await import('../../src/features/workshop/baukastenWahl');
+    const { DEFAULT_WAHL } = await import('../../src/features/workshop/loetplan');
+    const lw = { ...DEFAULT_WAHL, extras: ['ring', 'drehgeber', 'lsaus', 'pololu'] as any };
+    expect(wahlAusLoetplan(lw, 'classic', '3')).toEqual({ extras: { light: 'ring', knob: 'encoder', speakerOff: true }, shutdown: 'pololu' });
+  });
+  it('another board or other buttons in the Lötplan: the plain start', async () => {
+    const { wahlAusLoetplan } = await import('../../src/features/workshop/baukastenWahl');
+    const { DEFAULT_WAHL } = await import('../../src/features/workshop/loetplan');
+    const lw = { ...DEFAULT_WAHL, extras: ['ring'] as any };
+    expect(wahlAusLoetplan(lw, 'classic', '5')).toEqual({ extras: {}, shutdown: 'switch' });
+    expect(wahlAusLoetplan(lw, 'aio', '3')).toEqual({ extras: {}, shutdown: 'switch' });
   });
 });

@@ -15,8 +15,8 @@ export type ShelfView = 'cover' | 'sticker' | 'liste';
 const KEY = 'tonuino-studio:regal-ansicht';
 const VIEWS: readonly ShelfView[] = ['cover', 'sticker', 'liste'];
 
-/** What the audit found best where nothing was chosen: the covers, on every screen. */
-export const DEFAULT_VIEW: ShelfView = 'cover';
+/** Where nothing was chosen: the stickers on the shelf, as in the drafts of 0.7 (Frank OK 3.11.2026). */
+export const DEFAULT_VIEW: ShelfView = 'sticker';
 
 function read(): ShelfView {
   try {

@@ -1,21 +1,18 @@
 import { signal } from '@preact/signals';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { ArchiveRestore, CardSim, CircleCheck, Copy, FolderSearch, Hammer, HardDrive, ListOrdered, Package, Printer, RefreshCw, ScrollText, ShieldCheck, Wrench } from 'lucide-preact';
-import { Haken, Hinweis, Lupe, Mehr, Plus, Stift } from '../../ui/icons';
-import type { BulkTarget } from '../../core/stickers/bulkcover';
-import type { ShelfItem } from '../../core/tonuino/catalog';
+import { ArchiveRestore, Copy, FolderSearch, Hammer, HardDrive, ListOrdered, RefreshCw, ShieldCheck } from 'lucide-preact';
+import { Lupe, Mehr, Stift } from '../../ui/icons';
 import { buildShelf } from '../../core/tonuino/catalog';
 import { Button, Callout, EmptyState, IconButton, Progress } from '../../ui/components/controls';
 import { MenuButton } from '../../ui/components/Menu';
-import { SdCardArt, WelcomeBoxArt } from '../../ui/components/Art';
-import { toast, toastError } from '../../ui/components/Toast';
+import { OhneSdArt, SdCardArt, WelcomeBoxArt } from '../../ui/components/Art';
+import { toastError } from '../../ui/components/Toast';
 import { navigate } from '../../app/router';
 import { cardIntoDevice } from '../../app/device';
 import { writeGuard } from '../../app/writeguard';
 import { ExternalLink, FORUM_URL } from '../help/ExternalLink';
-import { card, chooseOtherCard, isBuiltInDrive, looksLikeCard, needsPermission, openVolume, platform, profile, rescan, setCover, settings, shownMemory, startingUp, updateCatalog, volumes } from '../../app/state';
-import { offerRemember } from '../../app/remembered';
-import { formatBytes, formatDuration, plural } from '../../app/format';
+import { card, chooseOtherCard, isBuiltInDrive, looksLikeCard, needsPermission, openVolume, platform, profile, rescan, setCover, settings, shelfOpen, shownMemory, startingUp, updateCatalog, volumes } from '../../app/state';
+import { formatBytes, plural } from '../../app/format';
 import { canChangeCard, cardNote, chooseCardFolder, packageState, plan, snapshotOfCard } from '../../app/pending';
 import { routeToHash } from '../../app/router';
 import { useCardDrop } from '../../ui/useCardDrop';
@@ -30,15 +27,15 @@ import { ContentListDialog } from './ContentListDialog';
 import { fixableLine, WriteAccessNotice, WriteFixButton } from './WriteAccessNotice';
 import { installSounds, SoundsDialog, type SoundsProgress } from './SoundsDialog';
 import { discoverFolder, unknownFolders, type Discovered } from './discover';
-import { BulkCoverDialog, useCoverless } from '../stickers/BulkCoverDialog';
-import { FolderShelf, ShelfViewChoice } from './ShelfViews';
+import { FolderShelf } from './ShelfViews';
 import { Dialog } from '../../ui/components/Dialog';
 import { Field } from '../../ui/components/controls';
-import { PicksTeaser } from '../sources/Picks';
-import { isComputerDrive } from '../../core/tonuino/health';
+import { type HealthReport, type Issue } from '../../core/tonuino/health';
+import { eject } from '../../app/Kopf';
+import { Fach } from './Fach';
+import { setShelfView, shelfView } from './shelfView';
 import { MAX_FOLDER, MAX_TRACKS } from '../../core/tonuino/sd';
 import { RememberedBoxes, RememberedShelf, RememberOffer } from './Remembered';
-import { PackSeriesLine } from './PackSeries';
 import { PhoneWelcome } from './PhoneWelcome';
 import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
 
@@ -138,7 +135,7 @@ function PackageWelcome() {
         <div class="stack loose">
           <div class="stack">
             <h1>
-              Hallo! Stecke die <span class="nowrap">SD-Karte</span> deiner Box in den Computer.
+              Stecke die <span class="nowrap">SD-Karte</span> deiner Box in den Computer.
             </h1>
             <p>Dann lese ich die Karte ein. Alles Neue pack ich in ein Paket, das du danach mit ein paar Klicks auf die Karte entpackst.</p>
             <p class="package-way">
@@ -157,8 +154,6 @@ function PackageWelcome() {
         </div>
       </section>
       <RememberedBoxes />
-      <FeatureGrid />
-      <PicksTeaser />
     </div>
   );
 }
@@ -166,8 +161,6 @@ function PackageWelcome() {
 function Welcome() {
   const p = platform.value!;
   const list = volumes.value;
-  // The Android app: the card sits in a card reader at the phone, picked once in the phone's own window.
-  const phone = !!p.mobile;
   const narrow = useMedia(PHONE_QUERY);
   const pick = async () => {
     try {
@@ -179,25 +172,15 @@ function Welcome() {
   };
   // Phones get their own short welcome where the card is picked by hand (PhoneWelcome.tsx).
   if (narrow && !p.capabilities.sdAutoDetect) return <PhoneWelcome onPick={pick} />;
+  // 07-entwuerfe 01-ohne-karte: one sentence and one button; how it works is folded away.
   return (
-    <div class="page">
+    <div class="page ohne-sd">
       <section class="hero">
         <div class="stack loose">
           <div class="stack">
             <h1>
-              Hallo! Stecke die <span class="nowrap">SD-Karte</span> deiner Box {cardIntoDevice()}.
+              Stecke die <span class="nowrap">SD-Karte</span> deiner Box {cardIntoDevice()}.
             </h1>
-            <p>
-              {p.capabilities.sdAutoDetect
-                ? 'Sobald die Karte steckt, erscheint hier alles, was darauf ist. Du musst nichts weiter tun.'
-                : 'Danach wählst du sie einmal aus. Beim nächsten Mal erkenne ich die Karte wieder.'}
-            </p>
-            <p class="small soft">
-              {phone
-                ? 'Ein kleiner SD-Kartenleser mit USB-C-Stecker passt an die meisten Handys und Tablets. Über das USB-Kabel der Box geht es nicht, die Karte muss dafür aus der Box.'
-                : 'Über das USB-Kabel der Box geht das nicht. Nimm die Karte aus der Box und stecke sie in den Kartenschlitz des Computers oder einen SD-Kartenleser.'}{' '}
-              <a href="#/hilfe/sd-karte-herausnehmen">So kommst du an die Karte</a>
-            </p>
           </div>
           <div class="row wrap">
             {p.capabilities.sdAutoDetect ? (
@@ -205,8 +188,8 @@ function Welcome() {
                 <span class="spinner" /> Warte auf die SD-Karte …
               </span>
             ) : (
-              <Button variant="primary" size="lg" icon={CardSim} onClick={pick}>
-                SD-Karte auswählen
+              <Button variant="primary" size="lg" onClick={pick}>
+                SD-Karte öffnen
               </Button>
             )}
             {needsPermission.value ? (
@@ -220,13 +203,6 @@ function Welcome() {
               </Button>
             ) : null}
           </div>
-          {!p.capabilities.sdAutoDetect ? (
-            <p class="small muted">
-              {phone
-                ? 'Im Fenster des Handys tippst du im Menü links auf den SD-Kartenleser, dann auf „Diesen Ordner verwenden“ und „Zulassen“. Wähle die ganze Karte, nicht einen Ordner darauf.'
-                : 'Wähle im Fenster das Laufwerk der Karte selbst aus, nicht einen Ordner darauf. Der Browser fragt dann, ob ich Dateien ändern darf.'}
-            </p>
-          ) : null}
           {p.capabilities.sdAutoDetect && list.length ? (
             <div class="stack tight">
               <span class="section-title">Welches Laufwerk ist die SD-Karte?</span>
@@ -242,14 +218,15 @@ function Welcome() {
               ) : null}
             </div>
           ) : null}
+          <a class="ohne-sd-link" href={routeToHash({ page: 'sticker' })}>
+            Ohne SD-Karte Sticker drucken
+          </a>
         </div>
         <div class="hero-art">
-          <WelcomeBoxArt />
+          <OhneSdArt />
         </div>
       </section>
       <RememberedBoxes />
-      <FeatureGrid />
-      <PicksTeaser />
     </div>
   );
 }
@@ -458,187 +435,242 @@ function SetupSoundsLine() {
 }
 
 /**
- * The first sentences of a text, as many as fit in about `max` letters (at
- * least the first one): three or four lines of the narrow column.
+ * What is surely broken on the card, one line per thing (prototype of the 7
+ * agents, Frank 5.11.2026: „Meldungen müssen relevant sein“): a missing title,
+ * a half copied one, a card the box cannot read. Nothing about cards not
+ * yet set up or stickers not yet printed: the app cannot know about other
+ * tools. The announcements are no line either: they come with the next copy.
  */
-function firstSentences(text: string, max = 170): string {
-  const [first, ...rest] = text.split(/(?<=[.!?]“?)\s+(?=[A-ZÄÖÜ„])/);
-  let out = first;
-  for (const s of rest) {
-    if (out.length + 1 + s.length > max) break;
-    out += ` ${s}`;
+export interface Todo {
+  key: string;
+  folder?: number;
+  /** e.g. "Titel 4 fehlt", "nur halb drauf". */
+  what: string;
+  issue: Issue;
+}
+
+/** "Titel 4 fehlt", "Titel 4 und 7 fehlen", from the numbers in the issue's text. */
+function missingWords(detail: string): string {
+  const m = detail.match(/Titel ([\d, …]+)\./);
+  const nums = (m?.[1] ?? '').split(/,\s*/).map((n) => parseInt(n, 10)).filter((n) => n > 0);
+  if (!nums.length) return 'Titel fehlen';
+  if (nums.length === 1) return `Titel ${nums[0]} fehlt`;
+  if (nums.length === 2) return `Titel ${nums[0]} und ${nums[1]} fehlen`;
+  return `${nums.length} Titel fehlen`;
+}
+
+export function todosOf(report: HealthReport | undefined): Todo[] {
+  if (!report) return [];
+  const out: Todo[] = [];
+  for (const i of report.issues) {
+    if (i.severity !== 'error') continue;
+    if (i.id.startsWith('system-') || i.fix?.kind === 'install-system-sounds') continue;
+    const kind = i.id.split(':')[0];
+    const what =
+      kind === 'gap'
+        ? missingWords(i.detail)
+        : kind === 'unfinished-tracks' || kind === 'empty-tracks'
+          ? 'nur halb drauf'
+          : kind === 'dup'
+            ? 'zwei Titel mit derselben Nummer'
+            : kind === 'unnumbered'
+              ? 'Titel ohne Nummer'
+              : kind === 'digits'
+                ? 'Titel mit falschem Namen'
+                : kind === 'too-many'
+                  ? `mehr als ${MAX_TRACKS} Titel`
+                  : i.folder !== undefined
+                    ? i.title.replace(/^[^:]*:\s*/, '')
+                    : i.title;
+    out.push({ key: i.id, folder: i.folder, what, issue: i });
   }
   return out;
 }
 
-function HealthBanner({ onOpen }: { onOpen: () => void }) {
-  const r = card.value?.report;
-  if (!r) return null;
-  if (r.status === 'ok') {
-    // Nothing to do: one quiet line, no box. Tips (cluster size, folder order,
-    // other files) only matter when the box misbehaves; they wait in the dialog.
-    // In the browser the format stays unknown: no "all fine" for what was not checked.
-    // A folder on the computer: the card itself is checked when it is opened.
-    const folder = r.issues.some((i) => i.id === 'not-a-card');
-    const unchecked = folder || r.issues.some((i) => i.id === 'fs-unknown');
-    return (
-      <p class="health-quiet small">
-        <Haken size={18} />
-        <span class="muted">{folder ? 'Ordner und Dateien sind in Ordnung. Die SD-Karte selbst prüfe ich, wenn du sie öffnest.' : unchecked ? 'Ordner und Dateien sind in Ordnung.' : 'Karte geprüft: alles in Ordnung.'}</span>{' '}
-        {/* Always a way in: "Gründlich prüfen" sits behind "Mehr" in the dialog, also on a clean card. */}
-        <button type="button" class="link-button" onClick={onOpen}>
-          {folder ? 'Mehr dazu' : unchecked ? 'So prüfst du das Format' : 'Mehr'}
-        </button>
-      </p>
-    );
-  }
-  const n = r.counts.error + r.counts.warning;
-  return (
-    <div class={`health-banner ${r.status}`}>
-      <div class="health-icon">
-        <Hinweis size={28} />
-      </div>
-      <div class="grow">
-        <b>{r.status === 'error' ? `${plural(n, 'Problem', 'Probleme')} auf der SD-Karte` : `${plural(n, 'Hinweis', 'Hinweise')} zur SD-Karte`}</b>
-        <div class="small soft">{r.issues[0]?.title}{n > 1 ? ' und mehr' : ''}</div>
-        {/* Why it matters, as in draft B ("Ohne sie bleibt die Box stumm …"); the whole story waits in the dialog. */}
-        {r.issues[0]?.detail ? <p class="health-why small">{firstSentences(r.issues[0].detail)}</p> : null}
-      </div>
-      {/* An ordinary button: the one lila button of the page is "Hinzufügen" (draft B). */}
-      <Button icon={Wrench} onClick={onOpen}>
-        Ansehen und reparieren
-      </Button>
-    </div>
+/** Folders copied with other programs get their names and covers from their files, by themselves (no banner). */
+function useQuietDiscover(numbers: number[]) {
+  const s = card.value;
+  const key = `${s?.volume.id}:${numbers.join(',')}`;
+  useEffect(() => {
+    // Straight on the card only: on a card read in as a Paket it would make changes wait that nobody asked for.
+    if (!s || !s.scan || !numbers.length || snapshotOfCard.value || !canChangeCard() || writingToCard()) return;
+    let stop = false;
+    void (async () => {
+      const found: Discovered[] = [];
+      for (const n of numbers) {
+        if (stop) return;
+        const d = await discoverFolder(s.volume.root, s.scan!, n).catch(() => null);
+        if (d) found.push(d);
+      }
+      if (stop || !found.length) return;
+      try {
+        await updateCatalog(
+          (c) => {
+            for (const d of found) c.folders[String(d.folder).padStart(2, '0')] = d.entry;
+          },
+          { touchFolders: found.map((d) => d.folder) },
+        );
+        for (const d of found) if (d.cover) await setCover(d.folder, d.cover.data, d.cover.mimeType, 'Datei');
+      } catch {
+        // Quietly: the folders keep their numbers, a title can be typed on the folder's page.
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [key]);
+}
+
+/** „Titel 4 fehlt“: the word that says what is wrong in red (prototype). */
+function ZutunWas({ what }: { what: string }) {
+  const m = /^(.*?)\s(fehlt|fehlen)$/.exec(what);
+  return m ? (
+    <>
+      {m[1]} <span class="rot">{m[2]}</span>
+    </>
+  ) : (
+    <>{what}</>
   );
 }
 
 function Shelf() {
   const s = card.value!;
   const scan = s.scan!;
-  const [health, setHealth] = useState(false);
+  const [health, setHealth] = useState<Issue | 'all' | null>(null);
   const [query, setQuery] = useState('');
   const [rename, setRename] = useState(false);
-  const coverless = useCoverless();
-  const [findCovers, setFindCovers] = useState<readonly BulkTarget[] | null>(null);
-  const [allNotes, setAllNotes] = useState(false);
   const shelf = useMemo(() => buildShelf(scan, s.catalog ?? null), [scan, s.catalog]);
   const unknown = useMemo(() => unknownFolders(scan, s.catalog ?? null), [scan, s.catalog]);
+  useQuietDiscover(unknown);
   const filtered = query ? shelf.filter((i) => `${i.name} ${i.title} ${i.entry?.artist ?? ''}`.toLowerCase().includes(query.toLowerCase())) : shelf;
-  // Only when every folder with tracks knows its length: one without would make the sum too short.
-  const playable = shelf.filter((i) => i.state !== 'missing' && i.trackCount);
-  const totalDuration = playable.every((i) => i.durationSec !== undefined) ? playable.reduce((sum, i) => sum + (i.durationSec ?? 0), 0) : undefined;
-  const info = s.info;
   const snapshot = snapshotOfCard.value;
   const pkg = packageState.value;
   const [reread, setReread] = useState(false);
   const [contents, setContents] = useState(false);
-  const rebuildLine = !!snapshot && scan.folders.length > 0;
-  // What PendingChanges shows with a lila button of its own: changes for a Paket, or a Paket to unpack.
+  // A click on a sticker opens it in the Fach on the right, in place of „Noch zu tun“.
+  // Kept in a signal: „Karte einrichten“ shows its folder here, behind its window.
+  const open = shelfOpen.value;
+  const setOpen = (n: number | null) => (shelfOpen.value = n);
+  const [sheet, setSheet] = useState(false);
+  const wide = useMedia('(min-width: 1440px)');
+  const phoneNow = useMedia(PHONE_QUERY);
+  const todos = todosOf(s.report);
+  const openItem = open !== null ? shelf.find((i) => i.number === open) ?? null : null;
   const waiting = !!snapshot && !!plan.value && pkg.kind !== 'clean';
   const readAgain = () => {
     if (pkg.kind === 'pending') setReread(true);
     else chooseCardFolder('card');
   };
+  const many = shelf.length >= 30;
+  const free = MAX_FOLDER - shelf.filter((i) => i.state !== 'missing').length;
+  const name = s.catalog?.name ?? s.volume.label;
+  const fixTodo = (t: Todo) => {
+    setSheet(false);
+    if (t.folder !== undefined && shelf.some((i) => i.number === t.folder)) setOpen(t.folder);
+    else setHealth(t.issue.fix ? t.issue : 'all');
+  };
 
-  // The "…" for the card: a Paket card has none, "Karte neu aufbauen …" under the notes is all it would hold.
-  const more = snapshot ? null : (
-    <div class="box-more">
-      <MenuButton
-        trigger={(open) => <IconButton label="Mehr für die Karte" icon={Mehr} class="page-more" onClick={open} />}
-        items={[
-          { label: 'Karte neu aufbauen …', icon: Hammer, onSelect: () => openRebuildDialog('rebuild') },
-          { label: 'Auf eine neue Karte umziehen …', icon: ArchiveRestore, onSelect: () => openRebuildDialog('move') },
-          { label: 'Auf eine andere SD-Karte kopieren …', icon: Copy, onSelect: openCopyToCardDialog, separatorBefore: true },
-          ...(!writingToCard() ? [{ label: 'Andere Karte wählen', icon: HardDrive, onSelect: () => void chooseOtherCard() }] : []),
-          // A card without folders has nothing to list.
-          ...(scan.folders.length ? [{ label: 'Inhaltsliste drucken …', icon: ListOrdered, onSelect: () => setContents(true), separatorBefore: true }] : []),
-          { label: 'Bedienkarte zum Ausdrucken', icon: ScrollText, onSelect: () => navigate({ page: 'workshop', tool: 'bedienkarte' }), separatorBefore: !scan.folders.length },
-        ]}
-      />
-    </div>
+  // The „…“ beside the name: the seldom things for the whole card.
+  const more = (
+    <MenuButton
+      trigger={(openMenu) => <IconButton label="Mehr für die Karte" icon={Mehr} class="page-more" onClick={openMenu} />}
+      items={[
+        { label: 'Namen ändern …', icon: Stift, onSelect: () => setRename(true) },
+        ...(snapshot
+          ? [{ label: 'Neu einlesen', icon: RefreshCw, onSelect: readAgain }]
+          : [
+              { label: 'Karte neu aufbauen …', icon: Hammer, onSelect: () => openRebuildDialog('rebuild'), separatorBefore: true },
+              { label: 'Auf eine neue Karte umziehen …', icon: ArchiveRestore, onSelect: () => openRebuildDialog('move') },
+              { label: 'Auf eine andere SD-Karte kopieren …', icon: Copy, onSelect: openCopyToCardDialog },
+              ...(!writingToCard() ? [{ label: 'Andere SD-Karte wählen', icon: HardDrive, onSelect: () => void chooseOtherCard() }] : []),
+            ]),
+        ...(scan.folders.length ? [{ label: 'Inhaltsliste drucken …', icon: ListOrdered, onSelect: () => setContents(true), separatorBefore: true }] : []),
+        { label: 'Karte prüfen …', icon: ShieldCheck, onSelect: () => setHealth('all') },
+      ]}
+    />
   );
 
-  const report = card.value?.report;
-  const healthLine = (!report || report.status === 'ok') && setupRun.value?.volume !== s.volume.id;
-  // The red box of the health check (or the line while the announcements go on) stands above the others.
-  const problemBox = !healthLine;
-  const notes = [
-    // The question comes once, after the first transfer: before the other notes.
-    offerRemember.value ? <RememberOffer key="remember" /> : null,
-    unknown.length ? <DiscoverBanner key="discover" numbers={unknown} /> : null,
-    coverless.length >= 2 && !query ? (
-      <p class="shelf-note" key="covers">
-        <span>{plural(coverless.length, 'Ordner hat', 'Ordner haben')} noch kein Cover.</span>
-        <button type="button" class="link-button" onClick={() => setFindCovers(coverless)}>
-          Cover suchen
-        </button>
-      </p>
-    ) : null,
-    // "Karte neu aufbauen …" is in the menu "…" and in the health check (audit 0.4 #1): here only for a
-    // Paket card, which has no menu. A card without folders has nothing to play, nothing to rebuild.
-    rebuildLine ? (
-      <p class="rebuild-entry small" key="rebuild">
-        <span class="muted">Findet die Box Titel nicht oder springt sie?</span>{' '}
-        <button type="button" class="link-button" onClick={() => openPackageDialog('choose')}>
-          Karte neu aufbauen …
-        </button>
-      </p>
-    ) : null,
-  ].filter((n) => n !== null);
+  const todoList = (
+    <ul class="zutun-liste">
+      {todos.map((t) => {
+        const item = t.folder !== undefined ? shelf.find((i) => i.number === t.folder) : undefined;
+        return (
+          <li key={t.key}>
+            <button type="button" class="zutun-zeile" onClick={() => fixTodo(t)}>
+              {item ? (
+                <>
+                  <span class="nr">{item.name}</span> <span class="zutun-name">{item.title}</span> · <ZutunWas what={t.what} />
+                </>
+              ) : (
+                <ZutunWas what={t.what} />
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
-  /*
-   * #80 "Platz nutzen" (regal audit 20.10.2026): name, facts and buttons in
-   * one line at the top (an all-fine health check beside the facts); under
-   * them search, view and the room on the card, in one line where the window
-   * is wide enough; the shelf over the whole width below. Phones stack them;
-   * there the room on the card comes after the shelf.
-   */
+  // From 1440 px the Fach is a column on the right (the sticker clicked, else „Noch zu tun“); narrower,
+  // it comes over the page from the right (a phone: from below), the page a little darker (prototype).
+  const fach = openItem ? (
+    <Fach item={openItem} blatt={!wide} todos={todos.filter((t) => t.folder === openItem.number)} onFix={(t) => setHealth(t.issue.fix ? t.issue : 'all')} onClose={() => setOpen(null)} />
+  ) : todos.length && (wide || sheet) ? (
+    <aside class={`fach zutun ${wide ? '' : 'fach-blatt'}`} aria-labelledby="zutun-h">
+      {wide ? null : (
+        <div class="fach-oben">
+          <button type="button" class="link-button" onClick={() => setSheet(false)}>
+            Schließen
+          </button>
+        </div>
+      )}
+      <h2 id="zutun-h">Noch zu tun</h2>
+      {todoList}
+    </aside>
+  ) : null;
+  const blatt = !!fach && !wide;
+
   return (
-    <div class="page box-page">
-      <div class="box-bench">
-        <header class="page-header box-head">
-          <div class="titles">
+    <div class={`page box-page proto-box ${fach && wide ? 'mit-fach' : ''}`}>
+      <div class="box-tisch">
+        <header class="box-kopf page-header">
+          <div class="box-titel">
             <div class="box-name">
-              <h1 class="user-name">{s.catalog?.name ?? s.volume.label}</h1>
-              <Button size="sm" variant="ghost" icon={Stift} aria-label="Namen ändern" title="Namen ändern" onClick={() => setRename(true)} />
+              <h1 class="user-name">{name}</h1>
               {more}
             </div>
-            <div class="box-facts">
-              <p>
-                {/* How many of the 99 a box plays: here, not as a second "49" in the strip under the head. */}
-                {scan.folders.length} von {MAX_FOLDER} Ordnern
-                {totalDuration ? ` · ${formatDuration(totalDuration)}` : ''}
-                {info.freeBytes !== undefined ? ` · ${formatBytes(info.freeBytes)} frei${isComputerDrive(info) ? (platform.value?.mobile ? ' auf dem Handy' : ' auf dem Computer') : ''}` : ''}
-                {snapshot ? ` · eingelesen um ${timeOfDay(snapshot.takenAt)}` : ''}
-                {snapshot ? (
-                  pkg.kind === 'downloaded' ? (
-                    <Button size="sm" variant="ghost" class="meta-action" icon={CircleCheck} onClick={() => openPackageDialog('check')}>
-                      Karte prüfen
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="ghost" class="meta-action" icon={RefreshCw} onClick={readAgain}>
-                      Neu einlesen
-                    </Button>
-                  )
-                ) : null}
-              </p>
-              {/* All fine: one quiet line beside the facts. A problem gets its box above the shelf. */}
-              {healthLine ? <HealthBanner onOpen={() => setHealth(true)} /> : null}
-            </div>
+            <p class="box-zahl">
+              {plural(shelf.filter((i) => i.state !== 'missing').length, 'Sache', 'Sachen')} drauf
+              {free <= 10 ? (free ? ` · noch ${free} Ordner frei` : ' · kein Ordner mehr frei') : ''}
+              {/* A card read in as a Paket: when, as that is what the app knows of it. */}
+              {snapshot ? ` · eingelesen um ${timeOfDay(snapshot.takenAt)}` : ''}
+            </p>
+            <p class="box-links">
+              {snapshot ? (
+                <button type="button" class="link-button" onClick={() => openPackageDialog()}>
+                  Paket
+                </button>
+              ) : s.volume.canEject ? (
+                <button type="button" class="link-button" disabled={writingToCard()} onClick={() => void eject()}>
+                  SD-Karte auswerfen
+                </button>
+              ) : null}
+            </p>
+            {/* On a phone the main button stands at the foot: „noch zu tun“ goes under the name (prototype). */}
+            {todos.length && phoneNow ? (
+              <button type="button" class="link-button zutun-kurz" onClick={() => setSheet(true)}>
+                {todos.length} noch zu tun
+              </button>
+            ) : null}
           </div>
           <div class="box-actions">
-            {/* While a Paket waits, its button under these is the one lila button of the page. */}
-            <Button variant={waiting ? 'default' : 'primary'} icon={Plus} onClick={() => navigate({ page: 'add' })}>
-              Hinzufügen
+            <Button variant={waiting ? 'default' : 'primary'} onClick={() => navigate({ page: 'musik' })}>
+              Titel hinzufügen
             </Button>
-            <Button icon={Printer} onClick={() => navigate({ page: 'sticker' })}>
-              Sticker drucken
-            </Button>
-            {/* While changes wait, the banner under the buttons leads to the Paket. */}
-            {snapshot && pkg.kind !== 'pending' ? (
-              <Button icon={Package} onClick={() => openPackageDialog()}>
-                Paket
-              </Button>
+            {todos.length && !wide && !phoneNow ? (
+              <button type="button" class="link-button zutun-kurz" onClick={() => setSheet(true)}>
+                {todos.length} noch zu tun
+              </button>
             ) : null}
           </div>
         </header>
@@ -647,120 +679,65 @@ function Shelf() {
           <CardNoteCallout />
           <WriteAccessNotice />
           <PendingChanges />
-          {setupRun.value?.volume === s.volume.id ? <SetupSoundsLine /> : !healthLine ? <HealthBanner onOpen={() => setHealth(true)} /> : null}
-          {/* The other notes in one calm box, none at all when there is nothing to say. One at a time, the problem
-              of the card first; the rest folds into a line (Prüfrunde 1 Aussehen 11). */}
-          {notes.length ? (
-            allNotes || (!problemBox && notes.length === 1) ? (
-              <div class="box-notes card">{notes}</div>
-            ) : (
-              <>
-                {problemBox ? null : <div class="box-notes card">{notes[0]}</div>}
-                <p class="box-notes-more small">
-                  <span class="muted">{problemBox ? (notes.length === 1 ? 'Dazu ein Hinweis.' : `Dazu ${notes.length} Hinweise.`) : notes.length === 2 ? 'Noch ein Hinweis.' : `Noch ${notes.length - 1} Hinweise.`}</span>{' '}
-                  <button type="button" class="link-button" onClick={() => setAllNotes(true)}>
-                    Zeigen
-                  </button>
-                </p>
-              </>
-            )
-          ) : null}
+          {setupRun.value?.volume === s.volume.id ? <SetupSoundsLine /> : null}
+          {/* Asked once, after the first copy (the box on this device without the card); open for Frank. */}
+          <RememberOffer />
         </div>
 
-        {/* Search, view and the room on the card in one line when the window has room for it, else two (box.css). */}
-        {shelf.length ? (
+        {many ? (
           <div class="box-bar">
             <div class="shelf-tools">
-              {shelf.length > 8 ? (
-                <div class="input-group">
-                  <Lupe size={18} />
-                  <input class="input" type="search" placeholder="Suchen …" aria-label="Ordner suchen" value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
-                </div>
-              ) : null}
-              <ShelfViewChoice />
+              <div class="input-group">
+                <Lupe size={18} />
+                <input class="input" type="search" placeholder="Suchen …" aria-label="Suchen" value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
+              </div>
+              <button type="button" class="link-button" onClick={() => setShelfView(shelfView.value === 'liste' ? 'sticker' : 'liste')}>
+                {shelfView.value === 'liste' ? 'als Sticker' : 'als Liste'}
+              </button>
             </div>
           </div>
         ) : null}
 
-        <section class="box-piece" aria-label="Regal">
+        <section class="box-piece" aria-label="Sticker der Box">
           {shelf.length === 0 ? (
-            <EmptyState
-              art={<SdCardArt size={120} />}
-              title="Noch keine Hörspiele auf der Karte"
-              actions={
-                // Not lila: "Hinzufügen" in the head is the page's one main button.
-                <Button size="lg" icon={Plus} onClick={() => navigate({ page: 'add' })}>
-                  Erstes Hörspiel hinzufügen
-                </Button>
-              }
-            >
-              Ziehe ein Hörspiel, ein Hörbuch oder Musik rein. Um Nummern, Format und Reihenfolge kümmere ich mich.
-            </EmptyState>
+            <div class="box-leer">
+              <p>Noch nichts drauf.</p>
+            </div>
           ) : query && !filtered.length ? (
             <p class="soft">
-              Kein Ordner passt zu „{query}“.{' '}
+              Nichts passt zu „{query}“.{' '}
               <button type="button" class="link-button" onClick={() => setQuery('')}>
                 Suche löschen
               </button>
             </p>
           ) : (
-            <FolderShelf items={filtered} onOpen={(item) => navigate({ page: 'folder', folder: item.number })} addTile={!query} />
+            <FolderShelf
+              items={filtered}
+              view={many && shelfView.value === 'liste' ? 'liste' : 'sticker'}
+              chosen={open ?? undefined}
+              onOpen={(item) => (item.folder ? setOpen(item.number === open ? null : item.number) : navigate({ page: 'folder', folder: item.number }))}
+            />
           )}
         </section>
-        {/* The room on the card under the shelf: the shelf is the big thing of the page (Prüfrunde 1 Aussehen 11). */}
-        {shelf.length ? <RoomOnCard shelf={shelf} /> : null}
-        {/* Under the shelf; on phones after the room on the card, so "In einen Ordner packen" is not the last thing on the page. */}
-        {query ? null : <PicksTeaser />}
       </div>
-      {health ? <HealthDialog onClose={() => setHealth(false)} /> : null}
+      {blatt ? (
+        <button
+          type="button"
+          class="fach-dimm"
+          aria-label="Schließen"
+          tabIndex={-1}
+          onClick={() => {
+            setOpen(null);
+            setSheet(false);
+          }}
+        />
+      ) : null}
+      {fach}
+      {health ? <HealthDialog fix={health === 'all' ? undefined : health} onClose={() => setHealth(null)} /> : null}
       {rename ? <RenameBox onClose={() => setRename(false)} /> : null}
-      {findCovers ? <BulkCoverDialog targets={findCovers} onClose={() => setFindCovers(null)} /> : null}
       {reread ? <RereadDialog onClose={() => setReread(false)} /> : null}
       {contents ? <ContentListDialog onClose={() => setContents(false)} /> : null}
     </div>
-  );
-}
-
-/**
- * How much of what the box can play is taken (draft B): the fullest folder
- * against the 255 titles one folder holds (the folders of the 99 a box plays
- * stand in the facts under the name). Both limits are the same for TonUINO
- * 2.1 and TNG (sd.ts). Only numbers the shelf has anyway; the folder counts
- * by its highest title number, as that is what a card names. A thin strip
- * under the head (#80), in one line down to 1366 px: the number with a
- * short bar, then the series that could share a folder.
- */
-function RoomOnCard({ shelf }: { shelf: ShelfItem[] }) {
-  let fullest: ShelfItem | null = null;
-  let top = 0;
-  for (const i of shelf) {
-    for (const t of i.folder?.tracks ?? []) {
-      if (t.number > top) {
-        top = t.number;
-        fullest = i;
-      }
-    }
-  }
-  const bar = (n: number, of: number) => (
-    <span class="capacity" aria-hidden="true">
-      <span style={{ width: `${Math.min(100, (n / of) * 100)}%` }} />
-    </span>
-  );
-  return (
-    <section class="box-room box-status" aria-labelledby="box-room-h">
-      <h2 id="box-room-h">Platz auf der Karte</h2>
-      {fullest ? (
-        <span class="box-room-line">
-          <span>Längster Ordner: {fullest.name}</span>
-          <span>
-            <b>{top}</b> von {MAX_TRACKS} Titeln
-          </span>
-          {bar(top, MAX_TRACKS)}
-        </span>
-      ) : null}
-      {/* A series in many folders, and the button that packs it into one (PackSeries.tsx). */}
-      <PackSeriesLine shelf={shelf} />
-    </section>
   );
 }
 
@@ -791,49 +768,6 @@ function RereadDialog({ onClose }: { onClose: () => void }) {
         {rereadText(p.kind === 'pending' ? n : 0)}
       </p>
     </Dialog>
-  );
-}
-
-/** Offers to fill in titles and covers for folders copied with other programs. */
-function DiscoverBanner({ numbers }: { numbers: number[] }) {
-  const s = card.value!;
-  const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
-  const run = async () => {
-    setBusy({ done: 0, total: numbers.length });
-    try {
-      const found: Discovered[] = [];
-      for (const n of numbers) {
-        const d = await discoverFolder(s.volume.root, s.scan!, n).catch(() => null);
-        if (d) found.push(d);
-        setBusy({ done: found.length, total: numbers.length });
-      }
-      await updateCatalog(
-        (c) => {
-          for (const d of found) c.folders[String(d.folder).padStart(2, '0')] = d.entry;
-        },
-        { touchFolders: found.map((d) => d.folder) },
-      );
-      for (const d of found) if (d.cover) await setCover(d.folder, d.cover.data, d.cover.mimeType, 'Datei');
-      const withCover = found.filter((d) => d.cover).length;
-      const covers = !withCover ? '' : withCover === found.length ? ' und Cover' : `, ${withCover} davon mit Cover`;
-      toast.success('Ordner übernommen', `${plural(found.length, 'Ordner hat', 'Ordner haben')} jetzt Namen${covers}.`);
-    } catch (e) {
-      toastError('Das Einlesen hat nicht geklappt', e);
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <Callout tone="neutral" icon={null}>
-      <div class="row wrap" style={{ gap: 12 }}>
-        <div class="grow" style={{ minWidth: 240 }}>
-          <b>{plural(numbers.length, 'Ordner kenne', 'Ordner kenne')} ich noch nicht.</b> {numbers.length === 1 ? 'Er wurde' : 'Sie wurden'} mit einem anderen Programm aufgespielt. Namen, Titel und Cover kann ich aus den Dateien übernehmen.
-        </div>
-        <Button size="sm" loading={!!busy} onClick={run}>
-          {busy ? `${busy.done} von ${busy.total}` : 'Übernehmen'}
-        </Button>
-      </div>
-    </Callout>
   );
 }
 

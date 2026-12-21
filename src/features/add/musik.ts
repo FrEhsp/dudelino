@@ -48,7 +48,7 @@ export function minutesLeft(elapsedMs: number, done: number, total: number): num
 
 /** „Noch etwa 3 Minuten“, as the line under the button says it. */
 export function minutesLeftText(minutes: number | null): string {
-  if (minutes === null) return 'Ich schätze noch, wie lange es dauert.';
+  if (minutes === null) return 'Dauer wird geschätzt …';
   if (minutes <= 1) return 'Noch etwa eine Minute';
   if (minutes >= 90) return `Noch etwa ${Math.round(minutes / 60)} Stunden`;
   return `Noch etwa ${minutes} Minuten`;

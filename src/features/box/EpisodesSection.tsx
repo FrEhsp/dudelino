@@ -144,7 +144,7 @@ export function EpisodesSection({ folder, rows, entry }: { folder: number; rows:
   };
 
   /** Only the cards of the episodes chosen, on the cards page or the sticker page. */
-  const open = (page: 'cards' | 'stickers') => {
+  const open = (page: 'cards' | 'sticker') => {
     selection.value = new Set();
     extraSelection.value = new Set(listed.map((x) => x.id));
     revealPicked.value = page === 'cards';
@@ -263,7 +263,7 @@ export function EpisodesSection({ folder, rows, entry }: { folder: number; rows:
                 <Button icon={Nfc} onClick={() => open('cards')}>
                   Karten beschreiben
                 </Button>
-                <Button icon={Printer} onClick={() => open('stickers')}>
+                <Button icon={Printer} onClick={() => open('sticker')}>
                   Sticker drucken
                 </Button>
               </>

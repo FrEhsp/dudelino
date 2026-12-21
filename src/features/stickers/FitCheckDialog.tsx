@@ -18,13 +18,13 @@
  */
 import { useState } from 'preact/hooks';
 import { Check, Columns2, Ruler } from 'lucide-preact';
-import { correctionFor, describeShift, FIT_AMOUNTS, FIT_MAX_MM, fitKey, movesPrint, type FitAnswer } from '../../core/stickers/fitcheck';
-import { isIdentityCalibration } from '../../core/stickers/calibration';
+import { correctionFor, describeShift, FIT_AMOUNTS, FIT_MAX_MM, fitKey, lessMargin, movesPrint, type FitAnswer } from '../../core/stickers/fitcheck';
+import { describeCalibration, NO_CALIBRATION, isIdentityCalibration } from '../../core/stickers/calibration';
 import type { LabelTemplate } from '../../core/stickers/templates';
 import { Dialog } from '../../ui/components/Dialog';
 import { Button, Segmented } from '../../ui/components/controls';
 import { toast } from '../../ui/components/Toast';
-import { calibrationOf, calibrations, saveCalibration } from './design';
+import { calibrationOf, calibrations, printOptions, saveCalibration, template } from './design';
 import { activePrinter, ANY_PRINTER, printerLabel } from './printers';
 
 const ASKED_KEY = 'tonuino-studio:sitzt-es';
@@ -86,8 +86,11 @@ export function FitCheckDialog({ question: q, onClose, onAlign }: { question: Fi
   const [answer, setAnswer] = useState<FitAnswer>({});
   const current = calibrationOf(calibrations.value, q.printer, q.templateId);
   const named = q.printer !== ANY_PRINTER;
-  const total = (answer.vertical?.mm ?? 0) + (answer.horizontal?.mm ?? 0);
-  const tooFar = total > FIT_MAX_MM;
+  // The white margin the sheet was printed with is white anyway; only what is wider is the printer's offset.
+  const margin = template.value.id === q.templateId ? printOptions.value.marginMm : 0;
+  const net = lessMargin(answer, margin);
+  // Each way on its own: 1 mm at the top and 3 mm at the left is a common print, not too far (Frank, 29.10.2026).
+  const tooFar = Math.max(net.vertical?.mm ?? 0, net.horizontal?.mm ?? 0) > FIT_MAX_MM;
 
   const close = () => {
     markFitAsked(q);
@@ -101,15 +104,24 @@ export function FitCheckDialog({ question: q, onClose, onAlign }: { question: Fi
   };
 
   const apply = () => {
-    if (!movesPrint(answer)) return;
-    // Saved for the printer asked about: the one the stickers went to.
+    if (!movesPrint(net)) return;
+    saveFor(correctionFor(current, net));
+    markFitAsked(q);
+    toast.success('Gemerkt', `${describeShift(net)} Das gilt ab dem nächsten Druck${named ? ` auf „${printerLabel(q.printer)}“` : ''}.`);
+    onClose();
+  };
+
+  // Saved for the printer asked about: the one the stickers went to.
+  const saveFor = (cal: typeof current) => {
     const before = activePrinter.value;
     activePrinter.value = q.printer;
-    saveCalibration(q.templateId, correctionFor(current, answer));
+    saveCalibration(q.templateId, cal);
     activePrinter.value = before;
-    markFitAsked(q);
-    toast.success('Gemerkt', `${describeShift(answer)} Das gilt ab dem nächsten Druck${named ? ` auf „${printerLabel(q.printer)}“` : ''}.`);
-    onClose();
+  };
+
+  const reset = () => {
+    saveFor({ ...NO_CALIBRATION });
+    toast.success('Korrektur zurückgesetzt', 'Ab dem nächsten Druck rückt nichts mehr.');
   };
 
   const align = onAlign
@@ -189,7 +201,7 @@ export function FitCheckDialog({ question: q, onClose, onAlign }: { question: Fi
             <Button variant="ghost" onClick={() => setStep('ask')}>
               Zurück
             </Button>
-            <Button variant="primary" icon={Check} disabled={!movesPrint(answer) || tooFar} onClick={apply}>
+            <Button variant="primary" icon={Check} disabled={!movesPrint(net) || tooFar} onClick={apply}>
               Beim nächsten Druck ausgleichen
             </Button>
           </>
@@ -207,7 +219,19 @@ export function FitCheckDialog({ question: q, onClose, onAlign }: { question: Fi
             {axis('horizontal')}
           </div>
           <p class="soft small">Zum Schätzen: Eine TonUINO-Karte ist knapp 1 mm dick.</p>
-          {movesPrint(answer) && !tooFar ? <p>{describeShift(answer)}</p> : null}
+          {margin ? (
+            <p class="soft small">{`Du druckst mit ${String(margin).replace('.', ',')}\u00a0mm weißem Rand. Miss den ganzen Streifen, dort wo er breiter ist, den Rand ziehe ich selbst ab.`}</p>
+          ) : null}
+          {movesPrint(net) && !tooFar ? <p>{describeShift(net)}</p> : null}
+          {movesPrint(answer) && !movesPrint(net) ? <p>Das ist nur dein weißer Rand, da muss nichts rücken.</p> : null}
+          {!isIdentityCalibration(current) ? (
+            <p class="soft small">
+              {`Schon gemerkt: ${describeCalibration(current)}. Was du jetzt sagst, kommt dazu. `}
+              <button type="button" class="link-button" onClick={reset}>
+                Korrektur zurücksetzen
+              </button>
+            </p>
+          ) : null}
           {tooFar ? <p class="callout warning">So viel misst du besser genau nach, mit der Testseite unter „Drucker ausrichten“.</p> : null}
           {align ? (
             <p class="soft small">

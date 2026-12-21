@@ -432,6 +432,8 @@ export interface SnapOptions {
   /** Power envelope for the quietest-moment fallback. */
   power?: Float32Array;
   windowSec?: number;
+  /** False: each cut looks near its own expected place, without the shift of the one before (cuts by length alone). */
+  carry?: boolean;
 }
 
 /**
@@ -472,7 +474,7 @@ export function snapCutsToPauses(expected: readonly number[], pauses: readonly P
     let cut: TrackCut;
     if (best) {
       cut = { timeSec: best.cutSec, expectedSec: e, kind: 'pause' };
-      shift = best.cutSec - e;
+      if (opts.carry !== false) shift = best.cutSec - e;
     } else if (quiet) {
       const q = quiet.find(Math.max(lo, center - search / 2), Math.min(hi, center + search / 2));
       cut = { timeSec: Math.min(hi, Math.max(lo, q.t)), expectedSec: e, kind: 'quietest' };

@@ -23,7 +23,7 @@ describe('androidAppSupport', () => {
     for (const code of [8, 9, 10, 11]) expect(androidAppSupport(modifierCard(code)), `modifier ${code}`).toBe('unknown');
     expect(androidAppSupport({ folder: 0, mode: 13, special: 7, special2: 0 })).toBe('unknown');
     expect(androidAppSupport(folderCard(5, 0, 2))).toBe('unknown');
-    // Hörbuch Stück für Stück has the same surprise folder.
+    // Hörbuch einzeln has the same surprise folder.
     expect(androidAppSupport(folderCard(10, 2, 1))).toBe('unknown');
   });
 
@@ -33,7 +33,7 @@ describe('androidAppSupport', () => {
     expect(androidAppSupport(modifierCard(1, 15 + 0x80))).toBe('ok');
     expect(androidAppSupport(folderCard(5))).toBe('ok');
     expect(androidAppSupport(folderCard(10, 2))).toBe('ok');
-    // The Nochmal-Karte as the box writes it.
+    // The Wiederhole Karte as the box writes it.
     expect(androidAppSupport({ folder: 0xff, mode: 11, special: 0, special2: 0 })).toBe('ok');
   });
 
@@ -137,7 +137,7 @@ describe('what the help and the QR panel say about the phone app', () => {
     const text = handy();
     expect(text).toContain('schreiben, aber nicht auslesen');
     expect(text).not.toContain('aus den Codes weg');
-    expect(text).toContain('TonUINO Studio nennt dir');
+    expect(text).toContain('Diese Karten stehen über den Codes');
     expect(text).not.toMatch(/Die App (lässt|zeigt)/);
   });
 

@@ -26,6 +26,30 @@ export const LONG_FOLDER = 14;
 /** The folder with many short titles for the import (it does not exist on the card). */
 export const IMPORT_TRACKS = 24;
 
+/**
+ * BENCH_CARD=mia: the box of the 7-agenten prototype (design/7-agenten/ergebnis/prototyp, muster.js),
+ * to put the app beside the prototype page by page: the same 15 things, the same covers, folder 07 one title short.
+ */
+export const MIA = process.env.BENCH_CARD === 'mia';
+const PROTO_BILDER = process.env.PROTO_BILDER ?? 'design/prototyp/bilder';
+const MIA_FOLDERS = [
+  [1, 'Konzert am Herd', 'Rolf Zuckowski', 'lieder', 16, 'konzert'],
+  [2, 'Unter meinem Bett 8', 'Diverse Interpreten', 'lieder', 18, 'bett8'],
+  [3, 'Zehn kleine Zappelmänner', 'Diverse Interpreten', 'lieder', 12, 'zappel'],
+  [4, 'Libatiba', 'Suli Puschban', 'lieder', 14, 'libatiba'],
+  [5, 'Benjamin Blümchen – Geburtstag im Zoo', 'Benjamin Blümchen', 'hoerspiel', 1, 'benjamin'],
+  [6, 'Spuckepack', 'Deine Freunde', 'musik', 11, 'spuckepack'],
+  [7, 'Der Hobbit', 'J. R. R. Tolkien', 'hoerbuch', 24, null],
+  [8, 'Abbey Road', 'The Beatles', 'musik', 17, 'beatles'],
+  [9, 'Gute-Nacht-Lieder von Oma', 'Oma', 'lieder', 9, null],
+  [13, 'Das kleine Gespenst', 'Otfried Preußler', 'hoerbuch', 12, null],
+  [14, 'Der Räuber Hotzenplotz', 'Otfried Preußler', 'hoerbuch', 8, null],
+  [15, 'Oh, wie schön ist Panama', 'Janosch', 'hoerspiel', 1, null],
+  [16, 'Die unendliche Geschichte', 'Michael Ende', 'hoerbuch', 30, null],
+  [17, 'Im Kindergarten', 'Diverse Interpreten', 'lieder', 14, null],
+  [18, 'Pippi Langstrumpf', 'Astrid Lindgren', 'hoerspiel', 6, null],
+];
+
 /** Made-up titles and artists like those on a family card, with umlauts and long names. */
 const FOLDERS = [
   ['Konzert in der Küche', 'Topf & Deckel', 'musik', 16],
@@ -134,21 +158,22 @@ async function buildCard(dir) {
     app: 'tonuino-studio',
     format: 1,
     id: '6f0e2c1a-bench-4c1d-9d4e-tonuinobench',
-    name: 'Messkarte',
+    name: MIA ? 'Mias Box' : 'Messkarte',
     profile: 'tng',
     folders: {},
     extraCards: [],
     updatedAt: FAT_TIME.getTime(),
   };
   const covers = new Map();
-  for (let i = 0; i < FOLDERS.length; i++) {
-    const [title, artist, kind, count] = FOLDERS[i];
-    const n = i + 1;
+  const list = MIA ? MIA_FOLDERS.map(([n, title, artist, kind, count, bild]) => [title, artist, kind, count, n, bild]) : FOLDERS.map((f, i) => [...f, i + 1, undefined]);
+  for (const [title, artist, kind, count, n, bild] of list) {
     const name = String(n).padStart(2, '0');
     mkdirSync(join(tmp, name));
     const tracks = [];
     let bytes = 0;
     for (let t = 1; t <= count; t++) {
+      // Mias Box: title 4 of the Hobbit is missing on the card (the prototype's „Titel 4 fehlt“).
+      if (MIA && n === 7 && t === 4) continue;
       const file = `${String(t).padStart(3, '0')}.mp3`;
       const data = n === LONG_FOLDER && t === 1 ? long : shorts[(n + t) % shorts.length];
       writeFileSync(join(tmp, name, file), data);
@@ -156,11 +181,13 @@ async function buildCard(dir) {
       const chapter = kind === 'hoerbuch' || kind === 'hoerspiel' ? `Kapitel ${t}` : `Lied Nummer ${t} aus ${title}`;
       tracks.push({ file, title: chapter, durationSec: n === LONG_FOLDER && t === 1 ? 600 : 140 + ((t * 37 + n) % 160), size: data.length });
     }
+    if (MIA && n === 7) tracks.splice(3, 0, { file: '004.mp3', title: 'Kapitel 4', durationSec: 700, size: shorts[0].length });
     const entry = { title, artist, kind, card: { mode: kind === 'hoerbuch' ? 5 : 2 }, tracks, fingerprint: `${count}:${bytes}`, addedAt: FAT_TIME.getTime(), updatedAt: FAT_TIME.getTime() };
-    // Folder 09 has no cover, as happens on real cards.
-    if (n !== 9) {
+    // Folder 09 has no cover, as happens on real cards (Mias Box: only the prototype's pictures).
+    if (MIA ? !!bild : n !== 9) {
       const cover = join(base, `${name}.jpg`);
-      jpeg(cover, n);
+      if (MIA) ffmpeg(['-i', join(PROTO_BILDER, `${bild}.png`), '-vf', 'scale=600:-2', '-q:v', '3', cover]);
+      else jpeg(cover, n);
       covers.set(`${name}.jpg`, readFileSync(cover));
       entry.cover = `${name}.jpg`;
       entry.coverSource = 'iTunes';
@@ -214,14 +241,14 @@ export function indexOf(dir) {
 /** Builds what is missing and returns where card and import files are. */
 export async function ensureCard() {
   mkdirSync(BENCH_TMP, { recursive: true });
-  const card = join(BENCH_TMP, `card-${VERSION}`);
+  const card = join(BENCH_TMP, `card-${VERSION}${MIA ? '-mia' : ''}`);
   const imp = join(BENCH_TMP, `import-${VERSION}`);
   if (!existsSync(join(card, 'tonuino-studio.json'))) await buildCard(card);
   if (!existsSync(imp)) buildImport(imp);
   const files = indexOf(card);
   const bytes = files.reduce((a, f) => a + (f.size ?? 0), 0);
   const tag = createHash('sha1').update(JSON.stringify(files)).digest('hex').slice(0, 8);
-  return { card, imp, folders: FOLDERS.length, files: files.filter((f) => !f.dir).length, bytes, tag };
+  return { card, imp, folders: MIA ? MIA_FOLDERS.length : FOLDERS.length, files: files.filter((f) => !f.dir).length, bytes, tag };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

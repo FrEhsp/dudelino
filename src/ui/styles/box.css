@@ -624,3 +624,170 @@
 .box-notes-more {
   margin: 0;
 }
+
+/* ------------------------------------------------------------------ 0.7: the drawer of a folder (FolderDrawer.tsx) */
+
+.schublade-hinter {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: flex-end;
+  background: rgb(31 26 22 / 0.28);
+  animation: fade-in 0.15s var(--ease);
+}
+
+.schublade {
+  width: min(620px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border-left: 2px solid var(--text);
+  box-shadow: -6px 0 0 rgb(31 26 22 / 0.12);
+  outline: none;
+}
+
+.schublade-kopf {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px 8px 24px;
+}
+
+.schublade-kopf h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 22px;
+}
+
+.schublade-inhalt {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 24px 24px;
+}
+
+.schublade-sticker {
+  position: relative;
+  isolation: isolate;
+  width: calc(100% - 14px);
+  max-width: 540px;
+  margin: 7px;
+}
+
+.schublade-fakten {
+  margin: 0;
+}
+
+/* The three things to do: big caps as on the box, the words under them. */
+.schublade-taten {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.schublade-taten .tat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 12px;
+  border: 1.5px solid var(--border-strong, var(--border));
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.schublade-taten .tat:hover {
+  background: var(--primary-soft);
+}
+
+.schublade-taten .tat:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.schublade-titel {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schublade-titel li {
+  display: flex;
+  gap: 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.schublade-titel .nr {
+  color: var(--text-muted);
+}
+
+.schublade-titel .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schublade-titel .dauer {
+  color: var(--text-muted);
+}
+
+.schublade-mehr {
+  align-self: flex-start;
+  font-weight: 600;
+}
+
+/* A phone: the drawer comes from below and leaves the top of the shelf in view. */
+@media (max-width: 700px) {
+  .schublade-hinter {
+    align-items: flex-end;
+  }
+
+  .schublade {
+    height: auto;
+    max-height: 88vh;
+    border-left: 0;
+    border-top: 2px solid var(--text);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -6px 0 rgb(31 26 22 / 0.12);
+  }
+
+  .schublade-taten .tat {
+    font-size: 14px;
+  }
+}
+
+/* Only the announcements missing: one calm line on note paper, not the red box (07-entwuerfe). */
+.health-banner.calm {
+  padding: 10px 12px 10px 18px;
+  background: var(--note-paper, var(--warning-soft));
+}
+
+.health-banner.calm p {
+  margin: 0;
+}
+
+/* „Wie geht das?“ under the button of the welcome: the how, folded away (07-entwuerfe 01-ohne-karte). */
+.wie-geht > summary {
+  width: fit-content;
+  color: var(--primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wie-geht > p {
+  margin: 8px 0 0;
+  max-width: 34em;
+}

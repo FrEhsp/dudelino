@@ -8,34 +8,35 @@
  * beschreiben“ for this one card. Many cards at once stay on #/karten.
  */
 import { effect, signal } from '@preact/signals';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CardData } from '../../core/tonuino/card';
 import type { FolderCard } from '../../core/tonuino/catalog';
 import { folderName } from '../../core/tonuino/sd';
 import type { NfcCardInfo } from '../../platform/types';
 import { Dialog } from '../../ui/components/Dialog';
+import { Fenster } from '../../ui/components/Fenster';
+import karteArt from '../../ui/components/art/karte-auflegen.svg?raw';
+import { boxGuide, effectiveAccess } from '../../core/tonuino/boxguide';
+import { ShelfSticker } from '../covers/ShelfSticker';
 import { Button } from '../../ui/components/controls';
 import { errorHints, errorText, HintList, type Hint } from '../../ui/components/Hints';
-import { ChoiceList, NumberField, Screen, type Choice } from '../../ui/components/Schlank';
+import { ChoiceList, type Choice } from '../../ui/components/Schlank';
 import { playCue } from '../../ui/sound';
 import { quietMoment } from '../../ui/quiet';
 import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
-import { boxScan, card, catalog, chooseCardMethod, coverUrlFor, plat, profile, settings, type CardMethod } from '../../app/state';
+import { boxScan, card, catalog, chooseCardMethod, plat, profile, settings, shelfOpen, type CardMethod } from '../../app/state';
 import { lazyPage } from '../../app/lazyPage';
-import { routeToHash } from '../../app/router';
+import { navigate, routeToHash } from '../../app/router';
 import { handheldWord } from '../../app/device';
 import { boxWritesCards } from '../workshop/writeability';
 import { folderSticker } from '../stickers/content';
-import { useCoverless } from '../stickers/coverless';
-import { autoCovers, openProposals } from '../covers/autoCoverState';
-import { ProposalPictures } from '../covers/CoverOffer';
-import { drawStickerAhead, StickerBild, stickerSizeMm } from '../stickers/StickerBild';
+import { drawStickerAhead, stickerSizeMm } from '../stickers/StickerBild';
 import { folderCardData } from './items';
 import { ModePicker } from './ModePicker';
 import { holdTaps } from './nfcTap';
 import { readCardText } from './ReadCardActions';
 import { newRunMemory, writeCards, type ReaderPort } from './readerRun';
-import { cardLine, folderWords, FRONT_MODES, isFrontCard, modeName, nextFolder, singleItem } from './single';
+import { cardLine, FRONT_MODES, isFrontCard, modeName, nextFolder, singleItem } from './single';
 import { trackCounts } from './items';
 
 /** The folder and how its card plays, kept while one looks at another screen. */
@@ -52,7 +53,6 @@ interface Way {
   text: string;
 }
 
-const CoverDialog = lazyPage(() => import('../box/CoverDialog').then((m) => m.CoverDialog));
 // The ways to write a card come when needed (0.6, #121): with them came the Werkstatt's USB tools and the log of the box.
 const BoxPanel = lazyPage(() => import('./BoxPanel').then((m) => m.BoxPanel));
 const QrPanel = lazyPage(() => import('./QrPanel').then((m) => m.QrPanel));
@@ -242,7 +242,6 @@ function useWriter(enabled: boolean) {
 
 export function KarteScreen({ folder: asked }: { folder?: number }) {
   const phone = useMedia(PHONE_QUERY);
-  const narrow = useMedia('(max-width: 900px)');
   const scan = boxScan.value;
   const cat = catalog.value;
   // A link to a folder (#/karte/14, „Karte dafür beschreiben“) picks it.
@@ -292,108 +291,11 @@ export function KarteScreen({ folder: asked }: { folder?: number }) {
   if (!isFrontCard(play)) choices.push({ value: -1, name: modeName(play.mode), text: cardLine(data).split(' · ').slice(2).join(' · ') || undefined });
   const chosenRow = isFrontCard(play) ? play.mode : -1;
 
-  // What is in the folder, from the same scan the card beside it shows (Prüfrunde 1, bastler 16).
-  const inFolder = scan ? (counts.get(folder) ?? 0) : undefined;
-  const sentence = (
-    <p class="satz">
-      Spielt Ordner {folder}.{' '}
-      <span class="muted">{folderWords(entry?.title, inFolder)}</span>
-    </p>
-  );
   const warning = item.unsupported ?? item.needs;
-  const [findCover, setFindCover] = useState(false);
-  // A folder on the card without a cover: the hits of the background search to tap, or „Cover suchen …“.
-  const bare = useCoverless([folder])[0];
-  const proposal = bare ? openProposals(autoCovers.value, (n) => !!coverUrlFor(n)).find((p) => p.folder === folder) : undefined;
-  // A cover there can be changed where it is seen, also one the background search took (Prüfrunde 1 B9).
-  const hasCover = !bare && !!entry && !!coverUrlFor(folder);
-  const fromBox = !!cat && !!Object.keys(cat.folders).length && !phone;
-  const coverLine = proposal ? (
-    <div class="cover-zeile">
-      Noch kein Cover. Passt eins davon?
-      <ProposalPictures proposal={proposal} max={4} />
-    </div>
-  ) : null;
-  // „Cover suchen …“ and „Aus der Box wählen …“ share a line: the column has no room for two in a low window (Prüfrunde 1 B4).
-  const links =
-    (bare && !proposal) || hasCover || fromBox ? (
-      <p class="karte-links">
-        {bare && !proposal ? (
-          <span>
-            Noch kein Cover.{' '}
-            <button type="button" class="link-button" onClick={() => setFindCover(true)}>
-              Cover suchen …
-            </button>
-          </span>
-        ) : hasCover ? (
-          <button type="button" class="link-button" onClick={() => setFindCover(true)}>
-            Cover ändern …
-          </button>
-        ) : null}
-        {fromBox ? (
-          <button type="button" class="link-button" onClick={() => setPickFolder(true)}>
-            Aus der Box wählen …
-          </button>
-        ) : null}
-      </p>
-    ) : null;
-
-  const big = narrow ? undefined : <BigCard folder={folder} title={entry?.title || `Ordner ${folderName(folder)}`} note={stateNote(direct, writer, way)} />;
-
-  return (
+  // „andere Karte“: a folder of the box, known by its name (catalog) or only by the scan.
+  const fromBox = !!Object.keys(cat?.folders ?? {}).length || !!scan?.folders.length;
+  const sheets = (
     <>
-      <Screen
-        name="karte"
-        title="Karte beschreiben"
-        big={big}
-        bigClass="karte-platz"
-        help={routeToHash({ page: 'help', topic: 'karten' })}
-        foot={
-          <>
-            {warning ? <p class="zeile-warn">{warning}</p> : null}
-            {/* On the phone the line shows only when another way than the phone itself is chosen (06-entwuerfe: the button alone). */}
-            {!narrow || (ways.length > 1 && !(direct && plat().nfc.phone)) ? (
-              <p class="zeile-klein">
-                Schreiben mit: <b>{way.name}</b>
-                {ways.length > 1 ? (
-                  <>
-                    {' · '}
-                    <button type="button" class="link-button" onClick={() => setChooseWay(true)}>
-                      ändern
-                    </button>
-                  </>
-                ) : null}
-              </p>
-            ) : null}
-            <Button variant="primary" class="xl wide" onClick={write} disabled={!!item.unsupported}>
-              Karte beschreiben
-            </Button>
-          </>
-        }
-      >
-        <div class="frage">
-          <h2 id="karte-ordner">Ordner</h2>
-          <NumberField value={folder} onChange={setFolder} label="Ordner" />
-          {sentence}
-          {coverLine}
-          {links}
-        </div>
-        <div class="frage">
-          <h2 id="karte-art">So spielt die Karte</h2>
-          <ChoiceList
-            label="So spielt die Karte"
-            value={chosenRow}
-            choices={choices}
-            onChange={(m) => {
-              if (m >= 0) chosenPlay.value = { mode: m, special: 0, special2: 0 };
-            }}
-          />
-          <button type="button" class="link-button mehr-link" onClick={() => setOtherModes(true)}>
-            Andere Arten …
-          </button>
-        </div>
-      </Screen>
-
       {writer.sheet ? (
         <WriteSheet
           sheet={writer.sheet}
@@ -415,9 +317,164 @@ export function KarteScreen({ folder: asked }: { folder?: number }) {
       {pickFolder ? <FolderPickDialog onClose={() => setPickFolder(false)} onPick={(n) => setFolder(n)} /> : null}
       {chooseWay ? <WayDialog ways={ways} current={way.id} onClose={() => setChooseWay(false)} /> : null}
       {panel ? <WayPanel way={way} item={item} onClose={() => setPanel(false)} /> : null}
-      {findCover && (bare || hasCover) ? <CoverDialog folder={folder} query={bare?.query || entry?.title || ''} onClose={() => setFindCover(false)} /> : null}
     </>
   );
+
+  // Behind the window, wide enough, Meine Box shows this folder in its Fach (prototype).
+  useEffect(() => {
+    if (!phone && matchMedia('(min-width: 1440px)').matches) shelfOpen.value = folder;
+  }, [phone, folder]);
+
+  // On a computer a window over Meine Box (7-agenten prototype): the card, how it plays, and at the box the steps beside the drawing.
+  // A window: over Meine Box on a computer (7-agenten prototype), the whole screen on a phone.
+  const title = entry?.title || `Ordner ${folderName(folder)}`;
+  return (
+    <div class="schirm-karte schirm-fenster">
+      <Fenster title="Karte einrichten" id="karte-fenster-h" klein onClose={() => navigate({ page: 'box' })}>
+        <div class="karte-mitte">
+          <div class="karte-oben">
+            <div class="fuer">
+              <span class="kommt-sticker fuer-sticker">
+                <ShelfSticker folder={folder} title={title} size={240} />
+              </span>
+              <span>
+                <b>{title}</b>
+                {fromBox ? (
+                  <button type="button" class="link-button klein" onClick={() => setPickFolder(true)}>
+                    andere Karte
+                  </button>
+                ) : null}
+              </span>
+            </div>
+            <h3 class="erst" id="karte-art">So soll sie spielen</h3>
+            <div class="arten" role="radiogroup" aria-labelledby="karte-art">
+              {choices.map((c) => (
+                <button type="button" role="radio" class="art" aria-checked={c.value === chosenRow} onClick={() => c.value >= 0 && (chosenPlay.value = { mode: c.value, special: 0, special2: 0 })}>
+                  <b>{c.name}</b>
+                </button>
+              ))}
+            </div>
+            <button type="button" class="link-button klein" onClick={() => setOtherModes(true)}>
+              Mehr Arten
+            </button>
+          </div>
+          <KarteWeg folder={folder} data={data} way={way} ways={ways} direct={direct} writer={writer} warning={warning} unsupported={!!item.unsupported} onWrite={write} onChooseWay={() => setChooseWay(true)} />
+        </div>
+      </Fenster>
+      {sheets}
+    </div>
+  );
+}
+
+/** The right side of the window: at the box the drawing and the steps, else the way's state and the button. */
+function KarteWeg({ folder, data, way, ways, direct, writer, warning, unsupported, onWrite, onChooseWay }: { folder: number; data: CardData; way: Way; ways: Way[]; direct: boolean; writer: ReturnType<typeof useWriter>; warning?: string; unsupported: boolean; onWrite: () => void; onChooseWay: () => void }) {
+  const counts = useMemo(() => trackCounts(boxScan.value), [boxScan.value]);
+  const prof = profile.value;
+  const other = ways.find((w) => w.id !== 'box');
+  const otherLink =
+    ways.length > 1 ? (
+      <p class="klein">
+        <button type="button" class="link-button" onClick={onChooseWay}>
+          {way.id === 'box' && other ? (other.id === 'reader' ? 'Mit Kartenleser am Computer' : `Mit ${other.name}`) : 'Anders einrichten'}
+        </button>
+      </p>
+    ) : null;
+  if (way.id === 'box') {
+    const guide = boxGuide(data, prof, { start: 'blank', access: effectiveAccess(settings.value.adminAccess, prof), trackCount: (n) => counts.get(n), release: settings.value.tngRelease });
+    return (
+      <div class="karte-schritte">
+        <KarteBild folder={folder} />
+        <div>
+          <h2 class="warte">An der Box einrichten</h2>
+          {guide.ok ? (
+            <ol class="schritte">
+              {guide.guide.steps
+                .filter((st) => !st.optional)
+                .map((st) => (
+                  <li>{st.text}</li>
+                ))}
+            </ol>
+          ) : (
+            <p class="zeile-warn">{guide.reason}</p>
+          )}
+          {warning && guide.ok ? <p class="zeile-warn">{warning}</p> : null}
+          {otherLink}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div class="karte-schritte">
+      <KarteBild folder={folder} />
+      <div>
+        <h2 class="warte">{direct ? (plat().nfc.phone ? `Mit dem ${handheldWord()} einrichten` : 'Mit dem Kartenleser einrichten') : `Mit ${way.name} einrichten`}</h2>
+        <p aria-live="polite">{stateNote(direct, writer, way)}</p>
+        {warning ? <p class="zeile-warn">{warning}</p> : null}
+        <Button variant="primary" onClick={onWrite} disabled={unsupported}>
+          Karte einrichten
+        </Button>
+        {otherLink}
+      </div>
+    </div>
+  );
+}
+
+/** The card on the box, in the folder's colour and with its number (prototype bilder.js, karte). */
+function KarteBild({ folder }: { folder: number }) {
+  const nr = folderName(folder);
+  const svg = useMemo(() => karteArt.replace(/(<text class="nr"[^>]*>)[^<]*(<\/text>)/, `$1${nr}$2`), [nr]);
+  const [color, setColor] = useState<string | undefined>(undefined);
+  // The colour of the sticker's strip beside it, once it is drawn: the card on the box carries the same.
+  useEffect(() => {
+    setColor(undefined);
+    let tries = 0;
+    const timer = setInterval(() => {
+      const c = stripColor(document.querySelector<HTMLElement>('.fuer'));
+      if (c || ++tries > 20) {
+        clearInterval(timer);
+        if (c) setColor(c);
+      }
+    }, 150);
+    return () => clearInterval(timer);
+  }, [folder]);
+  return (
+    <div class="zeichnung-k">
+      <div class="karte-bild" style={color ? { '--c': color } : undefined} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div class="tastenzeile" aria-hidden="true">
+        <span>
+          <i style={{ background: '#e8473b' }} />
+          Zurück
+        </span>
+        <span>
+          <i style={{ background: '#f8c228' }} />
+          Pause
+        </span>
+        <span>
+          <i style={{ background: '#2f86d6' }} />
+          Vor
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The strip colour of a drawn sticker (canvas or picture) in `where`, read from its left edge. */
+function stripColor(where: HTMLElement | null): string | undefined {
+  const el = [...(where?.querySelectorAll<HTMLCanvasElement | HTMLImageElement>('canvas.shelf-card, img.shelf-card') ?? [])].find((e) => e.offsetWidth > 0 && (e instanceof HTMLCanvasElement ? e.width > 0 : e.complete && e.naturalWidth > 0));
+  if (!el) return undefined;
+  try {
+    const w = el instanceof HTMLCanvasElement ? el.width : el.naturalWidth;
+    const h = el instanceof HTMLCanvasElement ? el.height : el.naturalHeight;
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    const ctx = probe.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(el, Math.round(w * 0.04), Math.round(h * 0.6), 1, 1, 0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return a > 200 ? `rgb(${r} ${g} ${b})` : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What the reader says under the card on a computer: none, a card on it, or what to do. */
@@ -478,55 +535,6 @@ export async function drawKarteAhead(): Promise<void> {
   await drawStickerAhead(folderSticker(folder, title), stickerOnCardPx(bigCardWidth));
 }
 
-function BigCard({ folder, title, note }: { folder: number; title: string; note: string }) {
-  const place = useRef<HTMLDivElement>(null);
-  // The width from the last visit, so the card stands in the first frame; measured again before paint (Prüfrunde 1 Aussehen 2).
-  const [width, setWidth] = useState(bigCardWidth);
-  useLayoutEffect(() => {
-    const el = place.current;
-    if (!el) return undefined;
-    const fit = () => {
-      // Seven tenths of the place, and low enough for the line under it: 680 px at 1440, 980 px at 2000 (06-entwuerfe).
-      if (!el.clientWidth) return;
-      const w = Math.min(el.clientWidth * 0.72, ((el.clientHeight - 90) * 85.6) / 54, 980);
-      const was = bigCardWidth;
-      bigCardWidth = Math.max(240, Math.floor(w));
-      setWidth(bigCardWidth);
-      if (bigCardWidth !== was) {
-        try {
-          localStorage.setItem(WIDTH_KEY, String(bigCardWidth));
-        } catch {
-          // Not kept: the next start draws the sticker when the page shows.
-        }
-      }
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const mm = width / 85.6;
-  // The sticker as big as it fits on the card, a little off the middle like stuck on by hand.
-  const item = folderSticker(folder, title);
-  return (
-    <div class="karte-ort" ref={place}>
-      {width ? (
-        <div class="karte-gross" style={{ width: `${width}px`, height: `${(width * 54) / 85.6}px`, borderRadius: `${Math.round(3.2 * mm)}px` }}>
-          <span class="karte-sticker" style={{ left: `${0.9 * mm}px`, top: `${1.6 * mm}px` }}>
-            <StickerBild item={item} widthPx={stickerOnCardPx(width)} name={`Sticker für Ordner ${folderName(folder)}`} />
-          </span>
-        </div>
-      ) : null}
-      <p class="zustand" aria-live="polite">
-        {note}
-      </p>
-      {/* Where the card is looked at, the way to the help for a card the box ignores (Prüfrunde 1 B6). */}
-      <a class="link-button karte-hilfe" href={routeToHash({ page: 'help', topic: 'karte-geht-nicht' })}>
-        Box reagiert nicht auf die Karte?
-      </a>
-    </div>
-  );
-}
 
 /** The phone held to the card, or the card on the reader: drawn as in 06-entwuerfe (teile.js, handyKarteArt). */
 function PhoneCardArt({ folder }: { folder: number }) {
@@ -732,7 +740,7 @@ function OtherModesDialog({ folder, value, onClose, onPick }: { folder: number; 
   const tracks = scan?.folders.find((f) => f.number === folder)?.tracks.length ?? 0;
   return (
     <Dialog
-      title="Andere Arten"
+      title="Mehr Arten"
       width="wide"
       onClose={onClose}
       footer={
@@ -765,10 +773,9 @@ function OtherModesDialog({ folder, value, onClose, onPick }: { folder: number; 
 /** „Aus der Box wählen …“: the folders of the box with their names. */
 function FolderPickDialog({ onClose, onPick }: { onClose: () => void; onPick: (n: number) => void }) {
   const cat = catalog.value;
-  const rows = Object.entries(cat?.folders ?? {})
-    .map(([k, f]) => ({ n: Number(k), title: f.title }))
-    .filter((r) => r.n >= 1 && r.n <= 99)
-    .sort((a, b) => a.n - b.n);
+  const named = Object.entries(cat?.folders ?? {}).map(([k, f]) => ({ n: Number(k), title: f.title }));
+  const scanned = (boxScan.value?.folders ?? []).filter((f) => !cat?.folders[folderName(f.number)]).map((f) => ({ n: f.number, title: `Ordner ${folderName(f.number)}` }));
+  const rows = [...named, ...scanned].filter((r) => r.n >= 1 && r.n <= 99).sort((a, b) => a.n - b.n);
   return (
     <Dialog title="Aus der Box wählen" onClose={onClose}>
       <ul class="ordner-wahl">

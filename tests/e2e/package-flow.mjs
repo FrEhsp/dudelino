@@ -21,17 +21,17 @@ export async function packageFlow(browser) {
   mkdirSync(album, { recursive: true });
   makeCard(album, { '01 Anfang.mp3': MP3, '02 Mitte.mp3': MP3, '03 Ende.mp3': MP3 });
 
-  // 0.6: the bare address opens „Musik auf die SD-Karte“; "#/" (below) stays Meine Box.
+  // 0.7: the bare address opens Meine Box, the start page (07-entwuerfe).
   {
     const bare = await openApp(browser, { hash: '' });
-    await bare.page.getByRole('heading', { name: 'Musik auf die SD-Karte' }).waitFor();
-    check(bare.page.url().endsWith('#/musik'), 'the bare address opens „Musik auf die SD-Karte“', bare.page.url());
+    await bare.page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
+    check(!/#\/musik/.test(bare.page.url()), 'the bare address opens Meine Box', bare.page.url());
     await bare.context.close();
   }
   const { page, errors } = await openApp(browser);
 
   // Welcome: what this browser can do, and the way in.
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
   check(await page.getByText('Mit der Desktop-App oder Chrome geht alles direkt.').isVisible(), 'welcome names the desktop app and Chrome before the button');
   // The bar on top shows the card with what is missing.
   check(await page.locator('.kopf .sd-zeile').getByText('Keine SD-Karte eingelesen').isVisible(), 'bar on top: no card read in');

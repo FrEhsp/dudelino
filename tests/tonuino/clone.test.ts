@@ -87,7 +87,7 @@ describe('planClone', () => {
     const plan = planClone(await input());
     const five = plan.folders.find((f) => f.number === 5)!;
     expect(five).toMatchObject({ taken: true, targetTitle: 'Benjamin Blümchen', action: 'skip' });
-    expect(takenText(five)).toBe('Ordner 05 ist auf der anderen Karte schon belegt („Benjamin Blümchen“). Nummern ändere ich nicht.');
+    expect(takenText(five)).toBe('Ordner 05 ist auf der anderen Karte schon belegt („Benjamin Blümchen“). Nummern bleiben, wie sie sind.');
     expect(plan.entries.some((e) => e.dir === '05')).toBe(false);
     // The other card has announcements already: kept unless replaced.
     expect(plan.system.map((s) => [s.name, s.action])).toEqual([
@@ -108,7 +108,7 @@ describe('planClone', () => {
   });
 
   it('says plainly when a folder has no title on the other card', () => {
-    expect(takenText({ name: '03', targetTitle: 'Ordner 03' })).toBe('Ordner 03 ist auf der anderen Karte schon belegt. Nummern ändere ich nicht.');
+    expect(takenText({ name: '03', targetTitle: 'Ordner 03' })).toBe('Ordner 03 ist auf der anderen Karte schon belegt. Nummern bleiben, wie sie sind.');
   });
 });
 

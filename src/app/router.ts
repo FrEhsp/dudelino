@@ -13,12 +13,12 @@ export type Route =
   | { page: 'folder'; folder: number }
   | { page: 'add'; folder?: number }
   | { page: 'sources'; entry?: string }
-  | { page: 'stickers' }
   | { page: 'cards' }
   | { page: 'record' }
   | { page: 'workshop'; tool?: string }
   | { page: 'help'; topic?: string }
-  | { page: 'settings' };
+  | { page: 'settings' }
+  | { page: 'more' };
 
 /**
  * One part of the hash in plain text. decodeURIComponent throws on a broken
@@ -56,7 +56,8 @@ export function parseHash(hash: string): Route {
       return Number.isInteger(n) && n >= 1 && n <= 99 ? { page: 'karte', folder: n } : { page: 'karte' };
     }
     case 'sticker':
-      return parts[1] === 'alle' ? { page: 'stickers' } : { page: 'sticker' };
+      // „#/sticker/alle“ was the page with all settings until 0.6: they are on the one sticker page now.
+      return { page: 'sticker' };
     case 'karten':
       return { page: 'cards' };
     case 'aufnehmen':
@@ -67,6 +68,8 @@ export function parseHash(hash: string): Route {
       return { page: 'help', topic: parts[1] };
     case 'einstellungen':
       return { page: 'settings' };
+    case 'mehr':
+      return { page: 'more' };
     default:
       return { page: 'box' };
   }
@@ -88,8 +91,6 @@ export function routeToHash(r: Route): string {
       return r.folder ? `#/hinzufuegen/${String(r.folder).padStart(2, '0')}` : '#/hinzufuegen';
     case 'sources':
       return r.entry ? `#/entdecken/${encodeURIComponent(r.entry)}` : '#/entdecken';
-    case 'stickers':
-      return '#/sticker/alle';
     case 'cards':
       return '#/karten';
     case 'record':
@@ -100,6 +101,8 @@ export function routeToHash(r: Route): string {
       return r.topic ? `#/hilfe/${r.topic}` : '#/hilfe';
     case 'settings':
       return '#/einstellungen';
+    case 'more':
+      return '#/mehr';
   }
 }
 

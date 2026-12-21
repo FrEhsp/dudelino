@@ -84,11 +84,17 @@ export function MenuButton({
   items,
   align = 'right',
   placement = 'below',
+  menuClass,
+  dim,
 }: {
   trigger: (open: () => void, isOpen: boolean) => ComponentChildren;
   items: MenuItem[];
   align?: 'left' | 'right';
   placement?: 'below' | 'above';
+  /** A class of its own for the open menu (Kopf: „Mehr“ as the prototype's panel). */
+  menuClass?: string;
+  /** The page under it a little darker while it is open. */
+  dim?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [spot, setSpot] = useState<{ top: number; left?: number; right?: number } | null>(null);
@@ -157,8 +163,9 @@ export function MenuButton({
   return (
     <div ref={ref} style={{ position: 'relative', display: 'inline-flex' }}>
       {trigger(() => setOpen(!open), open)}
+      {open && dim ? <div class="menu-dimm" aria-hidden="true" /> : null}
       {open ? (
-        <div ref={menu} class="menu" role="menu" style={spot ? { position: 'fixed', top: `${spot.top}px`, left: spot.left === undefined ? 'auto' : `${spot.left}px`, right: spot.right === undefined ? 'auto' : `${spot.right}px` } : { position: 'fixed', top: 0, left: 0, visibility: 'hidden' }}>
+        <div ref={menu} class={menuClass ? `menu ${menuClass}` : 'menu'} role="menu" style={spot ? { position: 'fixed', top: `${spot.top}px`, left: spot.left === undefined ? 'auto' : `${spot.left}px`, right: spot.right === undefined ? 'auto' : `${spot.right}px` } : { position: 'fixed', top: 0, left: 0, visibility: 'hidden' }}>
           {items.map((it) => (
             <>
               {it.separatorBefore ? <hr /> : null}

@@ -19,7 +19,7 @@ describe('Steckbrief', () => {
       'Lautsprecher: 5 bis 25, beim Einschalten 15',
       'Kopfhörer: 5 bis 25, beim Einschalten 15',
       'Klang: Normal',
-      'Ausschalt-Timer: aus',
+      'Standby-Timer: aus',
       'Admin-Menü: nicht gesperrt',
       'Karte wegnehmen: Box spielt weiter',
       'Tasten: kurz drücken: Lautstärke, lang: Titel',
@@ -50,7 +50,7 @@ describe('Steckbrief', () => {
       'MP3-Player: antwortet nicht (error)',
     ]);
     expect(rows(settings)).toContain('Admin-Menü: mit PIN gesperrt (Play/Pause, Vor, Zurück, Play/Pause)');
-    expect(rows(settings)).toContain('Ausschalt-Timer: nach 10 Minuten ohne Musik');
+    expect(rows(settings)).toContain('Standby-Timer: nach 10 Minuten ohne Musik');
     // The button layout setting only matters with 3 buttons.
     expect(settings.some((f) => f.id === 'buttons')).toBe(false);
   });

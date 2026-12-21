@@ -137,7 +137,7 @@ export function failedMessage(entry: Pick<IndexEntry, 'type'> & Partial<Pick<Ind
   const quoted = names.map((n) => `„${n}“`);
   const list = more > 0 ? `${quoted.join(', ')} und ${more.toLocaleString('de-DE')} weitere` : quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} und ${quoted[quoted.length - 1]}` : (quoted[0] ?? '');
   if (!messages.length) {
-    return `${missing.length === 1 ? `${list} fehlt noch.` : `Es fehlen noch ${list}.`} Tippe auf „Fehlende erneut laden“ oder füge ${missing.length === 1 ? 'die Datei' : 'die Dateien'} selbst hinzu.`;
+    return `${missing.length === 1 ? `${list} fehlt noch.` : `Es fehlen noch ${list}.`} „Fehlende erneut laden“ oder ${missing.length === 1 ? 'die Datei' : 'die Dateien'} selbst hinzufügen.`;
   }
   const text = messages.slice(-2).join(' ');
   if (!missing.length || missing.length >= total) return text;
@@ -233,7 +233,7 @@ export function rightsBox(entry: Pick<IndexEntry, 'type' | 'publisher' | 'rights
   if (all.length === 1) return { sentence: rightsSentence(all[0], entry.publisher), perItem: false, links };
   const place = PER_ITEM_PLACE[entry.type] ?? 'bei jedem Titel';
   const sentence = all.every((r) => r.kind === 'cc')
-    ? `Freie Lizenzen von ${entry.publisher}. Die Lizenz steht ${place}.${all.some(isNonCommercial) ? ' Mit „NC“ in der Lizenz: nicht für kommerzielle Zwecke.' : ''} Wir speichern die Angaben zu Urheber und Lizenz mit auf der SD-Karte. Wenn du die Dateien weitergibst, gib die Angaben mit.`
+    ? `Freie Lizenzen von ${entry.publisher}. Die Lizenz steht ${place}.${all.some(isNonCommercial) ? ' Mit „NC“ in der Lizenz: nicht für kommerzielle Zwecke.' : ''} Urheber und Lizenz kommen mit auf die SD-Karte.`
     : `Die Rechte unterscheiden sich. Die Lizenz steht ${place}.`;
   return { sentence, perItem: true, links };
 }
@@ -257,15 +257,15 @@ export type Blocker =
 export function blockerText(b: Blocker, packaged = false): string {
   switch (b.kind) {
     case 'card':
-      return packaged ? 'Lies zuerst die SD-Karte ein.' : 'Stecke zuerst die SD-Karte ein.';
+      return packaged ? 'SD-Karte nicht eingelesen.' : 'Keine SD-Karte.';
     case 'folder':
-      return `Du fügst gerade Titel zu Ordner ${String(b.folder).padStart(2, '0')} hinzu. Schließe das zuerst ab oder verwirf die Auswahl.`;
+      return `Gerade kommen Titel in Ordner ${String(b.folder).padStart(2, '0')}.`;
     case 'writing':
-      return 'Gerade wird auf die SD-Karte geschrieben. Warte, bis das fertig ist.';
+      return 'Gerade wird auf die SD-Karte geschrieben.';
     case 'reading':
       return 'Gerade werden Dateien gelesen. Einen Moment.';
     case 'result':
-      return 'Beim letzten Kopieren ist nicht alles gut gegangen. Schaue es dir zuerst an.';
+      return 'Beim letzten Kopieren ist nicht alles gut gegangen.';
     case 'rest':
       return 'Die letzte Übertragung ist nicht fertig. Übertrage zuerst den Rest oder verwirf ihn.';
   }
@@ -275,7 +275,7 @@ export function blockerText(b: Blocker, packaged = false): string {
 export function waitingText(b: Blocker | null, packaged = false): string {
   switch (b?.kind) {
     case 'card':
-      return packaged ? 'Die SD-Karte ist nicht mehr eingelesen. Lies sie wieder ein und klicke auf „Weiter“.' : 'Die SD-Karte ist nicht mehr da. Stecke sie wieder ein und klicke auf „Weiter“.';
+      return packaged ? 'Die SD-Karte ist nicht mehr eingelesen.' : 'Die SD-Karte ist nicht mehr da.';
     case 'folder':
       return blockerText(b);
     case 'writing':
@@ -283,11 +283,11 @@ export function waitingText(b: Blocker | null, packaged = false): string {
     case 'reading':
       return 'Geladen. Gerade werden noch Dateien gelesen. Danach geht es von selbst weiter.';
     case 'result':
-      return 'Geladen. Beim letzten Kopieren ist nicht alles gut gegangen. Schaue es dir zuerst an, danach geht es von selbst weiter.';
+      return 'Geladen. Beim letzten Kopieren ist nicht alles gut gegangen.';
     case 'rest':
       return 'Geladen. Die letzte Übertragung ist nicht fertig. Übertrage den Rest oder verwirf ihn, danach geht es von selbst weiter.';
     default:
-      return 'Geladen. Klicke auf „Weiter“, dann kannst du die Auswahl prüfen.';
+      return 'Geladen.';
   }
 }
 
@@ -372,20 +372,20 @@ export function whichQuestion(entry: Pick<IndexEntry, 'type' | 'editPolicy'>, fi
 
 /** The text under that question. `guessed`: how many files the app chose a title for by length or name. `known`: files it knew by name. */
 export function whichText(entry: Pick<IndexEntry, 'type' | 'editPolicy' | 'rights' | 'publisher'>, o: { files: number; known: number; guessed: number }): string {
-  const what = o.files > 1 ? 'Diese Dateien erkenne ich nicht am Namen.' : 'Diese Datei erkenne ich nicht am Namen.';
+  const what = o.files > 1 ? 'Diese Dateien sind am Namen nicht zu erkennen.' : 'Diese Datei ist am Namen nicht zu erkennen.';
   const choose = !o.guessed
-    ? 'Wähle aus, was es ist.'
+    ? ''
     : o.guessed >= o.files
-      ? 'Ich habe nach Länge und Name vorausgewählt. Prüfe kurz, ob es stimmt.'
-      : `${o.guessed === 1 ? 'Eine' : o.guessed.toLocaleString('de-DE')} davon habe ich nach Länge und Name erkannt, bei ${o.files - o.guessed === 1 ? 'der anderen' : 'den anderen'} wähle bitte aus.`;
-  const known = o.known ? (o.known === 1 ? ' Die andere Datei habe ich erkannt.' : ' Die anderen Dateien habe ich erkannt.') : '';
-  const unchanged = canAddUnmatched(entry) ? '' : ` ${holderOf(entry.rights, entry.publisher)} erlaubt keine Änderungen. Darum ${o.files > 1 ? 'kommen die Dateien' : 'kommt die Datei'} genau so auf die Karte, wie du sie gespeichert hast.`;
-  return `${what} ${choose}${known}${unchanged}`;
+      ? 'Nach Länge und Name vorausgewählt.'
+      : `${o.guessed === 1 ? 'Eine' : o.guessed.toLocaleString('de-DE')} davon nach Länge und Name erkannt.`;
+  const known = o.known ? (o.known === 1 ? ' Die andere Datei ist erkannt.' : ' Die anderen Dateien sind erkannt.') : '';
+  const unchanged = canAddUnmatched(entry) ? '' : ` ${holderOf(entry.rights, entry.publisher)} erlaubt keine Änderungen. Darum ${o.files > 1 ? 'kommen die Dateien' : 'kommt die Datei'} genau so auf die Karte, wie sie gespeichert ist.`;
+  return `${what}${choose ? ` ${choose}` : ''}${known}${unchanged}`;
 }
 
 /** Every file is "Keine davon" for a publisher that allows no changes: why nothing is added. */
 export function nothingToAddText(entry: Pick<IndexEntry, 'rights' | 'publisher'>): string {
-  return `Ohne Zuordnung fügen wir nichts hinzu, weil ${holderOf(entry.rights, entry.publisher)} keine Änderungen erlaubt.`;
+  return `Ohne Zuordnung kommt nichts dazu, weil ${holderOf(entry.rights, entry.publisher)} keine Änderungen erlaubt.`;
 }
 
 /** Files dropped beside the episodes that are no audio: "foto.jpg und notiz.txt sind keine Hördateien, die lassen wir weg." */
@@ -393,7 +393,7 @@ export function notAudioText(names: readonly string[]): string {
   const shown = names.slice(0, 3).map((n) => `„${n}“`);
   const more = names.length - shown.length;
   const list = more > 0 ? `${shown.join(', ')} und ${plural(more, 'weitere Datei', 'weitere Dateien')}` : joinNames(shown);
-  return `${list} ${names.length === 1 ? 'ist keine Hördatei' : 'sind keine Hördateien'}, die lassen wir weg.`;
+  return `${list} ${names.length === 1 ? 'ist keine Hördatei' : 'sind keine Hördateien'} und bleiben weg.`;
 }
 
 /** The last choice of that question. */
@@ -406,7 +406,7 @@ export function opensFile(entry: Pick<IndexEntry, 'type' | 'delivery'>, item: Pi
   return entry.type !== 'archive-album' && deliveryOf(entry, item) === 'browser' && !!item.files[0]?.url;
 }
 
-const AT_ITEM: Record<PartWord, string> = { Folge: 'bei der Folge', Geschichte: 'bei der Geschichte', Lied: 'beim Lied', Titel: 'beim Titel' };
+const AT_ITEM: Record<PartWord, string> = { Folge: 'Bei der Folge', Geschichte: 'Bei der Geschichte', Lied: 'Beim Lied', Titel: 'Beim Titel' };
 
 /** The steps beside the drop zone: open the file itself where the list has it, else the publisher's page. */
 export function saveSteps(entry: Pick<IndexEntry, 'type' | 'delivery' | 'items'> & Partial<Pick<IndexEntry, 'editPolicy'>>, o: { watch?: boolean } = {}): string[] {
@@ -414,15 +414,15 @@ export function saveSteps(entry: Pick<IndexEntry, 'type' | 'delivery' | 'items'>
   const withFile = browser.filter((it) => opensFile(entry, it)).length;
   const at = AT_ITEM[partWord(entry)];
   // The desktop app finds the saved file in the download folder by itself (downloadsWatch.ts).
-  const drop = o.watch ? 'Ich finde die Datei dann in deinem Download-Ordner. Du kannst sie auch hierher ziehen.' : 'Ziehe die Datei hierher oder wähle sie aus.';
+  const drop = o.watch ? 'Die App findet die gespeicherte Datei im Download-Ordner.' : 'Datei hierher ziehen oder auswählen.';
   // An album has one page: its link sits at the top, by the whole work, not by each song.
   if (entry.type === 'archive-album') {
-    const first = browser.length ? 'Klicke oben beim Album auf „Auf der Webseite öffnen“.' : 'Klicke oben beim Album auf „…“ und dann auf „Auf der Webseite öffnen“.';
-    return [first, 'Lade die Datei dort herunter.', drop];
+    const first = browser.length ? 'Oben beim Album auf „Auf der Webseite öffnen“ klicken.' : 'Oben beim Album auf „…“ und dann auf „Auf der Webseite öffnen“ klicken.';
+    return [first, 'Dort die Datei herunterladen.', drop];
   }
-  if (browser.length && withFile === browser.length) return [`Klicke ${at} auf „Datei öffnen“. Sie öffnet sich in einem neuen Tab.`, 'Speichere die Datei dort auf deinem Computer.', drop];
-  if (withFile) return [`Klicke ${at} auf „Datei öffnen“ oder „Auf der Webseite öffnen“.`, 'Speichere die Datei auf deinem Computer.', drop];
-  return [`Klicke ${at} auf „Auf der Webseite öffnen“.`, 'Lade die Datei dort herunter.', drop];
+  if (browser.length && withFile === browser.length) return [`${at} auf „Datei öffnen“ klicken. Sie öffnet sich in einem neuen Tab.`, 'Dort die Datei speichern.', drop];
+  if (withFile) return [`${at} auf „Datei öffnen“ oder „Auf der Webseite öffnen“ klicken.`, 'Die Datei speichern.', drop];
+  return [`${at} auf „Auf der Webseite öffnen“ klicken.`, 'Dort die Datei herunterladen.', drop];
 }
 
 /** "Öffne die Folge …", "Öffne den Titel …": the item in the accusative. */
@@ -430,7 +430,7 @@ const ACCUSATIVE: Record<PartWord, string> = { Folge: 'die Folge', Geschichte: '
 
 /** When "Reinhören" fails: where the family can listen instead. */
 export function previewFailedText(part: PartWord, publisher: string): string {
-  return `Reinhören klappt gerade nicht. Öffne ${ACCUSATIVE[part]} auf der Webseite von ${publisher}.`;
+  return `Reinhören klappt gerade nicht.`;
 }
 
 /** Under "Herkunft und Lizenz": when people checked rights and content, and when the list was last built. */
@@ -471,10 +471,10 @@ const HIDDEN: Record<PartWord | 'Album', [one: string, many: string]> = {
 
 /** Items of a source that the chosen kind and age leave out, named like the list names them (albums for whole works). */
 export function hiddenText(entry: Pick<IndexEntry, 'type' | 'categories'> & Partial<Pick<IndexEntry, 'editPolicy'>>, hidden: number, shown: number): string {
-  if (!shown) return 'Nichts davon passt zu deiner Auswahl von Art und Alter.';
+  if (!shown) return 'Nichts davon passt zur Auswahl von Art und Alter.';
   const noun = entry.type === 'archive-album' ? 'Album' : listHeading(entry) === 'Lieder' ? 'Lied' : partWord(entry);
   const [one, many] = HIDDEN[noun];
-  return `${plural(hidden, one, many)} nicht zu deiner Auswahl von Art und Alter.`;
+  return `${plural(hidden, one, many)} nicht zur Auswahl von Art und Alter.`;
 }
 
 /** The line under an album in the review step: "Aus Entdecken: SRF · Podcast · nur privat". */
@@ -491,8 +491,8 @@ export function unchangedNote(origins: readonly TrackOrigin[]): string | undefin
   return o ? `Bleibt unverändert: ${holderOf(o.entry.rights, o.entry.publisher)} erlaubt keine Änderungen. Lautstärke und Länge bleiben, wie sie sind.` : undefined;
 }
 
-export const OFFLINE_HINT = 'Du bist offline. Reinhören und Laden gehen erst wieder mit Internet.';
-export const BUSY_HINT = 'Gerade lädt schon etwas. Warte, bis das fertig ist.';
+export const OFFLINE_HINT = 'Offline.';
+export const BUSY_HINT = 'Gerade lädt schon etwas.';
 
 /* ------------------------------------------------------------------ recommendations */
 

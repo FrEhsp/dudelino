@@ -29,7 +29,9 @@ export async function pageEdges(browser) {
     }
     // "Meine Box" without a card is the welcome page: its title sits in a column of its own.
     // „Entdecken“ uses the whole window for its rows of covers (TODO 0.3 #119): its title starts at the window's edge.
-    const WIDE = ['#/', '#/entdecken'];
+    // 0.8: the start of the help is two columns over the whole width, as Meine Box (prototype of the 7 agents).
+    // 0.7.3: „Für Bastler“ is 1100 wide in the middle, as in the prototype; Box einstellen without a box shows it too.
+    const WIDE = ['#/', '#/entdecken', '#/hilfe', '#/werkstatt', '#/werkstatt/box-einstellen'];
     const edges = new Set(PAGES.filter((h) => !WIDE.includes(h)).map((h) => lefts[h]));
     check(edges.size === 1, `page edges ${width}: every title starts at the same place`, lefts);
     check(lefts['#/entdecken'] === pads['#/entdecken'] && pads['#/entdecken'] <= lefts['#/karten'], `page edges ${width}: „Entdecken“ starts where its page starts, never right of the others`, { lefts, pads });
@@ -56,17 +58,18 @@ export async function pageEdges(browser) {
     await context.close();
   }
 
-  // „Alle Einstellungen …“ of the stickers is never hidden under „Drucken“, also without a card (Prüfrunde 2, eltern 2).
+  // 0.7: „Mehr“ of the stickers (margin, printer, back) is never hidden under „Drucken“, also without a card (Prüfrunde 2, eltern 2).
   for (const [width, height] of [[1440, 900], [1280, 720], [1366, 768]]) {
     const { page, context } = await openApp(browser, { width, height, hash: '#/sticker' });
-    const link = shown(page).getByRole('link', { name: 'Alle Einstellungen …' });
+    const link = shown(page).locator('details.mehr-auf > summary');
     await link.waitFor();
+    await link.scrollIntoViewIfNeeded();
     const hit = await link.evaluate((a) => {
       const r = a.getBoundingClientRect();
       const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { inWindow: r.bottom <= innerHeight, mine: !!at && a.contains(at) };
     });
-    check(hit.inWindow && hit.mine, `page edges ${width}×${height}: „Alle Einstellungen …“ of the stickers is in view and clickable`, hit);
+    check(hit.inWindow && hit.mine, `page edges ${width}×${height}: „Mehr“ of the stickers is in view and clickable`, hit);
     await context.close();
   }
 

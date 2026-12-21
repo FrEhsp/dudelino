@@ -380,7 +380,7 @@ export class BoxTest {
           ton: 'warn',
           titel: 'Mehrere Tasten zugleich gemeldet',
           // updownLong is two keys, allLong three (buttons.cpp).
-          text: 'Die Box meldet mehrere Tasten auf einmal. Hast du nur eine gedrückt, berühren sich vielleicht zwei Lötstellen an der linken Leiste. Schaue genau hin, ob Lötzinn zwei Anschlüsse verbindet.',
+          text: 'Die Box meldet mehrere Tasten auf einmal. Bei nur einer Taste berühren sich vielleicht zwei Lötstellen an der linken Leiste.',
           stellen: [...tastenStellen('up', ctx), ...tastenStellen('down', ctx)].filter((s) => s.startsWith('leiste:')),
         },
         at,
@@ -407,7 +407,7 @@ export class BoxTest {
         teil: 'tasten',
         ton: 'warn',
         titel: `Statt „${want.name}“ kam „${got}“`,
-        text: `Hast du wirklich ${want.name} gedrückt? Dann sind vielleicht die Kabel von ${want.name} und ${got} vertauscht, oder eine Lötstelle berührt die Nachbarin.`,
+        text: `Statt ${want.name} kam ${got}. Vielleicht sind die Kabel vertauscht, oder eine Lötstelle berührt die Nachbarin.`,
         stellen: [...tastenStellen(want.key, ctx), ...tastenStellen(key, ctx)].filter((s) => s.startsWith('leiste:')),
       },
       at,
@@ -434,8 +434,8 @@ export class BoxTest {
           titel: `${want.name} meldet sich nicht`,
           text:
             ctx.platine === 'aio' || ctx.platine === 'aioplus'
-              ? `Prüfe das Kabel von ${want.name} zum Button-Adapter und beide Lötstellen an der Taste.`
-              : `Prüfe die Lötstelle an ${stellen[0]?.slice(7) ?? 'der Leiste'}, die Masse daneben und beide Beinchen der Taste. Oft ist es eine kalte Lötstelle: matt oder rissig statt glatt und glänzend.`,
+              ? `Kabel von ${want.name} zum Button-Adapter, beide Lötstellen an der Taste?`
+              : `Lötstelle an ${stellen[0]?.slice(7) ?? 'der Leiste'}, Masse daneben, beide Beinchen der Taste? Oft eine kalte Lötstelle: matt oder rissig statt glatt und glänzend.`,
           stellen,
         },
         at,
@@ -451,7 +451,7 @@ export class BoxTest {
           teil: 'leser',
           ton: 'fehler',
           titel: 'Der Kartenleser meldet keine Karte',
-          text: 'Lege die Karte flach mitten auf die Stelle über dem Kartenleser. Kommt trotzdem nichts, prüfe alle Kabel zum Kartenleser, zuerst 3V3 und GND. Klappt es mit einer anderen Karte?',
+          text: 'Kabel zum Kartenleser, zuerst 3V3 und GND? Andere Karte?',
           stellen: ['rfid:3V3', 'rfid:GND', 'rfid:SDA', 'rfid:SCK', 'rfid:SI', 'rfid:SO', 'rfid:RST'],
         },
         at,
@@ -539,15 +539,15 @@ export class BoxTest {
       return {
         ton: 'fehler',
         titel: kaputt.length === 1 ? 'Ein Teil hat ein Problem' : `${kaputt.length} Teile haben ein Problem`,
-        text: 'Bei jedem steht, welche Stelle du prüfen sollst. Nachlöten, dann teste noch einmal.',
+        text: '',
       };
     if (offen.length || warn.length)
       return {
         ton: 'warn',
         titel: 'Fast alles geht',
-        text: offen.length ? 'Ein paar Teile hast du nicht getestet. Du kannst zurückgehen und sie nachholen.' : 'Schaue dir die Hinweise unten an.',
+        text: offen.length ? 'Ein paar Teile sind nicht getestet.' : '',
       };
-    return { ton: 'ok', titel: 'Deine Box ist fertig', text: 'Alles hat sich gemeldet, und beim Klopfen ist nichts ausgefallen. Viel Spaß damit!' };
+    return { ton: 'ok', titel: 'Box fertig', text: 'Alles hat sich gemeldet, beim Klopfen ist nichts ausgefallen.' };
   }
 }
 
@@ -564,10 +564,10 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         ton: 'fehler',
         titel: 'Kein Ton aus dem Lautsprecher',
         text: aio
-          ? 'Die Box startet einen Titel, aber du hörst nichts. Prüfe die beiden Kabel zum Lautsprecher und ob die Lautstärke nicht ganz unten ist.'
+          ? 'Die Box startet einen Titel, aber kein Ton. Kabel zum Lautsprecher? Lautstärke ganz unten?'
           : p === 'frei'
-            ? 'Die Box startet einen Titel, aber du hörst nichts. Prüfe die beiden Kabel vom Lautsprecher zu SPK_1 und SPK_2 am MP3-Player. Steckt die SD-Karte richtig?'
-            : 'Die Box startet einen Titel, aber du hörst nichts. Prüfe die Lötstellen an + und − der Audio-Leiste und an den beiden Anschlüssen des Lautsprechers. Mit Kopfhörerplatine geht der Lautsprecher über sie: Prüfe auch SK.',
+            ? 'Die Box startet einen Titel, aber kein Ton. Kabel vom Lautsprecher zu SPK_1 und SPK_2 am MP3-Player? SD-Karte richtig gesteckt?'
+            : 'Die Box startet einen Titel, aber kein Ton. Lötstellen an + und − der Audio-Leiste und am Lautsprecher? Mit Kopfhörerplatine auch SK.',
         stellen: aio || p === 'frei' ? [] : ['audio:+', 'audio:−'],
       };
     case 'kopfhoerer':
@@ -576,7 +576,7 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         teil: 'kopfhoerer',
         ton: 'fehler',
         titel: 'Kein Ton im Kopfhörer',
-        text: aio ? 'Steckt der Stecker ganz drin? Probiere einen anderen Kopfhörer.' : 'Steckt der Stecker ganz drin? Probiere einen anderen Kopfhörer. Hilft das nicht, prüfe die Lötstellen an R, L und GND der Audio-Leiste und an der Kopfhörerbuchse.',
+        text: aio ? 'Steckt der Stecker ganz drin? Einen anderen Kopfhörer ausprobieren.' : 'Steckt der Stecker ganz drin? Einen anderen Kopfhörer ausprobieren. Hilft das nicht, die Lötstellen an R, L und GND der Audio-Leiste und an der Kopfhörerbuchse prüfen.',
         stellen: aio || p === 'frei' ? [] : ['audio:R', 'audio:L', 'audio:GND'],
       };
     case 'ring':
@@ -586,8 +586,8 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         ton: 'fehler',
         titel: 'Der LED-Ring bleibt dunkel',
         text: aio
-          ? 'Prüfe die drei Kabel zum Ring (Daten, 5V, GND) und ob die Firmware mit LED-Ring gebaut ist.'
-          : 'Prüfe die Leitung von D5 über den Widerstand zum Eingang des Rings (DIN oder DI, nicht DOUT), dazu 5V und GND. Und: Ist eine Firmware mit Leuchtring drauf? Die bekommst du unter „Firmware aufspielen“ bei den Extras.',
+          ? 'Drei Kabel zum Ring (Daten, 5V, GND)? Firmware mit LED-Ring?'
+          : 'Leitung von D5 über den Widerstand zum Eingang des Rings (DIN oder DI, nicht DOUT), 5V und GND? Firmware mit Leuchtring?',
         stellen: aio || p === 'frei' ? [] : ['leiste:D5', 'audio:5V', 'audio:GND'],
       };
     case 'knopf':
@@ -597,8 +597,8 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         ton: 'fehler',
         titel: 'Der Lautstärke-Knopf ändert nichts',
         text: aio
-          ? 'Prüfe die Kabel zum Knopf und ob die Firmware mit Drehgeber oder Poti gebaut ist.'
-          : 'Prüfe die Kabel an A3 und A4 (Drehgeber) oder A3 (Poti), dazu Plus und GND am Knopf. Und: Ist eine Firmware mit Drehregler oder Poti drauf? Die bekommst du unter „Firmware aufspielen“ bei den Extras.',
+          ? 'Kabel zum Knopf? Firmware mit Drehgeber oder Poti?'
+          : 'Kabel an A3 und A4 (Drehgeber) oder A3 (Poti), Plus und GND am Knopf? Firmware mit Drehregler oder Poti?',
         stellen: aio || p === 'frei' ? [] : ['leiste:A3', 'leiste:A4'],
       };
     case 'tasten':
@@ -607,7 +607,7 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         teil: 'tasten',
         ton: 'fehler',
         titel: 'Die Box reagiert nicht auf jede Taste',
-        text: 'Prüfe bei der Taste, die nichts tut, ihre Lötstellen am Button-Adapter oder an der Leiste und an der Taste selbst.',
+        text: 'Lötstellen der stummen Taste am Button-Adapter oder an der Leiste und an der Taste selbst?',
         stellen: [],
       };
     case 'leser':
@@ -616,7 +616,7 @@ function antwortBefund(teil: TeilId, t: BoxTest): Omit<Befund, 'at' | 'zuletzt' 
         teil: 'leser',
         ton: 'fehler',
         titel: 'Die Box reagiert nicht auf die Karte',
-        text: 'Prüfe alle Kabel zum Kartenleser, zuerst 3,3 V und GND. Klappt es mit einer anderen Karte?',
+        text: 'Kabel zum Kartenleser, zuerst 3,3 V und GND? Andere Karte?',
         stellen: aio ? [] : ['rfid:3V3', 'rfid:GND', 'rfid:SDA', 'rfid:SCK', 'rfid:SI', 'rfid:SO', 'rfid:RST'],
       };
     default:

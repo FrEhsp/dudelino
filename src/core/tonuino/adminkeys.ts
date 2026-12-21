@@ -58,11 +58,11 @@ export function listKeys(keys: readonly string[]): string {
 /** How to open the admin menu with the keys, one or two sentences. */
 export function adminOpenText(profile: FirmwareProfile, buttons?: KeyCount): string {
   if (profile === 'classic21') {
-    return `Halte ${ADMIN_KEYS} gleichzeitig etwa eine Sekunde gedrückt und lasse sie dann los. Die Box spricht, sobald du loslässt.`;
+    return `${ADMIN_KEYS} gleichzeitig etwa eine Sekunde drücken, dann loslassen. Die Box spricht nach dem Loslassen.`;
   }
-  const five = buttons === 5 ? ` Mit ${ADMIN_KEYS_FIVE} zusammen geht es auch.` : '';
-  return `Halte ${ADMIN_KEYS} gleichzeitig gedrückt, bis die Box spricht, und lasse dann los.${five}`;
+  const five = buttons === 5 ? ` ${ADMIN_KEYS_FIVE} zusammen geht auch.` : '';
+  return `${ADMIN_KEYS} gleichzeitig drücken, bis die Box spricht, dann loslassen.${five}`;
 }
 
-/** Erasing all settings by keys: the first half of a sentence, "Halte beim Einschalten … gedrückt". */
-export const RESET_AT_START = `Halte beim Einschalten ${RESET_KEYS} gedrückt`;
+/** Erasing all settings by keys: the first half of a sentence, "Beim Einschalten … gedrückt halten". */
+export const RESET_AT_START = `Beim Einschalten ${RESET_KEYS} gedrückt halten`;

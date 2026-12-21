@@ -32,7 +32,7 @@ describe('reading a pasted list', () => {
     const rows = parsePastedCards(text, 'tng');
     expect(rows.map((r) => r.card)).toEqual([OLCHIS, SLEEP]);
     expect(rows.map((r) => r.title)).toEqual(['Die Olchis', 'Schlummerkarte, 15 Minuten']);
-    expect(rows[0].says).toBe('Hörbuch: Ordner 04.');
+    expect(rows[0].says).toBe('Hörbuch: Nr. 04.');
     expect(rows[1].says).toBe('Schlummerkarte: schaltet nach 15 Minuten ab.');
     expect(rows.every((r) => !r.problem && !r.warnings.length)).toBe(true);
   });
@@ -46,7 +46,7 @@ describe('reading a pasted list', () => {
 
   it('names the folder the SD card knows', () => {
     const rows = parsePastedCards('1337b347020405000000;x', 'tng', (n) => (n === 4 ? 'Die Olchis' : undefined));
-    expect(rows[0].says).toBe('Hörbuch: Ordner 04 („Die Olchis“).');
+    expect(rows[0].says).toBe('Hörbuch: Nr. 04 („Die Olchis“).');
   });
 
   it('says why a line is no card', () => {
@@ -70,7 +70,7 @@ describe('reading a pasted list', () => {
   it('reads the old card format of TonUINO 2.0', () => {
     const rows = parsePastedCards('1337b347010405000000;Alt', 'tng');
     expect(rows[0].card?.version).toBe(1);
-    expect(rows[0].says).toBe('Hörbuch: Ordner 04. Im Kartenformat für TonUINO 2.0.');
+    expect(rows[0].says).toBe('Hörbuch: Nr. 04. Im Kartenformat für TonUINO 2.0.');
   });
 });
 
@@ -80,7 +80,7 @@ describe('warnings before the cards go on the list', () => {
 
   it('says when the SD card lacks the folder or the track', () => {
     const rows = parsePastedCards(['1337b347023005000000;Folge vier', '1337b347020404090000;Neun', '1337b347020404030000;Drei'].join('\n'), 'tng', undefined, counts);
-    expect(rows[0].warnings).toEqual(['Ordner 48 gibt es auf der SD-Karte nicht.']);
+    expect(rows[0].warnings).toEqual(['Nr. 48 gibt es auf der SD-Karte nicht.']);
     expect(rows[1].warnings).toEqual(['Titel 9 gibt es im Ordner nicht (nur 1 bis 6).']);
     expect(rows[2].warnings).toEqual([]);
   });
@@ -102,6 +102,7 @@ describe('the name of a pasted card', () => {
   it('loses the folder Studio\'s own "Liste kopieren" puts in front', () => {
     expect(pastedLabel('Abbey Road · Titel 3', 7, 'Abbey Road')).toBe('Titel 3');
     expect(pastedLabel('Ordner 48 · Das Hexenfest', 48)).toBe('Das Hexenfest');
+    expect(pastedLabel('Nr. 48 · Das Hexenfest', 48)).toBe('Das Hexenfest');
     // Another folder's name, or nothing after it, stays.
     expect(pastedLabel('Abbey Road · Titel 3', 7, 'Let It Be')).toBe('Abbey Road · Titel 3');
     expect(pastedLabel('Abbey Road · ', 7, 'Abbey Road')).toBe('Abbey Road ·');

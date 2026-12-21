@@ -219,7 +219,7 @@ describe('BootLogParser', () => {
       ['mp3-error-6:05/003.mp3', 1],
       ['mp3-error-6:mp3/0340.mp3', 2],
     ]);
-    expect(issues[0].explanation.fix).toContain('Prüfe Ordner 05: Gibt es dort „003.mp3“? Die Titel müssen ohne Lücke 001.mp3, 002.mp3 … heißen.');
+    expect(issues[0].explanation.fix).toContain('Ordner 05: Gibt es dort „003.mp3“? Die Titel müssen ohne Lücke 001.mp3, 002.mp3 … heißen.');
     expect(issues[1].explanation.explanation).toBe('Die Box wollte „mp3/0340.mp3“ abspielen, aber der MP3-Player findet die Datei nicht.');
     expect(issues[1].explanation.fix).toContain('unter „Werkstatt“ und „Systemansagen“');
     // Missing announcements are fixed in the Systemansagen tool; a missing title is not.
@@ -317,7 +317,7 @@ describe('explainLine', () => {
     ['OTA finished, Rebooting ESP32...', {}, { id: 'ota-done', level: 'info', title: 'Update fertig' }],
     ['static ip failed to configure', {}, { id: 'wifi-static-ip', level: 'warn' }],
     ['Not connected to WiFi , starting AP TonUINO', {}, { id: 'wifi-ap', level: 'info' }],
-    ['AP IP address: 192.168.4.1', {}, { id: 'wifi-ap', explanation: 'Verbinde dich mit dem WLAN „TonUINO“. Dann erreichst du die Box unter http://192.168.4.1.' }],
+    ['AP IP address: 192.168.4.1', {}, { id: 'wifi-ap', explanation: 'Im WLAN „TonUINO“ ist die Box unter http://192.168.4.1 erreichbar.' }],
     ['[000 12.345] DfPl Err: 8', {}, { id: 'mp3-error-8', level: 'error', title: 'SD-Karte nicht lesbar' }],
     ['12:34:56.789 -> MFRC522:146', {}, { id: 'rfid-ok', explanation: 'Der Kartenleser antwortet (MFRC522 v2.0).' }],
     ['DfPl Err: 129', {}, { level: 'warn', title: 'MP3-Player antwortet nicht' }],
@@ -364,8 +364,8 @@ describe('explainLine', () => {
     expect(explainLine('Auth  failed: 3')?.explanation).toContain('Zeitüberschreitung, Code 3');
   });
 
-  it('warns an AiO whose Ausschalt-Timer is off and points to „Box einstellen“', () => {
-    const sentence = 'Die Box schaltet sich nie selbst aus. Stelle den Ausschalt-Timer unter „Box einstellen“ ein.';
+  it('warns an AiO whose Standby-Timer is off and points to „Box einstellen“', () => {
+    const sentence = 'Die Box schaltet sich nie selbst aus. Standby-Timer unter „Box einstellen“.';
     for (const board of ['aio', 'aioplus'] as const) {
       const x = explainLine('ST:0', { board })!;
       expect(x).toMatchObject({ level: 'warn', fixIn: 'settings' });
@@ -384,7 +384,7 @@ describe('explainLine', () => {
   });
 
   it('mentions the web page of ESP32 boxes and links a reset to „Box einstellen“', () => {
-    expect(explainLine('ST:15', { board: 'esp32nano' })?.explanation).toContain('Das geht auch auf der Webseite der Box.');
+    expect(explainLine('ST:15', { board: 'esp32nano' })?.explanation).toContain('Änderbar unter „Box einstellen“ oder auf der Webseite der Box.');
     expect(explainLine('ST:0', { board: 'esp32wroom' })?.explanation).toContain('„Box einstellen“');
     expect(explainLine('ST:15', { board: 'classic' })?.explanation).not.toContain('Webseite');
     const invalid = explainLine('EQ:9')!;
@@ -400,7 +400,8 @@ describe('explainLine', () => {
   it('reads the date in the TNG version line and warns about the test build of 16.10.2026', () => {
     expect(explainLine('V3.3.3 25.02.26')?.explanation).toContain('Release vom 25.02.2026');
     expect(explainLine('V3.3.3 17.09.26')).toMatchObject({ id: 'version', level: 'info' });
-    expect(explainLine('V3.3.3 17.09.26')?.explanation).toContain('Stand vom 17.09.2026. Diesen Stand spielt TonUINO Studio als fertige Firmware auf.');
+    expect(explainLine('V3.3.3 17.09.26')?.explanation).toContain('Stand vom 17.09.2026.');
+    expect(explainLine('V3.4.0 14.12.26')?.explanation).toContain('Release vom 14.12.2026. Diesen Stand spielt Dudelino als fertige Firmware auf.');
     const preview = explainLine('V3.3.3 16.10.26')!;
     expect(preview).toMatchObject({ id: 'version-preview', level: 'warn', title: 'TonUINO TNG 3.3.3 vom 16.10.2026 (Testversion)' });
     // The way back is the firmware the app puts on boxes, named from tngstands.ts, not written into the text.
@@ -413,8 +414,8 @@ describe('explainLine', () => {
     expect(v).toMatchObject({ id: 'version', level: 'info', title: 'TonUINO TNG 3.3.4 vom 26.10.2026' });
     expect(v.explanation).toContain('Stand vom 26.10.2026');
     expect(v.explanation).toContain('Version 3');
-    const later = explainLine('V3.4.0 12.12.26')!;
-    expect(later.explanation).toContain(`Neuer als die Firmware, die TonUINO Studio aufspielt (${standTitle(CHECKED_TNG)})`);
+    const later = explainLine('V3.4.1 12.01.27')!;
+    expect(later.explanation).toContain(`Neuer als die Firmware, die Dudelino aufspielt (${standTitle(CHECKED_TNG)})`);
     expect(analyzeBootLog('TonUINO Version 3.3.4\nV3.3.4 26.10.26\nC 5\nVer:3\n').info).toMatchObject({ version: '3.3.4', versionDate: '2026-10-26', settings: { version: 3 } });
     expect(analyzeBootLog('TonUINO Version 3.3.3\nV3.3.3 16.10.26\n').info.versionDate).toBe('2026-10-16');
   });
@@ -427,8 +428,8 @@ describe('explainLine', () => {
 
   it('names the folder of a card the box reads, and says plainly when a card is empty or the admin card', () => {
     const titles = (n: number) => (n === 5 ? 'Die Olchis' : undefined);
-    expect(explainLine('CardData: 13 37 b3 47 02 05 05 00 00 ', { folderTitle: titles })?.explanation).toBe('Hörbuch: Ordner 05 („Die Olchis“).');
-    expect(explainLine('CardData: 13 37 b3 47 02 06 05 00 00 ', { folderTitle: titles })?.explanation).toBe('Hörbuch: Ordner 06.');
+    expect(explainLine('CardData: 13 37 b3 47 02 05 05 00 00 ', { folderTitle: titles })?.explanation).toBe('Hörbuch: Nr. 05 („Die Olchis“).');
+    expect(explainLine('CardData: 13 37 b3 47 02 06 05 00 00 ', { folderTitle: titles })?.explanation).toBe('Hörbuch: Nr. 06.');
     expect(explainLine('CardData: 00 00 00 00 00 00 00 00 00 ')).toMatchObject({ id: 'card-empty', title: 'Leere Karte' });
     expect(explainLine('CardData: 13 37 b3 47 02 00 ff 00 00 ')).toMatchObject({ title: 'Admin-Karte gelesen', explanation: 'Admin-Karte: öffnet das Admin-Menü der Box.' });
   });
@@ -493,7 +494,7 @@ describe('end check: rebuild and battery warning', () => {
       expect(x?.fix, line).toContain('Ordnernummern bleiben gleich');
     }
     // An empty card: put the folders back; a card with folders: format it right (FAT32, at most 32 GB).
-    expect(explainLine('track_count: 0')?.fix).toContain('Ist sie leer, spiele deine Ordner');
+    expect(explainLine('track_count: 0')?.fix).toContain('Ist sie leer, fehlen die Ordner samt „mp3“ und „advert“');
     expect(explainLine('track_count: 0')?.fix).toContain('FAT32');
     // The rebuild text holds for the Paket route too: it does not say the app writes the card itself.
     expect(explainLine('track_count: 0')?.fix).not.toContain('die App spielt alles');
@@ -525,7 +526,7 @@ describe('end check: rebuild and battery warning', () => {
     expect(issues[0].explanation).toMatchObject({ id: 'battery-low', level: 'warn', title: 'Akku fast leer' });
     // The merged issue names the last voltage, not the first one.
     expect(issues[0].explanation.explanation).toContain('2,87 Volt');
-    expect(issues[0].explanation.fix).toContain('Lade den Akku');
+    expect(issues[0].explanation.fix).toContain('Akku laden oder Netzteil anschließen.');
     expect(explainLine('BatVoltage low 2.86')?.id).toBe('battery-low');
   });
 

@@ -156,7 +156,7 @@ function revoke(view: RememberedView | null): void {
 export async function showMemory(id: string): Promise<void> {
   const m = parseBoxMemory(await kv.get(MEMORY_PREFIX + id));
   const catalog = m && memoryCatalog(m);
-  if (!m || !catalog) throw new Error('Die gemerkte Box ließ sich nicht lesen. Stecke die SD-Karte ein, dann merke ich sie mir neu.');
+  if (!m || !catalog) throw new Error('Die gemerkte Box lässt sich nicht lesen. Mit der SD-Karte wird sie neu gemerkt.');
   const thumbs = (await kv.get<MemoryThumbs>(THUMBS_PREFIX + id)) ?? {};
   const coverUrls = new Map<string, string>();
   for (const t of Object.values(thumbs)) {
@@ -245,7 +245,7 @@ async function refresh(): Promise<boolean> {
   try {
     await kv.setMany(entries);
   } catch {
-    throw new Error('Ich konnte die Box auf diesem Gerät nicht speichern. Vielleicht ist der Speicher voll, oder der Browser erlaubt es in diesem Fenster nicht.');
+    throw new Error('Die Box lässt sich auf diesem Gerät nicht speichern. Vielleicht ist der Speicher voll.');
   }
   noteInList(memory, thumbs);
   return true;

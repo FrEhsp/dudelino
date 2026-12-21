@@ -95,13 +95,13 @@ describe('buildSheetPdf', () => {
     expect(imageObjectCount(pdf)).toBe(1);
     expect(pdf).toContain('/Title (Regal im Kinderzimmer)');
     expect(pdf).toContain('/Subject (Sticker für HERMA 5028 \\(83,8 × 50,8 mm\\))');
-    expect(pdf).toContain('/Creator (TonUINO Studio)');
+    expect(pdf).toContain('/Creator (Dudelino)');
     expect(pdf).toContain('/PrintScaling /None');
     const text = pdfText(pdf);
     expect(text).toContain(
-      'Regal im Kinderzimmer · Bogen 1 von 2 · HERMA 5028 (83,8 × 50,8 mm) · mit „Tatsächliche Größe“ (100 %) drucken',
+      'Regal im Kinderzimmer · Blatt 1 von 2 · HERMA 5028 (83,8 × 50,8 mm) · mit „Tatsächliche Größe“ (100 %) drucken',
     );
-    expect(text).toContain('Bogen 2 von 2');
+    expect(text).toContain('Blatt 2 von 2');
   });
 
   it('puts the trim box of every bitmap on its label and clips to the printed bleed', async () => {
@@ -243,9 +243,9 @@ describe('buildSheetPdf', () => {
   it('explains bad input in German', async () => {
     const base = { template: herma, cutMarks: false, title: 'x' };
     const ok = sticker(herma);
-    await expect(buildSheetPdf({ ...base, pages: [] })).rejects.toThrow('Es gibt nichts zu drucken. Wähle mindestens einen Sticker aus.');
+    await expect(buildSheetPdf({ ...base, pages: [] })).rejects.toThrow('Es gibt nichts zu drucken. Mindestens einen Sticker auswählen.');
     await expect(buildSheetPdf({ ...base, pages: [new Array<StickerBitmap>(11).fill(ok)] })).rejects.toThrow(
-      'Auf einen Bogen passen nur 10 Sticker, hier sind es 11.',
+      'Auf ein Blatt passen nur 10 Sticker, hier sind es 11.',
     );
     await expect(buildSheetPdf({ ...base, pages: [[{ ...ok, widthPx: 0 }]] })).rejects.toThrow('Sticker 1 hat keine gültige Bildgröße');
     const gif = new TextEncoder().encode('GIF89a\u0001\u0000\u0001\u0000');
@@ -265,6 +265,14 @@ describe('buildSheetPdf', () => {
     expect(footer).toBe('Bibi -> Tina Lódz · HERMA 5028 (83,8 × 50,8 mm) · mit „Tatsächliche Größe“ (100 %) drucken');
     // The document title keeps every character: jsPDF stores it as UTF-16 (byte order mark FE FF).
     expect(pdf).toContain('/Title (þÿ');
+  });
+
+  it('names a pictogram source under the hint, not on the sticker (0.7)', async () => {
+    const credit = 'Piktogramm: Sergio Palao, ARASAAC (arasaac.org), CC BY-NC-SA';
+    const pdf = await pdfSource(await buildSheetPdf({ template: herma, pages: [[sticker(herma)]], cutMarks: false, title: 'z', credit, compress: false }));
+    const lines = pdfTextLines(pdf);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(credit);
   });
 
   it('writes the hint under the labels small and light (TODO #127)', async () => {

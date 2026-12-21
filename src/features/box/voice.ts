@@ -25,13 +25,13 @@ export const WEB_VOICE_TEXT = 'Titelansagen macht nur die Desktop-App: Der Brows
 export function noVoiceText(os: Platform['os']): string {
   switch (os) {
     case 'windows':
-      return 'Auf diesem Computer ist keine Stimme eingerichtet: Füge unter Einstellungen › Zeit und Sprache › Sprache „Deutsch“ mit Sprachausgabe hinzu und tippe dann auf „Noch einmal suchen“.';
+      return 'Auf diesem Computer ist keine Stimme eingerichtet: unter Einstellungen › Zeit und Sprache › Sprache „Deutsch“ mit Sprachausgabe hinzufügen, dann „Noch einmal suchen“.';
     case 'macos':
-      return 'Auf diesem Mac ist keine Stimme eingerichtet: Lade unter Systemeinstellungen › Bedienungshilfen › Gesprochene Inhalte eine deutsche Stimme und tippe dann auf „Noch einmal suchen“.';
+      return 'Auf diesem Mac ist keine Stimme eingerichtet: unter Systemeinstellungen › Bedienungshilfen › Gesprochene Inhalte eine deutsche Stimme laden, dann „Noch einmal suchen“.';
     case 'linux':
-      return 'Auf diesem Computer ist keine Sprachausgabe installiert: Installiere das Paket „espeak-ng“ (schöner klingt „libttspico-utils“) und tippe dann auf „Noch einmal suchen“.';
+      return 'Auf diesem Computer ist keine Sprachausgabe installiert: das Paket „espeak-ng“ installieren (schöner klingt „libttspico-utils“), dann „Noch einmal suchen“.';
     default:
-      return 'Auf diesem Computer hab ich keine Stimme gefunden, die Titel vorlesen kann.';
+      return 'Auf diesem Computer ist keine Stimme da, die Titel vorlesen kann.';
   }
 }
 

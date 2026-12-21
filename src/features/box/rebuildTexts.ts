@@ -11,10 +11,10 @@ import { isWriteDenied, withoutBoxHint } from './writeDenied';
 export type RebuildStart = 'rebuild' | 'move' | 'restore';
 
 export const WHY_TEXT =
-  'Hat jemand früher Dateien einzeln auf die Karte kopiert, findet der MP3-Player manchmal Titel nicht, springt oder bleibt hängen. Das kann auch passieren, wenn der Gesundheitscheck nichts findet. Dann hilft oft: Karte sichern, frisch formatieren, alles in der richtigen Reihenfolge zurückspielen.';
+  'Hat jemand früher Dateien einzeln auf die Karte kopiert, findet der MP3-Player manchmal Titel nicht, springt oder bleibt hängen. Das kann auch passieren, wenn „SD-Karte prüfen“ nichts findet. Dann hilft oft: Karte sichern, frisch formatieren, alles in der richtigen Reihenfolge zurückspielen.';
 
 export const MOVE_TEXT =
-  'Die Karte macht Ärger, oder sie ist größer als 32 GB? Dann ziehe auf eine neue Karte um. Ich sichere alles, was die Box abspielt, auf deinem Computer und spiele es in der richtigen Reihenfolge auf die neue Karte.';
+  'Für eine Karte, die Ärger macht oder größer als 32 GB ist. Alles, was die Box abspielt, wird auf dem Computer gesichert und in der richtigen Reihenfolge auf die neue Karte gespielt.';
 
 /** Words for a few names: "„Fotos“, „05/cover.jpg“ und 3 mehr". */
 export function namesText(items: readonly string[], max = 4): string {
@@ -24,17 +24,17 @@ export function namesText(items: readonly string[], max = 4): string {
 
 /** Said before formatting: what the backup does not hold is gone afterwards. */
 export function notInBackupText(items: readonly string[]): string {
-  return `Nicht in der Sicherung: ${namesText(items)}. Die Box spielt das nicht ab. Brauchst du es, kopiere es vor dem Formatieren selbst auf deinen Computer, sonst ist es weg.`;
+  return `Nicht in der Sicherung: ${namesText(items)}. Die Box spielt das nicht ab. Nach dem Formatieren ist es weg.`;
 }
 
-export const KEEPS_NUMBERS = 'Alle Ordner behalten ihre Nummer. Deine Karten funktionieren danach weiter.';
+export const KEEPS_NUMBERS = 'Alle Ordner behalten ihre Nummer. Die Karten funktionieren danach weiter.';
 
 /** "9,4 GB · etwa 20 Minuten" for the backup and the way back together. */
 export function sizeAndTime(bytes: number): string {
   return `${formatBytes(bytes)} · ${durationText(estimateMinutes(bytes))}`;
 }
 
-const SWAP_CARDS = 'Das ist noch die alte Karte. Nimm sie heraus und stecke die neue Karte ein.';
+const SWAP_CARDS = 'Das ist noch die alte Karte.';
 
 /**
  * What a card in the list of possible targets is, in one or two sentences.
@@ -46,28 +46,28 @@ export function verdictText(j: TargetJudgement, o: { browser?: boolean; start?: 
   switch (j.verdict) {
     case 'ok': {
       const parts = ['Leer und bereit.'];
-      if (j.fsUnknown) parts.push(o.browser ? 'Ob sie FAT32 hat, kann ich im Browser nicht sehen. Hast du sie eben mit FAT32 formatiert, passt es.' : 'Ihr Format kenne ich nicht. Hast du sie eben mit FAT32 formatiert, passt es.');
+      if (j.fsUnknown) parts.push(o.browser ? 'Format unbekannt.' : 'Format unbekannt.');
       if (j.smallClusters) parts.push('Sie hat kleine Zuordnungseinheiten. Das geht. Mit 32 KB findet die Box ihre Titel etwas schneller.');
       return parts.join(' ');
     }
     case 'resume':
-      return 'Hier hat das Zurückspielen schon angefangen. Ich mach dort weiter.';
+      return 'Hier hat das Zurückspielen schon angefangen und geht dort weiter.';
     case 'not-fat':
-      return `Die Karte hat das Format ${fsName(j.fsType)}. Die Box liest nur FAT32. Formatiere sie noch einmal mit FAT32.${j.big ? ' Sie ist größer als 32 GB, dafür bietet dein Computer oft kein FAT32 an. Nimm dann eine Karte mit höchstens 32 GB.' : ''}`;
+      return `Die Karte hat das Format ${fsName(j.fsType)}. Die Box liest nur FAT32.${j.big ? ' Sie ist größer als 32 GB, dafür gibt es oft kein FAT32.' : ''}`;
     case 'not-empty': {
       const items = j.items ?? [];
       if (o.oldCard && start === 'move') return SWAP_CARDS;
-      if (o.oldCard && start === 'rebuild' && items.length) return `Das ist noch die alte Karte. Formatiere sie zuerst. Nicht in der Sicherung: ${namesText(items)}. Kopiere das vorher selbst, wenn du es brauchst.`;
-      return `Auf der Karte liegt noch etwas${items.length ? `: ${namesText(items)}` : ''}. Formatiere sie zuerst.`;
+      if (o.oldCard && start === 'rebuild' && items.length) return `Das ist noch die alte Karte, noch nicht formatiert. ${notInBackupText(items)}`;
+      return `Auf der Karte liegt noch etwas${items.length ? `: ${namesText(items)}` : ''}. Sie muss zuerst formatiert werden.`;
     }
     case 'not-formatted':
       if (start === 'move') return SWAP_CARDS;
-      if (start === 'restore') return 'Auf der Karte liegt schon alles aus der Sicherung. Hier musst du nichts zurückspielen.';
-      return 'Auf der Karte liegt noch alles von vorher. Formatiere sie zuerst.';
+      if (start === 'restore') return 'Auf der Karte liegt schon alles aus der Sicherung.';
+      return 'Auf der Karte liegt noch alles von vorher. Sie muss zuerst formatiert werden.';
     case 'too-small':
-      return `Zu klein: Die Sicherung braucht ${formatBytes(j.need ?? 0)}, frei sind ${formatBytes(j.free ?? 0)}. Nimm eine größere Karte.`;
+      return `Zu klein: Die Sicherung braucht ${formatBytes(j.need ?? 0)}, frei sind ${formatBytes(j.free ?? 0)}.`;
     case 'incomplete':
-      return 'Die Sicherung ist nicht fertig. Spiele sie so nicht zurück.';
+      return 'Die Sicherung ist nicht fertig.';
   }
 }
 
@@ -88,18 +88,18 @@ export function fsName(fs: string | undefined): string {
 }
 
 /** Said after a backup stopped: making it never touches the box's folders. */
-export const CARD_UNCHANGED = 'An deinen Ordnern auf der Karte hat sich nichts geändert.';
+export const CARD_UNCHANGED = 'An den Ordnern auf der Karte hat sich nichts geändert.';
 
 /** The backup stopped: what happened and what to do. The box's folders are unchanged. */
 export function backupErrorText(e: unknown): string[] {
   const msg = e instanceof Error ? e.message : String(e);
   const lines = [msg];
   if (e instanceof CopyError && e.stage === 'check') {
-    lines.push(`${CARD_UNCHANGED} Versuche es noch einmal. Passiert das wieder, ist vielleicht die Karte oder das Laufwerk kaputt. Formatiere die Karte dann nicht.`);
+    lines.push(`${CARD_UNCHANGED} Noch einmal versuchen. Passiert das wieder, ist vielleicht die Karte oder das Laufwerk kaputt. Die Karte dann nicht formatieren.`);
   } else if (e instanceof CopyError && e.stage === 'read') {
-    lines.push(`${CARD_UNCHANGED} Stecke sie neu ein und versuche es noch einmal. Ich mach dort weiter, wo ich aufgehört hab.`);
+    lines.push(`${CARD_UNCHANGED} Ein neuer Versuch macht dort weiter, wo es aufgehört hat.`);
   } else {
-    lines.push(`${CARD_UNCHANGED} Prüfe den Ordner für die Sicherung und versuche es noch einmal. Ich mach dort weiter, wo ich aufgehört hab.`);
+    lines.push(`${CARD_UNCHANGED} Ein neuer Versuch macht dort weiter, wo es aufgehört hat.`);
   }
   return lines;
 }
@@ -113,17 +113,17 @@ export function copyErrorText(e: unknown, target: 'card' | 'folder'): string[] {
   const msg = e instanceof Error ? e.message : String(e);
   if (e instanceof CopyError && e.stage === 'check') {
     const where = target === 'card' ? 'Auf der anderen Karte' : 'Im Ordner';
-    const broken = target === 'card' ? 'die andere Karte vielleicht kaputt. Nimm dann eine andere Karte.' : 'das Laufwerk vielleicht kaputt. Wähle dann einen anderen Ordner.';
+    const broken = target === 'card' ? 'die andere Karte vielleicht kaputt.' : 'das Laufwerk vielleicht kaputt.';
     return [
       `${where} ist eine Datei nicht heil angekommen.`,
       msg,
-      `Diese Karte ist unverändert. Versuche es noch einmal und wähle bei den belegten Nummern „Ersetzen“. Passiert das wieder, ist ${broken}`,
+      `Diese Karte ist unverändert. Passiert das wieder, ist ${broken}`,
     ];
   }
   return [
     'Das Kopieren hat nicht geklappt.',
     msg,
-    target === 'card' ? 'Diese Karte ist unverändert. Stecke die andere Karte neu ein und versuche es noch einmal.' : 'Diese Karte ist unverändert. Prüfe den Ordner und versuche es noch einmal.',
+    target === 'card' ? 'Diese Karte ist unverändert.' : 'Diese Karte ist unverändert.',
   ];
 }
 
@@ -142,17 +142,15 @@ export function isDiskFull(e: unknown): boolean {
 export function restoreErrorText(e: unknown, o: { need?: number; canFix?: boolean } = {}): string[] {
   const msg = e instanceof Error ? e.message : String(e);
   if (isWriteDenied(e)) {
-    // The way out is right below the text ("Schreibrechte holen"), or it is the one that always works.
-    return o.canFix
-      ? [withoutBoxHint(msg), 'Die Karte ist noch nicht fertig. Tippe auf „Schreibrechte holen“ und danach noch einmal auf „Zurückspielen“. Ich mach dort weiter, wo ich aufgehört hab.']
-      : [withoutBoxHint(msg), 'Die Karte ist noch nicht fertig. Wirf sie im Dateimanager aus, ziehe sie heraus und stecke sie neu ein. Dann tippe noch einmal auf „Zurückspielen“. Ich mach dort weiter, wo ich aufgehört hab.'];
+    // The way out is right below the text ("Schreibrechte holen"); without that button the message keeps its pointer to "Meine Box".
+    return [o.canFix ? withoutBoxHint(msg) : msg, 'Die Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.'];
   }
   if (e instanceof CopyError && e.stage === 'damaged') {
-    return [msg, 'Die Karte ist noch nicht fertig: Die Sicherung hat sich seit dem Sichern verändert. Liegt sie auf einem Laufwerk, das Ärger macht? Ist die alte Karte noch nicht formatiert, mache mit ihr eine neue Sicherung.'];
+    return [msg, 'Die Karte ist noch nicht fertig: Die Sicherung hat sich seit dem Sichern verändert.'];
   }
   if (isDiskFull(e)) {
     const need = o.need ? ` Die Sicherung braucht ${formatBytes(o.need)}.` : '';
-    return [msg, `Die Karte ist zu klein.${need} Nimm eine größere Karte mit höchstens 32 GB, formatiere sie mit FAT32 und spiele die Sicherung dort zurück.`];
+    return [msg, `Die Karte ist zu klein.${need} Abhilfe: eine größere Karte mit höchstens 32 GB nehmen, mit FAT32 formatieren und die Sicherung dort zurückspielen.`];
   }
-  return [msg, 'Die Karte ist noch nicht fertig. Stecke sie neu ein und versuche es noch einmal. Ich mach dort weiter, wo ich aufgehört hab.'];
+  return [msg, 'Die Karte ist noch nicht fertig. Ein neuer Versuch macht dort weiter.'];
 }

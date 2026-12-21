@@ -234,12 +234,12 @@ describe('customTemplate', () => {
     expect(t.safeMarginMm).toBe(6);
     expect(t.description).toBe('Jeder Sticker wird ein eigenes Bild mit 80 × 60 mm.');
     expect(t.notes).toContain('ZIP-Datei');
-    expect(t.notes).toContain('Der Sticker ist größer als die Karte: Klebe ihn mittig auf und schneide den Rand an der Kartenkante ab.');
+    expect(t.notes).toContain('Der Sticker ist größer als die Karte: mittig aufkleben und den Rand an der Kartenkante abschneiden.');
     expect(defaultPrintOptions(t)).toEqual({ bleedMm: 0, cutMarks: false, cutLines: false });
     // A label sheet slightly larger than the card gets the same advice.
     const sheet = customTemplate({ labelWidthMm: 89, labelHeightMm: 57, kind: 'die-cut', cols: 2, rows: 5 });
     expect(sheet.safeMarginMm).toBeCloseTo(4.7, 6);
-    expect(sheet.notes).toBe('Das Etikett ist größer als die Karte: Klebe es mittig auf und schneide den Rand an der Kartenkante ab. Titel und Nummer bleiben auf der Karte.');
+    expect(sheet.notes).toBe('Das Etikett ist größer als die Karte: mittig aufkleben und den Rand an der Kartenkante abschneiden. Titel und Nummer bleiben auf der Karte.');
     // Labels the size of the card or smaller keep the usual margin and say nothing about cutting.
     const small = customTemplate({ labelWidthMm: 50, labelHeightMm: 30 });
     expect(small.safeMarginMm).toBe(3);
