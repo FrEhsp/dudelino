@@ -130,9 +130,9 @@ export function tastenStellen(key: 'pause' | 'up' | 'down' | 'four' | 'five', ct
 }
 
 function mp3Leitung(platine: Platine): string {
-  if (AIO(platine)) return 'Der MP3-Player ist auf der AiO fest verbaut, da gibt es nichts zu löten. Stecke die SD-Karte neu ein. Hilft das nicht, frage im Forum nach.';
-  if (platine === 'frei') return 'Prüfe die Leitung zwischen Nano und MP3-Player: D3 des Nano über den 1-kΩ-Widerstand zu RX (Beinchen 2) und D2 zu TX (Beinchen 3). Prüfe auch 5V (VCC) und GND am MP3-Player.';
-  return 'Auf der Platine sind das Leiterbahnen. Prüfe die Lötstellen an den Sockeln: D2 und D3 am Nano, RX (Beinchen 2) und TX (Beinchen 3) am MP3-Player. Steckt der MP3-Player richtig herum, Beinchen 1 am Aufdruck „1“?';
+  if (AIO(platine)) return 'Der MP3-Player ist auf der AiO fest verbaut, da gibt es nichts zu löten. SD-Karte neu stecken, sonst im Forum fragen.';
+  if (platine === 'frei') return 'Leitung zwischen Nano und MP3-Player prüfen: D3 des Nano über den 1-kΩ-Widerstand zu RX (Beinchen 2), D2 zu TX (Beinchen 3), dazu 5V (VCC) und GND am MP3-Player.';
+  return 'Auf der Platine sind das Leiterbahnen. Lötstellen an den Sockeln prüfen: D2 und D3 am Nano, RX (Beinchen 2) und TX (Beinchen 3) am MP3-Player. Steckt der MP3-Player richtig herum, Beinchen 1 am Aufdruck „1“?';
 }
 
 /** What a line means for the box, or null when it is no problem. */
@@ -167,7 +167,7 @@ export function befundAus(rec: LogRecord, ctx: BefundKontext): Neu | null {
         teil: 'leser',
         ton: 'fehler',
         titel: 'Der Kartenleser antwortet nicht',
-        text: 'Die Box findet den Kartenleser nicht. Prüfe zuerst 3V3 und GND, dann SDA, SCK, SI (MOSI), SO (MISO) und RST. Jeder Anschluss muss zum gleichnamigen am Kartenleser gehen.',
+        text: 'Die Box findet den Kartenleser nicht. Zuerst 3V3 und GND prüfen, dann SDA, SCK, SI (MOSI), SO (MISO) und RST. Jeder Anschluss muss zum gleichnamigen am Kartenleser gehen.',
         stellen: LESER_STELLEN,
       };
     case 'card-error':
@@ -177,7 +177,7 @@ export function befundAus(rec: LogRecord, ctx: BefundKontext): Neu | null {
         teil: 'leser',
         ton: 'warn',
         titel: 'Karte bemerkt, aber nicht gelesen',
-        text: 'Der Kartenleser hat eine Karte bemerkt, konnte sie aber nicht lesen. Probiere eine andere Karte. Passiert es mit jeder Karte, prüfe die Datenleitungen SO (MISO), SI (MOSI) und SCK zum Kartenleser.',
+        text: 'Der Kartenleser hat eine Karte bemerkt, konnte sie aber nicht lesen. Bei jeder Karte: Datenleitungen SO (MISO), SI (MOSI) und SCK zum Kartenleser prüfen.',
         stellen: DATEN_STELLEN,
       };
     case 'card':
@@ -187,7 +187,7 @@ export function befundAus(rec: LogRecord, ctx: BefundKontext): Neu | null {
         teil: 'leser',
         ton: 'warn',
         titel: 'Der Kartenleser hat die Karte verloren',
-        text: 'Hast du die Karte nicht bewegt? Dann war der Kartenleser kurz weg: Eine Lötstelle oder ein Kabel am Kartenleser wackelt. Klopfe noch einmal dort und schaue, ob es wieder passiert.',
+        text: 'Ohne Bewegen der Karte war der Kartenleser kurz weg: Eine Lötstelle oder ein Kabel am Kartenleser wackelt.',
         stellen: LESER_STELLEN,
       };
     case 'headphones':
@@ -198,8 +198,8 @@ export function befundAus(rec: LogRecord, ctx: BefundKontext): Neu | null {
         ton: 'fehler',
         titel: 'Die Box meint, ein Kopfhörer steckt',
         text: aio
-          ? 'Darum schaltet sie den Lautsprecher stumm. Stecke einen Kopfhörer ein und ziehe ihn wieder ab. Bleibt es so, frage im Forum nach.'
-          : 'Darum schaltet sie den Lautsprecher stumm. Deine Firmware fragt an D8, ob ein Kopfhörer steckt, und ist D8 nicht angeschlossen, meint sie: ja. Hast du keine Kopfhörer-Erkennung gelötet, spiele eine Firmware ohne sie auf. Hast du sie gelötet, prüfe die Leitung an D8.',
+          ? 'Darum schaltet sie den Lautsprecher stumm. Kopfhörer einmal ein- und ausstecken, sonst im Forum fragen.'
+          : 'Darum schaltet sie den Lautsprecher stumm. Die Firmware fragt an D8, ob ein Kopfhörer steckt, und ist D8 frei, meint sie: ja. Ohne gelötete Kopfhörer-Erkennung: Firmware ohne sie aufspielen. Mit: Leitung an D8 prüfen.',
         stellen: aio ? [] : ['leiste:D8'],
       };
     case 'battery-empty':
@@ -208,7 +208,7 @@ export function befundAus(rec: LogRecord, ctx: BefundKontext): Neu | null {
         teil: 'akku',
         ton: 'warn',
         titel: 'Der Akku ist leer',
-        text: 'Die Box misst einen leeren Akku und schaltet sich gleich aus. Lade ihn. Ist er voll und die Meldung kommt trotzdem, prüfe das Kabel zur Akku-Messung.',
+        text: 'Die Box misst einen leeren Akku und schaltet sich gleich aus. Bei vollem Akku: Kabel zur Akku-Messung prüfen.',
         stellen: [],
       };
     default:
@@ -224,8 +224,8 @@ export function neustartBefund(ctx: BefundKontext): Neu {
     ton: 'fehler',
     titel: 'Die Box ist neu gestartet',
     text: ctx.wackeln
-      ? 'Beim Klopfen war der Strom kurz weg. Prüfe 5V und GND: das USB-Kabel und die USB-Buchse, das Kabel zur Powerbank oder zum Akku und die Lötstellen an 5V und GND.'
-      : 'Hast du sie nicht selbst neu gestartet, war der Strom kurz weg. Das passiert bei einem schwachen Netzteil, einem leeren Akku oder einem Wackelkontakt an 5V und GND.',
+      ? 'Beim Klopfen war der Strom kurz weg. 5V und GND prüfen: das USB-Kabel und die USB-Buchse, das Kabel zur Powerbank oder zum Akku und die Lötstellen an 5V und GND.'
+      : 'Ohne eigenen Neustart war der Strom kurz weg. Das passiert bei einem schwachen Netzteil, einem leeren Akku oder einem Wackelkontakt an 5V und GND.',
     stellen: AIO(ctx.platine) ? [] : STROM_STELLEN,
   };
 }
@@ -237,7 +237,7 @@ export function usbWegBefund(): Neu {
     teil: 'usb',
     ton: 'fehler',
     titel: 'Die USB-Verbindung ist abgerissen',
-    text: 'Beim Klopfen ist die Verbindung zum Computer weggebrochen. Meist wackelt das USB-Kabel oder die USB-Buchse. Stecke das Kabel fest ein, probiere ein anderes und verbinde neu.',
+    text: 'Beim Klopfen ist die Verbindung zum Computer weggebrochen. Meist wackelt das USB-Kabel oder die USB-Buchse.',
     stellen: [],
   };
 }

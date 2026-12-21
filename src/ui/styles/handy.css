@@ -388,15 +388,39 @@
   padding: 0 var(--space-4) var(--space-4);
 }
 
+/* As in the prototype: the drawing on top, then the sentence beside the logo, the button, the link. */
+.page.phone-welcome {
+  gap: 0;
+  padding-top: 12px;
+}
+
 .phone-welcome-art {
   display: flex;
   justify-content: center;
-  margin-top: var(--space-2);
+  padding-right: 96px;
 }
 
-.phone-welcome-art > svg {
-  width: min(100%, 300px);
+.phone-welcome-art .ohne-sd-art,
+.phone-welcome-art svg {
+  display: block;
+  width: 200px;
+  max-width: 100%;
   height: auto;
+}
+
+.page.phone-welcome > h1 {
+  margin: 8px 0 10px;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.page.phone-welcome > .row.wrap {
+  margin: 18px 0 10px;
+}
+
+.page.phone-welcome > .phone-welcome-how {
+  margin-top: 24px;
 }
 
 @media (max-width: 560px) {
@@ -430,11 +454,6 @@
   .sticker-bench .bench-head p,
   .sticker-bench .bench-tip {
     display: none;
-  }
-
-  /* The short title in one line, also at 360 px. */
-  .phone-welcome h1 {
-    font-size: clamp(1.45rem, 6.9vw, 1.75rem);
   }
 
   /* ---- Meine Box: "Hinzufügen" and "Sticker drucken" are in the tab bar; the problem in two lines and its button. */

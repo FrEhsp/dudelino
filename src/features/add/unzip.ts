@@ -45,7 +45,7 @@ function blobSource(blob: Blob, name: string, relativePath: string): ByteSource 
 
 export async function unzipSource(zip: ByteSource, signal?: AbortSignal): Promise<Unzipped> {
   if (zip.size > ZIP_MAX_BYTES) {
-    return { sources: [], error: 'ZIP-Datei: Sie ist zu groß, um sie hier zu öffnen. Entpacke sie zuerst und nimm dann den Ordner mit den Audiodateien.' };
+    return { sources: [], error: 'ZIP-Datei: zu groß, um sie hier zu öffnen. Zuerst entpacken, dann den Ordner mit den Audiodateien nehmen.' };
   }
   // Loaded outside the try: a missing library is no broken ZIP.
   const { default: JSZipLib } = await import('jszip');
@@ -57,8 +57,8 @@ export async function unzipSource(zip: ByteSource, signal?: AbortSignal): Promis
     return {
       sources: [],
       error: locked
-        ? 'ZIP-Datei mit Passwort: Entpacke sie zuerst und nimm dann den Ordner mit den Audiodateien.'
-        : 'ZIP-Datei: Sie lässt sich nicht öffnen, vielleicht ist sie unvollständig. Entpacke sie zuerst und nimm dann den Ordner mit den Audiodateien.',
+        ? 'ZIP-Datei mit Passwort: zuerst entpacken, dann den Ordner mit den Audiodateien nehmen.'
+        : 'ZIP-Datei: lässt sich nicht öffnen, vielleicht ist sie unvollständig. Zuerst entpacken, dann den Ordner mit den Audiodateien nehmen.',
     };
   }
   const folder = archiveFolder(zip);
@@ -70,7 +70,7 @@ export async function unzipSource(zip: ByteSource, signal?: AbortSignal): Promis
     try {
       sources.push(blobSource(await entry.async('blob'), name, `${folder}/${entry.name}`));
     } catch {
-      return { sources: [], error: 'ZIP-Datei: Sie lässt sich nicht ganz entpacken. Entpacke sie zuerst und nimm dann den Ordner mit den Audiodateien.' };
+      return { sources: [], error: 'ZIP-Datei: lässt sich nicht ganz entpacken. Zuerst mit einem anderen Programm entpacken, dann den Ordner mit den Audiodateien nehmen.' };
     }
   }
   if (!sources.length) return { sources, error: 'ZIP-Datei: Es ist nichts darin.' };

@@ -14,20 +14,23 @@ import {
   parseCatalog,
   saveCatalog,
   serializeCatalog,
+  emptyEntry,
+  salvageCatalog,
   touchFolder,
   type Catalog,
   type StickerTweaks,
 } from '../core/tonuino/catalog';
 import { coverEntryName, coverMimeType, loadCovers, renumberCovers, saveCovers, swapCovers, type CoverMap } from '../core/tonuino/covers';
-import { unreadableFiles } from '../core/tonuino/unreadable';
+import { setAsideUnreadable, unreadableFiles } from '../core/tonuino/unreadable';
 import { checkHealth, type FormatSystem, type HealthContext, type HealthReport } from '../core/tonuino/health';
 import { doneSteps, executePlan, touchedFolders, type ExecuteProgress, type ExecuteResult, type PlanStep, type RepairPlan } from '../core/tonuino/repair';
-import { folderName, helperFolders, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
+import { CATALOG_FILE, folderName, helperFolders, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
 import { macTidyText, tidyMacJunk } from '../core/tonuino/macjunk';
 import type { BoxMemory } from '../core/tonuino/remember';
 import { SNAPSHOT_LISTING_IS_FAT_ORDER } from '../platform/snapshot';
 import type { Platform, Volume, VolumeInfo } from '../platform/types';
 import { kv } from '../platform/web/idb';
+import { discoverFolder } from '../features/box/discover';
 import { closeHostFor, writeGuard, type WriteKind } from './writeguard';
 import { keepAwakeWhileWriting } from './wakelock';
 import { STIL } from '../ui/stil';
@@ -228,6 +231,10 @@ export const selection = signal<Set<number>>(new Set());
  * scroll it: it opens at its top (Prüfrunde 1 Aussehen 9).
  */
 export const revealPicked = signal(false);
+/** „Modifikationskarten“ from „Mehr“: the cards page opens with the dialog for such a card (Lautstärke, Schlummer, Sperre …). */
+export const askSpecialCard = signal(false);
+/** The folder open in the Fach of Meine Box (null: „Noch zu tun“). */
+export const shelfOpen = signal<number | null>(null);
 /** "Sticker anpassen" from a folder: the sticker page opens this folder's sticker for editing. */
 export const stickerToEdit = signal<number | null>(null);
 
@@ -267,7 +274,7 @@ export const catalog = computed(() => cardCatalog.value ?? shownMemory.value?.ca
 export const boxScan = computed<SdScan | undefined>(() => card.value?.scan ?? shownMemory.value?.scan);
 
 /** Said wherever the remembered box cannot do what the card could. */
-export const NEEDS_CARD = 'Dafür muss die SD-Karte im Computer stecken. Gerade zeig ich nur den gemerkten Stand der Box.';
+export const NEEDS_CARD = 'Dafür muss die SD-Karte im Computer stecken. Gezeigt wird nur der gemerkte Stand der Box.';
 /** The firmware family the last box connected over USB named in this session (Box-Logbuch, „Box erkennen“, a firmware just put on). */
 export const boxProfile = signal<FirmwareProfile | null>(null);
 
@@ -360,9 +367,22 @@ export async function fixCardAccess(): Promise<void> {
   const s = card.value;
   const v = plat().volumes;
   if (!s || !v.fixAccess) return;
+  const hadCatalog = s.catalogOnCard;
   const fresh = await v.fixAccess(s.volume);
+  // The system needs a moment after mounting again: the volume list settles (the watcher polls
+  // every 1.5 s) and the card is read in full only then. Read too early, the card looked empty:
+  // folders without names, covers and tags (Frank 14.11.).
+  await new Promise((r) => setTimeout(r, FIX_SETTLE_MS));
   await openVolume(fresh);
+  // A catalog that was there before and is not found now was not read: read once more.
+  for (let i = 0; i < 3 && hadCatalog && card.value?.volume.id === fresh.id && card.value.status === 'ready' && !card.value.catalogOnCard; i++) {
+    await new Promise((r) => setTimeout(r, FIX_SETTLE_MS));
+    await openVolume(card.value.volume);
+  }
 }
+
+/** How long "Schreibrechte holen" waits for the card to be mounted for good. */
+export const FIX_SETTLE_MS = 2000;
 
 /** A drive the system reports as built in, e.g. a second partition mounted under /media. */
 export function isBuiltInDrive(v: Volume): boolean {
@@ -657,6 +677,93 @@ async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: {
   card.value = next;
 }
 
+/**
+ * Way out when the names or covers on the open card stay unreadable after a
+ * new reading (audit R2, Titel 2): the broken files stay on the card under a
+ * new name ("tonuino-studio-kaputt-2026-11-13.json", unreadable.ts), and the
+ * app starts them over: the names from the copy on this computer when it fits
+ * the card exactly, else plain folder names; the covers with no picture.
+ * Ask before, the names and covers in the broken files no longer show.
+ * Returns the names the broken files are kept under (empty: nothing to do).
+ */
+export async function startOverUnreadable(): Promise<string[]> {
+  const key = keyOf(card.value);
+  if (!key) return [];
+  return inOrder(async () => {
+    const s = card.value;
+    if (!isCard(s, key) || !s.unreadable?.length) return [];
+    return writeGuard.during('repair', async () => {
+      // What the broken list still holds, read before it is set aside.
+      const listBroken = !!s.unreadable?.includes(CATALOG_FILE);
+      const broken = listBroken ? await s.volume.root.read(CATALOG_FILE).then((b) => new TextDecoder().decode(b), () => '') : '';
+      const fresh = listBroken ? await rebuiltCatalog(s, broken) : s.catalog;
+      const kept = await setAsideUnreadable(s.volume.root);
+      const files = new Set(kept.map((k) => k.file));
+      // The catalog shown meanwhile, filled up from the card (rebuiltCatalog), is what the card gets now.
+      if (files.has(CATALOG_FILE)) {
+        await saveCatalog(s.volume.root, fresh);
+        void kv.set(LIBRARY_PREFIX + fresh.id, serializeCatalog(fresh)).catch(() => undefined);
+      }
+      const now = card.value;
+      if (isCard(now, key)) {
+        const left = unreadableFiles(now.volume.root);
+        const catalog = files.has(CATALOG_FILE) ? fresh : now.catalog;
+        const next: CardState = { ...now, catalog, unreadable: left.length ? left : undefined, catalogOnCard: now.catalogOnCard || files.has(CATALOG_FILE) };
+        next.report = next.scan ? checkHealth(next.scan, healthContext(next)) : next.report;
+        card.value = next;
+      }
+      return kept.map((k) => k.keptAs);
+    });
+  });
+}
+
+/**
+ * The catalog a card gets when its broken tonuino-studio.json is started
+ * over (audit R3 Titel 1): every folder on the card gets an entry, so none
+ * shows as copied by another program. In this order: the entry already
+ * shown (a fitting copy from this computer), what is left whole in the
+ * broken file, the last copy of this card on this computer (same id), and
+ * last the folder's own tags (name, artist, titles, lengths). Entries from
+ * the broken file or the copy keep their fingerprint: a folder changed since
+ * still says so. Covers in the (whole) cover file are noted by number.
+ * Box name and id come from the broken file or the copy, so the card stays
+ * the same box (sticker sheet, copy on this computer).
+ */
+async function rebuiltCatalog(s: CardState & { catalog: Catalog }, broken: string): Promise<Catalog> {
+  const c: Catalog = structuredClone(s.catalog);
+  const left = salvageCatalog(broken);
+  const copyText = left.id ? await kv.get<string>(LIBRARY_PREFIX + left.id).catch(() => undefined) : undefined;
+  const copy = copyText ? parseCatalog(copyText) : null;
+  if (left.id) c.id = left.id;
+  const name = copy?.name ?? left.name;
+  if (name) c.name = name;
+  if (copy) {
+    c.extraCards = c.extraCards?.length ? c.extraCards : copy.extraCards;
+    if (c.profileFrom !== 'manual') {
+      c.profile = copy.profile;
+      c.profileFrom = copy.profileFrom;
+    }
+  } else if (left.profile && c.profileFrom !== 'manual') c.profile = left.profile;
+  for (const f of s.scan?.folders ?? []) {
+    if (c.folders[f.name]) continue;
+    const old = left.folders[f.name] ?? copy?.folders[f.name];
+    if (old) {
+      c.folders[f.name] = structuredClone(old);
+    } else {
+      const d = await discoverFolder(s.volume.root, s.scan!, f.number).catch(() => null);
+      c.folders[f.name] = d?.entry ?? emptyEntry(f.number);
+      touchFolder(c, f);
+    }
+    const e = c.folders[f.name];
+    if (!(e.cover && s.covers.has(e.cover))) {
+      const pic = [...s.covers.keys()].find((k) => k.slice(0, k.lastIndexOf('.')) === f.name);
+      if (pic) e.cover = pic;
+      else delete e.cover;
+    }
+  }
+  return c;
+}
+
 /** Firmware of the box, chosen by hand: kept with the card's catalog and as the default for new boxes. */
 export async function setProfile(p: FirmwareProfile) {
   updateSettings({ profile: p });
@@ -728,7 +835,7 @@ async function commitRepairCatalog(plan: RepairPlan, done: PlanStep[], prepare?:
   if (!key || plan.commitAt === undefined) return;
   await inOrder(async () => {
     const s = card.value;
-    if (!isCard(s, key)) throw new Error('Inzwischen ist eine andere Karte geöffnet. Deshalb hab ich hier aufgehört.');
+    if (!isCard(s, key)) throw new Error('Inzwischen ist eine andere SD-Karte geöffnet. Abgebrochen.');
     const c = structuredClone(s.catalog);
     prepare?.(c);
     const step = plan.steps[plan.commitAt!];
@@ -743,7 +850,7 @@ async function commitRepairCatalog(plan: RepairPlan, done: PlanStep[], prepare?:
       // The cause in its own sentence, without the file name the web platform puts in front ("tonuino-studio.json schreiben: …").
       const cause = (e instanceof Error ? e.message : String(e)).replace(/^[^:]*tonuino-studio\.json[^:]*:\s*/i, '').trim();
       const what = plan.swap ? 'Die neuen Nummern ließen' : 'Die neue Reihenfolge ließ';
-      throw new Error(`${what} sich nicht auf der Karte speichern. Deshalb hab ich aufgehört.${cause ? ` ${/[.!?]$/.test(cause) ? cause : `${cause}.`}` : ''}`);
+      throw new Error(`${what} sich nicht auf der SD-Karte speichern. Darum abgebrochen.${cause ? ` ${/[.!?]$/.test(cause) ? cause : `${cause}.`}` : ''}`);
     }
     void kv.set(LIBRARY_PREFIX + c.id, serializeCatalog(c)).catch(() => undefined);
     const now = card.value;
@@ -777,7 +884,7 @@ export async function runRepair(
   },
 ): Promise<RepairRun> {
   const s = card.value;
-  if (!s) throw new Error('Es ist keine Karte geöffnet.');
+  if (!s) throw new Error('Es ist keine SD-Karte geöffnet.');
   return writeGuard.during(opts.kind, async () => {
     let committed = false;
     const result = await executePlan(s.volume.root, plan, {
@@ -817,7 +924,7 @@ export async function saveAfterRepair(folders: number[], scan: SdScan | undefine
 }
 
 /** Stores a cover for a folder on the card (zip) and in the catalog. */
-/** Whether the folder's cover is now noted on the card (false: another card was opened meanwhile, or the folder has no entry). */
+/** Whether the folder's cover is now noted on the card (false: another card was opened meanwhile, or the folder is neither noted nor on the card). */
 export async function setCover(folder: number, data: Uint8Array | null, mimeType = 'image/jpeg', source?: string, orientation?: StickerTweaks['orientation']): Promise<boolean> {
   return (await setCovers([{ folder, data, mimeType, source, orientation }])).includes(folder);
 }
@@ -837,11 +944,13 @@ export interface CoverChange {
  * Stores covers for one or more folders: one write of the cover zip, then
  * one catalog update. A new picture also drops the sticker colour and
  * picture section chosen for the old one, since they do not fit it.
- * `onlyMissing` leaves out folders that have a cover by now or no catalog
- * entry, so a cover set elsewhere in the meantime is never replaced.
- * Returns the folders whose cover is noted in the catalog now: a folder
- * without a catalog entry gets none (its picture would sit unused in the
- * cover zip), and neither does any when another card was opened meanwhile.
+ * `onlyMissing` leaves out folders that have a cover by now, so a cover set
+ * elsewhere in the meantime is never replaced. A folder on the card that the
+ * catalog does not know yet (card without tonuino-studio.json, folder copied
+ * by hand) gets an entry first, so the cover is noted and shows.
+ * Returns the folders whose cover is noted in the catalog now: none for a
+ * folder that is neither in the catalog nor on the card, and none at all
+ * when another card was opened meanwhile.
  */
 export async function setCovers(changes: readonly CoverChange[], opts: { onlyMissing?: boolean } = {}): Promise<number[]> {
   const key = keyOf(card.value);
@@ -853,9 +962,11 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
     const todo = opts.onlyMissing
       ? changes.filter((ch) => {
           const f = s.catalog.folders[folderName(ch.folder)];
-          return !!f && !(f.cover && s.covers.has(f.cover));
+          if (!f) return onCard(s, ch.folder);
+          return !(f.cover && s.covers.has(f.cover));
         })
-      : changes;
+      : // A picture for a folder neither noted nor on the card would sit unused in the zip.
+        changes.filter((ch) => !ch.data || !!s.catalog.folders[folderName(ch.folder)] || onCard(s, ch.folder));
     if (!todo.length) return [];
     const covers: CoverMap = new Map(s.covers);
     const entries = new Map<number, string | undefined>();
@@ -873,11 +984,19 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
       if (!isCard(now, key)) return;
       revokeCovers(now);
       card.value = { ...now, covers, coverUrls: coverUrls(covers) };
+      // Entries made here get the folder's files noted, as any new entry (see changeCatalog).
+      const added: number[] = [];
       await changeCatalog(key, (c) => {
         const at = Date.now();
         noted.clear();
+        added.length = 0;
         for (const ch of todo) {
-          const f = c.folders[folderName(ch.folder)];
+          const name = folderName(ch.folder);
+          if (!c.folders[name] && ch.data && onCard(now, ch.folder)) {
+            c.folders[name] = emptyEntry(ch.folder);
+            added.push(ch.folder);
+          }
+          const f = c.folders[name];
           if (!f) continue;
           noted.add(ch.folder);
           // A new picture or none at all: what was set for the old one does not fit.
@@ -887,11 +1006,16 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
           f.coverSource = ch.data ? ch.source : undefined;
           f.updatedAt = at;
         }
-      });
+      }, { touchFolders: added });
     });
     // changeCatalog gives up when another card is open by now: then nothing was noted.
     return todo.filter((ch) => noted.has(ch.folder)).map((ch) => ch.folder);
   });
+}
+
+/** The folder is on the card as last read. */
+function onCard(s: CardState, folder: number): boolean {
+  return !!s.scan?.folders.some((f) => f.number === folder);
 }
 
 /**

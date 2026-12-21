@@ -304,8 +304,8 @@ describe('a card read as a snapshot', () => {
     await openSnapshot(first);
     await setCover(1, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), 'image/jpeg', 'Datei');
     const { blob, manifest } = await makePackage('changes');
-    // The catalog has no entry for folder 01, so it stays as it is and does not come along.
-    expect(await zipPaths(blob)).toEqual([COVERS_FILE]);
+    // The catalog had no entry for folder 01: it gets one, so the cover is noted, and comes along.
+    expect((await zipPaths(blob)).sort()).toEqual(['tonuino-studio-covers.zip', 'tonuino-studio.json']);
     startPackageDownload(blob, manifest);
     await setCover(1, null);
     const after = await readAgain(await unpacked(first.root, blob, manifest.deleteFirst), 2000);
@@ -602,7 +602,7 @@ describe('a Paket thrown away', () => {
     track.gone = true;
     discardPackage();
     await expect(makePackage('changes')).rejects.toThrow(
-      'Die Datei „01/001.mp3“ auf der Karte ließ sich nicht lesen. Steckt die Karte noch? Lies die Karte neu ein und versuche es noch einmal.',
+      'Die Datei „01/001.mp3“ auf der SD-Karte ließ sich nicht lesen. Steckt die SD-Karte noch? Die SD-Karte neu einlesen und noch einmal versuchen.',
     );
     expect(downloads).toHaveLength(1);
   });

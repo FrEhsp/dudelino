@@ -116,7 +116,7 @@ class SettingsBox {
   /** A family following "Drück Vor oder Zurück, bis die Box „20“ sagt". */
   private untilHeard(step: BoxStep) {
     const target = step.hear?.replace(/[„“]/g, '') ?? '';
-    if (step.text.includes('zuerst einmal kurz Vor')) this.press('up', false);
+    if (step.text.includes('Erst einmal kurz Vor')) this.press('up', false);
     const rank = (said: string) => (EQ_NAMES as readonly string[]).includes(said) ? (EQ_NAMES as readonly string[]).indexOf(said) : Number(said);
     for (let i = 0; i < 60 && this.state === 'menu'; i++) {
       const said = this.menu!.say(this.menu!.v);
@@ -283,7 +283,7 @@ describe('TNG', () => {
     expect(g.steps[7].hear).toBe('„Den Timer konfigurieren.“');
     // The settings: from 25 down to 20, from 5 down to 1, from 15 down to 8, timer option 3.
     expect(moves(g.steps[2])).toEqual([{ key: 'down', times: 5 }]);
-    expect(g.steps[2].text).toBe('Lauteste Stufe: Drücke die Zurück-Taste fünfmal kurz, bis die Box „20“ sagt. Dann kurz die Play/Pause-Taste.');
+    expect(g.steps[2].text).toBe('Lauteste Stufe: Zurück-Taste fünfmal kurz drücken, bis die Box „20“ sagt. Dann kurz Play/Pause.');
     expect(moves(g.steps[4])).toEqual([{ key: 'down', times: 4 }]);
     expect(moves(g.steps[6])).toEqual([{ key: 'down', times: 7 }]);
     expect(moves(g.steps[8])).toEqual([{ key: 'up', times: 3 }]);
@@ -341,11 +341,11 @@ describe('TNG', () => {
   it('leaves out what the box already has, and says so', () => {
     const g = guide(settingsGuide('tng', { volume: { max: 25, min: 5, init: 15 }, standby: 0, shortPressVolume: true, pauseWhenCardRemoved: false, lock: 'buttons', eq: 1 }, known(factory())));
     expect(g.steps).toEqual([]);
-    expect(g.unchanged).toEqual(['Lautstärke', 'Klang', 'Ausschalt-Timer', 'Tasten', 'Karte wegnehmen', 'Admin-Menü']);
+    expect(g.unchanged).toEqual(['Lautstärke', 'Klang', 'Standby-Timer', 'Tasten', 'Karte wegnehmen', 'Admin-Menü']);
     const one = guide(settingsGuide('tng', { volume: { max: 25, min: 5, init: 10 }, standby: 0 }, known(factory())));
     const box = follow('tng', factory(), one);
     expect(box.chosen).toEqual([4]);
-    expect(one.unchanged).toEqual(['Ausschalt-Timer']);
+    expect(one.unchanged).toEqual(['Standby-Timer']);
   });
 
   it('opens the menu as the box is locked: with the PIN or with the admin card', () => {
@@ -449,7 +449,7 @@ describe('TonUINO 2.1', () => {
     const g = guide(settingsGuide('classic21', { volume: { max: 20, min: 1, init: 8 }, standby: 30 }, known(factory())));
     expect(g.steps.filter((s) => s.kind === 'admin')).toHaveLength(4);
     // Every setting starts from the top of the admin menu.
-    const entries = g.steps.filter((s) => s.text.startsWith('Wähle im Admin-Menü')).map(moves);
+    const entries = g.steps.filter((s) => s.text.startsWith('Im Admin-Menü wählen')).map(moves);
     expect(entries).toEqual([[{ key: 'up', times: 2 }], [{ key: 'up', times: 3 }], [{ key: 'up', times: 4 }], [{ key: 'up', long: true, times: 1 }, { key: 'down', times: 2 }]]);
     expect(g.steps[3].text).toContain('verlassen, ohne etwas zu sagen');
     expect(g.steps.at(-1)!.kind).toBe('done');
@@ -571,9 +571,9 @@ describe('volume levels', SLOW, () => {
   it('without known values the family waits for the right number', () => {
     const g = guide(settingsGuide('tng', { volume: { max: 20, min: 1, init: 8 } }));
     const loudest = g.steps.find((s) => s.hear === '„20“')!;
-    expect(loudest.text).toBe('Lauteste Stufe: Drücke Vor oder Zurück, bis die Box „20“ sagt. Dann kurz die Play/Pause-Taste.');
+    expect(loudest.text).toBe('Lauteste Stufe: Vor oder Zurück drücken, bis die Box „20“ sagt. Dann kurz Play/Pause.');
     expect(loudest.presses).toBeUndefined();
-    expect(g.notes.join(' ')).toContain('weiß nicht');
+    expect(g.notes.join(' ')).toContain('Die jetzige Lautstärke der Box ist unbekannt');
 
     // In the order of the factory values, which works unless the loudest level would have to pass the quietest one.
     for (const profile of ['tng', 'classic21'] as const) {
@@ -593,18 +593,18 @@ describe('volume levels', SLOW, () => {
 
   it('without known values Vor comes first when the start volume may lie below the new minimum', () => {
     const g = guide(settingsGuide('tng', { volume: { max: 25, min: 5, init: 15 } }));
-    expect(g.steps.find((s) => s.hear === '„15“')!.text).toContain('Drücke zuerst einmal kurz Vor');
+    expect(g.steps.find((s) => s.hear === '„15“')!.text).toContain('Erst einmal kurz Vor, dann Vor oder Zurück drücken');
     const box = follow('tng', { ...factory(), volume: { max: 20, min: 1, init: 3 } }, g);
     expect(box.problems).toEqual([]);
     expect(box.s.volume).toEqual({ max: 25, min: 5, init: 15 });
     // With 1 as the quietest level nothing lies below it.
     const low = guide(settingsGuide('tng', { volume: { max: 20, min: 1, init: 8 } }));
-    expect(low.steps.find((s) => s.hear === '„8“')!.text).not.toContain('zuerst');
+    expect(low.steps.find((s) => s.hear === '„8“')!.text).not.toContain('Erst einmal kurz Vor');
   });
 
   it('the sound waits for its name when the box was not read', () => {
     const g = guide(settingsGuide('classic21', { eq: 5 }));
-    expect(g.steps.find((s) => s.hear === '„Classic“')!.text).toContain('Drücke Vor oder Zurück');
+    expect(g.steps.find((s) => s.hear === '„Classic“')!.text).toContain('Vor oder Zurück drücken');
     expect(follow('classic21', { ...factory(), eq: 2 }, g).s.eq).toBe(5);
   });
 });
@@ -613,8 +613,8 @@ describe('checks', () => {
   it('refuses what the menus do not offer', () => {
     expect(settingsProblem('tng', { standby: 10 })).toContain('5, 15, 30 oder 60 Minuten');
     expect(settingsProblem('tng', { eq: 7 })).toBe('Diesen Klang kennt die Box nicht.');
-    expect(settingsProblem('tng', { lock: 'pin' })).toBe('Wähle alle vier Tasten der PIN.');
-    expect(settingsProblem('tng', { lock: 'pin', pin: ['up', 'up', 'up'] })).toBe('Wähle alle vier Tasten der PIN.');
+    expect(settingsProblem('tng', { lock: 'pin' })).toBe('Alle vier Tasten der PIN fehlen noch.');
+    expect(settingsProblem('tng', { lock: 'pin', pin: ['up', 'up', 'up'] })).toBe('Alle vier Tasten der PIN fehlen noch.');
     expect(settingsProblem('tng', { shortcut: { slot: 1, folder: 0, mode: 1 } })).toContain('Ordner');
     expect(settingsProblem('tng', { shortcut: { slot: 5, folder: 1, mode: 1 } })).toContain('Taste');
     expect(settingsProblem('tng', { shortcut: { slot: 1, folder: 1, mode: 5 } })).toContain('Hörspiel, Album oder Party');

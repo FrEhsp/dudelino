@@ -228,9 +228,9 @@ describe('buildTestPagePdf', () => {
     expect(size.height).toBeCloseTo(297, 3);
     const text = pdfText(pdf);
     expect(TEST_PAGE_INSTRUCTIONS).toBe(
-      'Drucke diese Seite auf normales Papier mit „Tatsächliche Größe“ oder 100 %. ' +
-        'Lege sie gegen das Licht auf einen Etikettenbogen. ' +
-        'Liegen die Linien nicht genau auf den Etikettenrändern, miss den Versatz und trage ihn ein.',
+      'Diese Seite auf normales Papier drucken, mit „Tatsächliche Größe“ oder 100 %. ' +
+        'Gegen das Licht auf einen Etikettenbogen legen. ' +
+        'Liegen die Linien nicht genau auf den Etikettenrändern, den Versatz messen und eintragen.',
     );
     expect(text).toContain(TEST_PAGE_INSTRUCTIONS);
     expect(text).toContain('Testseite: HERMA 5028 (83,8 × 50,8 mm)');
@@ -239,7 +239,7 @@ describe('buildTestPagePdf', () => {
     for (let i = 1; i <= 10; i++) expect(pdfText(pdf).split(' ')).toContain(String(i));
     expect(text).toContain('–6');
     expect(text).toContain('+6');
-    expect(pdf).toContain('/Creator (TonUINO Studio)');
+    expect(pdf).toContain('/Creator (Dudelino)');
     expect(pdf).toContain('/PrintScaling /None');
   });
 

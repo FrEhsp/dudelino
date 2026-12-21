@@ -155,7 +155,7 @@ describe('Lötplan for the other boards', () => {
   });
 
   it('offers the extras that fit, the rotary knob only with 3 buttons', () => {
-    expect(extras({ ...DEFAULT_WAHL, platine: 'classic' }).map((x) => x.id)).toEqual(['drehgeber', 'poti', 'ring', 'ledtasten', 'schalter', 'pololu', 'dauerled', 'akku', 'lsaus', 'hperkennung', 'wecker', 'akkumessung', 'usbc']);
+    expect(extras({ ...DEFAULT_WAHL, platine: 'classic' }).map((x) => x.id)).toEqual(['drehgeber', 'poti', 'ring', 'ledtasten', 'schalter', 'pololu', 'dauerled', 'akku', 'lsaus', 'hperkennung', 'akkumessung', 'usbc']);
     expect(extras({ ...DEFAULT_WAHL, platine: 'classic', tasten: 5 }).find((x) => x.id === 'drehgeber')?.plan).toBeNull();
     expect(extras({ ...DEFAULT_WAHL, platine: 'aio' }).map((x) => x.id)).toEqual(['drehgeber', 'poti', 'ring', 'akku']);
     const pololu = extras({ ...DEFAULT_WAHL, platine: 'frei' }).find((x) => x.id === 'pololu')!.plan!;
@@ -179,7 +179,7 @@ describe('Lötplan: on/off switch', () => {
 
   it('asks for the legs of the switch first and draws nothing before', () => {
     const x = schalter({});
-    expect(x.frage?.text).toBe('Wie viele Beinchen hat dein Schalter?');
+    expect(x.frage?.text).toBe('Wie viele Beinchen hat der Schalter?');
     expect(x.frage?.optionen.map((o) => o.wert)).toEqual([2, 3, 4]);
     expect(x.frage?.gewaehlt).toBeUndefined();
     expect(x.plan).toBeNull();
@@ -201,11 +201,12 @@ describe('Lötplan: on/off switch', () => {
     expect(x.links?.map((l) => l.href)).toEqual(['https://bluetchen.de/FSU/TonUINO_FSU.html', 'https://discourse.voss.earth/t/usb-kabel-aufdroesseln-um-schalter-einzubauen/952/9']);
   });
 
-  it('does not draw a switch with 4 legs, and warns about 12-V battery shields', () => {
+  it('draws a switch with 4 legs only with + and − at the light, and warns about 12-V battery shields', () => {
     const vier = schalter({ schalter: 4 });
-    expect(vier.plan).toBeNull();
-    expect(vier.fehlt?.beweis).toContain('Beschriftung der Beinchen');
-    for (const n of [2, 3, 4] as const) expect(schalter({ schalter: n }).text.join(' ')).toMatch(/nur ein Shield mit 5-V-Ausgang.*12 V.*zerstört Nano und MP3-Player/);
+    expect(vier.plan!.kabel.map((k) => `${k.von.join('.')}→${k.nach.join('.')}`)).toEqual(['pb.rot→sw.S1', 'sw.S2→box.rot', 'sw.S2→r470.a', 'r470.b→sw.+', 'sw.−→box.schwarz']);
+    expect(vier.text.join(' ')).toMatch(/\+ und −/);
+    expect(vier.fehlt).toBeUndefined();
+    for (const n of [2, 3, 4] as const) expect(schalter({ schalter: n }).text.join(' ')).toMatch(/Nur ein Shield mit 5-V-Ausgang.*12 V.*zerstört Nano und MP3-Player/);
   });
 
   it('is only for boxes without their own power switch', () => {

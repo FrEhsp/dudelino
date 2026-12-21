@@ -18,10 +18,10 @@ interface TestCard {
 }
 
 /** A card with folders 01 and 02 whose writes take a while, like a FAT card behind a USB reader. */
-function slowCard(id: string, boxName: string, delays: Record<string, number> = {}): TestCard {
+function slowCard(id: string, boxName: string, delays: Record<string, number> = {}, extra: Record<string, Record<string, number>> = {}): TestCard {
   const c = newCatalog(boxName);
   for (const n of ['01', '02']) c.folders[n] = { title: `Ordner ${n}`, tracks: [{ file: '001.mp3' }], addedAt: 1, updatedAt: 1 };
-  const mem = memDir({ '01': { '001.mp3': 1000 }, '02': { '001.mp3': 2000 }, 'tonuino-studio.json': serializeCatalog(c) });
+  const mem = memDir({ '01': { '001.mp3': 1000 }, '02': { '001.mp3': 2000 }, ...extra, 'tonuino-studio.json': serializeCatalog(c) });
   const writes: string[] = [];
   const refuse = new Set<string>();
   const root = new Proxy(mem, {
@@ -89,6 +89,25 @@ describe('catalog changes in quick succession', () => {
     expect(card.value?.catalog?.folders['01']).toMatchObject(expected);
     expect((await catalogOnCard(t)).folders['01']).toMatchObject(expected);
     expect([...(card.value?.covers.keys() ?? [])]).toEqual(['01.jpg']);
+  });
+
+  it('notes a cover for a folder the catalog does not know yet (copied by hand)', async () => {
+    const t = slowCard('A', 'Lenas Box', {}, { '03': { '001.mp3': 3000, '002.mp3': 3000 } });
+    await openVolume(t.volume);
+    expect(card.value?.catalog?.folders['03']).toBeUndefined();
+    expect(await setCover(3, JPEG, 'image/jpeg', 'iTunes')).toBe(true);
+    // The name follows right after, as the cover search saves it.
+    await updateCatalog((c) => {
+      c.folders['03'].title = 'Bibi Blocksberg';
+    });
+    const f = (await catalogOnCard(t)).folders['03'];
+    expect(f).toMatchObject({ title: 'Bibi Blocksberg', cover: '03.jpg', coverSource: 'iTunes' });
+    expect(f.tracks.map((x) => x.file)).toEqual([]);
+    expect(f.fingerprint).toBeTruthy();
+    // A folder that is not on the card gets no entry and no cover.
+    expect(await setCover(9, JPEG)).toBe(false);
+    expect((await catalogOnCard(t)).folders['09']).toBeUndefined();
+    expect([...(await loadCovers(t.mem)).keys()]).toEqual(['03.jpg']);
   });
 
   it('turns the sticker upright for a cassette cover and drops what fit the old picture', async () => {

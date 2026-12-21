@@ -238,7 +238,7 @@ describe('reading the files', SLOW, () => {
     ]);
     const hints = doubles(session.value, undefined).map((p) => p.text);
     expect(hints).toEqual([
-      expect.stringMatching(/fehlt Titel 3\. Vielleicht ist der Download unvollständig/),
+      expect.stringMatching(/fehlt Titel 3\.$/),
       expect.stringMatching(/ist „.*Mitte“ kürzer als 2 Sekunden/),
     ]);
   });
@@ -247,8 +247,8 @@ describe('reading the files', SLOW, () => {
     await useCard();
     await addSources([memSource('Bibi Blocksberg 12.zip', new Uint8Array(100)), memSource('Benjamin 3.rar', new Uint8Array(100))]);
     expect(session.value.rejected).toEqual([
-      { name: 'Bibi Blocksberg 12.zip', reason: 'ZIP-Datei: Sie lässt sich nicht öffnen, vielleicht ist sie unvollständig. Entpacke sie zuerst und nimm dann den Ordner mit den Audiodateien.' },
-      { name: 'Benjamin 3.rar', reason: 'RAR-Datei. Ich öffne nur ZIP-Archive. Entpacke sie zuerst (Rechtsklick › Hier entpacken) und nimm dann den Ordner mit den Audiodateien.' },
+      { name: 'Bibi Blocksberg 12.zip', reason: 'ZIP-Datei: lässt sich nicht öffnen, vielleicht ist sie unvollständig. Zuerst entpacken, dann den Ordner mit den Audiodateien nehmen.' },
+      { name: 'Benjamin 3.rar', reason: 'RAR-Datei. Nur ZIP-Archive lassen sich öffnen.' },
     ]);
   });
 
@@ -324,11 +324,11 @@ describe('files and albums picked twice', SLOW, () => {
       [tracks[2], { album: 'Bibi und Tina 1', albumArtist: 'Kiddinx' }],
     ]);
     await addSources(tracks, { hints });
-    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toEqual([expect.stringMatching(/^„Bibi Blocksberg (- )?3“ ist zweimal ausgewählt\. Ist es dasselbe Album, nimm eins heraus\.$/)]);
+    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toEqual([expect.stringMatching(/^„Bibi Blocksberg (- )?3“ ist zweimal ausgewählt\. Ist es dasselbe Album, eins herausnehmen\.$/)]);
     updateAlbum(session.value.albums.find((a) => a.title === 'Bibi und Tina 1')!.id, { title: 'Bibi & Tina 1' });
-    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toContain('„Bibi & Tina 1“ ist schon in Ordner 01 auf der Karte. Ist es dasselbe Album, nimm es hier heraus.');
+    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toContain('„Bibi & Tina 1“ ist schon in Ordner 01 auf der SD-Karte. Ist es dasselbe Album, hier herausnehmen.');
     // A folder that comes with the next Paket is not on the card yet.
-    expect(doubles(session.value, card.value!.catalog, new Set([1])).map((p) => p.text)).toContain('„Bibi & Tina 1“ wartet schon als Ordner 01 im Paket. Ist es dasselbe Album, lasse es hier weg.');
+    expect(doubles(session.value, card.value!.catalog, new Set([1])).map((p) => p.text)).toContain('„Bibi & Tina 1“ wartet schon als Ordner 01 im Paket. Ist es dasselbe Album, hier weglassen.');
     expect(problems(session.value, card.value!.scan!)).toEqual([]);
   });
 });
@@ -509,7 +509,7 @@ describe('transferring to the card', SLOW, () => {
     expect(r.partial).toEqual({ folder: 1, written: 3 });
     expect(r.rest.map((a) => [a.target, a.append, a.tracks.map((t) => t.title)])).toEqual([[1, true, ['Buch']]]);
     expect([...(r.rest[0].resume?.parts.values() ?? [])]).toEqual([{ done: 2, of: 5, files: ['002.mp3', '003.mp3'] }]);
-    expect(resultNotes(r)).toEqual(['Kein Album ist ganz angekommen. In Ordner 01 sind 3 Titel angekommen.', 'Noch nicht auf der Karte: 1 Datei für Ordner 01. Mit „Rest übertragen“ holst du das nach.']);
+    expect(resultNotes(r)).toEqual(['Kein Album ist ganz angekommen. In Ordner 01 sind 3 Titel angekommen.', 'Noch nicht auf der Karte: 1 Datei für Ordner 01.']);
 
     resumeImport();
     expect(session.value.phase).toBe('review');
@@ -559,14 +559,14 @@ describe('transferring to the card', SLOW, () => {
     };
     // The review counts about 240 titles; the pauses only show when the book is measured.
     expect(problems(session.value, card.value!.scan!)).toEqual([]);
-    const tooMany = 'In Ordner 01 passen nur 255 Titel. Es wären 300. Wähle längere Titel beim Teilen.';
+    const tooMany = 'In Ordner 01 passen nur 255 Titel. Es wären 300. Längere Teile helfen.';
     const r = await transfer();
     expect(r.error).toBeUndefined();
     expect(r.refused).toEqual([{ title: 'Das lange Buch', reason: tooMany }]);
     expect(r.folders).toEqual([2]);
     expect(await root.exists('01')).toBe(false);
     expect(await filesIn(root, '02')).toEqual(['001.mp3']);
-    expect(resultNotes(r)).toEqual([`„Das lange Buch“: ${tooMany}`, '1 Album ist angekommen.', 'Noch nicht auf der Karte: „Das lange Buch“. Mit „Rest übertragen“ holst du das nach.']);
+    expect(resultNotes(r)).toEqual([`„Das lange Buch“: ${tooMany}`, '1 Album ist angekommen.', 'Noch nicht auf der Karte: „Das lange Buch“.']);
 
     // Back in the review, the count is the real one until the length of the titles changes.
     resumeImport();
@@ -588,7 +588,7 @@ describe('transferring to the card', SLOW, () => {
 describe('a folder whose files wait in the helper folder', SLOW, () => {
   // A change of folder 01 was interrupted: one title is still in the folder, the other waits in the helper folder.
   const interrupted = (): MemTree => ({ '01': { '001.mp3': monoMp3() }, [tempDirName(1)]: { umsortieren: {}, '002=002.mp3': monoMp3() } });
-  const waiting = /^In Ordner 01 wurde eine frühere Änderung unterbrochen\. .*„Dateien zurücklegen“\. Danach kannst du das Album hinzufügen\.$/;
+  const waiting = /^Eine frühere Änderung an Ordner 01 wurde unterbrochen\. Ein Teil der Titel liegt im Hilfsordner der App\./;
 
   it('takes no new titles before the files are back, and says what to do', async () => {
     const root = await useCard(interrupted());
@@ -596,14 +596,14 @@ describe('a folder whose files wait in the helper folder', SLOW, () => {
     await addSources([memSource('Neu.mp3', stereoMp3())]);
     const found = problems(session.value, card.value!.scan!);
     expect(found).toEqual([{ album: session.value.albums[0].id, text: expect.stringMatching(waiting), helper: true }]);
-    // The button sits right below the text on the album card.
-    expect(found[0].text).toContain('Tippe unten auf „Ansehen und reparieren“');
+    // The GTK album card has no button next to the text: it names the way.
+    expect(found[0].text).toContain('Zuerst „Dateien zurücklegen“ unter „SD-Karte prüfen“.');
 
     // Also when the transfer starts anyway: nothing goes into the folder, and the album waits for another try.
     const r = await transfer();
     expect(r.refused).toEqual([{ title: 'Ordner 01', reason: expect.stringMatching(waiting) }]);
-    // After the transfer there is no such button: the way goes through "Meine Box".
-    expect(r.refused[0].reason).toContain('Tippe unter „Meine Box“ auf „Ansehen und reparieren“');
+    // After the transfer too.
+    expect(r.refused[0].reason).toContain('Zuerst „Dateien zurücklegen“ unter „SD-Karte prüfen“.');
     expect(r.folders).toEqual([]);
     expect(await filesIn(root, '01')).toEqual(['001.mp3']);
     expect(await filesIn(root, tempDirName(1))).toEqual(['002=002.mp3', 'umsortieren']);

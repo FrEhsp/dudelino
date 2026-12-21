@@ -163,9 +163,9 @@ describe('commercial series', () => {
   it('says honestly that they may not be downloaded freely, how to buy them without copy protection, without shops', () => {
     const h = commercialHint(commercialSeriesIn('TKKG')!);
     expect(h.title).toBe('„TKKG“ gibt es hier nicht');
-    expect(h.text).toContain('kostenlos und legal herunterladen');
+    expect(h.text).toContain('kostenlos und legal zum Herunterladen');
     expect(h.text).toContain('ohne Kopierschutz');
-    expect(h.text).toContain('„Musik auf die SD-Karte“');
+    expect(h.text).toContain('„Titel hinzufügen“');
     expect(h.help).toBe(BUY_HELP_ID);
     const t = commercialHint(commercialSeriesIn('tonies')!);
     expect(t.title).toBe('Inhalte von Tonies gibt es hier nicht');

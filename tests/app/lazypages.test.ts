@@ -82,7 +82,7 @@ describe('pages that come as their own files', () => {
     expect(app).toMatch(/import \{ MusikScreen \} from '\.\.\/features\/add\/MusikScreen'/);
     expect(app).toMatch(/import \{ KarteScreen \} from '\.\.\/features\/cards\/KarteScreen'/);
     // Meine Box too since 0.6 (#121): it is no longer the first page.
-    for (const page of ['BoxPage', 'StickerScreen', 'FolderPage', 'AddPage', 'SourcesPage', 'StickerPage', 'CardsPage', 'RecordPage', 'WorkshopPage', 'HelpPage', 'SettingsPage']) {
+    for (const page of ['BoxPage', 'StickerScreen', 'FolderPage', 'AddPage', 'SourcesPage', 'CardsPage', 'RecordPage', 'WorkshopPage', 'HelpPage', 'SettingsPage']) {
       expect(app).not.toMatch(new RegExp(`import \\{[^}]*\\b${page}\\b[^}]*\\} from`));
       expect(app).toContain(`.then((m) => m.${page})`);
     }

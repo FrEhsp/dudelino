@@ -138,23 +138,23 @@ const ALL: readonly ButtonVariant[] = ['3', '5', '3x3', '5f'];
 const NO_FULL: readonly ButtonVariant[] = ['3', '5', '3x3'];
 
 const HOLD_PLAY =
-  'Halte die Play/Pause-Taste gedrückt, bevor du startest, und lasse sie erst los, wenn „Fertig“ erscheint. Sonst geht die Platine mittendrin aus.';
+  'Play/Pause vor dem Start gedrückt halten und erst bei „Fertig“ loslassen. Sonst geht die Platine mittendrin aus.';
 
 const EVERY_REASON =
-  'Der Nano Every wird auf eine andere Art bespielt (über UPDI). Das kann ich noch nicht.';
+  'Der Nano Every wird auf eine andere Art bespielt (über UPDI). Das geht hier noch nicht.';
 
 // From TonUINO-TNG webservice.cpp: AP "TonUINO" at 192.168.4.1, optional AP
 // password (at least 8 characters), "up" button at power-on forces the open AP,
 // /upgrade behind basic auth admin/admin.
 const esp32Steps = (dfu: boolean): string[] => [
-  'Lade die passende Datei firmware.bin herunter.',
-  'Öffne die Webseite der Box. Ist sie mit deinem WLAN verbunden, findest du ihre Adresse in deinem Router. Sonst öffnet sie ihr eigenes WLAN „TonUINO“: Verbinde dich damit und öffne http://192.168.4.1.',
-  'Hast du das Passwort für das Box-WLAN vergessen, halte beim Einschalten die Taste „Vor“ gedrückt. Dann öffnet die Box ihr WLAN ohne Passwort.',
-  'Öffne auf der Webseite der Box die Seite /upgrade, zum Beispiel http://192.168.4.1/upgrade. Benutzername und Passwort sind beide „admin“.',
-  'Wähle dort die Datei firmware.bin aus und starte das Update. Die Box startet danach von selbst neu.',
+  'Passende Datei firmware.bin herunterladen.',
+  'Webseite der Box öffnen: Adresse aus dem Router, oder im eigenen WLAN „TonUINO“ der Box http://192.168.4.1.',
+  'Passwort für das Box-WLAN vergessen: „Vor“ beim Einschalten gedrückt halten, dann öffnet die Box ihr WLAN ohne Passwort.',
+  'Auf der Webseite der Box /upgrade öffnen, zum Beispiel http://192.168.4.1/upgrade. Benutzername und Passwort sind beide „admin“.',
+  'Dort firmware.bin wählen und Update starten. Die Box startet danach von selbst neu.',
   ...(dfu
-    ? ['Ohne WLAN geht es per USB: Drücke die Reset-Taste zweimal kurz hintereinander, bis die LED grün leuchtet, und spiele die Datei mit dem Programm dfu-util auf.']
-    : ['Ist noch keine TonUINO-Firmware auf der Box, spielst du sie einmalig mit PlatformIO oder der Arduino IDE auf.']),
+    ? ['Ohne WLAN per USB: Reset zweimal kurz drücken, bis die LED grün leuchtet, dann mit dfu-util aufspielen.']
+    : ['Die erste TonUINO-Firmware kommt einmalig mit PlatformIO oder der Arduino IDE drauf.']),
 ];
 
 export const BOARDS: readonly BoardInfo[] = [
@@ -181,7 +181,7 @@ export const BOARDS: readonly BoardInfo[] = [
     holdPlayPause: false,
     usb: [CH340, { vendorId: 0x0403, productId: 0x6001, chip: 'FTDI FT232R' }, { vendorId: 0x2341, chip: 'Arduino' }],
     hints: [
-      'Es gibt Nanos mit altem und mit neuem Startprogramm (Bootloader). TonUINO Studio probiert beide Geschwindigkeiten nacheinander.',
+      'Es gibt Nanos mit altem und mit neuem Startprogramm (Bootloader). Dudelino probiert beide Geschwindigkeiten nacheinander.',
       'Unter Windows und auf älteren Macs brauchen Nano-Nachbauten mit CH340-Chip einmalig einen Treiber.',
     ],
   },
@@ -241,7 +241,7 @@ export const BOARDS: readonly BoardInfo[] = [
     method: 'unsupported',
     reason: EVERY_REASON,
     alternative:
-      'Spiele die Firmware mit der Arduino IDE, mit PlatformIO (Umgebung „TonUINO_Every_…“) oder mit dem Programm „TonUINO-TNG-Upload“ auf. SD-Karte und Karten richtest du danach ganz normal mit TonUINO Studio ein.',
+      'Aufspielen mit der Arduino IDE, mit PlatformIO (Umgebung „TonUINO_Every_…“) oder mit „TonUINO-TNG-Upload“. SD-Karte und Karten danach ganz normal mit Dudelino.',
     usb: [{ vendorId: 0x2341, productId: 0x0058, chip: 'Arduino Nano Every' }],
     hints: [EVERY_REASON],
   },
@@ -256,7 +256,7 @@ export const BOARDS: readonly BoardInfo[] = [
     method: 'unsupported',
     reason: EVERY_REASON,
     alternative:
-      'Spiele die Firmware mit der Arduino IDE, mit PlatformIO (Umgebung „TonUINO_Every4808_…“) oder mit dem Programm „TonUINO-TNG-Upload“ auf. SD-Karte und Karten richtest du danach ganz normal mit TonUINO Studio ein.',
+      'Aufspielen mit der Arduino IDE, mit PlatformIO (Umgebung „TonUINO_Every4808_…“) oder mit „TonUINO-TNG-Upload“. SD-Karte und Karten danach ganz normal mit Dudelino.',
     usb: [],
     hints: [EVERY_REASON],
   },
@@ -278,12 +278,12 @@ export const BOARDS: readonly BoardInfo[] = [
       dfu: {
         vendorId: 0x2341,
         productId: 0x0070,
-        hint: 'Drücke die Reset-Taste zweimal kurz hintereinander, bis die LED grün leuchtet.',
+        hint: 'Reset zweimal kurz drücken, bis die LED grün leuchtet.',
       },
       steps: esp32Steps(true),
     },
     usb: [{ vendorId: 0x2341, productId: 0x0070, chip: 'Arduino Nano ESP32' }],
-    hints: ['Die ESP32-Box aktualisierst du am einfachsten über ihre eigene Webseite im WLAN.'],
+    hints: ['Die ESP32-Box bekommt Updates am einfachsten über ihre eigene Webseite im WLAN.'],
   },
   {
     id: 'esp32wroom',
@@ -307,7 +307,7 @@ export const BOARDS: readonly BoardInfo[] = [
       { vendorId: 0x1a86, productId: 0x55d4, chip: 'CH9102' },
       CH340,
     ],
-    hints: ['Die ESP32-Box aktualisierst du über ihre eigene Webseite im WLAN, nicht über das USB-Kabel.'],
+    hints: ['Die ESP32-Box bekommt Updates über ihre eigene Webseite im WLAN, nicht über USB.'],
   },
 ];
 

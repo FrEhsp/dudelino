@@ -134,8 +134,8 @@ const SELPHY_BLEED_MM = 2;
  */
 const CUT_AT_CARD_BLEED_MM = 3;
 const CUT_AT_CARD =
-  'Schneide jeden Sticker grob aus, lege die Karte darauf und schneide an der Kartenkante entlang. ' +
-  'Dafür reicht das Bild 3 mm über den Kartenrand, die Schnittmarken brauchst du dann nicht.';
+  'Jeden Sticker grob ausschneiden, die Karte darauflegen und an der Kartenkante entlang schneiden. ' +
+  'Dafür reicht das Bild 3 mm über den Kartenrand, Schnittmarken sind dann nicht nötig.';
 
 /** One sentence on how long it lasts, for paper labels (sticker audit 16.10.2026: spit, water, teeth come up a lot). */
 const DURABLE_PAPER = 'Papier verträgt keine Nässe, mit Klarlack oder selbstklebender Schutzfolie darüber wird der Sticker abwischbar.';
@@ -149,7 +149,7 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
   {
     id: 'herma-5028',
     name: 'HERMA 5028 (83,8 × 50,8 mm)',
-    description: 'A4-Etikettenbogen mit 10 Etiketten, der Klassiker für TonUINO-Karten.',
+    description: 'A4-Blatt mit 10 Etiketten, der Klassiker für TonUINO-Karten.',
     page: A4,
     // HERMA lists 5028 with rounded corners; the radius is not published (3 mm assumed).
     label: { widthMm: 83.8, heightMm: 50.8, cornerRadiusMm: 3, shape: 'rect' },
@@ -180,8 +180,8 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     verified: false,
     notes:
       'Ränder geschätzt: 15 mm links und rechts, 10 mm zwischen den Spalten, 11 mm oben und unten, Zeilen ohne Abstand. ' +
-      'Bitte zuerst die Testseite drucken und gegen einen Bogen halten. ' +
-      'Das Etikett ist 1 mm höher als die Karte: Klebe es mittig auf oder schneide oben und unten etwas ab. ' +
+      'Zuerst die Testseite drucken und gegen einen Bogen halten. ' +
+      'Das Etikett ist 1 mm höher als die Karte: mittig aufkleben oder oben und unten etwas abschneiden. ' +
       DURABLE_PAPER,
   },
   {
@@ -198,7 +198,7 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     verified: true,
     notes:
       CUT_AT_CARD +
-      ' Die Ecken rundest du mit einem Eckenrunder ab (Radius etwa 3 mm). ' +
+      ' Die Ecken mit einem Eckenrunder abrunden (Radius etwa 3 mm). ' +
       'Am längsten hält sie laminiert in einer Tasche mit 90 × 60 mm, mit 2–3 mm Folie rundherum, damit keine Feuchtigkeit an die Kanten kommt.',
   },
   {
@@ -215,7 +215,7 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     verified: true,
     notes:
       CUT_AT_CARD +
-      ' Nimm die passende Folie für deinen Drucker: J4775 für Tintenstrahl, L4775 für Laser. ' +
+      ' Die Folie passend zum Drucker: J4775 für Tintenstrahl, L4775 für Laser. ' +
       'Wasserfest wird der Druck nur mit Pigmenttinte oder Laser, dann hält die Folie Spucke aus, aber keine Zähne und Fingernägel.',
   },
   {
@@ -233,8 +233,8 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     notes:
       'Braucht die Papierkassette für das Kreditkartenformat (PCC-CP400). ' +
       'Beim randlosen Druck schneidet der Drucker etwa 1–2 mm ab, deshalb hat die Seite 2 mm Beschnitt rundherum. ' +
-      'Halte Schrift mindestens 3 mm vom Rand fern. Im Druckdialog „randlos“ und „Tatsächliche Größe“ wählen. ' +
-      'Laut Canon bekommt der Druck eine Schutzschicht und ist abwischbar. Ob er Spucke und Zähne aushält, probiere am besten an einer Karte aus.',
+      'Schrift mindestens 3 mm vom Rand fernhalten. Im Druckdialog „randlos“ und „Tatsächliche Größe“ wählen. ' +
+      'Laut Canon bekommt der Druck eine Schutzschicht und ist abwischbar. Ob er Spucke und Zähne aushält, am besten an einer Karte ausprobieren.',
   },
   {
     id: 'photo-13x18',
@@ -250,9 +250,9 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     safeMarginMm: 3.5,
     verified: false,
     notes:
-      'Wird als JPEG-Bild mit 300 dpi gespeichert. Bestelle es als Abzug 13 × 18 cm. ' +
+      'Wird als JPEG-Bild mit 300 dpi gespeichert, zum Bestellen als Abzug 13 × 18 cm. ' +
       'Fotolabore schneiden beim randlosen Druck oft 1–2 mm ab und vergrößern dabei leicht: ' +
-      'Schneide an den Schnittmarken aus und prüfe die Größe an einer Karte. ' +
+      'An den Schnittmarken ausschneiden und die Größe an einer Karte prüfen. ' +
       'Ein Fotoabzug ist abwischbar und hält laminiert noch länger, mit 2–3 mm Folie rundherum.',
   },
   {
@@ -272,8 +272,8 @@ export const BUILTIN_TEMPLATES: readonly LabelTemplate[] = [
     safeMarginMm: 4,
     verified: false,
     notes:
-      'Ich speichere jeden Sticker als eigenes Bild in einer ZIP-Datei. Entpacke sie und lade die Bilder beim Fotoservice als Fotosticker hoch. ' +
-      'Der Sticker ist 3 mm höher als die Karte: Klebe ihn mittig auf und schneide oben und unten den Rand an der Kartenkante ab. ' +
+      'Jeder Sticker kommt als eigenes Bild in eine ZIP-Datei. Die ZIP-Datei entpacken und die Bilder beim Fotoservice als Fotosticker hochladen. ' +
+      'Der Sticker ist 3 mm höher als die Karte: mittig aufkleben und oben und unten den Rand an der Kartenkante abschneiden. ' +
       'Titel und Nummer bleiben auf der Karte. ' +
       'Fotosticker sind abwischbar, lösen sich aber mit der Zeit an den Kanten; Klarlack über der Kante hilft.',
   },
@@ -493,7 +493,7 @@ export function customTemplate(params: CustomTemplateParams): LabelTemplate {
     const cols = params.cols ?? fit(page.widthMm, w, gapX, params.marginLeftMm);
     const rows = params.rows ?? fit(page.heightMm, h, gapY, params.marginTopMm);
     if (!(cols >= 1) || !(rows >= 1)) {
-      throw new Error(`Ein Etikett mit ${sizeText} passt nicht auf die Seite. Prüfe Größe und Ränder.`);
+      throw new Error(`Ein Etikett mit ${sizeText} passt nicht auf die Seite. Größe und Ränder prüfen.`);
     }
     const usedW = cols * w + (cols - 1) * gapX;
     const usedH = rows * h + (rows - 1) * gapY;
@@ -509,9 +509,9 @@ export function customTemplate(params: CustomTemplateParams): LabelTemplate {
 
   // Unchecked die-cut sizes need no note: the page asks for the test page of every unverified template.
   const notes = [
-    images ? 'Ich speichere jeden Sticker als eigenes Bild in einer ZIP-Datei. Entpacke sie und lade die Bilder beim Fotoservice hoch.' : '',
+    images ? 'Jeder Sticker kommt als eigenes Bild in eine ZIP-Datei. Die ZIP-Datei entpacken und die Bilder beim Fotoservice hochladen.' : '',
     overhang > 0
-      ? `${images ? 'Der Sticker ist größer als die Karte: Klebe ihn' : 'Das Etikett ist größer als die Karte: Klebe es'} mittig auf und schneide den Rand an der Kartenkante ab. Titel und Nummer bleiben auf der Karte.`
+      ? `${images ? 'Der Sticker' : 'Das Etikett'} ist größer als die Karte: mittig aufkleben und den Rand an der Kartenkante abschneiden. Titel und Nummer bleiben auf der Karte.`
       : '',
   ];
   const template: LabelTemplate = {

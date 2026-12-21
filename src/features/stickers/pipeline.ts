@@ -6,7 +6,7 @@
 import { isCompact, orientGeometry, placementBox, stickerOrientation, type StickerGeometry } from '../../core/stickers/layout';
 import { motifFrame } from '../../core/stickers/margin';
 import { buildSheetPdf, exportPhotoSheetJpeg, type StickerBitmap } from '../../core/stickers/pdf';
-import { canvasToBlob, createCanvas, get2d, imageSize, loadImageBitmap, LOW_PRINT_DPI, placedDpi, setJpegDpi, sizeSvg, type CanvasLike, type DrawableImage } from '../../core/stickers/image';
+import { canvasToBlob, createCanvas, get2d, imageSize, loadImageBitmap, LOW_PRINT_DPI, placePicture, setJpegDpi, sizeSvg, type CanvasLike, type DrawableImage, type Placement } from '../../core/stickers/image';
 import { slotsPerSheet } from '../../core/stickers/slots';
 import { layOut, place, type Moved } from '../../core/stickers/placement';
 import { MM_PER_INCH, type LabelTemplate } from '../../core/stickers/templates';
@@ -18,15 +18,22 @@ import { GENERATED_EDGE, leasePicture, pictureSizeOf, type PixelSize, type Stick
 import type { LogoImage, StickerDesign } from './design';
 import type { FontId } from './fonts';
 import { backInk, layoutFor, renderSticker, stickerZoom, titleShown } from './render';
-import { DEFAULT_DESIGN } from './design';
+import { designFor } from './design';
 import { renderBildkarte } from './bildkarte';
 import { pictogramImage, pictogramRev } from './pictograms';
+import { PICTOGRAM_CREDIT } from '../../core/stickers/arasaac';
 import { onCanvasesLost } from '../../ui/repaint';
 import { nextTask } from '../../ui/quiet';
 import officialLogoUrl from './tonuino-logo.png?url';
 
 export const PRINT_DPI = 300;
 export const PRINT_PX_PER_MM = PRINT_DPI / MM_PER_INCH;
+/**
+ * Sticker sheets (PDF and printing) at 600 dpi: a cover of 1200 pixels on a 4 cm sticker has about
+ * 750 dpi, at 300 dpi more than half of its detail was lost, and pictures printed softer than the text.
+ */
+export const SHEET_DPI = 600;
+const SHEET_PX_PER_MM = SHEET_DPI / MM_PER_INCH;
 
 export function labelGeometry(t: LabelTemplate, bleedMm: number): StickerGeometry {
   return { widthMm: t.label.widthMm, heightMm: t.label.heightMm, bleedMm, safeMm: t.safeMarginMm, shape: t.label.shape };
@@ -156,18 +163,11 @@ export function inMargin(setup: Pick<RenderSetup, 'template' | 'marginMm'>, geom
 const PREVIEW_PX_PER_MM = 8;
 
 /**
- * The styles on which a known series brings its own type: "Kassette", and since the sticker style audit
- * of 20.10.2026 also "Klassisch" and "Vollbild" (better there too, blind). "Bildkarte" keeps the font chosen:
- * its word is for children, in one round type on every card.
+ * The font of a sticker: the one chosen, on every card type alike. A known series no longer brings its own type
+ * (Frank 26.11.2026: „einheitlich“ on Kassette, then on Klassisch and Vollbild too).
  */
-const SERIES_FONT_STYLES: readonly string[] = ['tape', 'blur', 'full'];
-
-/**
- * The font of a sticker: a known series brings its own type (narrow and black for the detective series),
- * unless another font than the default was chosen.
- */
-export function fontFor(item: Pick<StickerItem, 'work'>, design: StickerDesign): FontId {
-  return SERIES_FONT_STYLES.includes(design.style) && design.font === DEFAULT_DESIGN.font && item.work?.font ? item.work.font : design.font;
+export function fontFor(_item: Pick<StickerItem, 'work'>, design: StickerDesign): FontId {
+  return design.font;
 }
 
 /**
@@ -176,10 +176,23 @@ export function fontFor(item: Pick<StickerItem, 'work'>, design: StickerDesign):
  */
 export const NUMBER_FONT: FontId = 'round';
 
+
+/** The setup with the design this sticker is drawn with: its own look over the design (design.ts designFor). */
+export function setupFor<S extends Pick<RenderSetup, 'design'>>(item: Pick<StickerItem, 'design'>, setup: S): S {
+  const design = designFor(item, setup.design);
+  return design === setup.design ? setup : { ...setup, design };
+}
+
 /** Renders one sticker at the given resolution. */
 export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm: number): Promise<CanvasLike> {
+  setup = setupFor(item, setup);
+  // "Dauer" switched off: no number of tracks and no running time on the sticker (Frank, 13.11.2026).
+  if (setup.design.showLength === false && item.length) item = { ...item, length: undefined };
   // Bildkarte draws itself; on round and square labels every style looks the same (layout.ts compactLayout).
-  if (setup.design.style === 'bild' && !isCompact(labelGeometry(setup.template, setup.bleedMm))) return renderBildkarteItem(item, setup, pxPerMm);
+  // A word card shows its word under the pictogram on every label: on a round or square one the plain
+  // pictogram plate alone would sit small and without the word (audit R3 Sticker 9).
+  const compact = isCompact(labelGeometry(setup.template, setup.bleedMm));
+  if ((setup.design.style === 'bild' && !compact) || (compact && isWordCard(item))) return renderBildkarteItem(item, setup, pxPerMm);
   const assets = Promise.all([
     loadStickerFont(fontFor(item, setup.design)),
     setup.design.logo === 'image' ? logoDrawable(setup.logo) : setup.design.logo === 'tonuino' ? officialLogo() : null,
@@ -192,6 +205,7 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
     strip: !titleShown(item, setup.design),
     number: setup.design.showNumber,
     edge: pxPerMm < PREVIEW_PX_PER_MM ? GENERATED_EDGE.preview : GENERATED_EDGE.print,
+    plate: setup.design.style === 'full',
   });
   try {
     const [font, logo, numberFont] = await assets;
@@ -204,6 +218,11 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
   } finally {
     lease.release();
   }
+}
+
+/** A word card (content.ts addWordSticker): an own sticker made of a word and an ARASAAC pictogram. */
+export function isWordCard(item: Pick<StickerItem, 'loose' | 'pictogram' | 'pictogramCover'>): boolean {
+  return !!item.loose && !!item.pictogram && !!item.pictogramCover;
 }
 
 /**
@@ -225,7 +244,7 @@ async function renderBildkarteItem(item: StickerItem, setup: RenderSetup, pxPerM
     const geometry = orientGeometry(labelGeometry(setup.template, setup.bleedMm), orientation);
     // An own picture has no card and so no back (backside.ts): its pictogram names the source on the front.
     return inMargin(setup, geometry, pxPerMm, (g) =>
-      renderBildkarte({ item, picture, geometry: g, pxPerMm, font, showNumber: d.showNumber, showTitle: titleShown(item, d), logo, tintLogo: d.logoTint || d.logo === 'tonuino', word: d.logo === 'text' ? d.logoText.trim() : '', pictogram, creditOnBack: hasBacks(setup) && !item.loose }),
+      renderBildkarte({ item, picture, geometry: g, pxPerMm, font, showNumber: d.showNumber, showTitle: titleShown(item, d), paper: d.cardGround !== 'cover', logo, tintLogo: d.logoTint || d.logo === 'tonuino', word: d.logo === 'text' ? d.logoText.trim() : '', pictogram, creditOnBack: true }),
     );
   } finally {
     lease?.release();
@@ -238,10 +257,12 @@ export function hasBacks(setup: Pick<RenderSetup, 'back'>): boolean {
 }
 
 /**
- * Print resolution of a sticker's picture in dpi for a picture of this pixel
- * size, placed as renderItem places it (orientation, style, section).
+ * Where a sticker's picture of this pixel size goes, as renderItem places it (orientation, style, section):
+ * the part of the picture shown (src, picture pixels) and where it lands in the picture's box (dest, mm).
+ * "Sticker anpassen" moves the section by dragging the picture with it.
  */
-export function stickerDpi(item: StickerItem, setup: RenderSetup, size: PixelSize): number {
+export function stickerPlacement(item: StickerItem, setup: RenderSetup, size: PixelSize): Placement {
+  setup = setupFor(item, setup);
   const orientation = stickerOrientation(item.orientation, setup.design.orientation, size.width / size.height);
   const label = orientGeometry(labelGeometry(setup.template, setup.bleedMm), orientation);
   // With a white margin the picture is printed smaller, so it needs fewer pixels.
@@ -249,7 +270,17 @@ export function stickerDpi(item: StickerItem, setup: RenderSetup, size: PixelSiz
   const logo = setup.design.logo === 'text' ? !!setup.design.logoText.trim() : setup.design.logo === 'tonuino' || (setup.design.logo === 'image' && !!setup.logo);
   const zoom = stickerZoom(item, setup.design);
   const box = placementBox(layoutFor(item, setup.design, geometry, logo, size.width / size.height), geometry, zoom);
-  return placedDpi(size.width, size.height, box.width, box.height, { focusX: item.focusX, focusY: item.focusY, zoom });
+  return placePicture(size.width, size.height, box.width, box.height, { focusX: item.focusX, focusY: item.focusY, zoom });
+}
+
+/**
+ * Print resolution of a sticker's picture in dpi for a picture of this pixel
+ * size, placed as renderItem places it (orientation, style, section).
+ */
+export function stickerDpi(item: StickerItem, setup: RenderSetup, size: PixelSize): number {
+  const { src, dest } = stickerPlacement(item, setup, size);
+  if (!(dest.width > 0) || !(dest.height > 0)) return 0;
+  return Math.min(src.width / dest.width, src.height / dest.height) * MM_PER_INCH;
 }
 
 /** True when the sticker's picture is measured and too small for its printed size. */
@@ -259,8 +290,8 @@ export function printsBlurry(item: StickerItem, setup: RenderSetup): boolean {
 }
 
 /** A sticker from an own picture shows its pictogram, not the picture (Bildkarte, see renderBildkarteItem). */
-export function pictogramInstead(item: Pick<StickerItem, 'loose' | 'pictogram'>, setup: RenderSetup): boolean {
-  return !!item.loose && !!item.pictogram && setup.design.style === 'bild' && !isCompact(labelGeometry(setup.template, setup.bleedMm));
+export function pictogramInstead(item: Pick<StickerItem, 'loose' | 'pictogram' | 'design'>, setup: RenderSetup): boolean {
+  return !!item.loose && !!item.pictogram && setupFor(item, setup).design.style === 'bild' && !isCompact(labelGeometry(setup.template, setup.bleedMm));
 }
 
 /** Key for everything that changes the look of a sticker. */
@@ -275,6 +306,7 @@ export function renderKey(item: StickerItem, setup: RenderSetup, pxPerMm: number
     item.detail,
     item.picture?.kind === 'url' ? item.picture.url : item.picture?.kind === 'blob' ? item.picture.id : '',
     item.color,
+    item.bandColor,
     item.work?.id,
     // The symbol and colour of a special card follow the firmware chosen.
     item.icon.displayName ?? item.icon.name,
@@ -283,12 +315,13 @@ export function renderKey(item: StickerItem, setup: RenderSetup, pxPerMm: number
     item.focusY,
     item.zoom,
     item.orientation,
+    // Its own look (designFor): the same design for all, another sticker.
+    item.design,
     item.recipe?.id,
     item.recipe?.episode,
-    // A pictogram drawn again once it is stored here; its credit goes on the back or the front.
+    // A pictogram drawn again once it is stored here (its credit is on the back or at the foot of the sheet).
     item.pictogram,
     item.pictogram ? pictogramRev.value : 0,
-    item.pictogram ? hasBacks(setup) : false,
     // The flap of "Kassette" says how many tracks and how long.
     item.length?.tracks,
     item.length?.durationSec,
@@ -307,6 +340,8 @@ export function renderKey(item: StickerItem, setup: RenderSetup, pxPerMm: number
 
 const previewCache = new Map<string, Promise<CanvasLike>>();
 const PREVIEW_CACHE_MAX = 240;
+/** Finished previews kept at most this many pixels together (16 px/mm stickers are ~5 MB each; Audit R1 Stabil 5). */
+const PREVIEW_PIXELS_MAX = 60_000_000;
 // After the print dialog the cached renderings may be blank too (ui/repaint.ts).
 /** The finished ones of previewCache, to draw at once when a page comes back (Prüfrunde 1 Aussehen 2). */
 const previewDone = new Map<string, CanvasLike>();
@@ -335,7 +370,17 @@ export function renderPreview(item: StickerItem, setup: RenderSetup, pxPerMm: nu
     p = renderItem(item, setup, pxPerMm);
     p.then(
       (c) => {
-        if (previewCache.get(key) === p) previewDone.set(key, c);
+        if (previewCache.get(key) === p) {
+          previewDone.set(key, c);
+          let sum = 0;
+          for (const v of previewDone.values()) sum += v.width * v.height;
+          for (const [k, v] of previewDone) {
+            if (sum <= PREVIEW_PIXELS_MAX || k === key) break;
+            sum -= v.width * v.height;
+            previewDone.delete(k);
+            previewCache.delete(k);
+          }
+        }
       },
       () => previewCache.delete(key),
     );
@@ -378,7 +423,7 @@ async function printBitmaps(items: StickerItem[], setup: RenderSetup, onProgress
   onProgress({ done: 0, total: items.length });
   for (const item of items) {
     signal?.throwIfAborted();
-    const canvas = await renderItem(item, setup, PRINT_PX_PER_MM);
+    const canvas = await renderItem(item, setup, SHEET_PX_PER_MM);
     const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
     out.push({ image: blob, widthPx: canvas.width, heightPx: canvas.height, bleedMm: setup.bleedMm });
     onProgress({ done: out.length, total: items.length });
@@ -429,6 +474,7 @@ async function backBitmaps(items: StickerItem[], s: SheetSetup, mode: Exclude<Ba
 
 /** The colours of a sticker's back: on "Kassette" those of its front (render.ts backInk), else white. */
 export async function backInkFor(item: StickerItem, setup: Pick<RenderSetup, 'design'>, pxPerMm: number): Promise<BackInk | undefined> {
+  setup = setupFor(item, setup);
   if (setup.design.style !== 'tape') return undefined;
   const lease = await leasePicture(item, { strip: !titleShown(item, setup.design), number: setup.design.showNumber, edge: pxPerMm < PREVIEW_PX_PER_MM ? GENERATED_EDGE.preview : GENERATED_EDGE.print });
   try {
@@ -442,6 +488,7 @@ export async function backInkFor(item: StickerItem, setup: Pick<RenderSetup, 'de
 export async function renderBackItem(item: StickerItem, setup: RenderSetup, pxPerMm: number, mode: Exclude<BackMode, 'none'>): Promise<CanvasLike | null> {
   const content = backContentFor(item);
   if (!content) return null;
+  setup = setupFor(item, setup);
   const [font, ink] = await Promise.all([loadStickerFont(fontFor(item, setup.design)), backInkFor(item, setup, pxPerMm), mode === 'qr' && loadBackQr()]);
   return inMargin(setup, labelGeometry(setup.template, setup.bleedMm), pxPerMm, (g) => renderBack(content, mode, g, pxPerMm, font, ink));
 }
@@ -454,10 +501,14 @@ export async function renderBackItem(item: StickerItem, setup: RenderSetup, pxPe
 async function sheetsOf(items: StickerItem[], s: SheetSetup, onProgress: (p: Progress) => void, signal?: AbortSignal) {
   const mode = s.back && s.back !== 'none' ? s.back : undefined;
   const total = mode ? items.length * 2 : items.length;
-  const fronts = await printBitmaps(items, s, ({ done }) => onProgress({ done, total }), signal);
-  const backs = mode ? await backBitmaps(items, s, mode, (done) => onProgress({ done: items.length + done, total }), signal) : undefined;
   const perSheet = slotsPerSheet(s.template);
   const spots = place(items.map((i) => i.key), perSheet, s.usedSlots, s.pins);
+  // Set balance needs the places: the colours of "Kassette" follow the neighbours on the sheet.
+  // Each sticker keeps its own best colour, whatever is printed beside it (Frank 17.11.2026: „man schaut sich eine Karte doch alleine an“).
+  const balanced = layOut(items, spots, perSheet);
+  items = items.map((it, i) => balanced[spots[i]?.sheet]?.[spots[i]?.slot] ?? it);
+  const fronts = await printBitmaps(items, s, ({ done }) => onProgress({ done, total }), signal);
+  const backs = mode ? await backBitmaps(items, s, mode, (done) => onProgress({ done: items.length + done, total }), signal) : undefined;
   const sheets = layOut(fronts.map((front, i) => ({ front, back: backs?.[i] ?? null })), spots, perSheet);
   return {
     pages: sheets.map((sheet) => sheet.map((x) => x?.front ?? null)),
@@ -465,9 +516,19 @@ async function sheetsOf(items: StickerItem[], s: SheetSetup, onProgress: (p: Pro
   };
 }
 
+/**
+ * The source the licence of ARASAAC pictograms asks for, when a sticker on the sheet shows one and does
+ * not name it on its back: at the foot of the sheet, not on the sticker's front (Frank, 0.6.4).
+ */
+export function creditForSheet(items: readonly StickerItem[], withBacks: boolean): string | undefined {
+  const unnamed = items.some((i) => (i.pictogram || i.pictogramCover) && !(withBacks && backContentFor(i)?.credit));
+  return unnamed ? PICTOGRAM_CREDIT : undefined;
+}
+
 export async function buildPdf(items: StickerItem[], s: SheetSetup, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<Blob> {
   const { pages, backs } = await sheetsOf(items, s, onProgress, signal);
-  return buildSheetPdf({ template: s.template, pages, backs, calibration: calibrationOfSetup(s), bleedMm: s.bleedMm, cutMarks: s.cutMarks, cutLines: s.cutLines, outlines: s.outlines, title: s.title });
+  const credit = creditForSheet(items, !!s.back && s.back !== 'none');
+  return buildSheetPdf({ template: s.template, pages, backs, calibration: calibrationOfSetup(s), bleedMm: s.bleedMm, cutMarks: s.cutMarks, cutLines: s.cutLines, outlines: s.outlines, title: s.title, credit });
 }
 
 /**
@@ -508,6 +569,9 @@ export async function buildZip(items: StickerItem[], setup: RenderSetup, onProgr
     onProgress({ done: ++done, total: items.length });
     await new Promise((r) => setTimeout(r, 0));
   }
+  // The source the pictograms' licence asks for: the pictures have no foot to print it on (click test 17.11.2026).
+  const credit = creditForSheet(items, false);
+  if (credit) zip.file('Quellen.txt', `${credit}\r\n`);
   return zip.generateAsync({ type: 'blob', compression: 'STORE' });
 }
 
@@ -515,3 +579,4 @@ function fileName(item: StickerItem): string {
   const title = item.title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Sticker';
   return item.number ? `${item.number} ${title}` : title;
 }
+

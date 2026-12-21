@@ -158,19 +158,19 @@ describe('PartsTest rows', () => {
 describe('PartsTest guide', () => {
   it('asks for a card first, then each button, Play/Pause last', () => {
     const r = new Run().lines(CLASSIC_START);
-    expect(instruction(r.t, r.t.current()!).say).toBe('Lege eine Karte auf die Box.');
+    expect(instruction(r.t, r.t.current()!).say).toBe('Karte auflegen.');
     r.lines(CARD);
-    expect(instruction(r.t, r.t.current()!).say).toBe('Drücke kurz auf Vor.');
+    expect(instruction(r.t, r.t.current()!).say).toBe('Vor kurz drücken.');
     r.lines(['btn/cmd: up/volume_up']);
-    expect(instruction(r.t, r.t.current()!).say).toBe('Halte Vor gedrückt.');
+    expect(instruction(r.t, r.t.current()!).say).toBe('Vor lang drücken.');
   });
 
   it('says how to change the volume as the firmware maps it', () => {
     const r = new Run().lines(CLASSIC_START);
     const volume = r.row('volume');
-    expect(instruction(r.t, volume).sub).toContain('Drücke kurz auf Vor oder Zurück');
+    expect(instruction(r.t, volume).sub).toContain('Vor oder Zurück kurz drücken, während die Box spielt.');
     r.lines(['IB:0']);
-    expect(instruction(r.t, volume).sub).toContain('Halte Vor oder Zurück lang');
+    expect(instruction(r.t, volume).sub).toContain('Vor oder Zurück lang drücken, während die Box spielt.');
     const five = new Run().lines(AIOPLUS5_START);
     expect(instruction(five.t, five.row('volume')).sub).toContain('Lauter oder Leiser');
   });
@@ -183,8 +183,8 @@ describe('PartsTest guide', () => {
     expect(r.row('four:short').reportedInstead).toBe('Vor kurz');
     r.t.finish();
     const hint = rowHint(r.t, r.row('four:short'))!.text;
-    expect(hint).toContain('Prüfe Lötstelle und Kabel an dieser Taste.');
-    expect(hint).toContain('Neu aufspielen musst du die Firmware dafür nicht.');
+    expect(hint).toContain('Lötstelle und Kabel an dieser Taste?');
+    expect(hint).toContain('Die Firmware ist nicht schuld.');
   });
 
   it('does not call the wires swapped when the other press of that button came through', () => {
@@ -210,7 +210,7 @@ describe('PartsTest guide', () => {
   it('says to hold longer when a short press came instead of a long one', () => {
     const r = new Run().lines(CLASSIC_START).lines(CARD).lines(['btn/cmd: up/volume_up', 'btn/cmd: up/volume_up'], 2000);
     r.t.finish();
-    expect(rowHint(r.t, r.row('up:long'))!.text).toContain('Halte die Taste länger');
+    expect(rowHint(r.t, r.row('up:long'))!.text).toContain('Lang heißt etwa eine Sekunde.');
   });
 
   it('flags a press that arrives twice at once as a loose contact', () => {
@@ -234,7 +234,7 @@ describe('PartsTest hints after "Fertig"', () => {
     r.t.finish();
     expect(rowHint(r.t, r.row('down:short'))!.text).toContain('kalte Lötstelle');
     expect(rowHint(r.t, r.row('card'))).toMatchObject({ readerTest: true });
-    expect(rowHint(r.t, r.row('sound'))!.text).toContain('SD-Karte');
+    expect(rowHint(r.t, r.row('sound'))!.text).toBe('Die Box hat keinen Titel gestartet.');
     expect(rowHint(r.t, r.row('up:long'))!.text).toContain('Kurz drücken kam an, lang nicht.');
     expect(summary(r.t).title).toBe('8 Punkte fehlen noch');
   });
@@ -263,7 +263,7 @@ describe('PartsTest hints after "Fertig"', () => {
 
   it('says that a started title is not proof of sound', () => {
     const r = new Run().lines(CLASSIC_START).lines(CARD);
-    expect(rowHint(r.t, r.row('sound'))!.text).toContain('Hörst du nichts');
+    expect(rowHint(r.t, r.row('sound'))!.text).toContain('Kein Ton: Lautsprecher, Kabel zum MP3-Player (DFPlayer), SD-Karte?');
   });
 });
 

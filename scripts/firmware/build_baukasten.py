@@ -61,8 +61,9 @@ TNG_STANDS = {
     "V3.3.3 17.09.26": {"commit": "d527ca5f3c5090a74ccdf5505202db352d7531c8", "version": "3.3.3", "date": "2026-09-17", "config": "defines"},
     # main of 26.10.2026 (PR #343): config.hpp, settings layout 3, invertVolumeButtons for 5 buttons, BAT calibration
     "V3.3.4 26.10.26": {"commit": "bd65503cda80e4e6944c3d23592667ed6466dda8", "version": "3.3.4", "date": "2026-10-26", "config": "config.hpp"},
+    "V3.4.0 14.12.26": {"commit": "138831f84bae4ac77b73731e73de9a8e01c9a880", "version": "3.4.0", "date": "2026-12-14", "config": "config.hpp"},
 }
-PINNED_STAND = "V3.3.3 17.09.26"
+PINNED_STAND = "V3.4.0 14.12.26"
 
 # Library versions as TNG's platformio.ini and README pin them (NeoPixel: README "1.11.0").
 SOURCES = {

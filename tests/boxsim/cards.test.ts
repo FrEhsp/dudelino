@@ -6,7 +6,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeBootLog } from '../../src/core/firmware/bootlog';
 import { cardVerdict, overallVerdict, ReaderTest, resultOf } from '../../src/features/workshop/readertest';
-import { BoxSim, canSimulate } from './boxsim';
+import { BoxSim, SIM_TNG, canSimulate } from './boxsim';
+import { compareStand } from '../../src/core/firmware/tngstands';
+
+/** TNG 3.4.0 (14.12.2026) has the fix of issue 347 (PR 351). */
+const fixed347 = (compareStand(SIM_TNG, { version: '3.4.0', date: '2026-12-14' }) ?? -1) >= 0;
 
 let sim: BoxSim | undefined;
 afterEach(async () => {
@@ -96,7 +100,7 @@ describe.skipIf(!canSimulate)('Kartenleser testen (readertest.ts)', () => {
 });
 
 describe.skipIf(!canSimulate)('quick card change (TNG issue 347, help topic)', () => {
-  it('a new card laid on while the last one starts plays the last one; off and on again helps', async () => {
+  it('a new card laid on while the last one starts: before 3.4.0 the last one plays, off and on again helps', async () => {
     sim = BoxSim.start({ build: 'classic-3', sd: '1:10,2:10' });
     await sim.until('enter Idle', 60);
     await sim.script(`
@@ -106,8 +110,13 @@ describe.skipIf(!canSimulate)('quick card change (TNG issue 347, help topic)', (
       wait 0.25
       card classic uid=a0000002 tonuino=2,2
       wait 4`);
-    // The bug: card 2 lies on the box ("Card Ins", but no "CardData"), and folder 1 plays.
     let plays = sim.boxLines().filter((l) => /^play \d+-\d+$/.test(l));
+    if (fixed347) {
+      // TNG 3.4.0 (PR 351): the new card plays.
+      expect(plays.at(-1), sim.dump(60)).toMatch(/^play 2-/);
+      return;
+    }
+    // The bug: card 2 lies on the box ("Card Ins", but no "CardData"), and folder 1 plays.
     expect(plays.at(-1), sim.dump(60)).toMatch(/^play 1-/);
     // The help's workaround: take the new card off a moment and lay it on again.
     await sim.script('card off\nwait 1\ncard classic uid=a0000002 tonuino=2,2\nwait 4');

@@ -68,6 +68,16 @@ describe('the sticker styles', () => {
     expect(storage.data.get(KEY)).toBe(JSON.stringify(stored));
   });
 
+  it('turns Vollbild saved across before the format was kept per style upright, and keeps the others (Frank 26.11.2026)', async () => {
+    const full = await startWith({ design: { style: 'full', orientation: 'landscape' }, print: { templateId: 'herma-5028', cutMarks: null } });
+    expect(full.mod.design.value.orientation).toBe('portrait');
+    const tape = await startWith({ design: { style: 'tape', orientation: 'auto' }, print: { templateId: 'herma-5028', cutMarks: null } });
+    expect(tape.mod.design.value.orientation).toBe('auto');
+    expect(tape.mod.design.value.orientationByStyle?.full).toBe('auto');
+    const kept = await startWith({ design: { style: 'full', orientation: 'landscape', orientationByStyle: { full: 'landscape' } }, print: { templateId: 'herma-5028', cutMarks: null } });
+    expect(kept.mod.design.value.orientation).toBe('landscape');
+  });
+
   it('starts with Kassette when nothing is saved, and without storage at all', async () => {
     expect((await startWith(undefined)).mod.design.value.style).toBe('tape');
     vi.stubGlobal('localStorage', undefined);

@@ -51,7 +51,7 @@ async function changeWaiting(change: (w: WaitingChanges, at: number) => void): P
   try {
     await kv.set(WAITING_PREFIX + id, w);
   } catch {
-    throw new Error('Ich konnte die Änderung auf diesem Gerät nicht speichern. Vielleicht ist der Speicher voll, oder der Browser erlaubt es in diesem Fenster nicht.');
+    throw new Error('Die Änderung lässt sich auf diesem Gerät nicht speichern. Vielleicht ist der Speicher voll.');
   }
   broughtTo.clear();
   const now = remembered.peek();
@@ -104,7 +104,7 @@ async function bringWaiting(s: CardState & { catalog: Catalog }): Promise<void> 
   });
   await kv.delete(WAITING_PREFIX + id);
   const n = covers.length + looks;
-  if (n) toast.info('Auf die SD-Karte übernommen', n === 1 ? 'Die Sticker-Änderung von vorhin ist jetzt auf der Karte.' : `${n} Sticker-Änderungen von vorhin sind jetzt auf der Karte.`);
+  if (n) toast.info('Auf die SD-Karte übernommen', n === 1 ? 'Die Sticker-Änderung von vorhin ist jetzt auf der SD-Karte.' : `${n} Sticker-Änderungen von vorhin sind jetzt auf der SD-Karte.`);
 }
 
 if (typeof window !== 'undefined') {
@@ -115,6 +115,6 @@ if (typeof window !== 'undefined') {
     if (broughtTo.has(key)) return;
     broughtTo.add(key);
     const open = s as CardState & { catalog: Catalog };
-    untracked(() => void bringWaiting(open).catch((e) => toast.error('Sticker-Änderungen noch nicht auf der Karte', e instanceof Error ? e.message : String(e))));
+    untracked(() => void bringWaiting(open).catch((e) => toast.error('Sticker-Änderungen noch nicht auf der SD-Karte', e instanceof Error ? e.message : String(e))));
   });
 }

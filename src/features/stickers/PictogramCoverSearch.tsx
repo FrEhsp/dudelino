@@ -96,7 +96,7 @@ export function PictogramCoverSearch({ title, onPick }: { title: string; onPick:
         </div>
       ) : null}
       <p class="hint">
-        Piktogramme von <ExternalLink href="https://arasaac.org">ARASAAC</ExternalLink>. Die Suche sieht dein Suchwort und deine IP-Adresse. Auf dem Bild steht klein „{PICTOGRAM_CREDIT}“. Für deine Karten frei, aber nicht zum Verkaufen (
+        Piktogramme von <ExternalLink href="https://arasaac.org">ARASAAC</ExternalLink>. Die Suche sieht dein Suchwort und deine IP-Adresse. Beim Drucken steht klein „{PICTOGRAM_CREDIT}“ unten auf dem Bogen oder auf der Rückseite, nicht auf dem Sticker. Für deine Karten frei, aber nicht zum Verkaufen (
         <ExternalLink href={ARASAAC_LICENSE_URL}>Lizenz</ExternalLink>).
       </p>
     </div>

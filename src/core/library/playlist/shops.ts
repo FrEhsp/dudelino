@@ -8,7 +8,7 @@ import type { ListEntry, ShopLink } from './types';
 
 /** What to look out for when buying. */
 export const SHOP_NOTE =
-  'Achte beim Kauf darauf, dass du das Lied als „MP3-Download“ oder „DRM-frei“ bekommst – nur solche Dateien lassen sich auf die SD-Karte bringen.';
+  'Beim Kauf auf „MP3-Download“ oder „DRM-frei“ achten – nur solche Dateien lassen sich auf die SD-Karte bringen.';
 
 /** Search links for one entry, by "Artist Title" (version notes like "Remastered 2011" left out). */
 export function shopLinks(entry: ListEntry): ShopLink[] {

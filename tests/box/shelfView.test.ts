@@ -15,10 +15,10 @@ async function load(stored: Record<string, string>) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shelf view (#80)', () => {
-  it('shows the covers when nothing was chosen', async () => {
+  it('shows the stickers when nothing was chosen (07-entwuerfe)', async () => {
     const { mod } = await load({});
-    expect(mod.shelfView.value).toBe('cover');
-    expect(mod.DEFAULT_VIEW).toBe('cover');
+    expect(mod.shelfView.value).toBe('sticker');
+    expect(mod.DEFAULT_VIEW).toBe('sticker');
   });
 
   it('keeps a chosen view', async () => {
@@ -27,8 +27,8 @@ describe('shelf view (#80)', () => {
   });
 
   it('does not take the old "Sticker | Cover" choice or anything unknown', async () => {
-    expect((await load({ 'tonuino-studio:regal-aussehen': 'karte' })).mod.shelfView.value).toBe('cover');
-    expect((await load({ 'tonuino-studio:regal-ansicht': 'karte' })).mod.shelfView.value).toBe('cover');
+    expect((await load({ 'tonuino-studio:regal-aussehen': 'karte' })).mod.shelfView.value).toBe('sticker');
+    expect((await load({ 'tonuino-studio:regal-ansicht': 'karte' })).mod.shelfView.value).toBe('sticker');
   });
 
   it('remembers a new choice', async () => {

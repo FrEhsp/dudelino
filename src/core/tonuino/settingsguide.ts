@@ -5,7 +5,7 @@ import { adminEntry, describePresses, menuPresses, menuStep, type AdminAccess, t
 
 /**
  * Step-by-step instructions for the settings in the admin menu of a box:
- * volume limits, Ausschalt-Timer, buttons, "Pause, wenn die Karte weg ist",
+ * volume limits, Standby-Timer, buttons, "Pause, wenn die Karte weg ist",
  * the lock of the admin menu, Klang (EQ), a Kurzwahl and the reset. The menus
  * follow TonUINO-TNG 3.3 (src/state_machine.cpp, src/settings.cpp) and
  * TonUINO 2.1 (Tonuino.ino, adminMenu() and resetSettings()):
@@ -172,7 +172,7 @@ export function standbyOption(minutes: number): number | undefined {
 /** Why these volume levels do not work, in plain German; undefined when they do. */
 export function volumeProblem(v: Volumes): string | undefined {
   if (![v.max, v.min, v.init].every((n) => Number.isInteger(n) && n >= 1 && n <= MAX_VOLUME)) {
-    return `Trage bei der Lautstärke ganze Zahlen von 1 bis ${MAX_VOLUME} ein.`;
+    return `Lautstärke: ganze Zahlen von 1 bis ${MAX_VOLUME}.`;
   }
   if (v.min >= v.max) return 'Die leiseste Stufe muss unter der lautesten liegen.';
   if (v.init < v.min || v.init > v.max) return 'Die Lautstärke beim Einschalten muss zwischen der leisesten und der lautesten Stufe liegen.';
@@ -185,19 +185,19 @@ export function settingsProblem(profile: FirmwareProfile, wish: SettingsWish): s
     const problem = volumeProblem(wish.volume);
     if (problem) return problem;
   }
-  if (wish.standby !== undefined && standbyOption(wish.standby) === undefined) return 'Der Ausschalt-Timer kennt nur 5, 15, 30 oder 60 Minuten oder nie.';
+  if (wish.standby !== undefined && standbyOption(wish.standby) === undefined) return 'Der Standby-Timer kennt nur 5, 15, 30 oder 60 Minuten oder nie.';
   if (wish.eq !== undefined && !(Number.isInteger(wish.eq) && wish.eq >= 1 && wish.eq <= EQ_NAMES.length)) return 'Diesen Klang kennt die Box nicht.';
   if (wish.pauseWhenCardRemoved !== undefined && profile !== 'tng') {
     return 'TonUINO 2.1 kennt „Box hält an, wenn die Karte weg ist“ nicht. Das gibt es nur bei TonUINO TNG.';
   }
-  if (wish.lock === 'calc' && profile === 'tng') return 'Eine Rechenaufgabe als Sperre gibt es nur bei TonUINO 2.1. Nimm bei TNG die Admin-Karte oder eine PIN.';
+  if (wish.lock === 'calc' && profile === 'tng') return 'Eine Rechenaufgabe als Sperre gibt es nur bei TonUINO 2.1. Bei TNG: Admin-Karte oder PIN.';
   if (wish.lock === 'pin' && (wish.pin?.length !== 4 || !wish.pin.every((k) => k === 'pause' || k === 'up' || k === 'down'))) {
-    return 'Wähle alle vier Tasten der PIN.';
+    return 'Alle vier Tasten der PIN fehlen noch.';
   }
   if (wish.shortcut) {
     const { slot, folder, mode } = wish.shortcut;
     if (!Number.isInteger(slot) || slot < 1 || slot > 4) return 'Diese Taste für die Kurzwahl kennt die Box nicht.';
-    if (!Number.isInteger(folder) || folder < 1 || folder > 99) return 'Wähle für die Kurzwahl einen Ordner von 1 bis 99.';
+    if (!Number.isInteger(folder) || folder < 1 || folder > 99) return 'Die Kurzwahl braucht einen Ordner von 1 bis 99.';
     if (!SHORTCUT_MODES.some((m) => m.mode === mode)) return 'Die Kurzwahl kann hier nur Hörspiel, Album oder Party.';
   }
   return undefined;
@@ -210,18 +210,18 @@ const KEY_WORDS: Record<PinKey, string> = { pause: 'Play/Pause', up: 'Vor', down
 /** A step that waits for a number because the start of the menu is unknown. */
 function untilStep(what: string, says: string, firstUp = false): BoxStep {
   const hear = `„${says}“`;
-  const how = firstUp ? 'Drücke zuerst einmal kurz Vor, dann Vor oder Zurück' : 'Drücke Vor oder Zurück';
-  return { kind: 'menu', text: `${what}: ${how}, bis die Box ${hear} sagt. Dann kurz die Play/Pause-Taste.`, hear };
+  const how = firstUp ? 'Erst einmal kurz Vor, dann Vor oder Zurück drücken' : 'Vor oder Zurück drücken';
+  return { kind: 'menu', text: `${what}: ${how}, bis die Box ${hear} sagt. Dann kurz Play/Pause.`, hear };
 }
 
 /** Like menuStep, for presses worked out here. */
 function pressStep(what: string, presses: KeyPress[], says: string): BoxStep {
   const hear = `„${says}“`;
-  return { kind: 'menu', text: `${what}: Drücke ${describePresses(presses)}, bis die Box ${hear} sagt. Dann kurz die Play/Pause-Taste.`, presses: [...presses, { key: 'pause', times: 1 }], hear };
+  return { kind: 'menu', text: `${what}: ${describePresses(presses)} drücken, bis die Box ${hear} sagt. Dann kurz Play/Pause.`, presses: [...presses, { key: 'pause', times: 1 }], hear };
 }
 
 function folderStep(folder: number): BoxStep {
-  const step = menuStep('Wähle den Ordner', 0, folder, 99, String(folder));
+  const step = menuStep('Ordner wählen', 0, folder, 99, String(folder));
   return { ...step, text: step.text.replace('. Dann kurz', ' und kurz in den Ordner hineinspielt. Dann kurz') };
 }
 
@@ -254,12 +254,12 @@ class Plan {
   ) {}
 
   /** Opens the admin menu when needed and selects an entry. */
-  choose(entry: number, what = 'Wähle im Admin-Menü'): BoxStep {
+  choose(entry: number, what = 'Im Admin-Menü wählen'): BoxStep {
     const says = entrySays(this.profile, entry);
     const size = ENTRIES[this.profile];
     let step: BoxStep;
     if (this.inMenu) {
-      step = menuStep(`Die Box sagt „Und weiter im Admin Menü …“. ${what === 'Wähle im Admin-Menü' ? 'Wähle als Nächstes' : what}`, this.at, entry, size, says);
+      step = menuStep(`Die Box sagt „Und weiter im Admin Menü …“. ${what === 'Im Admin-Menü wählen' ? 'Als Nächstes wählen' : what}`, this.at, entry, size, says);
     } else {
       const open = adminEntry(this.profile, this.access, this.buttons);
       // 2.1 left the menu after the last setting: say so before it opens again.
@@ -291,7 +291,7 @@ class Plan {
       // Holding Pause in Admin_Entry is adm_end: "OK, ich habe den Vorgang abgebrochen." and back to Idle.
       this.steps.push({
         kind: 'done',
-        text: 'Die Box sagt „Und weiter im Admin Menü …“. Verlass das Admin-Menü jetzt: Halte die Play/Pause-Taste lang, bis die Box „OK, ich habe den Vorgang abgebrochen.“ sagt. Deine Einstellungen bleiben trotzdem gespeichert.',
+        text: 'Die Box sagt „Und weiter im Admin Menü …“. Admin-Menü verlassen: Play/Pause lang halten, bis die Box „OK, ich habe den Vorgang abgebrochen.“ sagt. Die Einstellungen bleiben gespeichert.',
         presses: [{ key: 'pause', long: true, times: 1 }],
         hear: '„OK, ich habe den Vorgang abgebrochen.“',
       });
@@ -328,7 +328,7 @@ export function settingsGuide(
   let cur: BoxSettingValues = { ...now };
 
   if (wish.reset) {
-    const step = plan.choose(ENTRY.reset, 'Lösche alle Einstellungen');
+    const step = plan.choose(ENTRY.reset, 'Alle Einstellungen löschen');
     step.text += ' Die Box löscht sofort und sagt „Reset wurde durchgeführt!“.';
     plan.saved('Die Box sagt „Reset wurde durchgeführt!“ und verlässt das Admin-Menü.');
     cur = { ...FACTORY_SETTINGS, volume: { ...FACTORY_SETTINGS.volume }, shortPressVolume: factoryInvert(opts.invert) };
@@ -338,7 +338,7 @@ export function settingsGuide(
 
   if (wish.volume) volumeSteps(plan, wish.volume, cur.volume, notes, unchanged);
   if (wish.volume && tng) {
-    notes.push('Boxen mit Kopfhörer-Erkennung (zum Beispiel die AiO+) merken sich die Lautstärke für den Kopfhörer extra. Steckt beim Einstellen ein Kopfhörer, gelten die Werte nur für ihn. Für den Lautsprecher zieh ihn vorher ab.');
+    notes.push('Boxen mit Kopfhörer-Erkennung (zum Beispiel die AiO+) merken sich die Lautstärke für den Kopfhörer extra. Steckt beim Einstellen ein Kopfhörer, gelten die Werte nur für ihn. Für den Lautsprecher den Kopfhörer vorher abziehen.');
   }
 
   if (wish.eq !== undefined) {
@@ -355,9 +355,9 @@ export function settingsGuide(
     const { slot, folder, mode } = wish.shortcut;
     const modeSays = SHORTCUT_MODES.find((m) => m.mode === mode)!.says;
     plan.choose(ENTRY.shortcut);
-    plan.add(menuStep('Wähle die Taste für die Kurzwahl', 0, slot, 4, shortcutSlots(profile)[slot - 1].says));
+    plan.add(menuStep('Taste für die Kurzwahl wählen', 0, slot, 4, shortcutSlots(profile)[slot - 1].says));
     // TNG asks for the mode first and then for the folder (SM_setupCard), 2.1 the other way round (setupFolder()).
-    const modeStep = menuStep('Wähle, wie der Ordner spielt', 0, mode, MODES[profile], modeSays);
+    const modeStep = menuStep('Art wählen', 0, mode, MODES[profile], modeSays);
     const setup = tng ? [modeStep, folderStep(folder)] : [folderStep(folder), modeStep];
     for (const step of setup) plan.add(step);
     plan.saved('Die Box sagt „OK. Ich habe die Karte konfiguriert.“ und verlässt das Admin-Menü.');
@@ -366,10 +366,10 @@ export function settingsGuide(
 
   if (wish.standby !== undefined) {
     const option = standbyOption(wish.standby)!;
-    if (cur.standby === wish.standby) unchanged.push('Ausschalt-Timer');
+    if (cur.standby === wish.standby) unchanged.push('Standby-Timer');
     else {
       plan.choose(ENTRY.standby);
-      plan.add(menuStep('Ausschalt-Timer', 0, option, STANDBY_OPTIONS.length, STANDBY_SAYS[option - 1]));
+      plan.add(menuStep('Standby-Timer', 0, option, STANDBY_OPTIONS.length, STANDBY_SAYS[option - 1]));
       plan.saved();
     }
   }
@@ -382,11 +382,11 @@ export function settingsGuide(
       const what =
         opts.invert === 'five'
           ? wish.shortPressVolume
-            ? 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit Vor und Zurück beim Abspielen die Lautstärke ändern, wähle „Ja“'
-            : 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit alle Tasten tun, was draufsteht, wähle „Nein“'
+            ? 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit Vor und Zurück beim Abspielen die Lautstärke ändern: „Ja“ wählen'
+            : 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit alle Tasten tun, was draufsteht: „Nein“ wählen'
           : wish.shortPressVolume
-            ? 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit kurz drücken die Lautstärke ändert, wähle „Ja“'
-            : 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit kurz drücken den Titel wechselt, wähle „Nein“';
+            ? 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit kurz drücken die Lautstärke ändert: „Ja“ wählen'
+            : 'Die Box fragt, ob sie die Funktion der Tasten umdrehen soll. Damit kurz drücken den Titel wechselt: „Nein“ wählen';
       plan.add(menuStep(what, 0, wish.shortPressVolume ? 2 : 1, 2, wish.shortPressVolume ? 'Ja.' : 'Nein.'));
       plan.saved();
     }
@@ -397,7 +397,7 @@ export function settingsGuide(
     else {
       plan.choose(ENTRY.cardRemoved);
       const yes = wish.pauseWhenCardRemoved;
-      plan.add(menuStep(`Die Box fragt, ob sie anhalten soll, wenn die Karte weg ist. Wähle „${yes ? 'Ja' : 'Nein'}“`, 0, yes ? 2 : 1, 2, yes ? 'Ja.' : 'Nein.'));
+      plan.add(menuStep(`Die Box fragt, ob sie anhalten soll, wenn die Karte weg ist. „${yes ? 'Ja' : 'Nein'}“ wählen`, 0, yes ? 2 : 1, 2, yes ? 'Ja.' : 'Nein.'));
       plan.saved();
     }
   }
@@ -408,16 +408,16 @@ export function settingsGuide(
     if (same) unchanged.push('Admin-Menü');
     else {
       plan.choose(ENTRY.lock);
-      plan.add(menuStep('Wähle, wie das Admin-Menü geschützt ist', 0, LOCK_ORDER.indexOf(wish.lock) + 1, tng ? 3 : 4, LOCK_SAYS[wish.lock]));
+      plan.add(menuStep('Schutz für das Admin-Menü wählen', 0, LOCK_ORDER.indexOf(wish.lock) + 1, tng ? 3 : 4, LOCK_SAYS[wish.lock]));
       if (wish.lock === 'pin') {
         const pin = wish.pin!;
         plan.add({
           kind: 'menu',
-          text: `Die Box sagt „Bitte gebe die Pin ein.“ Drücke jetzt die vier Tasten der neuen PIN nacheinander, jeweils kurz: ${pin.map((k) => KEY_WORDS[k]).join(', ')}.`,
+          text: `Die Box sagt „Bitte gebe die Pin ein.“ Die vier Tasten der neuen PIN nacheinander kurz drücken: ${pin.map((k) => KEY_WORDS[k]).join(', ')}.`,
           presses: pinPresses(pin),
           hear: tng ? '„Ok, ich habe die Einstellungen gespeichert“' : undefined,
         });
-        notes.push('Merke dir die PIN gut. Hast du sie vergessen, öffnet eine Admin-Karte das Menü trotzdem.');
+        notes.push('PIN vergessen: Eine Admin-Karte öffnet das Menü trotzdem.');
       }
       plan.saved();
       plan.access = wish.lock;
@@ -485,7 +485,7 @@ function volumeSteps(plan: Plan, want: Volumes, known: Volumes | undefined, note
 
   if (!known) {
     notes.push(
-      'Ich weiß nicht, wie die Lautstärke an der Box gerade eingestellt ist. Darum drückst du, bis die Box die richtige Zahl sagt. Geht es bei der lautesten Stufe nicht weit genug hinunter, liegt die leiseste Stufe noch zu hoch: Stelle dann erst die leiseste Stufe ein und danach noch einmal die lauteste.',
+      'Die jetzige Lautstärke der Box ist unbekannt, darum zählt, was die Box sagt. Geht die lauteste Stufe nicht weit genug hinunter, liegt die leiseste noch zu hoch: dann erst die leiseste einstellen, danach die lauteste.',
     );
   }
 }

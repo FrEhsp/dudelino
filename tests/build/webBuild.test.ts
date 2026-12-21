@@ -105,7 +105,7 @@ function allBuilds() {
 }
 
 /** What scripts/lib/common.sh refuses to find in dist/: the name of a video downloader or site. */
-const DOWNLOADER = /yt-dlp|ytdlp|youtube/gi;
+const DOWNLOADER = /yt-dlp|ytdlp|youtube-dl|spotdl/gi;
 
 /** Texts of "Entdecken" outside its page: the help section, the tip on "Hinzufügen", the line in the privacy text. */
 const SOURCES_TEXTS = ['Freie Inhalte entdecken', 'Freie Hörspiele entdecken', 'die zuletzt geladene Liste von „Entdecken“'];

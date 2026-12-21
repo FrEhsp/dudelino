@@ -147,7 +147,7 @@ describe('TauriVolumes', () => {
     expect(list[0]).toBe(fresh);
   });
 
-  it('says why mounting again failed, with the next step', async () => {
+  it('says why mounting again failed', async () => {
     const { ipc, bridge } = fakeBridge();
     ipc.on('volumes_list', () => [dto('/media/root/TONUINO', { writable: false, canFixAccess: true })]);
     ipc.on('volume_fix_access', () => {
@@ -159,7 +159,7 @@ describe('TauriVolumes', () => {
     await flush();
     const err = await watcher.fixAccess(list[0]).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'permission' });
-    expect((err as Error).message).toMatch(/im Dateimanager aus, ziehe sie heraus und stecke sie neu ein/);
+    expect((err as Error).message).toBe('Das System hat es nicht erlaubt.');
   });
 
   it('reports writes the card refused, with the card they were on', async () => {

@@ -44,7 +44,7 @@ describe('time left of a transfer', () => {
     expect(minutesLeftText(1)).toBe('Noch etwa eine Minute');
     expect(minutesLeftText(0)).toBe('Noch etwa eine Minute');
     expect(minutesLeftText(150)).toBe('Noch etwa 3 Stunden');
-    expect(minutesLeftText(null)).toMatch(/schätze/);
+    expect(minutesLeftText(null)).toMatch(/geschätzt/);
   });
 });
 

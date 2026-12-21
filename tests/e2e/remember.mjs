@@ -150,7 +150,7 @@ export async function remember(browser) {
 
   // 2. Without the card (a new visit): "Meine Box" offers the remembered box.
   await page.reload();
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
   const boxes = shown(page).locator('.remembered-boxes');
   await boxes.waitFor();
   check(/Emmas TonUINO\s*2 Ordner · gemerkt am \d\d\.\d\d\.\d{4}/.test(await boxes.textContent()), 'the start page names the remembered box and its day', await boxes.textContent());
@@ -167,6 +167,8 @@ export async function remember(browser) {
   const tiles = shown(page).locator('.shelf .tile');
   check((await tiles.count()) === 2, 'two folders on the shelf');
   check((await tiles.nth(0).textContent()).includes('Bibi Blocksberg') && (await tiles.nth(1).textContent()).includes('Gute-Nacht-Lieder'), 'with their names');
+  // 0.7: the shelf starts as stickers; the remembered covers show as such in the view „Cover“.
+  await shown(page).getByRole('button', { name: 'Cover' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.page-slot:not(.page-slot-hidden) .shelf .tile img.cover-img')].some((i) => i.complete && i.naturalWidth > 0));
   check((await tiles.nth(0).locator('img.cover-img').count()) === 1, 'folder 01 shows its remembered cover');
   // 0.6: the bar on top says it when the pointer rests on the card's line.
@@ -194,12 +196,16 @@ export async function remember(browser) {
   await shots(page, '04-karten');
 
   // 5. Sticker drucken: the remembered folders with their small covers.
-  await go('#/sticker/alle');
+  await go('#/sticker');
   const stickers = shown(page);
-  await stickers.getByText(/Gemerkter Stand von „Emmas TonUINO“/).waitFor();
-  // The folder picked for cards is the one sticker here: the short line of question 1 says so, "Ändern …" opens the list.
-  check(/1 Ordner/.test((await stickers.locator('.pick-summary').textContent()) ?? ''), 'the summary of "Welche Sticker?" counts the picked folder');
-  await stickers.getByRole('button', { name: 'Ändern …' }).click();
+  // 0.7: the one sticker page; the line on top says the remembered box, no second note here.
+  const which = stickers.locator('.frage', { hasText: 'Welche?' });
+  await which.waitFor();
+  // The folder picked for cards is the one sticker here: the short line of question 1 says so, "ändern" opens the list.
+  // 0.7.3: two chips as in the prototype; the second one says the own choice and opens the list.
+  const own = which.getByRole('radio').nth(1);
+  check(/1 Ordner/.test((await own.textContent()) ?? ''), 'the summary of "Welche Sticker?" counts the picked folder', await which.textContent());
+  await own.click();
   const picks = page.getByRole('dialog', { name: 'Welche Sticker?' }).locator('.sticker-pick .pick-row');
   await picks.first().waitFor();
   check((await picks.count()) >= 2 && (await picks.nth(0).textContent()).includes('Bibi Blocksberg'), 'the sticker list has the folders');
@@ -265,7 +271,7 @@ export async function remember(browser) {
   await page.getByText('Box vergessen').waitFor();
   check((await stored(page)).memory === null && (await stored(page)).thumbs === null, 'nothing of the box is left on the device');
   await go('#/');
-  await page.getByRole('heading', { name: 'Hallo! Stecke die SD-Karte deiner Box in den Computer.' }).waitFor();
+  await page.getByRole('heading', { name: /Stecke die SD-Karte/ }).waitFor();
   await page.waitForTimeout(300);
   check((await shown(page).locator('.remembered-boxes').count()) === 0, 'the start page offers no box any more');
   noErrors(errors);

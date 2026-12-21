@@ -51,7 +51,7 @@ describe('validateCatalog', () => {
   it('accepts the catalogue in the repository', () => {
     const r = validateCatalog(realCatalog(), NOW);
     expect(r.errors).toEqual([]);
-    expect(r.catalog?.entries).toHaveLength(34);
+    expect(r.catalog?.entries).toHaveLength(35);
   });
 
   it('requires "unchanged" for licences without derivatives (ND)', () => {

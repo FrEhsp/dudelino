@@ -20,9 +20,12 @@ describe('the flap line', () => {
   it('writes the running time like a cassette, from 100 minutes on in hours', () => {
     expect(runningTime(52 * 60)).toBe('52 Min.');
     expect(runningTime(20)).toBe('1 Min.');
-    expect(runningTime(99 * 60)).toBe('99 Min.');
-    expect(runningTime(150 * 60)).toBe('2,5 Std.');
-    expect(runningTime(6 * 3600 + 5 * 60)).toBe('6 Std.');
+    expect(runningTime(59 * 60)).toBe('59 Min.');
+    expect(runningTime(65 * 60)).toBe('1 Std. 5 Min.');
+    expect(runningTime(99 * 60)).toBe('1 Std. 39 Min.');
+    expect(runningTime(120 * 60)).toBe('2 Std.');
+    expect(runningTime(150 * 60)).toBe('2 Std. 30 Min.');
+    expect(runningTime(6 * 3600 + 5 * 60)).toBe('6 Std. 5 Min.');
   });
 
   it('counts songs, but not the parts of a story; the episode only where asked', () => {

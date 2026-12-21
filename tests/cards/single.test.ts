@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { cardLine, firstFreeFolder, folderWords, FRONT_MODES, isFrontCard, modeName, nextFolder, singleItem } from '../../src/features/cards/single';
 
 describe('one card at a time („Karte beschreiben“)', () => {
-  it('has the four ways in front, each with one short sentence', () => {
-    expect(FRONT_MODES.map((m) => `${m.name}: ${m.text}`)).toEqual(['Hörspiel: ein Titel per Zufall', 'Album: alles der Reihe nach', 'Party: alles durcheinander', 'Hörbuch: merkt sich, wo ihr wart']);
+  it('has the four ways in front in everyday words, each with one short sentence (0.7)', () => {
+    expect(FRONT_MODES.map((m) => `${m.name} (${m.box}): ${m.text}`)).toEqual([
+      'Hörspiel (Hörspiel): Ein zufälliger Titel aus dem Ordner.',
+      'Album (Album): Der ganze Ordner der Reihe nach.',
+      'Party (Party): Der ganze Ordner gemischt.',
+      'Hörbuch (Hörbuch): Der ganze Ordner, die Box merkt sich den Titel.',
+    ]);
     expect(modeName(1)).toBe('Hörspiel');
-    expect(modeName(4)).toBe('Einzeltitel');
+    expect(modeName(4)).toBe('Einzel');
   });
 
   it('says in one line what is on the card', () => {
-    expect(cardLine({ folder: 14, mode: 5, special: 0, special2: 0 })).toBe('Ordner 14 · Hörbuch');
-    expect(cardLine({ folder: 3, mode: 4, special: 4, special2: 0 })).toBe('Ordner 03 · Einzeltitel · Titel 4');
+    expect(cardLine({ folder: 14, mode: 5, special: 0, special2: 0 })).toBe('Nr. 14 · Hörbuch');
+    expect(cardLine({ folder: 3, mode: 4, special: 4, special2: 0 })).toBe('Nr. 03 · Einzel · Titel 4');
     expect(isFrontCard({ mode: 5, special: 0, special2: 2 })).toBe(false);
   });
 
@@ -28,8 +33,8 @@ describe('one card at a time („Karte beschreiben“)', () => {
     expect(item).toMatchObject({ folder: 14, title: 'Der Hobbit', problems: [], summary: 'Hörbuch · 12 Titel' });
     expect(item.unsupported).toBeUndefined();
     const missing = singleItem({ folder: 53, mode: 2, special: 0, special2: 0 }, { trackCount: (n) => counts.get(n), profile: 'tng' });
-    expect(missing.title).toBe('Ordner 53');
-    expect(missing.problems).toEqual(['Ordner 53 gibt es auf der SD-Karte nicht.']);
+    expect(missing.title).toBe('Nr. 53');
+    expect(missing.problems).toEqual(['Nr. 53 gibt es auf der SD-Karte nicht.']);
     // Without an SD card nothing is checked: the phone writes cards for any folder.
     expect(singleItem({ folder: 53, mode: 2, special: 0, special2: 0 }, { profile: 'tng' }).problems).toEqual([]);
     // Each copy is its own item, so the same card can be written twice in a row.
@@ -39,10 +44,10 @@ describe('one card at a time („Karte beschreiben“)', () => {
 
 describe('what „Bei dir“ says about the folder (Prüfrunde 1, bastler 16)', () => {
   it('follows the scan the card beside it shows', () => {
-    expect(folderWords('Der Hobbit', 12)).toBe('Bei dir: Der Hobbit');
-    expect(folderWords(undefined, 2)).toBe('Bei dir: 2 Titel, noch ohne Namen.');
-    expect(folderWords(undefined, 1)).toBe('Bei dir: 1 Titel, noch ohne Namen.');
-    expect(folderWords(undefined, 0)).toBe('Bei dir ist der Ordner noch leer.');
+    expect(folderWords('Der Hobbit', 12)).toBe('Darin: Der Hobbit');
+    expect(folderWords(undefined, 2)).toBe('Darin: 2 Titel, noch ohne Namen.');
+    expect(folderWords(undefined, 1)).toBe('Darin: 1 Titel, noch ohne Namen.');
+    expect(folderWords(undefined, 0)).toBe('Der Ordner ist noch leer.');
     expect(folderWords(undefined, undefined)).toBe('');
   });
 });

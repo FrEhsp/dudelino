@@ -17,19 +17,21 @@ describe('TNG states', () => {
     const dates = TNG_STANDS.map((s) => s.date);
     expect([...dates].sort()).toEqual(dates);
     for (const s of TNG_STANDS) expect(s.versionString).toBe(`V${s.version} ${s.date.slice(8, 10)}.${s.date.slice(5, 7)}.${s.date.slice(2, 4)}`);
-    expect(CHECKED_TNG).toMatchObject({ versionString: 'V3.3.3 17.09.26', commit: 'd527ca5f3c5090a74ccdf5505202db352d7531c8', kind: 'main' });
-    expect(standTitle(CHECKED_TNG)).toBe('TonUINO TNG 3.3.3 vom 17.09.2026');
+    expect(CHECKED_TNG).toMatchObject({ versionString: 'V3.4.0 14.12.26', commit: '138831f84bae4ac77b73731e73de9a8e01c9a880', kind: 'release' });
+    expect(standTitle(CHECKED_TNG)).toBe('TonUINO TNG 3.4.0 vom 14.12.2026');
   });
 
   it('tells states apart by number, then by date', () => {
-    expect(compareStand({ version: '3.3.4', date: '2026-10-26' }, CHECKED_TNG)).toBe(1);
+    expect(compareStand({ version: '3.3.4', date: '2026-10-26' }, CHECKED_TNG)).toBe(-1);
     expect(compareStand({ version: '3.3.3', date: '2026-02-25' }, CHECKED_TNG)).toBe(-1);
-    expect(compareStand({ version: '3.3.3', date: '2026-09-17' }, CHECKED_TNG)).toBe(0);
-    expect(compareStand({ version: '3.4.0' }, CHECKED_TNG)).toBe(1);
-    expect(compareStand({ version: '3.3.3' }, CHECKED_TNG)).toBeUndefined();
+    expect(compareStand({ version: '3.4.0', date: '2026-12-14' }, CHECKED_TNG)).toBe(0);
+    expect(compareStand({ version: '3.4.1' }, CHECKED_TNG)).toBe(1);
+    expect(compareStand({ version: '3.4.0' }, CHECKED_TNG)).toBeUndefined();
     expect(compareStand({ version: 'x' }, CHECKED_TNG)).toBeUndefined();
-    expect(isChecked({ version: '3.3.3', date: '2026-09-17' })).toBe(true);
-    expect(isChecked({ version: '3.3.4', date: '2026-10-26' })).toBe(false);
+    expect(isChecked({ version: '3.4.0', date: '2026-12-14' })).toBe(true);
+    expect(isChecked({ version: '3.3.3', date: '2026-09-17' })).toBe(false);
+    expect(knownStand({ version: '3.4.0', date: '2026-12-14' })).toMatchObject({ kind: 'release', settingsLayout: 3 });
+    expect(knownStand({ version: '3.4.0', date: '2026-12-14' })?.batteryMathBrokenOnAvr).toBeUndefined();
     expect(isChecked(undefined)).toBe(false);
     expect(knownStand({ version: '3.3.4', date: '2026-10-26' })).toMatchObject({ settingsLayout: 3, configHpp: true, batCalibration: true });
     expect(knownStand({ version: '3.3.4' })).toBeUndefined();

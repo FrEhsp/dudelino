@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Kopf, Leiste } from './Kopf';
-import { parseHash, route, type Route } from './router';
+import { LogoD } from '../ui/components/Logo';
+import { parseHash, route, routeToHash, type Route } from './router';
 import { PageShown } from './pageAlive';
 import { setErrorAction, Toasts } from '../ui/components/Toast';
 import { SketchDefs } from '../ui/components/Sketch';
@@ -11,10 +12,12 @@ import { platform } from './state';
 import { useAutoRefresh } from './autoRefresh';
 import { MusikScreen } from '../features/add/MusikScreen';
 import { KarteScreen } from '../features/cards/KarteScreen';
+import { MorePage } from './MorePage';
 import { PackageDialogHost } from '../features/box/PackageDialog';
 import { copyToCardDialog, rebuildDialog } from '../features/box/openDialogs';
 import { SystemPrintDialogHost } from '../features/stickers/SystemPrintDialog';
 import { writeErrorAction } from '../features/box/writeAccess';
+import { PHONE_QUERY, useMedia } from '../ui/useMedia';
 import { lastActivity, pageComingUp } from '../ui/quiet';
 import { lazyPage, type LazyPage } from './lazyPage';
 // The style sheets of the pages below stay in the app's one style sheet, in the order they had
@@ -47,7 +50,6 @@ const BoxPage = lazyPage(() => import('../features/box/BoxPage').then((m) => m.B
 const FolderPage = lazyPage(() => import('../features/box/FolderPage').then((m) => m.FolderPage));
 const AddPage = lazyPage(() => import('../features/add/AddPage').then((m) => m.AddPage));
 const SourcesPage = lazyPage(() => import('../features/sources/SourcesPage').then((m) => m.SourcesPage));
-const StickerPage = lazyPage(() => import('../features/stickers/StickerPage').then((m) => m.StickerPage));
 const StickerScreen = lazyPage(() => import('../features/stickers/StickerScreen').then((m) => m.StickerScreen));
 const CardsPage = lazyPage(() => import('../features/cards/CardsPage').then((m) => m.CardsPage));
 const RecordPage = lazyPage(() => import('../features/add/RecordPage').then((m) => m.RecordPage));
@@ -64,7 +66,6 @@ const LAZY: Partial<Record<Route['page'], LazyPage<never>>> = {
   add: AddPage,
   sources: __SOURCES_ENABLED__ ? SourcesPage : undefined,
   sticker: StickerScreen,
-  stickers: StickerPage,
   cards: CardsPage,
   record: RecordPage,
   workshop: WorkshopPage,
@@ -78,7 +79,7 @@ export function preloadPage(page: Route['page']): Promise<unknown> {
 }
 
 /** The pages fetched in quiet moments after the start, the likely next ones first: then opening one is as quick as before. */
-const PRELOAD: Route['page'][] = ['sticker', 'box', 'workshop', 'folder', 'add', 'stickers', 'cards', 'settings', 'help', 'record', 'sources'];
+const PRELOAD: Route['page'][] = ['sticker', 'box', 'workshop', 'folder', 'add', 'cards', 'settings', 'help', 'record', 'sources'];
 
 function Page({ r }: { r: Route }) {
   // The Android app without its bridges: the SD card and the box over USB need a computer.
@@ -99,8 +100,6 @@ function Page({ r }: { r: Route }) {
     case 'sources':
       // parseHash never leads here in a build without "Entdecken"; the check keeps the page out of that build.
       return __SOURCES_ENABLED__ ? <SourcesPage entry={r.entry} /> : <BoxPage />;
-    case 'stickers':
-      return <StickerPage />;
     case 'cards':
       return <CardsPage />;
     case 'record':
@@ -111,6 +110,8 @@ function Page({ r }: { r: Route }) {
       return <HelpPage topic={r.topic} />;
     case 'settings':
       return <SettingsPage />;
+    case 'more':
+      return <MorePage />;
   }
 }
 
@@ -125,7 +126,7 @@ function Page({ r }: { r: Route }) {
  * nothing. "Aufnehmen" is kept for its take, but never built ahead: it is
  * only there once opened.
  */
-const KEPT = ['musik', 'sticker', 'box', 'workshop', 'add', 'stickers', 'help', 'settings', 'record'] as const;
+const KEPT = ['musik', 'sticker', 'box', 'workshop', 'add', 'help', 'settings', 'record'] as const;
 type Kept = (typeof KEPT)[number];
 const isKept = (page: Route['page']): page is Kept => (KEPT as readonly string[]).includes(page);
 /** The kept page that shows `r`, or null: a tool of the Werkstatt is not kept, its overview is. */
@@ -138,7 +139,7 @@ export function keptPage(r: Route): Kept | null {
 // „Sticker mit allen Einstellungen“ too, as in 0.5.1 (its „Sticker drucken“): drawn on its first visit, its sheet held
 // the app for a second and more (Prüfrunde 2, webkit W1). The Werkstatt's overview, three columns of text with drawn
 // lists, took 250–600 ms on its first visit with a screen factor of 2 in WebKitGTK, 0.5.1's tiles 130–190 (Prüfrunde 2, Speicher).
-const AHEAD: Kept[] = ['musik', 'sticker', 'box', 'add', 'stickers', 'workshop', 'settings', 'help'];
+const AHEAD: Kept[] = ['musik', 'sticker', 'box', 'add', 'workshop', 'settings', 'help'];
 
 /**
  * When the page shown last changed. A page coming to the front has work of its own in the frames
@@ -210,7 +211,12 @@ function picturesLoaded(page: Kept, maxMs: number): Promise<void> {
   return Promise.race([Promise.all(loaded).then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, maxMs))]);
 }
 
-function Slot({ shown, busy, seite, children }: { shown: boolean; busy?: boolean; seite?: string; children: ComponentChildren }) {
+/** Whether the phone logo lies on this page: the pages of the bar and Mehr, not a window or a tool. */
+function withLogo(r: Route): boolean {
+  return r.page === 'box' || r.page === 'sticker' || (r.page === 'help' && !r.topic) || r.page === 'more' || (r.page === 'workshop' && !r.tool);
+}
+
+function Slot({ shown, busy, seite, behind, logo, children }: { shown: boolean; busy?: boolean; seite?: string; behind?: boolean; logo: boolean; children: ComponentChildren }) {
   // Coming to the front: its stickers are drawn once it is painted (quiet.ts). Here, while rendering,
   // so it is known before the page's own effects run.
   const was = useRef(false);
@@ -218,7 +224,13 @@ function Slot({ shown, busy, seite, children }: { shown: boolean; busy?: boolean
   was.current = shown;
   // busy: the page before, still on screen while the next one loads (Pages).
   return (
-    <div class={shown ? 'page-slot' : 'page-slot page-slot-hidden'} data-seite={seite} inert={!shown} aria-hidden={shown ? undefined : 'true'} aria-busy={shown && busy ? 'true' : undefined}>
+    <div class={shown ? 'page-slot' : behind ? 'page-slot page-slot-hinten' : 'page-slot page-slot-hidden'} data-seite={seite} inert={!shown} aria-hidden={shown ? undefined : 'true'} aria-busy={shown && busy ? 'true' : undefined}>
+      {/* On a phone there is no bar on top: the logo lies at the top right of the pages of the bar and of Mehr (prototype, logo.js). Not over a window or a tool, whose own heading is up there. */}
+      {logo ? (
+        <a class="logo-handy" href={routeToHash({ page: 'box' })} aria-label="TonUINO Studio, zu Meine Box" tabIndex={-1}>
+          <LogoD />
+        </a>
+      ) : null}
       <PageShown.Provider value={shown}>{children}</PageShown.Provider>
     </div>
   );
@@ -257,9 +269,14 @@ function Pages() {
   const last = useRef(new Map<Kept, Route>());
   if (shown) last.current.set(shown, r);
   const [built, setBuilt] = useState<ReadonlySet<Kept>>(() => new Set());
+  // „Titel hinzufügen“ and „Karte einrichten“ are windows over Meine Box on a computer (prototype of the 7 agents):
+  // Meine Box stays on screen behind them, still and darker.
+  const phone = useMedia(PHONE_QUERY);
+  const behind: Kept | null = !phone && (r.page === 'musik' || r.page === 'karte') ? 'box' : null;
   const all = new Set(built);
   if (shown) all.add(shown);
-  if (shown && !built.has(shown)) setBuilt(all);
+  if (behind) all.add(behind);
+  if ((shown && !built.has(shown)) || (behind && !built.has(behind))) setBuilt(all);
 
   // Build the next page ahead while the app is quiet, and paint it once right after (paintAhead): in the
   // same quiet moment, once its pictures are there. In a quiet moment of its own, the paint doubled the
@@ -402,12 +419,12 @@ function Pages() {
   return (
     <>
       {KEPT.filter((k) => all.has(k)).map((k) => (
-        <Slot key={k} seite={k} shown={k === shown} busy={waiting}>
+        <Slot key={k} seite={k} shown={k === shown} behind={k === behind} busy={waiting} logo={withLogo(last.current.get(k) ?? ({ page: k } as Route))}>
           <Page r={last.current.get(k) ?? ({ page: k } as Route)} />
         </Slot>
       ))}
       {shown ? null : (
-        <Slot key={key} shown busy={waiting}>
+        <Slot key={key} shown busy={waiting} logo={withLogo(r)}>
           <Page r={r} />
         </Slot>
       )}

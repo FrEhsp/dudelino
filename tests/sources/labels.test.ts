@@ -90,7 +90,7 @@ describe('labels', () => {
     // ARD pages kept as links: the card says "21 Folgen", so does the page.
     const ard = { ...entry('ohrka'), editPolicy: 'unchanged' as const };
     expect(listHeading(ard)).toBe('Folgen');
-    expect(hiddenText(ard, 18, 3)).toBe('18 weitere Folgen passen nicht zu deiner Auswahl von Art und Alter.');
+    expect(hiddenText(ard, 18, 3)).toBe('18 weitere Folgen passen nicht zur Auswahl von Art und Alter.');
     expect(eachLabel(entry('radio-klops'))).toBe('Eine Karte je Folge');
     expect(eachLabel(entry('global-storybooks-de'))).toBe('Eine Karte je Geschichte');
     expect(eachLabel(entry('jamendo-139374-eckhardt'))).toBe('Eine Karte je Lied');
@@ -109,19 +109,19 @@ describe('labels', () => {
     const item = { ...book.items[0], title: 'Kleine ganz groß' };
     const pick = (title: string, error?: DownloadError) => ({ pick: { item, file: { url: `https://x/${title}.mp3`, name: `${title}.mp3`, title } }, error });
     // The one that failed was added by hand: the one left is named.
-    expect(failedMessage(book, [pick('Die Nachtfee')], 5)).toBe('„Die Nachtfee“ fehlt noch. Tippe auf „Fehlende erneut laden“ oder füge die Datei selbst hinzu.');
-    expect(failedMessage(book, [pick('A'), pick('B')], 5)).toBe('Es fehlen noch „A“ und „B“. Tippe auf „Fehlende erneut laden“ oder füge die Dateien selbst hinzu.');
+    expect(failedMessage(book, [pick('Die Nachtfee')], 5)).toBe('„Die Nachtfee“ fehlt noch. „Fehlende erneut laden“ oder die Datei selbst hinzufügen.');
+    expect(failedMessage(book, [pick('A'), pick('B')], 5)).toBe('Es fehlen noch „A“ und „B“. „Fehlende erneut laden“ oder die Dateien selbst hinzufügen.');
     // All missing: the reason only, the line above says how many.
     const all = failedMessage(book, [pick('A', new DownloadError('incomplete', '')), pick('B'), pick('C')], 3);
-    expect(all).toBe('Die Datei kam nicht vollständig an. Versuche es noch einmal.');
+    expect(all).toBe('Die Datei kam nicht vollständig an. Noch einmal versuchen.');
     // Some missing: which ones, once each, without the album's title.
     const some = failedMessage(book, [pick('A', new DownloadError('incomplete', '')), pick('B')], 10);
-    expect(some).toBe('Die Datei kam nicht vollständig an. Versuche es noch einmal. Es fehlen noch „A“ und „B“.');
+    expect(some).toBe('Die Datei kam nicht vollständig an. Noch einmal versuchen. Es fehlen noch „A“ und „B“.');
     expect(some).not.toContain('Kleine ganz groß');
     // One missing and the reason names it already.
     expect(failedMessage(book, [pick('A', new DownloadError('gone', ''))], 10)).toBe('„A“ ist beim Anbieter nicht mehr online.');
-    expect(failedMessage(book, [pick('A', new DownloadError('busy', ''))], 10)).toMatch(/noch einmal\. Es fehlt noch „A“\.$/);
-    expect(failedMessage(book, ['A', 'B', 'C', 'D', 'E'].map((x) => pick(x)), 9)).toBe('Es fehlen noch „A“, „B“, „C“ und 2 weitere. Tippe auf „Fehlende erneut laden“ oder füge die Dateien selbst hinzu.');
+    expect(failedMessage(book, [pick('A', new DownloadError('busy', ''))], 10)).toMatch(/noch einmal versuchen\. Es fehlt noch „A“\.$/);
+    expect(failedMessage(book, ['A', 'B', 'C', 'D', 'E'].map((x) => pick(x)), 9)).toBe('Es fehlen noch „A“, „B“, „C“ und 2 weitere. „Fehlende erneut laden“ oder die Dateien selbst hinzufügen.');
   });
 
   it('shows the player clock and stable cover colours', () => {
@@ -156,12 +156,12 @@ describe('labels', () => {
   it('describes the rights of a source, also when every story has its own licence', () => {
     const srf = rightsBox(entry('srf-kids-hoerspiele'));
     expect(srf.perItem).toBe(false);
-    expect(srf.sentence).toBe('Podcast von SRG SSR. Du darfst die Folgen für eure Familie speichern. Gib die Dateien nicht weiter und spiele sie nicht öffentlich ab, zum Beispiel in der Kita.');
+    expect(srf.sentence).toBe('Podcast von SRG SSR. Die Folgen dürfen für die Familie gespeichert werden. Nicht weitergeben und nicht öffentlich abspielen, zum Beispiel in der Kita.');
     expect(srf.links).toEqual([{ label: 'Nutzungsbedingungen von SRG SSR', href: 'https://www.srgssr.ch/de/nutzungsbedingungen' }]);
 
     const album = rightsBox(entry('jamendo-139374-eckhardt'));
     expect(album.sentence).toBe(
-      'Freie Lizenz CC BY-SA 2.0 DE von Stefan Eckhardt. Wir speichern die Angaben zu Urheber und Lizenz mit auf der SD-Karte. Wenn du die Dateien weitergibst, gib die Angaben mit.',
+      'Freie Lizenz CC BY-SA 2.0 DE von Stefan Eckhardt. Die Angaben zu Urheber und Lizenz kommen mit auf die SD-Karte. Beim Weitergeben der Dateien die Angaben mitgeben.',
     );
     expect(album.links).toEqual([{ label: 'Lizenztext CC BY-SA 2.0 DE', href: 'https://creativecommons.org/licenses/by-sa/2.0/de/' }]);
 
@@ -208,30 +208,30 @@ describe('labels', () => {
     expect(whichQuestion(entry('ohrka'))).toBe('Welcher Titel ist das?');
     // ARD pages kept as links hold episodes as well.
     expect(whichQuestion({ type: 'link', editPolicy: 'unchanged' })).toBe('Welche Folge ist das?');
-    expect(whichText(entry('global-storybooks-de'), { files: 1, known: 0, guessed: 0 })).toBe('Diese Datei erkenne ich nicht am Namen. Wähle aus, was es ist.');
+    expect(whichText(entry('global-storybooks-de'), { files: 1, known: 0, guessed: 0 })).toBe('Diese Datei ist am Namen nicht zu erkennen.');
     expect(whichText(entry('global-storybooks-de'), { files: 2, known: 1, guessed: 2 })).toBe(
-      'Diese Dateien erkenne ich nicht am Namen. Ich habe nach Länge und Name vorausgewählt. Prüfe kurz, ob es stimmt. Die andere Datei habe ich erkannt.',
+      'Diese Dateien sind am Namen nicht zu erkennen. Nach Länge und Name vorausgewählt. Die andere Datei ist erkannt.',
     );
     // One of three guessed: not "vorausgewählt" for all of them.
     expect(whichText(entry('global-storybooks-de'), { files: 3, known: 0, guessed: 1 })).toBe(
-      'Diese Dateien erkenne ich nicht am Namen. Eine davon habe ich nach Länge und Name erkannt, bei den anderen wähle bitte aus.',
+      'Diese Dateien sind am Namen nicht zu erkennen. Eine davon nach Länge und Name erkannt.',
     );
     // One left to choose: "bei der anderen", not "bei den anderen".
     expect(whichText(entry('global-storybooks-de'), { files: 2, known: 0, guessed: 1 })).toBe(
-      'Diese Dateien erkenne ich nicht am Namen. Eine davon habe ich nach Länge und Name erkannt, bei der anderen wähle bitte aus.',
+      'Diese Dateien sind am Namen nicht zu erkennen. Eine davon nach Länge und Name erkannt.',
     );
     expect(whichText(entry('global-storybooks-de'), { files: 5, known: 0, guessed: 4 })).toBe(
-      'Diese Dateien erkenne ich nicht am Namen. 4 davon habe ich nach Länge und Name erkannt, bei der anderen wähle bitte aus.',
+      'Diese Dateien sind am Namen nicht zu erkennen. 4 davon nach Länge und Name erkannt.',
     );
     expect(noneLabel(entry('global-storybooks-de'))).toBe('Keine davon (ohne Angaben zur Herkunft hinzufügen)');
     const ohrka = entry('ohrka');
-    expect(hiddenText(ohrka, 1, 4)).toBe('1 weiterer Titel passt nicht zu deiner Auswahl von Art und Alter.');
-    expect(hiddenText(ohrka, 3, 4)).toBe('3 weitere Titel passen nicht zu deiner Auswahl von Art und Alter.');
-    expect(hiddenText(ohrka, 3, 0)).toBe('Nichts davon passt zu deiner Auswahl von Art und Alter.');
+    expect(hiddenText(ohrka, 1, 4)).toBe('1 weiterer Titel passt nicht zur Auswahl von Art und Alter.');
+    expect(hiddenText(ohrka, 3, 4)).toBe('3 weitere Titel passen nicht zur Auswahl von Art und Alter.');
+    expect(hiddenText(ohrka, 3, 0)).toBe('Nichts davon passt zur Auswahl von Art und Alter.');
     // Named like the list names them.
-    expect(hiddenText(entry('radio-klops'), 1, 4)).toBe('1 weitere Folge passt nicht zu deiner Auswahl von Art und Alter.');
-    expect(hiddenText(entry('global-storybooks-de'), 2, 4)).toBe('2 weitere Geschichten passen nicht zu deiner Auswahl von Art und Alter.');
-    expect(hiddenText(entry('jamendo-139374-eckhardt'), 1, 1)).toBe('1 weiteres Album passt nicht zu deiner Auswahl von Art und Alter.');
+    expect(hiddenText(entry('radio-klops'), 1, 4)).toBe('1 weitere Folge passt nicht zur Auswahl von Art und Alter.');
+    expect(hiddenText(entry('global-storybooks-de'), 2, 4)).toBe('2 weitere Geschichten passen nicht zur Auswahl von Art und Alter.');
+    expect(hiddenText(entry('jamendo-139374-eckhardt'), 1, 1)).toBe('1 weiteres Album passt nicht zur Auswahl von Art und Alter.');
   });
 
   it('adds no file without its title for a publisher that allows no changes, and says why', () => {
@@ -240,37 +240,37 @@ describe('labels', () => {
     expect(canAddUnmatched(srf)).toBe(false);
     expect(canAddUnmatched(entry('global-storybooks-de'))).toBe(true);
     expect(whichText(srf, { files: 1, known: 0, guessed: 1 })).toBe(
-      'Diese Datei erkenne ich nicht am Namen. Ich habe nach Länge und Name vorausgewählt. Prüfe kurz, ob es stimmt. SRG SSR erlaubt keine Änderungen. Darum kommt die Datei genau so auf die Karte, wie du sie gespeichert hast.',
+      'Diese Datei ist am Namen nicht zu erkennen. Nach Länge und Name vorausgewählt. SRG SSR erlaubt keine Änderungen. Darum kommt die Datei genau so auf die Karte, wie sie gespeichert ist.',
     );
     expect(noneLabel(srf)).toBe('Keine davon (nicht hinzufügen)');
-    expect(nothingToAddText(srf)).toBe('Ohne Zuordnung fügen wir nichts hinzu, weil SRG SSR keine Änderungen erlaubt.');
+    expect(nothingToAddText(srf)).toBe('Ohne Zuordnung kommt nichts dazu, weil SRG SSR keine Änderungen erlaubt.');
   });
 
   it('opens the file itself where a publisher only allows saving on its page', () => {
     const srf = entry('srf-kids-hoerspiele');
     expect(srf.items.every((it) => opensFile(srf, it))).toBe(true);
     expect(saveSteps(srf)).toEqual([
-      'Klicke bei der Folge auf „Datei öffnen“. Sie öffnet sich in einem neuen Tab.',
-      'Speichere die Datei dort auf deinem Computer.',
-      'Ziehe die Datei hierher oder wähle sie aus.',
+      'Bei der Folge auf „Datei öffnen“ klicken. Sie öffnet sich in einem neuen Tab.',
+      'Dort die Datei speichern.',
+      'Datei hierher ziehen oder auswählen.',
     ]);
     // OHRKA has the file of the titles whose page names it; for the others it is the publisher's page.
     const ohrka = entry('ohrka');
     expect(ohrka.items.filter((it) => opensFile(ohrka, it)).map((it) => it.title)).toEqual(['Alice im Wunderland, gelesen von Katharina Thalbach', 'Der Zauberer von Oz']);
-    expect(saveSteps(ohrka)[0]).toBe('Klicke beim Titel auf „Datei öffnen“ oder „Auf der Webseite öffnen“.');
+    expect(saveSteps(ohrka)[0]).toBe('Beim Titel auf „Datei öffnen“ oder „Auf der Webseite öffnen“ klicken.');
     // Link entries without files in the list: the publisher's page it is.
     const links = { ...ohrka, items: ohrka.items.map((it) => ({ ...it, files: [] })) };
-    expect(saveSteps(links)[0]).toBe('Klicke beim Titel auf „Auf der Webseite öffnen“.');
-    expect(saveSteps({ ...links, editPolicy: 'unchanged' })[0]).toBe('Klicke bei der Folge auf „Auf der Webseite öffnen“.');
+    expect(saveSteps(links)[0]).toBe('Beim Titel auf „Auf der Webseite öffnen“ klicken.');
+    expect(saveSteps({ ...links, editPolicy: 'unchanged' })[0]).toBe('Bei der Folge auf „Auf der Webseite öffnen“ klicken.');
     // Files the app loads itself, and whole albums, are never opened one by one.
     const gsb = entry('global-storybooks-de');
     expect(gsb.items.some((it) => opensFile(gsb, it))).toBe(false);
     const mixed: IndexEntry = { ...srf, items: [srf.items[0], { ...srf.items[1], files: [] }] };
-    expect(saveSteps(mixed)[0]).toBe('Klicke bei der Folge auf „Datei öffnen“ oder „Auf der Webseite öffnen“.');
+    expect(saveSteps(mixed)[0]).toBe('Bei der Folge auf „Datei öffnen“ oder „Auf der Webseite öffnen“ klicken.');
     // An album: its link is by the whole album (in the menu when the app loads it itself), not by a song.
     const album = entry('jamendo-139374-eckhardt');
-    expect(saveSteps({ ...album, delivery: 'direct' })[0]).toBe('Klicke oben beim Album auf „…“ und dann auf „Auf der Webseite öffnen“.');
-    expect(saveSteps({ ...album, delivery: 'browser', items: album.items.map((it) => ({ ...it, delivery: undefined })) })[0]).toBe('Klicke oben beim Album auf „Auf der Webseite öffnen“.');
+    expect(saveSteps({ ...album, delivery: 'direct' })[0]).toBe('Oben beim Album auf „…“ und dann auf „Auf der Webseite öffnen“ klicken.');
+    expect(saveSteps({ ...album, delivery: 'browser', items: album.items.map((it) => ({ ...it, delivery: undefined })) })[0]).toBe('Oben beim Album auf „Auf der Webseite öffnen“ klicken.');
     // The heading names what the source holds; albums only get here after a failed download.
     expect(saveHeading(srf)).toBe('So kommt die Folge auf die Box');
     expect(saveHeading(gsb)).toBe('So kommt die Geschichte auf die Box');
@@ -279,8 +279,8 @@ describe('labels', () => {
     expect(saveHeading(album)).toBe('Lieder von Hand hinzufügen');
     expect(partWord(entry('jamendo-139374-eckhardt'))).toBe('Lied');
     // "Reinhören" failed: names the item and the publisher, in the accusative.
-    expect(previewFailedText('Lied', 'Internet Archive')).toBe('Reinhören klappt gerade nicht. Öffne das Lied auf der Webseite von Internet Archive.');
-    expect(previewFailedText('Titel', 'OHRKA')).toBe('Reinhören klappt gerade nicht. Öffne den Titel auf der Webseite von OHRKA.');
+    expect(previewFailedText('Lied', 'Internet Archive')).toBe('Reinhören klappt gerade nicht.');
+    expect(previewFailedText('Titel', 'OHRKA')).toBe('Reinhören klappt gerade nicht.');
   });
 
   it('dates the people\'s check and the list apart', () => {
@@ -311,16 +311,16 @@ describe('labels', () => {
   });
 
   it('explains why adding waits', () => {
-    expect(blockerText({ kind: 'result' })).toBe('Beim letzten Kopieren ist nicht alles gut gegangen. Schaue es dir zuerst an.');
-    expect(waitingText({ kind: 'result' })).toBe('Geladen. Beim letzten Kopieren ist nicht alles gut gegangen. Schaue es dir zuerst an, danach geht es von selbst weiter.');
-    expect(blockerText({ kind: 'card' })).toBe('Stecke zuerst die SD-Karte ein.');
+    expect(blockerText({ kind: 'result' })).toBe('Beim letzten Kopieren ist nicht alles gut gegangen.');
+    expect(waitingText({ kind: 'result' })).toBe('Geladen. Beim letzten Kopieren ist nicht alles gut gegangen.');
+    expect(blockerText({ kind: 'card' })).toBe('Keine SD-Karte.');
     // Paket mode: the card is read in, not plugged in.
-    expect(blockerText({ kind: 'card' }, true)).toBe('Lies zuerst die SD-Karte ein.');
-    expect(waitingText({ kind: 'card' }, true)).toBe('Die SD-Karte ist nicht mehr eingelesen. Lies sie wieder ein und klicke auf „Weiter“.');
-    expect(blockerText({ kind: 'folder', folder: 5 })).toBe('Du fügst gerade Titel zu Ordner 05 hinzu. Schließe das zuerst ab oder verwirf die Auswahl.');
-    expect(blockerText({ kind: 'writing' })).toBe('Gerade wird auf die SD-Karte geschrieben. Warte, bis das fertig ist.');
+    expect(blockerText({ kind: 'card' }, true)).toBe('SD-Karte nicht eingelesen.');
+    expect(waitingText({ kind: 'card' }, true)).toBe('Die SD-Karte ist nicht mehr eingelesen.');
+    expect(blockerText({ kind: 'folder', folder: 5 })).toBe('Gerade kommen Titel in Ordner 05.');
+    expect(blockerText({ kind: 'writing' })).toBe('Gerade wird auf die SD-Karte geschrieben.');
     expect(blockerText({ kind: 'reading' })).toBe('Gerade werden Dateien gelesen. Einen Moment.');
-    expect(waitingText({ kind: 'card' })).toBe('Die SD-Karte ist nicht mehr da. Stecke sie wieder ein und klicke auf „Weiter“.');
+    expect(waitingText({ kind: 'card' })).toBe('Die SD-Karte ist nicht mehr da.');
     expect(waitingText({ kind: 'writing' })).toContain('Danach geht es von selbst weiter.');
     expect(blockerText({ kind: 'rest', folder: 5 })).toBe('Die letzte Übertragung ist nicht fertig. Übertrage zuerst den Rest oder verwirf ihn.');
     expect(waitingText({ kind: 'rest' })).toContain('danach geht es von selbst weiter.');

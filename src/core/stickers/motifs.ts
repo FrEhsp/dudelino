@@ -93,7 +93,7 @@ const WORDS: readonly { motif: MotifId; re: RegExp; short?: boolean }[] = [
   { motif: 'prev', re: /vorig|vorherig|zurück|zurueck/, short: true },
   { motif: 'dice', re: /zufall|zufäll|zufaell|shuffle|würfel|wuerfel|überrasch|ueberrasch|mix\b/ },
   { motif: 'repeat', re: /wiederhol|nochmal|noch mal|noch einmal|endlos|repeat|schleife/ },
-  { motif: 'lock', re: /sperr|krabbel|kindersicher|\bschloss\b(?! )/, short: true },
+  { motif: 'lock', re: /sperr|krabbe?l|kindersicher|\bschloss\b(?! )/, short: true },
   { motif: 'moon', re: /schlaf|schlummer|gute ?nacht|gute-nacht|einschlaf|sandm|wiegenl|träum|traeum|\bnacht\b|abendlied|bettzeit|mittagsruhe/ },
   { motif: 'mic', re: /aufnahme|aufgenommen|stimme|sprachnachricht|nachricht von|grüße|gruesse|grüsse|selbst gesungen|selbst gelesen/ },
   { motif: 'sing', re: /mitsing|zum singen|singen|sing ?along|karaoke|singt\b|sing mit/ },

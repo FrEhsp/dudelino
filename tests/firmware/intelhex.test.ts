@@ -79,7 +79,7 @@ describe('parseIntelHex', () => {
     const error = hexError([line(0, 0, [1, 2]), '', bad, EOF].join('\n'));
     expect(error.reason).toBe('checksum');
     expect(error.line).toBe(3);
-    expect(error.message).toBe('Zeile 3: Die Prüfsumme stimmt nicht. Die Datei ist beschädigt. Lade sie bitte neu herunter.');
+    expect(error.message).toBe('Zeile 3: Die Prüfsumme stimmt nicht. Die Datei ist beschädigt.');
   });
 
   it('rejects broken records', () => {
@@ -102,11 +102,11 @@ describe('parseIntelHex', () => {
   it('explains files that are no HEX file at all', () => {
     const html = hexError('<!DOCTYPE html>\n<html><body>404</body></html>');
     expect(html.reason).toBe('not-hex');
-    expect(html.message).toBe('Zeile 1: Das ist eine Webseite und keine Firmware-Datei (.hex). Speichere die Datei firmware.hex selbst, nicht die Seite.');
+    expect(html.message).toBe('Zeile 1: Das ist eine Webseite und keine Firmware-Datei (.hex).');
     expect(hexError('PK\u0003\u0004 zip').message).toContain('keine Firmware-Datei');
     expect(hexError('').reason).toBe('empty');
-    expect(hexError('\n\n').message).toBe('Die Datei ist leer. Lade sie bitte neu herunter.');
-    expect(hexError(EOF).message).toBe('Die Datei enthält keine Firmware-Daten. Lade sie bitte neu herunter.');
+    expect(hexError('\n\n').message).toBe('Die Datei ist leer.');
+    expect(hexError(EOF).message).toBe('Die Datei enthält keine Firmware-Daten.');
   });
 
   it('refuses addresses that are too far apart', () => {

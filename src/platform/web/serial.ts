@@ -29,7 +29,7 @@ const MAX_BUFFERED = 1 << 20;
 
 const MESSAGES = {
   disconnected: 'Die Verbindung zur Box ist abgebrochen. Prüfe das USB-Kabel und stecke die Box neu ein.',
-  closed: 'Die Verbindung zur Box ist schon geschlossen. Verbinde dich neu.',
+  closed: 'Die Verbindung zur Box ist schon geschlossen. Neu verbinden.',
   'not-found': 'Der Anschluss ist nicht mehr da. Stecke die Box wieder ein und wähle sie noch einmal aus.',
 } as const;
 

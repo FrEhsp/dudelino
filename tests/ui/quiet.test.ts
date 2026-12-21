@@ -1,10 +1,11 @@
 /**
  * Turns for the browser (src/ui/quiet.ts, Tempo #121): `nextTask` goes on in
  * a task of its own and in order; a page come to the front is painted before
- * its stickers are drawn.
+ * its stickers are drawn, and those it asked for while hidden do not wait for
+ * a quiet moment any more.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { nextTask, pageComingUp, pageSettled, quietMoment } from '../../src/ui/quiet';
+import { inQuietTurn, nextTask, pageComingUp, pageSettled, quietMoment } from '../../src/ui/quiet';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -76,5 +77,29 @@ describe('a quiet moment', () => {
     pageComingUp();
     await quietMoment(60);
     expect(performance.now() - t0).toBeGreaterThanOrEqual(55);
+  });
+});
+
+describe('a quiet turn', () => {
+  it('goes at once when hurried; the turns after it still wait for the ones before', async () => {
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('requestIdleCallback', undefined);
+    // A page just came to the front: no quiet moment for 1.5 s.
+    pageComingUp();
+    const order: string[] = [];
+    let hurry = () => {};
+    const hidden = inQuietTurn(async () => order.push('hidden'));
+    // The stickers of a page built ahead, asked for while it was hidden; then it comes to the front (Android, 0.6.0).
+    const shownNow = inQuietTurn(async () => order.push('shown'), new Promise<void>((r) => (hurry = r)));
+    const after = inQuietTurn(async () => order.push('after'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(order).toEqual([]);
+    const t0 = performance.now();
+    hurry();
+    await shownNow;
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(order).toEqual(['shown']);
+    await Promise.all([hidden, after]);
+    expect(order).toEqual(['shown', 'hidden', 'after']);
   });
 });

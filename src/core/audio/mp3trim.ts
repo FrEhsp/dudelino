@@ -66,7 +66,7 @@ export interface TrimOptions {
  */
 export async function trimMp3(source: ByteSource, index: Mp3Index, startSec: number, endSec: number, opts: TrimOptions = {}): Promise<Blob> {
   const plan = planTrim(index, startSec, endSec);
-  if (!plan) throw new AudioError('no-audio', 'Nach dem Abschneiden bliebe von diesem Titel nichts übrig. Schneide weniger ab.');
+  if (!plan) throw new AudioError('no-audio', 'Nach dem Abschneiden bliebe von diesem Titel nichts übrig. Weniger abschneiden.');
   const tag = opts.tag === undefined ? await leadingTags(source, index) : opts.tag;
   const cuts = [...(plan.startFrame > 0 ? [plan.cutStartSec] : []), ...(plan.endFrame < index.frameCount ? [timeOfFrame(index, plan.endFrame)] : [])];
   const { frames } = snapCuts(index, cuts);

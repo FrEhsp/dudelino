@@ -40,7 +40,7 @@ describe('planJoin', () => {
   it('takes tracks that are apart, and says what is missing', () => {
     const p = planJoin(rows('001.mp3', '002.mp3', '003.mp3'), new Set(['001.mp3', '003.mp3']));
     expect(p.order).toEqual(['001.mp3', '002.mp3']);
-    expect(planJoin(rows('001.mp3', '002.mp3'), new Set(['001.mp3'])).problem).toMatch(/mindestens zwei/);
+    expect(planJoin(rows('001.mp3', '002.mp3'), new Set(['001.mp3'])).problem).toMatch(/Mindestens zwei/);
     expect(planJoin(rows('001.wav', '002.mp3'), new Set(['001.wav', '002.mp3'])).problem).toMatch(/keine MP3/);
   });
 });

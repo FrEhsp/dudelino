@@ -198,7 +198,7 @@ export function seite(px: number, ansicht: Ansicht): 'L' | 'R' {
 
 /* ------------------------------------------------- wires and parts per choice */
 
-/** Wire colours: red 5 V, black ground, orange 3.3 V, otherwise one colour per wire. */
+/** Wire colours: red only for plus, black only for ground, orange 3.3 V, otherwise one colour per wire. */
 export const F = {
   gnd: '#1b1b1b',
   v33: '#f08a00',
@@ -207,7 +207,7 @@ export const F = {
   si: '#1f6fd1',
   sck: '#f2c500',
   sda: '#9b3fc8',
-  play: '#d62828',
+  play: '#0ca678',
   vor: '#2f9e44',
   zur: '#f2c500',
   laut: '#1f6fd1',
@@ -225,7 +225,9 @@ export const F = {
   /** IRQ of the card reader on the AiO, the same brown as BUSY. */
   irq: '#8d5524',
   /** The other leg of Play/Pause where it does not go to ground (AiO PBN, Pololu A). */
-  pbn: '#7a1f1f',
+  pbn: '#a9e34b',
+  /** The LED of Play/Pause at A5 (Tasten mit LED). */
+  ledPlay: '#f06595',
 } as const;
 
 /** The names of the colours, for the wire list. */
@@ -237,14 +239,16 @@ export const FARBNAMEN: Record<string, string> = {
   [F.si]: 'blau',
   [F.sck]: 'gelb',
   [F.sda]: 'lila',
-  [F.play]: 'rot',
+  [F.plus]: 'rot',
+  [F.play]: 'blaugrün',
   [F.r]: 'pink',
   [F.l]: 'türkis',
   [F.usb]: 'grau',
   [F.busy]: 'braun',
   [F.tx]: 'hellblau',
   [F.rx]: 'dunkelgelb',
-  [F.pbn]: 'dunkelrot',
+  [F.pbn]: 'hellgrün',
+  [F.ledPlay]: 'rosa',
 };
 
 export type Gruppe = 'rfid' | 'taste' | 'kh' | 'ls' | 'strom';
@@ -358,7 +362,8 @@ export function aufbau(w: LoetplanWahl): Aufbau {
         von: { p: audio(i + 2), txt: AUDIO[i + 2] },
         nach: { teil: 'kh', pin: i, txt: khPins[i] },
         farbe: khF[i],
-        text: `Platine ${AUDIO[i + 2]} → Kopfhörerplatine ${khPins[i]}`,
+        // The board says SK twice: + to the first, − to the second.
+        text: `Platine ${AUDIO[i + 2]} → Kopfhörerplatine ${khPins[i] === 'SK' ? `SK ${i - 2}` : khPins[i]}`,
         belege: ['v17-foto-audio', 'oas-v10'],
       });
     }
@@ -482,7 +487,7 @@ export const SCHRITTE: readonly SchrittText[] = [
       '2 kurze Buchsenleisten (8 Löcher) für den MP3-Player (DFPlayer).',
       'Leisten von oben einstecken, von unten löten. Erst ein Beinchen löten, gerade richten, dann den Rest.',
       'Die kleinen Bauteile R1 bis R8 sind schon drauf. Nicht anfassen.',
-      'Darunter ist R7: der Widerstand mit 1 kΩ für die Leitung zum MP3-Player. Den musst du nicht selbst einlöten.',
+      'Darunter ist R7: der Widerstand mit 1 kΩ für die Leitung zum MP3-Player. Er ist schon eingelötet.',
     ],
   },
   {
@@ -490,8 +495,8 @@ export const SCHRITTE: readonly SchrittText[] = [
     h: 'Schritt 2: Kartenleser (RC522)',
     li: [
       '7 Kabel, jedes geht zum gleichnamigen Anschluss am Kartenleser. SO heißt am Leser MISO, SI heißt MOSI.',
-      'SO und SI vor dem Löten nachsehen: Mit dem Durchgangsprüfer (Multimeter, piept bei Verbindung) muss SO zum Beinchen D12 des Nano piepen und SI zu D11.',
-      'Immer nach dem Aufdruck am Leser verbinden, nicht nach der Lage. Je nachdem, wie herum der Leser liegt, ist die Reihenfolge umgedreht, und manche Leser sind anders sortiert.',
+      'Das gilt für jede Classic v1.7 und jeden RC522: SO ist der Ausgang des Lesers (MISO), SI sein Eingang (MOSI).',
+      'Immer nach dem Aufdruck am Leser verbinden, nicht nach der Lage. Je nachdem, wie herum der Leser liegt, ist die Reihenfolge umgedreht. Leser von Conrad (joy-it, TRU COMPONENTS) sind anders sortiert, dort sitzt IRQ ganz außen.',
       'IRQ bleibt frei.',
       'Orange ist 3,3 Volt: Der Kartenleser darf nie an 5 Volt.',
     ],
@@ -605,12 +610,23 @@ export const SCHLIESST_AUS: Partial<Record<ExtraId, ExtraId[]>> = {
   ring: ['ledtasten'],
   ledtasten: ['ring', 'akkumessung', 'lsaus'],
   akkumessung: ['ledtasten'],
-  lsaus: ['ledtasten'],
+  lsaus: ['ledtasten', 'hperkennung'],
+  hperkennung: ['lsaus'],
   schalter: ['pololu', 'akku', 'usbc'],
   pololu: ['schalter', 'akku', 'usbc'],
   akku: ['schalter', 'pololu', 'usbc'],
   usbc: ['schalter', 'pololu', 'akku'],
 };
+
+/**
+ * The chosen extras as one set that can be drawn together: an extra that one before it rules out (SCHLIESST_AUS) is
+ * dropped. A saved choice or one handed over from „Firmware aufspielen“ may hold both (Audit L6).
+ */
+export function bereinige(extras: readonly ExtraId[]): ExtraId[] {
+  const out: ExtraId[] = [];
+  for (const x of extras) if (!out.includes(x) && !out.some((o) => SCHLIESST_AUS[o]?.includes(x))) out.push(x);
+  return out;
+}
 
 /** What the last click switched off, so the page can say so; null when nothing. */
 export const zuletztWeg = signal<{ an: ExtraId; weg: ExtraId[] } | null>(null);

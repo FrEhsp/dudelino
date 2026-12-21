@@ -11,6 +11,7 @@ import {
   MAX_TRACKS,
   missingTrackNumbers,
   nextFolderNumber,
+  parseTransferMarker,
   systemTrackName,
   type SdFolder,
   isUnplayableAudio,
@@ -120,14 +121,14 @@ const decimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const FORMAT_HELP = '#/hilfe/sd-karte-geht-nicht';
 /** Said before names lose their words (forum 14978#72, #75: only after a warning). */
 const SAFE_RENAME_WARNING =
-  'Die Dateien heißen danach nur noch nach ihrer Nummer, die Reihenfolge bleibt. Die Wörter aus dem alten Namen schreibe ich in den Titel der Datei, wenn dort noch nichts steht. Rückgängig machen lässt sich das nicht. Bekommt eine Datei so ihren Titel, fallen Bilder in ihr weg, die Box braucht sie nicht.';
+  'Die Dateien heißen danach nur noch nach ihrer Nummer, die Reihenfolge bleibt. Die Wörter aus dem alten Namen kommen in den Titel der Datei, wenn dort noch nichts steht. Rückgängig machen lässt sich das nicht. Bekommt eine Datei so ihren Titel, fallen Bilder in ihr weg, die Box braucht sie nicht.';
 
 /** The help on folder and file names, linked from the name issues. */
 const NAMES_HELP = '#/hilfe/dateinamen';
 /** Missing or empty announcements, with the start tone of TNG (mp3/0262). */
 const SOUNDS_HELP = '#/hilfe/keine-ansagen';
 /** TonUINO TNG plays mp3/0262 whenever a card is put on (StartPlay); without it the box stops after the first card (forum 12980#1). */
-export const START_TONE_TEXT = 'mp3/0262.mp3, der kurze Ton, wenn du eine Karte auflegst. Ohne ihn spielt die erste Karte noch, danach reagiert die Box oft nicht mehr („Fehler 6“).';
+export const START_TONE_TEXT = 'mp3/0262.mp3, der kurze Ton beim Auflegen einer Karte. Ohne ihn spielt die erste Karte noch, danach reagiert die Box oft nicht mehr („Fehler 6“).';
 /**
  * How to look at the format, only for the computer in use: four systems at
  * once were a wall of text (audit 0.4 #3). All four ways stay in the help.
@@ -135,17 +136,17 @@ export const START_TONE_TEXT = 'mp3/0262.mp3, der kurze Ton, wenn du eine Karte 
 function checkFormat(system: FormatSystem | undefined): string {
   switch (system) {
     case 'windows':
-      return 'Schaue im Explorer nach, mit Rechtsklick auf die Karte und „Eigenschaften“. Dort steht es bei „Dateisystem“.';
+      return 'Im Explorer: Rechtsklick auf die Karte, „Eigenschaften“, „Dateisystem“.';
     case 'macos':
-      return 'Schaue im Finder nach, mit Rechtsklick auf die Karte und „Informationen“. Dort steht es bei „Format“.';
+      return 'Im Finder: Rechtsklick auf die Karte, „Informationen“, „Format“.';
     case 'linux':
-      return 'Schaue im Programm „Laufwerke“ nach und klicke dort die Karte an.';
+      return 'Steht im Programm „Laufwerke“ bei der Karte.';
     case 'chromeos':
-      return 'Am Chromebook sieht man das leider nicht. Schaue an einem Windows-PC oder Mac nach, wie es in der Hilfe steht.';
+      return 'Am Chromebook nicht zu sehen.';
     case 'phone':
-      return 'Am Handy sieht man das nicht. Wie du an einem Computer nachschaust, steht in der Hilfe.';
+      return 'Am Handy nicht zu sehen.';
     default:
-      return 'Wie du nachschaust, steht in der Hilfe.';
+      return 'Wo das Format steht, zeigt die Hilfe.';
   }
 }
 
@@ -200,6 +201,7 @@ export function checkHealth(scan: SdScan, ctx: HealthContext): HealthReport {
   checkVolume(scan, ctx, add);
   checkReadOnly(scan, ctx, add);
   checkTemp(scan, add);
+  checkTransfer(scan, add);
   checkJunk(scan, ctx, add);
   checkSystem(scan, ctx, add);
   for (const folder of scan.folders) checkFolder(folder, ctx, add);
@@ -232,7 +234,7 @@ function checkReadOnly(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void
     severity: 'warning',
     title: total === 1 ? 'Eine Datei auf der Karte ist schreibgeschützt' : `${total} Dateien auf der Karte sind schreibgeschützt`,
     detail:
-      'Diese Dateien sind gegen Ändern geschützt, zum Beispiel weil sie von einer CD oder mit einem anderen Programm kopiert wurden. Die Box spielt sie ganz normal. Nur ich kann sie nicht umbenennen, löschen oder ersetzen, dann bricht das Speichern dort ab. „Schutz entfernen“ hebt den Schutz auf, an den Dateien selbst ändert sich nichts.',
+      'Diese Dateien sind gegen Ändern geschützt, zum Beispiel weil sie von einer CD oder mit einem anderen Programm kopiert wurden. Die Box spielt sie ganz normal. Nur umbenennen, löschen oder ersetzen geht nicht, das Speichern bricht dort ab. „Schutz entfernen“ hebt den Schutz auf, an den Dateien selbst ändert sich nichts.',
     items: list.slice(0, 20),
     ...(total > 20 ? { itemsTotal: total } : {}),
     ...(ctx.canUnlock ? { fix: { kind: 'make-writable' } as FixAction, fixLabel: 'Schutz entfernen' } : {}),
@@ -250,7 +252,7 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       severity: 'info',
       title: 'Das ist ein Ordner auf dem Computer',
       detail:
-        'Ich arbeite hier in einem Ordner auf deinem Computer, nicht auf einer SD-Karte. Format, Größe und freien Platz der Karte prüfe ich, wenn du die Karte selbst öffnest. Kopierst du den Ordner später auf eine Karte, nimm eine mit FAT32 und höchstens 32 GB.',
+        'Ein Ordner auf dem Computer, keine SD-Karte. Format, Größe und freier Platz werden erst bei der Karte selbst geprüft. Für die Box: FAT32, höchstens 32 GB.',
       help: FORMAT_HELP,
     });
     return;
@@ -268,7 +270,7 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       id: 'fs-type',
       severity: 'warning',
       title: 'Die SD-Karte ist wahrscheinlich nicht mit FAT32 formatiert',
-      detail: `Die Uhrzeiten der Dateien passen zu exFAT oder NTFS, die Box liest aber nur FAT32. ${checkFormat(ctx.system)} Steht dort FAT32, ist die Karte in Ordnung, dann klicke auf „Ist FAT32“. Steht dort exFAT oder NTFS, zeigt dir die Hilfe, wie du die Karte neu formatierst.`,
+      detail: `Die Uhrzeiten der Dateien passen zu exFAT oder NTFS, die Box liest aber nur FAT32. ${checkFormat(ctx.system)} Bei FAT32 ist die Karte in Ordnung.`,
       help: FORMAT_HELP,
       fix: { kind: 'confirm-fat32' },
       fixLabel: 'Ist FAT32',
@@ -279,7 +281,7 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       id: 'fs-unknown',
       severity: 'info',
       title: 'Das Format der Karte ist nicht bekannt',
-      detail: `Ich sehe hier nicht, wie die Karte formatiert ist, und die Box liest nur FAT32. ${checkFormat(ctx.system)} Steht dort exFAT oder NTFS, zeigt dir die Hilfe, wie du die Karte neu formatierst.`,
+      detail: `Format der Karte unbekannt. Die Box liest nur FAT32. ${checkFormat(ctx.system)}`,
       help: FORMAT_HELP,
     });
   }
@@ -289,8 +291,8 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       severity: 'error',
       title: `Die SD-Karte ist als ${v.fsType} formatiert`,
       detail: big
-        ? 'Der MP3-Player der Box liest nur FAT32. Karten über 32 GB richtet der „SD Card Formatter“ aber immer mit exFAT ein. Sichere die Inhalte und nimm am besten eine Karte mit höchstens 32 GB.'
-        : 'Der MP3-Player der Box liest nur FAT32. Sichere die Inhalte, formatiere die Karte mit FAT32 (am besten mit dem Programm „SD Card Formatter“) und spiele sie danach wieder auf.',
+        ? 'Der MP3-Player der Box liest nur FAT32. Karten über 32 GB richtet der „SD Card Formatter“ aber immer mit exFAT ein. Am besten die Inhalte sichern und eine Karte mit höchstens 32 GB nehmen.'
+        : 'Der MP3-Player der Box liest nur FAT32. Abhilfe: Inhalte sichern, Karte mit FAT32 formatieren (am besten mit dem Programm „SD Card Formatter“) und die Inhalte wieder aufspielen.',
       help: FORMAT_HELP,
     });
   }
@@ -300,7 +302,7 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       severity: 'warning',
       title: 'Die SD-Karte ist größer als 32 GB',
       detail:
-        'Offiziell unterstützt der MP3-Player Karten bis 32 GB. Größere Karten funktionieren mit manchen, mit anderen nicht. Wenn die Box Probleme macht, nimm eine Karte mit höchstens 32 GB.',
+        'Offiziell unterstützt der MP3-Player Karten bis 32 GB. Größere Karten funktionieren mit manchen, mit anderen nicht. Macht die Box Probleme, hilft eine Karte mit höchstens 32 GB.',
     });
   }
   // Not on big cards: reformatting them as advised would end in exFAT.
@@ -328,16 +330,33 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
   }
 }
 
+/** A transfer cut off (sd.ts TRANSFER_PREFIX): the titles that arrived have no names yet. Cleared by „Aufräumen“ or the next transfer into that folder. */
+function checkTransfer(scan: SdScan, add: (i: Issue) => void) {
+  const folders = scan.interruptedTransfers ?? [];
+  if (!folders.length) return;
+  const names = folders.map(folderName);
+  const where = names.length === 1 ? `Ordner ${names[0]}` : `die Ordner ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`;
+  add({
+    id: 'transfer-interrupted',
+    severity: 'warning',
+    title: 'Übertragung abgebrochen',
+    ...(folders.length === 1 ? { folder: folders[0] } : {}),
+    detail: `Beim Kopieren in ${where} wurde die App beendet oder die Karte herausgezogen. Die angekommenen Titel sind auf der Karte, aber noch ohne Namen. Fehlende Titel noch einmal hinzufügen. „Aufräumen“ nimmt diesen Hinweis weg.`,
+    items: names.map((n) => `${n}/`),
+  });
+}
+
 function checkTemp(scan: SdScan, add: (i: Issue) => void) {
   if (!scan.tempDirs.length) return;
   const files = scan.tempDirs.reduce((n, t) => n + t.entries.length, 0);
   add({
     id: 'temp',
     severity: 'error',
-    title: 'Eine Reparatur wurde unterbrochen',
+    // Sorting, renaming and repairs all use the helper folder: „Änderung“ fits each (audit 1b M11).
+    title: 'Eine Änderung wurde unterbrochen',
     detail: files
-      ? `Im Hilfsordner der App ${files === 1 ? 'liegt noch 1 Datei' : `liegen noch ${files} Dateien`}. Ich lege sie zurück in ihren Ordner, damit nichts verloren geht.`
-      : 'Der Hilfsordner der App ist übrig geblieben, er ist aber leer. Ich räume ihn weg.',
+      ? `Im Hilfsordner der App ${files === 1 ? 'liegt noch 1 Datei' : `liegen noch ${files} Dateien`}. Sie kommen zurück in ihren Ordner.`
+      : 'Der Hilfsordner der App ist übrig geblieben, aber leer.',
     items: scan.tempDirs.flatMap((t) => t.entries.map((e) => `${t.name}/${e.name}`)).slice(0, 40),
     itemsTotal: files,
     fix: { kind: 'recover-temp' },
@@ -349,7 +368,7 @@ function checkJunk(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) {
   const items: string[] = [];
   // On a built-in drive "$RECYCLE.BIN" and friends belong to the computer: hands off.
   const keepRoot = ctx.volume?.removable === false || !!ctx.keepRootJunk;
-  if (!keepRoot) for (const e of scan.rootJunk) items.push(e.name);
+  for (const e of scan.rootJunk) if (!keepRoot || (e.kind === 'file' && parseTransferMarker(e.name) !== null)) items.push(e.name);
   // Only the "._" companions of macOS count as tracks for the player, wherever they lie; .DS_Store and the rest do not.
   let inAudio = 0;
   for (const f of scan.folders) for (const e of f.junk) {
@@ -412,7 +431,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
       id: `system-typo:${entry.name}`,
       severity: 'error',
       title: `Heißt der Ordner „${entry.name}“ richtig?`,
-      detail: `Die Box sucht ihre Ansagen im Ordner „${target}“. Im Ordner „${entry.name}“ liegen Ansagen, doch unter diesem Namen findet die Box sie nicht und bleibt an diesen Stellen stumm („Fehler 6“). Gib dem Ordner den richtigen Namen, die Ansagen darin bleiben, wie sie sind.`,
+      detail: `Die Box sucht ihre Ansagen im Ordner „${target}“. Im Ordner „${entry.name}“ liegen Ansagen, doch unter diesem Namen findet die Box sie nicht und bleibt an diesen Stellen stumm („Fehler 6“). Die Ansagen bleiben beim Umbenennen, wie sie sind.`,
       items: [`${entry.name}/`],
       fix: { kind: 'rename-root-folder', name: entry.name, to: target },
       fixLabel: `In ${target} umbenennen`,
@@ -429,7 +448,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
         title: `Die Systemansagen fehlen (Ordner ${absent.join(' und ')})`,
         detail: `Ohne ${absent.length === 1 ? 'diesen Ordner' : 'diese Ordner'} kann die Box keine Ansagen abspielen: kein „Oh, eine neue Karte“, kein Admin-Menü, keine Titelnummern.`,
         fix: { kind: 'install-system-sounds' },
-        fixLabel: 'Systemansagen installieren',
+        fixLabel: 'Systemansagen aufspielen',
       });
     }
   } else if (st.state === 'incomplete' || st.state === 'outdated') {
@@ -478,7 +497,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
         detail: `${dir.empty.length === 1 ? 'Eine Ansage ist' : `${dir.empty.length} Ansagen sind`} leer oder nur halb kopiert, meist weil das Kopieren abgebrochen ist. An diesen Stellen bleibt die Box stumm.`,
         items: dir.empty.map((n) => `${dir.dirName}/${n}`),
         fix: { kind: 'install-system-sounds' },
-        fixLabel: 'Systemansagen neu installieren',
+        fixLabel: 'Systemansagen neu aufspielen',
         help: SOUNDS_HELP,
       });
     }
@@ -503,7 +522,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
         id: `system-suffix:${name}`,
         severity: 'warning',
         title: `Ansagen mit Text im Namen (Ordner ${name})`,
-        detail: `Dateien wie „${example.name}“ findet nicht jeder MP3-Player. Mit der AiO-Platine oder dem LKP-Player kann die Box an diesen Stellen stumm bleiben („Fehler 6“). Reine Nummern wie „${systemTrackName(example.number, example.ext)}“ gehen mit jedem MP3-Player. Kürze die Namen auf die Nummer, die Ansagen selbst bleiben dabei, wie sie sind.`,
+        detail: `Dateien wie „${example.name}“ findet nicht jeder MP3-Player. Mit der AiO-Platine oder dem LKP-Player kann die Box an diesen Stellen stumm bleiben („Fehler 6“). Reine Nummern wie „${systemTrackName(example.number, example.ext)}“ gehen mit jedem MP3-Player. Abhilfe: Namen auf die Nummer kürzen. Die Ansagen selbst bleiben dabei, wie sie sind.`,
         items: suffixed.slice(0, 40).map((t) => `${dir.dirName}/${t.name}`),
         fix: { kind: 'normalize-system-names' },
         fixLabel: 'Sicher umbenennen',
@@ -518,7 +537,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
         detail: 'Mehrere Ansagen haben dieselbe Nummer. Der MP3-Player der Box spielt dann zufällig eine davon.',
         items: st.duplicates[name].map((x) => `${dir.dirName}/${String(x).padStart(4, '0')}`),
         fix: { kind: 'install-system-sounds' },
-        fixLabel: 'Systemansagen neu installieren',
+        fixLabel: 'Systemansagen neu aufspielen',
       });
     }
     const big = st.oversized[name];
@@ -528,7 +547,7 @@ function checkSystem(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
         id: `system-oversized:${name}`,
         severity: 'warning',
         title: one ? `Sehr große Datei im Ordner ${name}` : `${big.length} sehr große Dateien im Ordner ${name}`,
-        detail: `Ansagen dauern nur ein paar Sekunden. ${one ? 'Diese Datei ist' : 'Diese Dateien sind'} viel größer, vermutlich ein Hörspiel oder Lied am falschen Platz. Die Box spielt dann ${one ? 'an dieser Stelle' : 'an diesen Stellen'} die lange Datei statt einer kurzen Ansage, ${name === 'mp3' ? 'zum Beispiel beim Anlernen einer Karte' : 'zum Beispiel wenn sie beim Abspielen die Nummer des Titels ansagt'}, und wirkt dabei wie eingefroren. Brauchst du ${one ? 'die Datei' : 'die Dateien'} noch, kopiere sie zuerst auf deinen Computer. Dann installiere die Systemansagen neu.`,
+        detail: `Ansagen dauern nur ein paar Sekunden. ${one ? 'Diese Datei ist' : 'Diese Dateien sind'} viel größer, vermutlich ein Hörspiel oder Lied am falschen Platz. Die Box spielt dann ${one ? 'an dieser Stelle' : 'an diesen Stellen'} die lange Datei statt einer kurzen Ansage, ${name === 'mp3' ? 'zum Beispiel beim Anlernen einer Karte' : 'zum Beispiel wenn sie beim Abspielen die Nummer des Titels ansagt'}, und wirkt dabei wie eingefroren. ${one ? 'Wird die Datei' : 'Werden die Dateien'} noch gebraucht? Dann zuerst auf den Computer kopieren. Danach die Systemansagen neu aufspielen.`,
         items: big.slice(0, 40).map((t) => `${dir.dirName}/${t.name} (${decimal.format(t.size / MB)}\u00a0MB)`),
         fix: { kind: 'install-system-sounds' },
         fixLabel: 'Systemansagen neu installieren',
@@ -542,7 +561,7 @@ function checkFolder(folder: SdFolder, ctx: HealthContext, add: (i: Issue) => vo
   const label = `Ordner ${name}`;
   const hasRangeCards = ctx.foldersWithRangeCards?.has(folder.number);
   const renumberWarning = hasRangeCards
-    ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzeltitel oder von … bis …). Diese Karten musst du danach neu beschreiben.'
+    ? 'Für diesen Ordner gibt es Karten, die bestimmte Titelnummern abspielen (Einzel oder von-bis). Diese Karten müssen danach neu beschrieben werden.'
     : 'Karten, die einen bestimmten Titel oder einen Bereich von … bis … abspielen, zeigen danach eventuell auf andere Titel.';
 
   if (!folder.tracks.length && !folder.unnumbered.length && !folder.wrongDigits.length) {
@@ -565,7 +584,7 @@ function checkFolder(folder: SdFolder, ctx: HealthContext, add: (i: Issue) => vo
       id: `empty-tracks:${name}`,
       severity: 'error',
       title: `${label}: ${n === 1 ? 'eine leere Datei' : `${n} leere Dateien`}`,
-      detail: `${n === 1 ? 'Diese Datei hat' : 'Diese Dateien haben'} 0 Byte, meist weil das Kopieren abgebrochen ist. Die Box spielt an dieser Stelle nichts ab oder bleibt hängen. Lösche sie und spiel ${n === 1 ? 'den Titel' : 'die Titel'} danach noch einmal auf.`,
+      detail: `${n === 1 ? 'Diese Datei hat' : 'Diese Dateien haben'} 0 Byte, meist weil das Kopieren abgebrochen ist. Die Box spielt an dieser Stelle nichts ab oder bleibt hängen.`,
       folder: folder.number,
       items: folder.empty.map((x) => `${name}/${x}`),
       fix: { kind: 'remove-empty-tracks', folder: folder.number },
@@ -578,7 +597,7 @@ function checkFolder(folder: SdFolder, ctx: HealthContext, add: (i: Issue) => vo
       id: `unfinished-tracks:${name}`,
       severity: 'error',
       title: `${label}: ${n === 1 ? 'ein Titel ist nur halb kopiert' : `${n} Titel sind nur halb kopiert`}`,
-      detail: `Beim Kopieren wurde die Karte zu früh herausgezogen oder die Verbindung brach ab. Die Box spielt ${n === 1 ? 'diesen Titel' : 'diese Titel'} nur zum Teil oder bleibt hängen. Lösche ${n === 1 ? 'ihn' : 'sie'} und spiele ${n === 1 ? 'den Titel' : 'die Titel'} danach noch einmal auf.`,
+      detail: `Beim Kopieren wurde die Karte zu früh herausgezogen oder die Verbindung brach ab. Die Box spielt ${n === 1 ? 'diesen Titel' : 'diese Titel'} nur zum Teil oder bleibt hängen.`,
       folder: folder.number,
       items: folder.unfinished.map((x) => `${name}/${x}`),
       fix: { kind: 'remove-empty-tracks', folder: folder.number },
@@ -681,7 +700,7 @@ function checkFolder(folder: SdFolder, ctx: HealthContext, add: (i: Issue) => vo
       title: `${label}: Andere Dateien zwischen den Titeln`,
       detail: `In die Ordner der Box gehören nur die nummerierten Titel. ${
         music ? 'Bilder, Listen, Texte und Musik in einem Format, das die Box nicht abspielt,' : 'Bilder, Listen oder Texte'
-      } braucht sie nicht. Meldet die Box „Fehler 6“, rät man im Forum, solche Dateien zu entfernen. Entferne sie, deine Titel bleiben dabei, wie sie sind.`,
+      } braucht sie nicht. Meldet die Box „Fehler 6“, rät man im Forum, solche Dateien zu entfernen. Die Titel bleiben beim Entfernen, wie sie sind.`,
       folder: folder.number,
       help: NAMES_HELP,
       items: folder.others.map((e) => `${name}/${e.name}`),
@@ -719,7 +738,7 @@ function checkFolder(folder: SdFolder, ctx: HealthContext, add: (i: Issue) => vo
       id: `wav:${name}`,
       severity: 'info',
       title: `${label}: WAV-Dateien`,
-      detail: 'WAV-Dateien brauchen etwa zehnmal so viel Platz wie MP3. Beim nächsten Hinzufügen wandle ich sie automatisch um.',
+      detail: 'WAV-Dateien brauchen etwa zehnmal so viel Platz wie MP3. Beim nächsten Hinzufügen werden sie umgewandelt.',
       folder: folder.number,
     });
   }
@@ -771,7 +790,7 @@ function checkRoot(scan: SdScan, add: (i: Issue) => void) {
       id: `named-folder:${entry.name}`,
       severity: 'error',
       title: `Ordner „${entry.name}“ wird nicht abgespielt`,
-      detail: `Die Box findet nur Ordner, die genau „${target}“ heißen, ohne Text dahinter. Benenne ihn um: Den Namen „${rest}“ übernehme ich als Titel, die Dateien darin bleiben, wie sie sind.`,
+      detail: `Die Box findet nur Ordner, die genau „${target}“ heißen, ohne Text dahinter. Beim Umbenennen wird „${rest}“ der Titel, die Dateien bleiben, wie sie sind.`,
       items: [`${entry.name}/`],
       fix: { kind: 'rename-invalid-folder', name: entry.name, to: n, title: rest },
       fixLabel: `In ${target} umbenennen`,
@@ -796,7 +815,7 @@ function checkRoot(scan: SdScan, add: (i: Issue) => void) {
       detail:
         free === null
           ? `${why} Auf der Karte ist auch keine andere Nummer mehr frei.`
-          : `${why} Benenne ihn am Computer in eine freie Nummer um, zum Beispiel „${folderName(free)}“, und beschreibe dann eine Karte dafür.`,
+          : `${why} Abhilfe: ihn am Computer in eine freie Nummer umbenennen, zum Beispiel „${folderName(free)}“, und dann eine Karte dafür beschreiben.`,
       items: [`${entry.name}/`],
       help: NAMES_HELP,
     });

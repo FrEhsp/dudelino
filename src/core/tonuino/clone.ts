@@ -199,7 +199,7 @@ export async function prepareExportFolder(picked: Dir, now: Date = new Date()): 
 /** "Ordner 05 ist auf der anderen Karte schon belegt („Bibi Blocksberg 3“). Nummern ändere ich nicht." */
 export function takenText(f: Pick<CloneFolder, 'name' | 'targetTitle'>): string {
   const what = f.targetTitle && f.targetTitle !== `Ordner ${f.name}` ? ` („${f.targetTitle}“)` : '';
-  return `Ordner ${f.name} ist auf der anderen Karte schon belegt${what}. Nummern ändere ich nicht.`;
+  return `Ordner ${f.name} ist auf der anderen Karte schon belegt${what}. Nummern bleiben, wie sie sind.`;
 }
 
 /** Folders of the plan that end up on the other card. */

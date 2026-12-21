@@ -23,6 +23,8 @@ export interface FitOptions {
   balance?: boolean;
   /** How much larger hyphenated text must come out to be chosen over whole words. Default 1.18 (1.35 for a single word). */
   hyphenGain?: number;
+  /** Break long words only once, where the parts of a compound meet (the flap of "Kassette"). */
+  compound?: boolean;
 }
 
 export interface FittedText {
@@ -79,7 +81,7 @@ function joinTokens(tokens: Token[]): string {
  * at syllables ("syllables", German-style rules, see hyphenPoints) or split
  * anywhere ("chars", the last resort).
  */
-export type BreakMode = 'none' | 'syllables' | 'chars';
+export type BreakMode = 'none' | 'compound' | 'syllables' | 'chars';
 
 /**
  * Greedy word wrap. Returns null when a token is wider than maxWidth and the
@@ -91,7 +93,7 @@ export function wrap(tokens: Token[], size: number, maxWidth: number, measure: M
   let current: Token[] = [];
   const width = (ts: Token[]) => measure(joinTokens(ts), size);
   const split = (tok: Token): boolean => {
-    const pieces = m === 'syllables' ? breakAtSyllables(tok.text, size, maxWidth, measure) : m === 'chars' ? breakWord(tok.text, size, maxWidth, measure) : null;
+    const pieces = m === 'compound' ? breakAtCompound(tok.text, size, maxWidth, measure) : m === 'syllables' ? breakAtSyllables(tok.text, size, maxWidth, measure) : m === 'chars' ? breakWord(tok.text, size, maxWidth, measure) : null;
     if (!pieces) return false;
     lines.push(...pieces.slice(0, -1));
     current = [{ text: pieces[pieces.length - 1], space: tok.space }];
@@ -230,6 +232,38 @@ function breakAtSyllables(word: string, size: number, maxWidth: number, measure:
   return pieces;
 }
 
+/**
+ * Second parts of German compounds common in children's titles: a long word breaks once, where its parts meet
+ * ("Regenbogen-fisch", "Schnee-wittchen"), never inside a part ("Regenbo-genfisch"; Fable 17.11.2026).
+ */
+const COMPOUND_TAILS = ['fisch', 'peter', 'tochter', 'höhle', 'strasse', 'straße', 'käppchen', 'wittchen', 'fest', 'buch', 'lieder', 'lied',
+  'geschichten', 'geschichte', 'schule', 'spiele', 'abenteuer', 'kalender', 'gangster', 'haus', 'hof', 'wald', 'land', 'insel', 'nacht',
+  'zeit', 'reise', 'freunde', 'bande', 'detektive', 'schatz', 'burg', 'schloss', 'tiere', 'pferd', 'pony', 'drache', 'hexe', 'zauber',
+  'kinder', 'party', 'garten', 'klau', 'jagd', 'gespenst', 'feuer', 'wehr', 'mann', 'frau', 'stern', 'mond', 'sonne', 'welt', 'leben',
+  'licht', 'zug', 'bahn', 'schiff', 'piraten', 'ritter', 'prinzessin', 'könig', 'räuber', 'hund', 'katze', 'maus', 'bär', 'baum', 'see',
+  'meer', 'berg', 'stadt', 'dorf', 'weihnacht', 'ferien', 'sommer', 'winter', 'traum', 'schlaf', 'musik', 'band', 'chaos', 'hasen', 'eier',
+  'fall', 'herz', 'strumpf', 'männchen', 'plotz', 'geflüster', 'rätsel', 'geheimnis', 'wunder', 'monster', 'kiste', 'kapitän', 'tag', 'tage', 'woche'];
+function compoundPoints(word: string): number[] {
+  const lower = [...word.toLowerCase()];
+  const out: number[] = [];
+  for (let p = 3; p <= lower.length - 3; p++) {
+    const rest = lower.slice(p).join('');
+    if (COMPOUND_TAILS.some((t) => rest.startsWith(t) && (rest.length === t.length || rest.length - t.length >= 3 || /^(s|n|e|en|er|chen|lein)$/.test(rest.slice(t.length))))) out.push(p);
+  }
+  return out;
+}
+
+/** Breaks a word at most once, where two parts of a compound meet; null if there is no such place that fits. */
+function breakAtCompound(word: string, size: number, maxWidth: number, measure: Measure): string[] | null {
+  const chars = [...word];
+  if (measure(word, size) <= maxWidth) return [word];
+  const fits = compoundPoints(word).filter((p) => measure(chars.slice(0, p).join('') + '-', size) <= maxWidth && measure(chars.slice(p).join(''), size) <= maxWidth);
+  if (!fits.length) return null;
+  const w = (a: number, b?: number) => measure(chars.slice(a, b).join(''), size);
+  const p = fits.reduce((best, q) => (Math.abs(w(0, q) - w(q)) < Math.abs(w(0, best) - w(best)) ? q : best));
+  return [chars.slice(0, p).join('') + '-', chars.slice(p).join('')];
+}
+
 /** Splits a word that is too long for one line into pieces ending with "-". */
 function breakWord(word: string, size: number, maxWidth: number, measure: Measure): string[] {
   const chars = [...word];
@@ -266,8 +300,8 @@ export function fitText(text: string, measure: Measure, o: FitOptions): FittedTe
   const step = o.step ?? Math.max(o.maxSize * 0.02, 1e-3);
   const linesFor = (size: number) => Math.min(o.maxLines, Math.floor(o.maxHeight / (size * lh) + 1e-9));
 
-  const search = (mode: BreakMode): { size: number; lines: string[] } | null => {
-    for (let size = o.maxSize; size >= minSize - 1e-9; size -= step) {
+  const search = (mode: BreakMode, least = minSize): { size: number; lines: string[] } | null => {
+    for (let size = o.maxSize; size >= least - 1e-9; size -= step) {
       const max = linesFor(size);
       if (max < 1) continue;
       const lines = wrap(tokens, size, o.maxWidth, measure, mode);
@@ -276,9 +310,10 @@ export function fitText(text: string, measure: Measure, o: FitOptions): FittedTe
     return null;
   };
 
-  const plain = search('none');
+  // In a narrow column a long word reads whole a little smaller rather than split ("Regenbo-genfisch"; Fable 17.11.2026).
+  const plain = search('none') ?? (o.hyphenGain ? search('none', minSize * 0.82) : null);
   // Hyphenation only when it buys a clearly larger size (or is the only way to fit).
-  const hyphenated = !plain || plain.size < o.maxSize * 0.999 ? search('syllables') : null;
+  const hyphenated = !plain || plain.size < o.maxSize * 0.999 ? search(o.compound ? 'compound' : 'syllables') : null;
   // A title of one word is easier to read whole, so it is split only for a much larger size.
   const gain = Math.max(o.hyphenGain ?? 1.18, tokens.length === 1 ? 1.35 : 1.18);
   if (hyphenated && (!plain || hyphenated.size > plain.size * gain)) {
@@ -292,7 +327,7 @@ export function fitText(text: string, measure: Measure, o: FitOptions): FittedTe
   // Last resort at the smallest size: split anywhere, then cut.
   const size = minSize;
   const max = Math.max(1, linesFor(size));
-  const lines = wrap(tokens, size, o.maxWidth, measure, 'syllables') ?? wrap(tokens, size, o.maxWidth, measure, 'chars') ?? [joinTokens(tokens)];
+  const lines = (o.compound ? wrap(tokens, size, o.maxWidth, measure, 'compound') : null) ?? wrap(tokens, size, o.maxWidth, measure, 'syllables') ?? wrap(tokens, size, o.maxWidth, measure, 'chars') ?? [joinTokens(tokens)];
   if (lines.length <= max) return finish(lines, size, lh, measure, false);
   const kept = lines.slice(0, max);
   kept[max - 1] = ellipsize(kept[max - 1], size, o.maxWidth, measure);

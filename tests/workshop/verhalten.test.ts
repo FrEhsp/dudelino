@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FACTORY_SETTINGS } from '../../src/core/tonuino/settingsguide';
-import { NOTHING_ON, boxPunkte, draftFrom, firmwareSatz, fromStored, ortVon, toStored, visibleParts, volumeOf, wishOf, type Draft, type Kontext } from '../../src/features/workshop/verhalten';
+import { NOTHING_ON, appliedFromStored, appliedToStored, basisOf, boxPunkte, currentValues, draftFrom, firmwareSatz, fromStored, ortVon, toStored, visibleParts, volumeOf, wishOf, type Applied, type Draft, type Kontext } from '../../src/features/workshop/verhalten';
 
 const all = visibleParts('tng', 3, 'three');
 
@@ -103,5 +103,26 @@ describe('the sentences kept for the box', () => {
     expect(fromStored('kaputt')).toBeUndefined();
     expect(fromStored('{"on":1}')).toBeUndefined();
     expect(fromStored(JSON.stringify({ on: { volume: 'ja' }, volume: { max: '1', min: '1', init: '1' } }))!.on.volume).toBe(false);
+  });
+});
+
+describe('„Erledigt“ after a reload (audit 1b K8)', () => {
+  const book = {};
+  const done: Applied = { values: { standby: 20, pauseWhenCardRemoved: true, lock: 'pin', pin: ['up', 'up', 'down', 'pause'] }, basis: basisOf(book, 0, {}) };
+
+  it('is kept without a box read, without the PIN, and still shows on a new start', () => {
+    const raw = appliedToStored(done);
+    expect(raw).toBeDefined();
+    expect(raw).not.toContain('"pin":');
+    const back = appliedFromStored(raw);
+    // A new start: another (empty) Steckbrief object, no box read yet.
+    expect(currentValues({}, basisOf({}, 0, {}), back)).toEqual({ standby: 20, pauseWhenCardRemoved: true, lock: 'pin' });
+  });
+
+  it('gives way to a box read later, and is not kept when it was set on top of one', () => {
+    const back = appliedFromStored(appliedToStored({ ...done, values: { standby: 20 } }));
+    expect(currentValues({ standby: 5 }, basisOf({}, 1, { standby: 5 }), back)).toEqual({ standby: 5 });
+    expect(appliedToStored({ values: { standby: 20 }, basis: basisOf(book, 2, { standby: 5 }) })).toBeUndefined();
+    expect(appliedFromStored('kaputt')).toBeUndefined();
   });
 });

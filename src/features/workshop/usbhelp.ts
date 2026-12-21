@@ -50,7 +50,7 @@ function browserSection(): HelpSection {
     title: 'Dieser Browser kann nicht mit der Box sprechen',
     intro: 'Safari und ältere Firefox-Versionen erlauben Webseiten keinen Zugriff auf USB-Geräte. Handys und Tablets können das auch nicht.',
     steps: [
-      { text: 'Öffne TonUINO Studio in Firefox ab Version 151, Google Chrome oder Microsoft Edge auf einem Computer.' },
+      { text: 'Dudelino in Firefox ab Version 151, Google Chrome oder Microsoft Edge auf einem Computer öffnen.' },
       { text: 'Oder nimm die Desktop-App für Windows und Linux.' },
     ],
   };
@@ -60,22 +60,22 @@ function browserSection(): HelpSection {
 function firefoxSection(ctx: HelpContext): HelpSection {
   const steps: HelpStep[] = [
     { text: 'Beim ersten Mal fragt Firefox, ob er ein Add-on hinzufügen darf. Dieses Add-on erzeugt Firefox selbst. Die Warnung dabei zeigt er bei jeder Seite mit USB-Zugriff.' },
-    { text: 'Klicke auf „Installation fortsetzen“, dann auf „Hinzufügen“ und danach auf „Erlauben“. Dann zeigt Firefox die Geräte zur Auswahl.' },
+    { text: 'Auf „Installation fortsetzen“, dann auf „Hinzufügen“ und danach auf „Erlauben“ klicken. Dann zeigt Firefox die Geräte zur Auswahl.' },
     {
-      text: 'Hast du einmal „Nie erlauben“ gewählt, kommt keine Frage mehr. Klicke dann links in der Adressleiste auf das Schloss, entferne bei den Berechtigungen die Sperre und lade die Seite neu.',
+      text: 'Nach „Nie erlauben“ kommt keine Frage mehr. Dann links in der Adressleiste auf das Schloss klicken, bei den Berechtigungen die Sperre entfernen und die Seite neu laden.',
     },
-    { text: 'Nach dem Neuladen der Seite vergisst Firefox die Box. Wähle sie dann einfach noch einmal aus.' },
+    { text: 'Nach dem Neuladen der Seite vergisst Firefox die Box. Dann die Box einfach noch einmal auswählen.' },
   ];
   if (ctx.os === 'linux') {
     steps.push(
-      { text: 'Unter Linux zeigt Firefox nur Anschlüsse, auf die du Zugriff hast. Fehlt die Box, richte den Zugriff ein, wie unter „Linux: Zugriff auf den USB-Anschluss fehlt“ beschrieben.' },
-      { text: 'Firefox aus dem Snap-Paket (Ubuntu) sieht keine USB-Geräte. Nimm dort Chrome oder die Desktop-App.' },
+      { text: 'Unter Linux zeigt Firefox nur Anschlüsse mit Zugriff. Fehlt die Box: den Zugriff einrichten, wie unter „Linux: Zugriff auf den USB-Anschluss fehlt“ beschrieben.' },
+      { text: 'Firefox aus dem Snap-Paket (Ubuntu) sieht keine USB-Geräte. Dort Chrome oder die Desktop-App nehmen.' },
     );
   }
   return {
     id: 'firefox',
     title: 'Fragt der Browser nach einem Add-on?',
-    intro: 'Firefox kann ab Version 151 mit der Box sprechen. Vorher fragt er einmal, ob er das für diese Seite darf. Fragt dein Browser nicht, kannst du diesen Teil überspringen.',
+    intro: 'Firefox kann ab Version 151 mit der Box sprechen. Vorher fragt er einmal, ob er das für diese Seite darf. Fragt der Browser nicht, ist dieser Teil nicht nötig.',
     steps,
   };
 }
@@ -86,19 +86,19 @@ function linuxSections(ctx: HelpContext): HelpSection[] {
     {
       id: 'linux-access',
       title: 'Linux: Zugriff auf den USB-Anschluss fehlt',
-      intro: 'Unter Linux dürfen Programme erst auf USB-Seriell-Geräte zugreifen, wenn du es einmal erlaubst. Typisch ist die Meldung „Kein Zugriff“ oder „Permission denied“.',
+      intro: 'Unter Linux dürfen Programme erst nach einmaliger Erlaubnis auf USB-Seriell-Geräte zugreifen. Typisch ist die Meldung „Kein Zugriff“ oder „Permission denied“.',
       steps: desktop
         ? [
-            { text: 'Klicke auf „USB-Zugriff einrichten“. Der Computer fragt nach deinem Passwort.' },
-            { text: 'Stecke die Box danach neu ein.' },
-            { text: 'Ohne Passwort-Abfrage geht es auch im Terminal. Melde dich danach einmal ab und wieder an:', command: 'sudo usermod -aG dialout $USER' },
+            { text: '„USB-Zugriff einrichten“. Der Computer fragt nach dem Passwort.' },
+            { text: 'Danach die Box neu einstecken.' },
+            { text: 'Oder im Terminal, danach einmal ab- und wieder anmelden:', command: 'sudo usermod -aG dialout $USER' },
           ]
         : [
-            { text: 'Füge dein Benutzerkonto im Terminal der Gruppe „dialout“ hinzu:', command: 'sudo usermod -aG dialout $USER' },
+            { text: 'Im Terminal das Benutzerkonto zur Gruppe „dialout“ hinzufügen:', command: 'sudo usermod -aG dialout $USER' },
             { text: 'Bei Arch Linux und Manjaro heißt die Gruppe „uucp“ statt „dialout“.' },
-            { text: 'Melde dich danach einmal ab und wieder an, dann gilt es.' },
+            { text: 'Danach einmal ab- und wieder anmelden.' },
             // Snap confinement: Chromium has no serial-port plug (forum.snapcraft.io 31139); Firefox is covered in its own section.
-            ...(ctx.kind === 'web' ? [{ text: 'Chromium aus dem Snap-Paket (Ubuntu) sieht keine USB-Geräte. Nimm dort Google Chrome von google.com oder die Desktop-App.' }] : []),
+            ...(ctx.kind === 'web' ? [{ text: 'Chromium aus dem Snap-Paket (Ubuntu) sieht keine USB-Geräte. Google Chrome von google.com oder die Desktop-App geht.' }] : []),
           ],
       action: desktop ? SETUP_ACCESS : undefined,
       terminal: !desktop,
@@ -108,11 +108,11 @@ function linuxSections(ctx: HelpContext): HelpSection[] {
       title: 'Linux: Die Box taucht auf und ist gleich wieder weg',
       intro: 'Unter Ubuntu und Linux Mint schnappt sich das Programm „brltty“ (für Braillezeilen) den USB-Chip CH340 vieler Boxen.',
       steps: [
-        { text: 'Brauchst du keine Braillezeile, entferne das Programm:', command: 'sudo apt remove brltty' },
+        { text: 'Ohne Braillezeile das Programm entfernen:', command: 'sudo apt remove brltty' },
         // Pop!_OS: the desktop package depends on brltty, so apt would take the desktop along (Arduino help center).
-        { text: 'Bei Pop!_OS entfernst du es nicht, sonst verschwindet die Arbeitsoberfläche mit. Schalte es dort so ab:', command: BRLTTY_MASK },
+        { text: 'Bei Pop!_OS nicht entfernen, sonst verschwindet die Arbeitsoberfläche mit. Dort so abschalten:', command: BRLTTY_MASK },
         { text: 'Bei Fedora heißt der Befehl „sudo dnf remove brltty“.' },
-        { text: 'Stecke die Box danach neu ein.' },
+        { text: 'Danach die Box neu einstecken.' },
       ],
       terminal: true,
     },
@@ -121,10 +121,10 @@ function linuxSections(ctx: HelpContext): HelpSection[] {
       title: 'Linux: Es klappt erst beim zweiten Versuch',
       intro: 'Der ModemManager prüft jedes neue USB-Gerät, ob es ein Modem ist, und blockiert es dabei einige Sekunden.',
       steps: desktop
-        ? [{ text: 'Die einmalige USB-Einrichtung der App verhindert das.' }, { text: 'Sonst: Warte nach dem Einstecken etwa zehn Sekunden.' }]
+        ? [{ text: 'Die einmalige USB-Einrichtung der App verhindert das.' }, { text: 'Sonst: nach dem Einstecken etwa zehn Sekunden warten.' }]
         : [
-            { text: 'Warte nach dem Einstecken etwa zehn Sekunden.' },
-            { text: 'Benutzt du kein Mobilfunk-Modem, kannst du den ModemManager abschalten:', command: 'sudo systemctl disable --now ModemManager' },
+            { text: 'Nach dem Einstecken etwa zehn Sekunden warten.' },
+            { text: 'Ohne Mobilfunk-Modem den ModemManager abschalten:', command: 'sudo systemctl disable --now ModemManager' },
           ],
       action: desktop ? SETUP_ACCESS : undefined,
       terminal: !desktop,
@@ -136,7 +136,7 @@ function linuxSections(ctx: HelpContext): HelpSection[] {
 const BRLTTY_MASK = 'for f in /usr/lib/udev/rules.d/*brltty*.rules; do sudo ln -sf /dev/null "/etc/udev/rules.d/$(basename "$f")"; done; sudo udevadm control --reload-rules';
 
 /** What to click on the WCH download page, which is in English. */
-const WCH_PAGE = 'Die Seite des Herstellers WCH ist auf Englisch. Klicke dort auf den Knopf „Download“.';
+const WCH_PAGE = 'Die Seite des Herstellers WCH ist auf Englisch. Dort auf den Knopf „Download“ klicken.';
 
 function windowsSections(ctx: HelpContext): HelpSection[] {
   return [
@@ -145,9 +145,9 @@ function windowsSections(ctx: HelpContext): HelpSection[] {
       title: 'Windows: Treiber für den USB-Chip CH340',
       intro: 'Viele Nano-Nachbauten und die AiO+ haben den USB-Chip CH340. Windows erkennt ihn oft erst mit dem Treiber des Herstellers WCH. Die AiO (Version 1) braucht keinen Treiber.',
       steps: [
-        { text: `Klicke unten auf „CH340-Treiber herunterladen“. ${WCH_PAGE}` },
-        { text: 'Starte die heruntergeladene Datei „CH341SER.EXE“ und klicke im Fenster auf „INSTALL“.' },
-        { text: 'Stecke die Box danach neu ein.' },
+        { text: `Unten auf „CH340-Treiber herunterladen“ klicken. ${WCH_PAGE}` },
+        { text: 'Die heruntergeladene Datei „CH341SER.EXE“ starten und im Fenster auf „INSTALL“ klicken.' },
+        { text: 'Danach die Box neu einstecken.' },
       ],
       action: { kind: 'link', label: 'CH340-Treiber herunterladen', url: CH340_DRIVER_URLS.windows },
     },
@@ -156,7 +156,7 @@ function windowsSections(ctx: HelpContext): HelpSection[] {
       title: 'Windows: Im Geräte-Manager nachsehen',
       intro: 'Der Geräte-Manager zeigt, ob Windows die Box überhaupt sieht.',
       steps: [
-        { text: 'Drücke die Windows-Taste, tippe „Geräte-Manager“ und öffne ihn.' },
+        { text: 'Die Windows-Taste drücken, „Geräte-Manager“ tippen und ihn öffnen.' },
         { text: 'Klappe „Anschlüsse (COM & LPT)“ auf. Beim Einstecken der Box erscheint dort ein Eintrag wie „USB-SERIAL CH340 (COM3)“.' },
         { text: 'Steht die Box unter „Andere Geräte“ mit gelbem Warnzeichen, fehlt der Treiber.' },
         { text: 'Erscheint gar nichts, liegt es meist am USB-Kabel.' },
@@ -167,16 +167,16 @@ function windowsSections(ctx: HelpContext): HelpSection[] {
       id: 'windows-open',
       title: 'Windows: Die Box ist da, lässt sich aber nicht öffnen',
       intro:
-        'Der Geräte-Manager zeigt die Box unter „Anschlüsse (COM & LPT)“, aber TonUINO Studio meldet, dass sich der Anschluss nicht öffnen lässt. Andere Seiten melden dann „Failed to open serial port“.',
+        'Der Geräte-Manager zeigt die Box unter „Anschlüsse (COM & LPT)“, aber Dudelino meldet, dass sich der Anschluss nicht öffnen lässt. Andere Seiten melden dann „Failed to open serial port“.',
       steps: [
-        { text: 'Schließe die Arduino IDE, andere Programme mit seriellem Monitor (auch Cura) und andere Browser-Tabs mit TonUINO-Seiten.' },
-        { text: 'Öffne den Geräte-Manager und klappe „Anschlüsse (COM & LPT)“ auf. Steht dort „USB-SERIAL CH340“, klicke doppelt darauf.' },
+        { text: 'Die Arduino IDE, andere Programme mit seriellem Monitor (auch Cura) und andere Fenster von Dudelino schließen.' },
+        { text: 'Den Geräte-Manager öffnen und „Anschlüsse (COM & LPT)“ aufklappen. Steht dort „USB-SERIAL CH340“, doppelt darauf klicken.' },
         {
-          text: 'Wähle den Reiter „Anschlusseinstellungen“ und klicke auf „Erweitert …“. Setze den Haken bei „Enabling the Serial Port Enumerator (SerEnum)“ und bestätige mit „OK“. Diese Einstellung braucht der neueste CH340-Treiber.',
+          text: 'Den Reiter „Anschlusseinstellungen“ wählen und auf „Erweitert …“ klicken. Den Haken bei „Enabling the Serial Port Enumerator (SerEnum)“ setzen und mit „OK“ bestätigen. Diese Einstellung braucht der neueste CH340-Treiber.',
         },
-        { text: 'Ziehe die Box ab, stecke sie wieder ein und versuche es noch einmal.' },
-        { text: 'Fehlt der Haken, installiere zuerst den aktuellen CH340-Treiber (siehe oben) und starte Windows danach neu.' },
-        ...(ctx.kind === 'web' ? [{ text: 'Klappt es im Browser weiter nicht, nimm die Desktop-App von TonUINO Studio. Sie öffnet den Anschluss ohne den Browser.' }] : []),
+        { text: 'Die Box abziehen, wieder einstecken und noch einmal versuchen.' },
+        { text: 'Fehlt der Haken, zuerst den aktuellen CH340-Treiber installieren (siehe oben) und Windows danach neu starten.' },
+        ...(ctx.kind === 'web' ? [{ text: 'Klappt es im Browser weiter nicht, die Desktop-App von Dudelino nehmen. Sie öffnet den Anschluss ohne den Browser.' }] : []),
       ],
     },
   ];
@@ -189,10 +189,10 @@ function macSections(): HelpSection[] {
       title: 'Mac: Treiber auf älteren macOS-Versionen',
       intro: 'Neuere Macs erkennen den USB-Chip CH340 von selbst. Ältere macOS-Versionen brauchen einmalig den Treiber des Herstellers WCH.',
       steps: [
-        { text: `Klicke unten auf „CH340-Treiber für Mac herunterladen“. ${WCH_PAGE}` },
-        { text: 'Öffne die heruntergeladene ZIP-Datei und installiere den Treiber darin.' },
-        { text: 'Erlaube ihn, wenn macOS in den Systemeinstellungen danach fragt („Datenschutz & Sicherheit“).' },
-        { text: 'Starte den Mac neu und stecke die Box ein.' },
+        { text: `Unten auf „CH340-Treiber für Mac herunterladen“ klicken. ${WCH_PAGE}` },
+        { text: 'Die heruntergeladene ZIP-Datei öffnen und den Treiber darin installieren.' },
+        { text: 'Den Treiber erlauben, wenn macOS in den Systemeinstellungen danach fragt („Datenschutz & Sicherheit“).' },
+        { text: 'Den Mac neu starten und die Box einstecken.' },
       ],
       action: { kind: 'link', label: 'CH340-Treiber für Mac herunterladen', url: CH340_DRIVER_URLS.macos },
     },
@@ -206,23 +206,23 @@ function commonSections(ctx: HelpContext): HelpSection[] {
       title: 'Nur ein Ladekabel?',
       intro: 'Viele USB-Kabel laden nur und übertragen keine Daten. Dann passiert beim Einstecken gar nichts.',
       steps: [
-        { text: 'Nimm ein anderes Kabel, am besten eins, mit dem schon Daten übertragen wurden, zum Beispiel Fotos vom Handy.' },
-        { text: 'Stecke das Kabel an beiden Enden fest ein.' },
+        { text: 'Anderes Kabel nehmen, am besten eins, das schon Daten übertragen hat, zum Beispiel Fotos vom Handy.' },
+        { text: 'Kabel an beiden Enden fest einstecken.' },
       ],
     },
     {
       id: 'hub',
       title: 'USB-Hub oder Dockingstation',
       intro: 'Hubs und Dockingstationen liefern manchmal zu wenig Strom oder stören die Verbindung.',
-      steps: [{ text: 'Stecke die Box direkt am Computer ein.' }, { text: 'Probiere einen anderen USB-Anschluss am Computer.' }],
+      steps: [{ text: 'Box direkt am Computer einstecken.' }, { text: 'Anderen USB-Anschluss probieren.' }],
     },
     {
       id: 'busy',
       title: 'Ein anderes Programm benutzt die Box',
       intro: 'Die Box kann immer nur mit einem Programm sprechen.',
       steps: [
-        { text: 'Schließe die Arduino IDE und andere Programme mit seriellem Monitor, auch 3D-Drucker-Programme wie Cura.' },
-        { text: 'Schließe andere Browser-Tabs und Fenster mit TonUINO-Seiten.' },
+        { text: 'Arduino IDE und andere Programme mit seriellem Monitor schließen, auch 3D-Drucker-Programme wie Cura.' },
+        { text: 'Andere Fenster von Dudelino schließen.' },
       ],
     },
   ];
@@ -232,9 +232,9 @@ function commonSections(ctx: HelpContext): HelpSection[] {
       title: 'Die Box fehlt im Auswahlfenster des Browsers',
       intro: 'Der Browser zeigt nur Geräte, die er gerade sieht. Manche USB-Chips vergisst er nach dem Abziehen.',
       steps: [
-        { text: 'Stecke die Box ein, bevor du auf „Box verbinden …“ klickst.' },
-        { text: 'Hast du die Box neu eingesteckt, wähle sie einfach noch einmal aus.' },
-        { text: 'Fehlt sie weiter, klicke auf „Alle USB-Geräte zeigen“. Prüfe sonst Kabel und Treiber.' },
+        { text: 'Box vor „Box verbinden …“ einstecken.' },
+        { text: 'Nach neuem Einstecken die Box noch einmal wählen.' },
+        { text: 'Fehlt sie weiter: „Alle USB-Geräte zeigen“, sonst Kabel und Treiber prüfen.' },
       ],
     });
   }
@@ -260,8 +260,8 @@ function phoneSections(): HelpSection[] {
       title: 'Box und Handy richtig verbinden',
       intro: 'Das Handy braucht ein Kabel oder einen Adapter, bei dem es selbst das USB-Gerät steuert (USB-OTG).',
       steps: [
-        { text: 'Nimm ein Kabel von USB-C auf Micro-USB, oder einen kleinen Adapter von USB-C auf USB-A und das Kabel der Box.' },
-        { text: 'Ein Kabel, mit dem du sonst das Handy am Computer lädst, geht dafür meist nicht.' },
+        { text: 'Ein Kabel von USB-C auf Micro-USB nehmen, oder einen kleinen Adapter von USB-C auf USB-A und das Kabel der Box.' },
+        { text: 'Ein Kabel, mit dem sonst das Handy am Computer lädt, geht dafür meist nicht.' },
         // OxygenOS/ColorOS switch OTG off after ten idle minutes (XDA, OnePlus); Xiaomi has the switch under Weitere Einstellungen (techbone.de).
         { text: 'Manche Handys, etwa von OnePlus, Oppo, Realme und Xiaomi, brauchen dafür den Schalter „OTG“ in den Einstellungen. Bei manchen schaltet er sich nach einer Weile ohne Gerät von selbst wieder aus.' },
       ],
@@ -269,23 +269,23 @@ function phoneSections(): HelpSection[] {
     {
       id: 'allow',
       title: 'Das Handy fragt, ob es die Box benutzen darf',
-      intro: 'Beim ersten Verbinden fragt Android, ob TonUINO Studio auf das USB-Gerät zugreifen darf.',
+      intro: 'Beim ersten Verbinden fragt Android, ob Dudelino auf das USB-Gerät zugreifen darf.',
       steps: [
         { text: 'Tipp bei der Frage auf „Zulassen“.' },
-        { text: 'Hast du „Abbrechen“ getippt, stecke die Box aus und wieder ein und verbinde sie noch einmal.' },
+        { text: 'Nach „Abbrechen“: die Box aus- und wieder einstecken und noch einmal verbinden.' },
       ],
     },
     {
       id: 'chip',
       title: 'Welche Boxen das Handy kennt',
-      intro: 'Am Handy spreche ich selbst mit dem USB-Chip der Box. Ich kenne die Chips CH340 und CH341, FTDI FT232R, CP2102 und Boxen mit eigenem USB.',
-      steps: [{ text: 'Hat deine Box einen anderen Chip, geht es am Computer mit der Desktop-App oder in Chrome und Edge.' }],
+      intro: 'Am Handy spricht die App selbst mit dem USB-Chip der Box. Sie kennt die Chips CH340 und CH341, FTDI FT232R, CP2102 und Boxen mit eigenem USB.',
+      steps: [{ text: 'Hat die Box einen anderen Chip, geht es am Computer mit der Desktop-App oder in Chrome und Edge.' }],
     },
     {
       id: 'power',
       title: 'Zu wenig Strom',
       intro: 'Manche Handys geben über USB nur wenig Strom ab. Eine Box mit Lautsprecher und Lichtern startet dann immer wieder neu.',
-      steps: [{ text: 'Schalte die Box über ihren eigenen Akku oder ihr Netzteil ein, dann braucht sie vom Handy nur die Daten.' }],
+      steps: [{ text: 'Die Box über ihren eigenen Akku oder ihr Netzteil einschalten, dann braucht sie vom Handy nur die Daten.' }],
     },
   ];
 }
@@ -337,12 +337,12 @@ export interface ChooserMissHint {
  */
 export function chooserMissHint(ctx: ChooserMissContext): ChooserMissHint {
   const lines = ctx.phone
-    ? ['Meist liegt es am Kabel. Das Handy braucht ein OTG-Kabel oder einen OTG-Adapter, und viele USB-Kabel laden nur. Tippe bei der Frage des Handys auf „Zulassen“.']
-    : ['Meist liegt es am Kabel: Viele USB-Kabel laden nur und übertragen keine Daten. Nimm ein anderes Kabel und stecke die Box direkt am Computer ein.'];
+    ? ['Meist liegt es am Kabel. Das Handy braucht ein OTG-Kabel oder einen OTG-Adapter, und viele USB-Kabel laden nur.']
+    : ['Meist liegt es am Kabel: Viele USB-Kabel laden nur und übertragen keine Daten.'];
   if (ctx.ch340 && ctx.os === 'windows') lines.push('Hat die Box den Chip CH340, braucht Windows einmalig einen Treiber.');
   if (ctx.ch340 && ctx.os === 'linux') lines.push('Unter Ubuntu und Linux Mint schnappt sich manchmal das Programm „brltty“ den Chip CH340. Unter „Mehr Hilfe“ steht, was dann hilft.');
   const showAll = !ctx.desktop && ctx.filtered;
-  if (showAll) lines.push('Vielleicht hat deine Box einen anderen USB-Chip. Klicke dann auf „Alle USB-Geräte zeigen“ und wähle deine Box dort aus.');
+  if (showAll) lines.push('Vielleicht hat die Box einen anderen USB-Chip.');
   return {
     title: ctx.desktop ? 'Die Box taucht nicht auf?' : 'Keine Box im Auswahlfenster?',
     lines,

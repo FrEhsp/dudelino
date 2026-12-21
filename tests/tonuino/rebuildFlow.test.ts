@@ -66,7 +66,7 @@ describe('prepareBackupPlace', () => {
 
   it('says so when the drive is too small', async () => {
     const err = await prepareBackupPlace(platformStub({ free: 2 * 1024 ** 3 }), memDir({}, 'D'), memDir(card()), { boxName: 'B', catalogId: 'k', bytes: 5 * 1024 ** 3 }).catch((e) => e);
-    expect((err as Error).message).toBe('Auf diesem Laufwerk ist zu wenig Platz. Die Sicherung braucht 5 GB, frei sind 2 GB. Wähle einen Ordner auf einem anderen Laufwerk oder mache dort Platz.');
+    expect((err as Error).message).toBe('Auf diesem Laufwerk ist zu wenig Platz. Die Sicherung braucht 5 GB, frei sind 2 GB. Einen Ordner auf einem anderen Laufwerk wählen oder dort Platz schaffen.');
   });
 
   it('goes on with an unfinished backup of the same card and leaves other folders alone', async () => {
@@ -171,14 +171,14 @@ describe('checkTarget: the old card', () => {
     expect(c.sameBox).toBe(true);
     const rebuild = verdictText(c.judgement, { start: 'rebuild', oldCard: c.sameBox });
     expect(rebuild).toContain('Nicht in der Sicherung: „Fotos“.');
-    expect(rebuild).toContain('Kopiere das vorher selbst');
+    expect(rebuild).toContain('Nach dem Formatieren ist es weg.');
     const move = verdictText(c.judgement, { start: 'move', oldCard: c.sameBox });
-    expect(move).toBe('Das ist noch die alte Karte. Nimm sie heraus und stecke die neue Karte ein.');
+    expect(move).toBe('Das ist noch die alte Karte.');
     expect(move).not.toMatch(/Formatier/);
     // A new card with something on it is not the old one.
     const other = await checkTarget(volume(memDir({ Fotos: { 'a.jpg': 'x' } }, 'NEU')), manifest, FAT);
     expect(other.sameBox).toBe(false);
-    expect(verdictText(other.judgement, { start: 'move', oldCard: other.sameBox })).toMatch(/Formatiere sie zuerst/);
+    expect(verdictText(other.judgement, { start: 'move', oldCard: other.sameBox })).toMatch(/Sie muss zuerst formatiert werden\./);
   });
 
   it('is not offered to go on with after a restore elsewhere stopped', async () => {
@@ -196,7 +196,7 @@ describe('checkTarget: the old card', () => {
     expect(old.judgement.verdict).toBe('not-formatted');
     expect(canRestoreTo(old.judgement)).toBe(false);
     expect(old.sameBox).toBe(true);
-    expect(verdictText(old.judgement, { start: 'move', oldCard: true })).toBe('Das ist noch die alte Karte. Nimm sie heraus und stecke die neue Karte ein.');
+    expect(verdictText(old.judgement, { start: 'move', oldCard: true })).toBe('Das ist noch die alte Karte.');
     expect(verdictText(old.judgement, { start: 'restore' })).toMatch(/schon alles aus der Sicherung/);
   });
 });
@@ -339,8 +339,8 @@ describe('what the dialog says about a card', () => {
     expect(isDiskFull(new Error('Auf dem Datenträger ist nicht genügend Speicherplatz vorhanden. (os error 112)'))).toBe(true);
     expect(isDiskFull(new Error('nicht gefunden'))).toBe(false);
     const lines = restoreErrorText(full, { need: 40 * 1024 ** 3 });
-    expect(lines[1]).toBe('Die Karte ist zu klein. Die Sicherung braucht 40 GB. Nimm eine größere Karte mit höchstens 32 GB, formatiere sie mit FAT32 und spiele die Sicherung dort zurück.');
-    expect(restoreErrorText(new Error('kaputt'))[1]).toMatch(/mach dort weiter/);
+    expect(lines[1]).toBe('Die Karte ist zu klein. Die Sicherung braucht 40 GB. Abhilfe: eine größere Karte mit höchstens 32 GB nehmen, mit FAT32 formatieren und die Sicherung dort zurückspielen.');
+    expect(restoreErrorText(new Error('kaputt'))[1]).toBe('Die Karte ist noch nicht fertig. Ein neuer Versuch macht dort weiter.');
   });
 
   it('turns an exFAT card down with the FAT32 hint', async () => {
@@ -348,24 +348,23 @@ describe('what the dialog says about a card', () => {
     const c = await checkTarget(volume(memDir({}, 'SD')), manifest, { ...FAT, fsType: 'exfat', totalBytes: 64e9 });
     expect(canRestoreTo(c.judgement)).toBe(false);
     const text = verdictText(c.judgement);
-    expect(text).toContain('Die Karte hat das Format exFAT. Die Box liest nur FAT32. Formatiere sie noch einmal mit FAT32.');
-    expect(text).toContain('höchstens 32 GB');
+    expect(text).toBe('Die Karte hat das Format exFAT. Die Box liest nur FAT32. Sie ist größer als 32 GB, dafür gibt es oft kein FAT32.');
   });
 
-  it('offers the empty FAT card and says what it cannot see in the browser', () => {
+  it('offers the empty FAT card and says when its format is unknown', () => {
     const plan = { ok: true as const, entries: [], files: 0, bytes: 0, resume: false, present: 0 };
     expect(verdictText(judgeTarget(FAT, plan))).toBe('Leer und bereit.');
-    expect(verdictText(judgeTarget({}, plan), { browser: true })).toMatch(/^Leer und bereit\. Ob sie FAT32 hat, kann ich im Browser nicht sehen\./);
-    expect(verdictText({ verdict: 'not-formatted', big: false, smallClusters: false, fsUnknown: false })).toBe('Auf der Karte liegt noch alles von vorher. Formatiere sie zuerst.');
+    expect(verdictText(judgeTarget({}, plan))).toBe('Leer und bereit. Format unbekannt.');
+    expect(verdictText({ verdict: 'not-formatted', big: false, smallClusters: false, fsUnknown: false })).toBe('Auf der Karte liegt noch alles von vorher. Sie muss zuerst formatiert werden.');
     expect(verdictText({ verdict: 'not-empty', big: false, smallClusters: false, fsUnknown: false, items: ['Fotos/', 'a', 'b', 'c', 'd'] })).toBe(
-      'Auf der Karte liegt noch etwas: „Fotos“, „a“, „b“, „c“ und 1 mehr. Formatiere sie zuerst.',
+      'Auf der Karte liegt noch etwas: „Fotos“, „a“, „b“, „c“ und 1 mehr. Sie muss zuerst formatiert werden.',
     );
   });
 
   it('says the folders on the card are unchanged when the backup stops', () => {
     const lines = backupErrorText(new CopyError('„01/001.mp3“ kam nicht heil an: Die Kopie weicht vom Original ab.', '01/001.mp3', 'check'));
-    expect(lines[1]).toMatch(/^An deinen Ordnern auf der Karte hat sich nichts geändert\./);
-    expect(lines[1]).toContain('Formatiere die Karte dann nicht.');
+    expect(lines[1]).toMatch(/^An den Ordnern auf der Karte hat sich nichts geändert\./);
+    expect(lines[1]).toContain('Die Karte dann nicht formatieren.');
     expect(sizeAndTime(9.4 * 1024 ** 3)).toBe('9,4 GB · etwa 20 Minuten');
   });
 
@@ -374,14 +373,14 @@ describe('what the dialog says about a card', () => {
     expect(copyErrorText(check, 'card')).toEqual([
       'Auf der anderen Karte ist eine Datei nicht heil angekommen.',
       '„05/001.mp3“ kam nicht heil an: Die Kopie weicht vom Original ab.',
-      'Diese Karte ist unverändert. Versuche es noch einmal und wähle bei den belegten Nummern „Ersetzen“. Passiert das wieder, ist die andere Karte vielleicht kaputt. Nimm dann eine andere Karte.',
+      'Diese Karte ist unverändert. Passiert das wieder, ist die andere Karte vielleicht kaputt.',
     ]);
-    expect(copyErrorText(check, 'folder')[2]).toMatch(/ist das Laufwerk vielleicht kaputt\. Wähle dann einen anderen Ordner\.$/);
+    expect(copyErrorText(check, 'folder')[2]).toBe('Diese Karte ist unverändert. Passiert das wieder, ist das Laufwerk vielleicht kaputt.');
     // Other errors keep the general advice.
     expect(copyErrorText(new Error('Die SD-Karte ist voll.'), 'card')).toEqual([
       'Das Kopieren hat nicht geklappt.',
       'Die SD-Karte ist voll.',
-      'Diese Karte ist unverändert. Stecke die andere Karte neu ein und versuche es noch einmal.',
+      'Diese Karte ist unverändert.',
     ]);
   });
 });

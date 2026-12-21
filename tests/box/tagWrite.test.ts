@@ -117,7 +117,7 @@ describe('what a failed file is told', () => {
     expect(failedFileLine(web, true, '003.mp3')).toMatch(/^Die Datei ist gesperrt/);
     expect(failedFileLine(web, false, '003.mp3')).toMatch(/^Die Datei ist gesperrt oder schreibgeschützt\. Ist der Schreibschutzschalter/);
     // Other reasons stay as they are, the missing rights too (their button fixes them).
-    const denied = 'Ich darf hier nichts ändern, denn deinem Benutzerkonto fehlen die Schreibrechte für die SD-Karte oder den Ordner.';
+    const denied = 'Keine Schreibrechte für die SD-Karte oder den Ordner.';
     expect(failedFileLine(denied, true)).toBe(denied);
     expect(failedFileLine('Die SD-Karte ist voll.', true)).toBe('Die SD-Karte ist voll.');
   });

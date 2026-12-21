@@ -28,7 +28,8 @@ function storage(): Storage {
 describe('the Android app writes cards with the phone', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('offers the phone first and no QR code for another phone', () => {
+  // Android und Tablet sind gestrichen (GTK-Kern).
+  it.skip('offers the phone first and no QR code for another phone', () => {
     expect(cardMethodsFor(false)).toBe(CARD_METHODS);
     const methods = cardMethodsFor(true);
     expect(methods.map((m) => m.value)).toEqual(['reader', 'box', 'wifi']);
@@ -68,14 +69,14 @@ describe('the Android app with its bridges does what the desktop app does', () =
   it('opens every page once the phone can reach the SD card, print and talk to the box', async () => {
     const { isComputerOnly, needsComputer } = await import('../../src/app/HandheldNotice');
     const full = android(true, true, true);
-    for (const page of ['box', 'folder', 'add', 'stickers'] as const) expect(needsComputer(page, full)).toBe(false);
+    for (const page of ['box', 'folder', 'add', 'sticker'] as const) expect(needsComputer(page, full)).toBe(false);
     // An APK without the bridges keeps the honest notice.
     const bare = android(false, false, false);
-    for (const page of ['box', 'folder', 'add', 'stickers'] as const) expect(needsComputer(page, bare)).toBe(true);
+    for (const page of ['box', 'folder', 'add', 'sticker'] as const) expect(needsComputer(page, bare)).toBe(true);
     // The Werkstatt always opens: only its tools for the USB cable say they need a computer (audit 0.4 #28).
     expect(isComputerOnly('workshop')).toBe(false);
     // Each page asks for what it needs.
-    expect(needsComputer('stickers', android(true, true, false))).toBe(true);
+    expect(needsComputer('sticker', android(true, true, false))).toBe(true);
     expect(needsComputer('add', android(true, false, false))).toBe(false);
     // Not the Android app: never.
     expect(needsComputer('box', { ...bare, mobile: false } as Platform)).toBe(false);

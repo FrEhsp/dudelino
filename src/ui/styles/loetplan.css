@@ -1516,88 +1516,98 @@
   display: none;
 }
 
+/*
+ * The picture and, under it, a strip with the hint and the zoom buttons:
+ * nothing lies on the picture (0.6.0 on an Android phone: the small map and
+ * the hint covered BUSY, USB and TX).
+ */
 .lp-zoombild {
-  position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   box-shadow:
     inset 0 1.5px 0 var(--border-strong),
     inset 0 -1.5px 0 var(--border-strong);
 }
 
 .lp-zoom {
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
   overflow: auto;
   touch-action: pan-x pan-y;
   overscroll-behavior: contain;
 }
 
+/* Smaller than its box (the whole picture), it stands in the middle; bigger, it scrolls from its edge (auto margins never go below 0). */
 .lp-zoom > .lp-svg {
+  flex: none;
   display: block;
+  margin: auto;
   max-width: none;
   max-height: none;
-  /* Room right of the picture: its right edge can come out from under + and − (Prüfrunde 2, bastler 2). */
-  box-sizing: content-box;
-  padding-right: 64px;
+}
+
+/* Zoomed in, a mouse drags the picture (LoetplanTool, ZoomBild). */
+.lp-zoom.gross {
+  cursor: grab;
+}
+
+.lp-zoom.zieht {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* On a computer the sheet keeps its edge: the strip only gets a thin line above it. */
+.lp-neu:not(.handy) .lp-zoombild {
+  box-shadow: none;
+  margin-top: 6px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe {
+  padding: 6px 14px 8px 18px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe .btn {
+  height: 38px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe .btn.icon {
+  width: 38px;
 }
 
 .lp-zoom-knoepfe {
-  position: absolute;
-  right: 12px;
-  top: 12px;
+  flex: none;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
+  padding: 6px 12px 6px 16px;
+  box-shadow: inset 0 1.5px 0 var(--border-strong);
 }
 
 .lp-zoom-knoepfe .btn {
-  width: 48px;
-  height: 48px;
-  padding: 0;
+  flex: none;
+  height: 44px;
   background: var(--surface);
 }
 
-.lp-minikarte {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  width: 132px;
+.lp-zoom-knoepfe .btn.icon {
+  width: 44px;
   padding: 0;
-  border: 0;
-  overflow: hidden;
-  cursor: pointer;
-  border-radius: 3px;
-  background: var(--lp-blatt, #fffdf8);
-  box-shadow:
-    0 0 0 1.5px var(--ink),
-    3px 4px 0 rgb(31 26 22 / 0.16);
 }
 
-.lp-minikarte svg {
-  display: block;
-}
-
-.lp-minikarte-rahmen {
-  position: absolute;
-  border: 2.5px solid var(--primary);
-  border-radius: 2px;
-  pointer-events: none;
+.lp-zoom-knoepfe .lp-ganz {
+  margin-right: auto;
+  padding: 0 12px;
 }
 
 .lp-wisch-hinweis {
-  position: absolute;
-  left: 156px;
-  right: 12px;
-  bottom: 14px;
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  padding: 4px 8px;
-  border-radius: 3px;
   font-size: 14px;
   color: var(--text-soft);
-  background: color-mix(in srgb, var(--lp-blatt, #fffdf8) 92%, transparent);
-  pointer-events: none;
 }
 
 .lp-fest {
@@ -1654,6 +1664,178 @@
 
 .lp-neu.handy .lp-alt-text {
   padding: 12px 16px;
+}
+
+/*
+ * A board without its own drawing (the sketch of 0.5 and its hints), held
+ * upright: the sketch keeps its height and the hints follow under it.
+ * Squeezed into the screen, the sketch had no height left and the hints lay
+ * over the choice (0.6.1 on an Android phone).
+ */
+.lp-neu.handy:not(.quer) .lp-oben:has(.lp-alt) {
+  height: auto;
+}
+
+.lp-neu.handy:not(.quer) .lp-bildseite:has(> .lp-alt),
+.lp-neu.handy:not(.quer) .lp-blatt.lp-alt,
+.lp-neu.handy:not(.quer) .lp-alt .lp-scroll {
+  flex: none;
+}
+
+/*
+ * A phone held sideways: the picture on the left at the full height of the
+ * screen, the bar on top, the choice and the buttons in a column on the
+ * right; the menu bars of the app step aside (the arrow on top leads back).
+ */
+.app.schlank:has(.lp-neu.quer) > :is(.kopf, .leiste) {
+  display: none;
+}
+
+/* A big phone (over 900 px wide) counts as a tablet held sideways, whose menu column the app then would keep free (layout.css). */
+:root .app.schlank:has(.lp-neu.quer) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lp-neu.handy.quer .lp-oben {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 30vw, 280px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.lp-neu.handy.quer .lp-bildseite {
+  display: contents;
+}
+
+.lp-neu.handy.quer .lp-blatt {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  box-shadow: inset -1.5px 0 0 var(--ink);
+}
+
+.lp-neu.handy.quer .lp-handy-kopf {
+  grid-column: 2;
+  grid-row: 1;
+  height: 48px;
+}
+
+.lp-neu.handy.quer .lp-handy-kopf h1 {
+  font-size: 19px;
+}
+
+.lp-neu.handy.quer .lp-wahl {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lp-neu.handy.quer .lp-wisch {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 2px 12px 4px;
+}
+
+.lp-neu.handy.quer .lp-notiz,
+.lp-neu.handy.quer .lp-frage-zeile {
+  margin: 0 12px;
+}
+
+.lp-neu.handy.quer .lp-aufbau-panel {
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+}
+
+.lp-neu.handy.quer .lp-rechts {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* A board without its own drawing: its long hints share the column with the choice, each scrolling on its own. */
+.lp-neu.handy.quer .lp-oben:has(.lp-alt) {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.lp-neu.handy.quer .lp-oben:has(.lp-alt) > .lp-rechts {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: inset 0 1.5px 0 var(--ink);
+}
+
+.lp-neu.handy.quer .lp-blatt.lp-alt {
+  overflow: hidden;
+}
+
+/* A step's wires need a little more width beside the picture. */
+.lp-neu.handy.quer.im-schritt .lp-oben {
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 36vw, 320px);
+}
+
+.lp-neu.handy.quer.im-schritt .lp-rechts {
+  grid-row: 2 / -1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-neu.handy.quer .lp-schritt {
+  max-height: none;
+}
+
+.lp-neu.handy.quer .lp-fest {
+  padding: 8px 12px 10px;
+}
+
+.lp-neu.handy.quer .lp-info {
+  margin-bottom: 8px;
+}
+
+.lp-neu.handy.quer .lp-fest .lp-knoepfe {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-neu.handy.quer .lp-knoepfe .btn {
+  height: 44px;
+}
+
+.lp-neu.handy.quer .lp-fest .lp-knoepfe .btn {
+  flex: none;
+}
+
+.lp-neu.handy.quer .lp-schritt-text {
+  padding: 10px 12px 8px;
+}
+
+.lp-neu.handy.quer .lp-schritt .lp-knoepfe {
+  padding: 8px 12px 10px;
+}
+
+/* Beside the picture, its buttons stand in a column at its right edge; the hint would only take height. */
+.lp-neu.quer .lp-zoombild {
+  flex-direction: row;
+  box-shadow: none;
+}
+
+.lp-neu.quer .lp-zoom-knoepfe {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 8px;
+  box-shadow: inset 1.5px 0 0 var(--border-strong);
+}
+
+.lp-neu.quer .lp-wisch-hinweis,
+.lp-neu.quer .lp-ganz > span {
+  display: none;
+}
+
+.lp-neu.quer .lp-zoom-knoepfe .lp-ganz {
+  width: 44px;
+  margin: 0;
+  padding: 0;
 }
 
 /* ------------------------------------------------------------------ medium screens */

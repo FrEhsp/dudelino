@@ -54,9 +54,24 @@ export function firstField(used: readonly number[], perSheet: number): number {
   return 1;
 }
 
+/**
+ * The labels gone once the first free one is set to `field` (from 1) by
+ * hand: every label before it is gone, and labels marked one by one further
+ * on stay marked. Lowering the number frees the leading labels only.
+ */
+export function withFirstField(used: readonly number[], field: number): number[] {
+  const gone = new Set(used);
+  // The labels gone from the start: those the number stood for until now.
+  let lead = 0;
+  while (gone.has(lead)) lead++;
+  const next = new Set([...gone].filter((s) => s >= lead));
+  for (let i = 0; i < field - 1; i++) next.add(i);
+  return [...next].sort((a, b) => a - b);
+}
+
 /** „10 Stück · 83,8 × 50,8 mm“: what one sheet holds, under the paper's name (0.6). */
 export function sheetLine(t: LabelTemplate, perSheet: number, images: boolean): string {
   const size = t.label.shape === 'round' ? `Ø ${mm(t.label.widthMm)} mm` : `${mm(t.label.widthMm)} × ${mm(t.label.heightMm)} mm`;
   if (images) return `Jeder Sticker ein eigenes Bild · ${size}`;
-  return perSheet > 1 ? `${perSheet} Stück · ${size}` : size;
+  return perSheet > 1 ? `${perSheet} pro Blatt` : size;
 }

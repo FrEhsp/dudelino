@@ -114,7 +114,7 @@ describe('editing episodes', () => {
   it('names what keeps episodes from being saved', () => {
     expect(episodeProblems(two)).toEqual([]);
     expect(episodeProblems([{ title: ' ', first: 1, last: 3 }])).toEqual(['Folge 1 hat keinen Namen.']);
-    expect(episodeProblems([...two, { title: 'zwei ', first: 21, last: 22 }])).toEqual(['Folge 2 und 3 heißen gleich. Gib ihnen verschiedene Namen, sonst werden sie eine Folge.']);
+    expect(episodeProblems([...two, { title: 'zwei ', first: 21, last: 22 }])).toEqual(['Folge 2 und 3 heißen gleich. Abhilfe: verschiedene Namen, sonst werden sie eine Folge.']);
     expect(episodeProblems([{ title: 'A', first: 250, last: 256 }])[0]).toMatch(/endet bei Titel 256/);
     expect(episodeProblems([{ title: 'A', first: 1, last: 5 }, { title: 'B', first: 5, last: 6 }])).toEqual(['Folge 2 fängt an, bevor Folge 1 aufhört.']);
   });

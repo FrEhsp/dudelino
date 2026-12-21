@@ -793,7 +793,7 @@ export const CARD_TYPES_HELP: HelpLinkRef = {
   href: '#/hilfe/kartentypen',
 };
 export const WRITE_CARDS: HelpLinkRef = {
-  label: 'Karten beschreiben',
+  label: 'Karte einrichten',
   href: '#/karten',
 };
 
@@ -834,7 +834,7 @@ function ntag215Hint(card: CardResult | undefined, box: BoxContext): string {
   if (card && card.types.some((t) => /^NTAG21[36]$/.test(t))) return '';
   const firmware = box.firmware === 'classic21' ? 'TonUINO 2.1' : box.firmware === 'tng' && box.version ? `TonUINO TNG ${box.version}` : 'TonUINO 2.1 und TNG vor Version 3.2.1';
   const reads = box.firmware ? 'liest' : 'lesen';
-  return ` Steht auf der Packung NTAG215? Das ${reads} ${firmware} nicht. Nimm NTAG213 oder NTAG216, oder spiele eine neuere Firmware auf.`;
+  return ` Steht auf der Packung NTAG215? Das ${reads} ${firmware} nicht, NTAG213 und NTAG216 schon.`;
 }
 
 export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict {
@@ -846,8 +846,8 @@ export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict
       title: 'Leere Karte',
       text:
         box.firmware === 'classic21' && s.foreign
-          ? 'Auf der Karte stehen keine Daten für TonUINO. Die Box hat sie gelesen und will sie jetzt neu anlernen. Beschreibe die Karte erst, dann teste sie noch einmal.'
-          : 'Die Box hat die Karte gelesen, aber sie ist noch leer. Dann will die Box sie anlernen. Beschreibe die Karte erst, dann teste sie noch einmal.',
+          ? 'Auf der Karte stehen keine Daten für TonUINO. Die Box hat sie gelesen und will sie neu anlernen.'
+          : 'Die Box hat die Karte gelesen, aber sie ist noch leer. Dann will die Box sie anlernen.',
     };
   }
   if (card.stop === 'admin') {
@@ -855,7 +855,7 @@ export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict
       kind: 'admin',
       tone: 'neutral',
       title: 'Admin-Karte',
-      text: 'Die Box hat die Karte gelesen und das Admin-Menü geöffnet. Nimm für den Test Karten, die Musik abspielen.',
+      text: 'Die Box hat die Karte gelesen und das Admin-Menü geöffnet. Das ist eine Admin-Karte.',
     };
   }
   if (card.stop === 'busy' && s.total === 0) {
@@ -863,7 +863,7 @@ export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict
       kind: 'busy',
       tone: 'neutral',
       title: 'Nicht getestet',
-      text: 'Die Box hat die Karte bemerkt, aber nicht gelesen. Sie war wohl gerade in einem Menü. Starte die Box neu und teste die Karte noch einmal.',
+      text: 'Die Box hat die Karte bemerkt, aber nicht gelesen. Sie war wohl gerade in einem Menü.',
     };
   }
   if (s.total === 0)
@@ -881,8 +881,8 @@ export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict
         kind: 'wrong-version',
         tone: 'warn',
         title: 'Gelesen, aber falsch beschrieben',
-        text: `Die Box liest die Karte jedes Mal. Sie ist aber für eine andere TonUINO-Version beschrieben, darum spielt die Box nichts. Beschreibe sie neu.${
-          box.firmware === 'tng' && card.data?.[4] === 1 ? ' Oder spiele eine neuere Firmware auf: Neuere Versionen von TonUINO TNG lesen auch solche älteren Karten.' : ''
+        text: `Die Box liest die Karte jedes Mal. Sie ist aber für eine andere TonUINO-Version beschrieben, darum spielt die Box nichts.${
+          box.firmware === 'tng' && card.data?.[4] === 1 ? ' Eine neuere Firmware hilft: Neuere Versionen von TonUINO TNG lesen auch solche älteren Karten.' : ''
         }`,
       };
     }
@@ -891,7 +891,7 @@ export function cardVerdict(card: CardResult, box: BoxContext = {}): CardVerdict
         kind: 'foreign',
         tone: 'warn',
         title: 'Gelesen, aber nicht für TonUINO',
-        text: 'Die Box liest die Karte jedes Mal. Es stehen aber keine Daten für TonUINO darauf. Beschreibe sie neu.',
+        text: 'Die Box liest die Karte jedes Mal. Es stehen aber keine Daten für TonUINO darauf.',
       };
     }
     return {
@@ -1007,28 +1007,28 @@ const READER_HELP: HelpLinkRef = {
 function wiringSteps(board: BoardId | undefined): string[] {
   if (board === 'aio' || board === 'aioplus') {
     return [
-      'Prüfe das Kabel zwischen Platine und Kartenleser und ob der Stecker richtig herum steckt.',
-      'Hilft das nicht, tausche den Kartenleser aus. Bleibt es dabei, frage im TonUINO-Forum (discourse.voss.earth) nach.',
+      'Kabel zwischen Platine und Kartenleser prüfen, Stecker richtig herum?',
+      'Sonst Kartenleser tauschen. Weitere Hilfe im TonUINO-Forum (discourse.voss.earth).',
     ];
   }
   return [
-    'Prüfe die Kabel und Lötstellen zwischen Kartenleser und Platine. Steckkabel gehen auch mal kaputt: Tausche sie testweise aus.',
-    'Verkable nach der Beschriftung an den Pins, nicht nach ihrer Lage: Bei manchen Kartenlesern liegen die Anschlüsse anders.',
-    'Der Kartenleser braucht 3,3 V, nicht 5 V. Miss nach, ob die 3,3 V wirklich ankommen.',
-    'Hilft das nicht, tausche den Kartenleser aus.',
+    'Kabel und Lötstellen zwischen Kartenleser und Platine prüfen. Steckkabel gehen auch mal kaputt.',
+    'Nach der Beschriftung an den Pins verkabeln, nicht nach ihrer Lage: Bei manchen Kartenlesern liegen die Anschlüsse anders.',
+    'Der Kartenleser braucht 3,3 V, nicht 5 V. Nachmessen.',
+    'Sonst Kartenleser tauschen.',
   ];
 }
 
 /** What to check when the reader answers but reads badly. */
 function weakReaderSteps(board: BoardId | undefined): string[] {
   const steps = [
-    'Lege die Karten mittig auf die Stelle über dem Kartenleser. Klappt es nur ganz nah, ist der Kartenleser zu schwach oder zu weit weg.',
+    'Karten mittig über den Kartenleser legen. Klappt es nur ganz nah, ist der Kartenleser zu schwach oder zu weit weg.',
     'Zwischen Kartenleser und Karte darf nichts stören: eine dicke Gehäusewand, Metall, ein LED-Ring oder ein Akku.',
   ];
-  if (board === 'aio' || board === 'aioplus') steps.push('Prüfe das Kabel zwischen Platine und Kartenleser.');
-  else steps.push('Prüfe die Kabel und Lötstellen zum Kartenleser und ob er stabil 3,3 V bekommt.');
-  steps.push('Probiere ein anderes Netzteil oder einen vollen Akku.');
-  steps.push('Hilft das alles nicht, tausche den Kartenleser aus (RC522).');
+  if (board === 'aio' || board === 'aioplus') steps.push('Kabel zwischen Platine und Kartenleser prüfen.');
+  else steps.push('Kabel, Lötstellen und stabile 3,3 V am Kartenleser prüfen.');
+  steps.push('Anderes Netzteil oder vollen Akku probieren.');
+  steps.push('Sonst Kartenleser (RC522) tauschen.');
   return steps;
 }
 
@@ -1069,10 +1069,10 @@ export function overallVerdict(r: TestResult): Advice {
       'aio',
       'neutral',
       'Mit dieser Box geht der Test nicht',
-      'Die Firmware der AiO-Platine meldet aufgelegte Karten nicht über USB. Darum kann ich nicht mitzählen. Fehler beim Lesen einer Karte meldet sie aber, die siehst du im Box-Logbuch.',
+      'Die Firmware der AiO-Platine meldet aufgelegte Karten nicht über USB. Fehler beim Lesen meldet sie aber, zu sehen im Box-Logbuch.',
       [
-        'Öffne das Box-Logbuch und lege eine Karte auf, die nicht klappt. Steht dort eine Fehlermeldung, kann die Box diese Karte nicht lesen.',
-        'Probiere auch eine Karte, die sicher klappt, etwa eine frisch angelernte. Reagiert die Box auch auf sie nicht, liegt es eher am Kartenleser oder an seinem Kabel.',
+        'Box-Logbuch öffnen und eine Karte auflegen, die nicht klappt. Eine Fehlermeldung heißt: Die Box kann diese Karte nicht lesen.',
+        'Dann eine Karte, die sicher klappt. Reagiert die Box auch auf sie nicht, liegt es eher am Kartenleser oder an seinem Kabel.',
       ],
     );
   }
@@ -1088,8 +1088,8 @@ export function overallVerdict(r: TestResult): Advice {
       'neutral',
       r.reader.state === 'ok' || r.reader.state === 'warn' ? 'Der Kartenleser antwortet' : 'Noch keine Karte getestet',
       r.reader.state === 'ok' || r.reader.state === 'warn'
-        ? 'Beim Start hat sich der Kartenleser gemeldet. Ob er Karten gut liest, zeigt erst der Test mit Karten. Nimm dafür Karten, die schon Musik abspielen.'
-        : 'Teste mindestens eine Karte, die schon Musik abspielt. Am besten zwei oder mehr, gern aus verschiedenen Packungen.',
+        ? 'Beim Start hat sich der Kartenleser gemeldet. Ob er Karten gut liest, zeigt erst der Test mit Karten.'
+        : '',
     );
   }
 
@@ -1106,7 +1106,7 @@ export function overallVerdict(r: TestResult): Advice {
   if (!bad.length) {
     const content = good.filter((x) => x.v.kind === 'wrong-version' || x.v.kind === 'foreign');
     const contentText = (lead: string, verb = '') =>
-      `${lead} ${content.length === 1 ? 'einer Karte' : `${content.length} Karten`}${verb ? ` ${verb}` : ''} Daten, mit denen die Box nichts anfangen kann. Beschreibe ${content.length === 1 ? 'sie' : 'diese Karten'} neu.`;
+      `${lead} ${content.length === 1 ? 'einer Karte' : `${content.length} Karten`}${verb ? ` ${verb}` : ''} Daten, mit denen die Box nichts anfangen kann.`;
     if (slips.length >= 2 && failed * 10 >= rounds) {
       return advice(
         'reader-weak',
@@ -1122,7 +1122,7 @@ export function overallVerdict(r: TestResult): Advice {
       ? ''
       : slips.length === 1
         ? ' Bei einer Karte ging einmal eine Runde schief. Das passiert, wenn sie zu kurz oder nicht mittig liegt.'
-        : ` Bei ${slips.length} Karten ging je einmal eine Runde schief. Passiert das öfter, teste noch einmal.`;
+        : ` Bei ${slips.length} Karten ging je einmal eine Runde schief. Passiert das öfter, noch einmal testen.`;
     if (content.length) {
       return advice('cards-content', 'warn', 'Der Kartenleser funktioniert', `Die Box hat alle Karten${reliably} gelesen.${slipText} ${contentText('Auf', 'stehen aber')}`, [], [WRITE_CARDS]);
     }
@@ -1131,7 +1131,7 @@ export function overallVerdict(r: TestResult): Advice {
       'ok',
       'Der Kartenleser funktioniert',
       good.length === 1
-        ? `Die Box hat die Karte ${slips.length ? 'fast jedes Mal' : 'zuverlässig'} gelesen. Klappt eine andere Karte nicht, teste sie hier auch: Dann siehst du, ob es an ihr liegt.`
+        ? `Die Box hat die Karte ${slips.length ? 'fast jedes Mal' : 'zuverlässig'} gelesen. `
         : `Die Box hat alle ${good.length} Karten${reliably} gelesen.${slipText}`,
     );
   }
@@ -1142,7 +1142,7 @@ export function overallVerdict(r: TestResult): Advice {
       'no-signal',
       'warn',
       'Die Box hat keine Karte gemeldet',
-      'Während des Tests kam keine einzige Meldung über eine Karte. Entweder erkennt der Kartenleser keine Karte, oder die Firmware deiner Box meldet aufgelegte Karten nicht. So ist es zum Beispiel bei der AiO-Platine. Starte die Box neu und teste noch einmal: Dann sehe ich beim Start, ob der Kartenleser antwortet.',
+      'Während des Tests kam keine einzige Meldung über eine Karte. Entweder erkennt der Kartenleser keine Karte, oder die Firmware meldet aufgelegte Karten nicht, wie bei der AiO-Platine.',
       [],
       [READER_HELP],
     );
@@ -1160,7 +1160,7 @@ export function overallVerdict(r: TestResult): Advice {
       text = `Karten vom Typ ${FAMILY_NAMES.ultralight}, etwa Sticker oder Anhänger, liest die Box nicht, ${goodNames} schon.${ntag215Hint(failing, r.box)} Sticker mit „Ultralight C“ werden manchmal als NTAG verkauft und nur ganz nah am Kartenleser gelesen. Kleine Sticker liest die Box oft schlecht.`;
     } else if (typeRule.bad === 'other') {
       const type = cardTypeText(failing);
-      text = `Diesen Kartentyp${type ? ` (${type})` : ''} kann die Box nicht lesen, ${goodNames} schon. Nimm Karten vom Typ MIFARE Classic, NTAG213 oder NTAG216.`;
+      text = `Diesen Kartentyp${type ? ` (${type})` : ''} kann die Box nicht lesen, ${goodNames} schon. Passend: MIFARE Classic, NTAG213, NTAG216.`;
     } else {
       text = `Karten vom Typ ${FAMILY_NAMES.classic} liest die Box nicht, ${goodNames} schon. Vielleicht hat eine Handy-App diese Karten verändert, oder sie sind aus einer schlechten Packung.`;
     }
@@ -1174,7 +1174,7 @@ export function overallVerdict(r: TestResult): Advice {
       const type = cardTypeText(bad[0].card);
       const why =
         family === 'other'
-          ? `Diesen Kartentyp${type ? ` (${type})` : ''} kann die Box nicht lesen. Nimm Karten vom Typ MIFARE Classic, NTAG213 oder NTAG216.`
+          ? `Diesen Kartentyp${type ? ` (${type})` : ''} kann die Box nicht lesen. Passend: MIFARE Classic, NTAG213, NTAG216.`
           : `Alle sind vom Typ ${FAMILY_NAMES.ultralight}. Vielleicht passt der Kartentyp nicht.${ntag215Hint(bad[0].card, r.box)}`;
       return advice(
         'type-fails',
@@ -1192,7 +1192,7 @@ export function overallVerdict(r: TestResult): Advice {
         'one-card-only',
         'warn',
         `${capitalize(cardLabel(bad[0].card, r.cards.indexOf(bad[0].card)))} klappt nicht`,
-        'Ob die Karte oder der Kartenleser schuld ist, zeigt erst eine zweite Karte. Teste noch eine Karte, die woanders schon geklappt hat oder aus einer anderen Packung kommt.',
+        'Ob die Karte oder der Kartenleser schuld ist, zeigt erst eine zweite Karte, am besten aus einer anderen Packung.',
         [],
         [CARD_TYPES_HELP],
       );
@@ -1222,7 +1222,7 @@ export function overallVerdict(r: TestResult): Advice {
         'one-card',
         'warn',
         `Nur ${name} macht Probleme`,
-        `Der Kartenleser funktioniert: Die anderen Karten liest die Box gut. ${capitalize(name)} ist wahrscheinlich kaputt oder passt nicht. ${b.v.text} Nimm eine andere Karte.`,
+        `Der Kartenleser funktioniert: Die anderen Karten liest die Box gut. ${capitalize(name)} ist wahrscheinlich kaputt oder passt nicht. ${b.v.text} Abhilfe: eine andere Karte nehmen.`,
         [],
         [CARD_TYPES_HELP],
       );
@@ -1234,7 +1234,7 @@ export function overallVerdict(r: TestResult): Advice {
       `Nur ${name} macht Probleme`,
       `Die andere Karte liest die Box gut. Darum liegt es wohl eher an dieser Karte als am Kartenleser. ${b.v.text}${
         flaky ? ' Klappt eine Karte nur manchmal, kann aber auch der Kartenleser schuld sein.' : ''
-      } Teste zur Sicherheit noch eine Karte. Klappt sie, nimm statt ${name} eine andere Karte.`,
+      } Zur Sicherheit noch eine Karte testen. Klappt sie, statt ${name} eine andere Karte nehmen.`,
       flaky ? weakReaderSteps(r.box.board) : [],
       flaky ? [CARD_TYPES_HELP, READER_HELP] : [CARD_TYPES_HELP],
     );
@@ -1299,8 +1299,8 @@ function typePattern(good: CardResult[], bad: CardResult[]): { bad: CardFamily; 
 export function readerChipNote(reader: ReaderStatus): string | undefined {
   if (reader.state !== 'warn' || reader.version === undefined) return undefined;
   return reader.version === 0x12
-    ? 'Der Kartenleser meldet sich als Nachbau. Viele davon funktionieren. Werden Karten schlecht erkannt, tausche ihn testweise aus.'
-    : 'Den Chip im Kartenleser kenne ich nicht. Vielleicht ist es ein Nachbau. Werden Karten schlecht erkannt, tausche den Kartenleser testweise aus.';
+    ? 'Der Kartenleser meldet sich als Nachbau. Viele davon funktionieren.'
+    : 'Unbekannter Chip im Kartenleser, vielleicht ein Nachbau.';
 }
 
 function readerNotes(r: TestResult): string[] {
@@ -1309,7 +1309,7 @@ function readerNotes(r: TestResult): string[] {
   if (chip) notes.push(chip);
   if (r.reboots > 0) {
     notes.push(
-      `Die Box ist während des Tests ${r.reboots === 1 ? 'einmal' : `${r.reboots}-mal`} neu gestartet. Hast du sie nicht selbst neu gestartet, ist vielleicht kurz der Strom weggebrochen. Probiere ein anderes Netzteil oder einen vollen Akku.`,
+      `Die Box ist während des Tests ${r.reboots === 1 ? 'einmal' : `${r.reboots}-mal`} neu gestartet. Ohne eigenen Neustart war vielleicht kurz der Strom weg: schwaches Netzteil oder leerer Akku.`,
     );
   }
   return notes;
@@ -1377,7 +1377,7 @@ function germanDate(at: number): string {
 
 /** The result as plain text for a forum post. */
 export function resultText(r: TestResult, rounds: number, at: number): string {
-  const lines: string[] = [`Kartenleser-Test aus TonUINO Studio, ${germanDate(at)}`];
+  const lines: string[] = [`Kartenleser-Test aus Dudelino, ${germanDate(at)}`];
   const box = boxText(r.box);
   if (box) lines.push(`Box: ${box}`);
   lines.push(`Kartenleser: ${readerText(r, true)}`);

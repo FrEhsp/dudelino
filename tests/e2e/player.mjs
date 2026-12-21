@@ -75,7 +75,7 @@ export async function player(browser) {
   );
   await noDeezer(page.context());
   await fill(page, { mp3: { '0001.mp3': mp3 }, '01': { '001.mp3': vbr, '002.mp3': mp3, '003.mp3': vbr } }, 'TONUINO');
-  await page.getByRole('button', { name: 'SD-Karte auswählen' }).first().click();
+  await page.getByRole('button', { name: /^SD-Karte (auswählen|öffnen)$/ }).first().click();
   await shown(page).locator('.page-header h1').waitFor();
   await page.goto(`${page.url().split('#')[0]}#/ordner/01`);
   const list = shown(page).locator('.list').first();

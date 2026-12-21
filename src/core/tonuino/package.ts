@@ -332,7 +332,7 @@ export async function buildPackageBlob(
       f.crc32 = await crc32OfBlob(f.blob, { signal: opts.signal, onProgress: (n) => opts.onProgress?.(start + n, total) });
     } catch (e) {
       if (isAbort(e)) throw e;
-      throw new Error(`Die Datei „${item.path}“ auf der Karte ließ sich nicht lesen. Steckt die Karte noch? Lies die Karte neu ein und versuche es noch einmal.`, {
+      throw new Error(`Die Datei „${item.path}“ auf der SD-Karte ließ sich nicht lesen. Steckt die SD-Karte noch? Die SD-Karte neu einlesen und noch einmal versuchen.`, {
         cause: e,
       });
     }

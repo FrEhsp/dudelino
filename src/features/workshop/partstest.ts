@@ -346,19 +346,19 @@ function kindOf(id: PartId): PartRow['kind'] {
 export function instruction(t: PartsTest, row: PartRow): { say: string; sub: string } {
   switch (row.kind) {
     case 'card':
-      return { say: 'Lege eine Karte auf die Box.', sub: 'Nimm eine Karte, die schon Musik abspielt. Lasse die Box während des ganzen Tests spielen.' };
+      return { say: 'Karte auflegen.', sub: 'Eine Karte, die schon spielt. Die Box spielt während des ganzen Tests.' };
     case 'sound':
-      return { say: 'Lasse die Box einen Titel spielen.', sub: 'Lege dafür eine Karte mit Musik auf. Höre hin, ob Ton kommt.' };
+      return { say: 'Einen Titel spielen lassen.', sub: '' };
     case 'volume':
-      return { say: 'Mache die Box lauter oder leiser.', sub: volumeHowTo(t) };
+      return { say: 'Lauter oder leiser stellen.', sub: volumeHowTo(t) };
     case 'keypad':
-      return { say: 'Drücke eine Taste am 3×3-Tastenfeld.', sub: 'Die Box spielt dann, was auf dieser Taste gespeichert ist.' };
+      return { say: 'Eine Taste am 3×3-Tastenfeld drücken.', sub: '' };
     default: {
       const [key, press] = row.id.split(':') as [ButtonKey, PressKind];
       const name = BUTTON_NAMES[key];
-      if (press === 'short') return { say: `Drücke kurz auf ${name}.`, sub: 'Einmal kurz drücken und loslassen.' };
+      if (press === 'short') return { say: `${name} kurz drücken.`, sub: '' };
       return {
-        say: `Halte ${name} gedrückt.`,
+        say: `${name} lang drücken.`,
         sub: key === 'pause' ? 'Etwa eine Sekunde, während die Box spielt. Ist sie angehalten, schaltet sie sich sonst aus.' : 'Etwa eine Sekunde, bis die Box reagiert. Dann loslassen.',
       };
     }
@@ -369,11 +369,11 @@ function volumeHowTo(t: PartsTest): string {
   if (t.buttonCount === 5) {
     // Swapped keys on TNG from 26.10.2026: Vor/Zurück change the volume while music plays.
     const swapped = t.invertVolumeButtons && invertKind({ buttons: '5', ...t.version }) === 'five';
-    return swapped ? 'Drücke kurz auf Vor oder Zurück, während die Box spielt.' : 'Drücke kurz auf Lauter oder Leiser, während die Box spielt.';
+    return swapped ? 'Vor oder Zurück kurz drücken, während die Box spielt.' : 'Lauter oder Leiser kurz drücken, während die Box spielt.';
   }
   return t.invertVolumeButtons
-    ? 'Drücke kurz auf Vor oder Zurück, während die Box spielt.'
-    : 'Halte Vor oder Zurück lang gedrückt, während die Box spielt.';
+    ? 'Vor oder Zurück kurz drücken, während die Box spielt.'
+    : 'Vor oder Zurück lang drücken, während die Box spielt.';
 }
 
 export interface RowHint {
@@ -391,28 +391,28 @@ export interface RowHint {
 export function rowHint(t: PartsTest, row: PartRow): RowHint | undefined {
   if (row.kind === 'button') return buttonHint(t, row);
   if (row.kind === 'card') {
-    if (t.rfidBroken) return { text: 'Beim Start hat der Kartenleser nicht geantwortet. Prüfe seine Kabel und Lötstellen und ob er 3,3 V bekommt.', readerTest: true };
-    if (row.at !== undefined && row.unreadable) return { text: 'Der Kartenleser hat die Karte bemerkt, konnte sie aber nicht lesen. Probiere eine andere Karte.', readerTest: true };
-    if (row.at === undefined && t.finished) return { text: 'Die Box hat keine Karte gemeldet. Prüfe Kabel und Lötstellen am Kartenleser.', readerTest: true };
+    if (t.rfidBroken) return { text: 'Beim Start hat der Kartenleser nicht geantwortet. Kabel, Lötstellen und 3,3 V am Kartenleser?', readerTest: true };
+    if (row.at !== undefined && row.unreadable) return { text: 'Der Kartenleser hat die Karte bemerkt, konnte sie aber nicht lesen.', readerTest: true };
+    if (row.at === undefined && t.finished) return { text: 'Die Box hat keine Karte gemeldet. Kabel und Lötstellen am Kartenleser?', readerTest: true };
     return undefined;
   }
   if (row.kind === 'sound') {
-    if (t.mp3Broken) return { text: 'Beim Start hat der MP3-Player nicht geantwortet. Prüfe die Kabel zwischen Platine und MP3-Player (DFPlayer) und ob die SD-Karte richtig steckt.' };
-    if (t.mp3Errors.length) return { text: 'Der MP3-Player hat Fehler gemeldet. Was sie heißen, steht im Box-Logbuch. Prüfe die SD-Karte und die Kabel zum MP3-Player (DFPlayer).', logbook: true };
+    if (t.mp3Broken) return { text: 'Beim Start hat der MP3-Player nicht geantwortet. Kabel zwischen Platine und MP3-Player (DFPlayer)? SD-Karte richtig gesteckt?' };
+    if (t.mp3Errors.length) return { text: 'Der MP3-Player hat Fehler gemeldet. Mehr im Box-Logbuch.', logbook: true };
     if (row.at === undefined && t.finished) {
-      return { text: 'Die Box hat keinen Titel gestartet. Lege eine Karte mit Musik auf. Hörst du trotzdem nichts, prüfe Lautsprecher, die Kabel zum MP3-Player (DFPlayer) und die SD-Karte.' };
+      return { text: 'Die Box hat keinen Titel gestartet.' };
     }
-    if (row.at !== undefined) return { text: 'Die Box meldet nur, dass sie den Titel startet. Hörst du nichts, prüfe Lautsprecher, die Kabel zum MP3-Player (DFPlayer) und die SD-Karte.' };
+    if (row.at !== undefined) return { text: 'Die Box meldet, dass sie den Titel startet. Kein Ton: Lautsprecher, Kabel zum MP3-Player (DFPlayer), SD-Karte?' };
     return undefined;
   }
   if (row.kind === 'volume') {
     return row.at === undefined && t.finished ? { text: `Die Box hat keine neue Lautstärke gemeldet. ${volumeHowTo(t)}` } : undefined;
   }
   // keypad
-  return row.at === undefined && t.finished ? { text: 'Die Box hat keine Taste am Tastenfeld gemeldet. Prüfe das Kabel zum Tastenfeld und seine Lötstellen.' } : undefined;
+  return row.at === undefined && t.finished ? { text: 'Die Box hat keine Taste am Tastenfeld gemeldet. Kabel und Lötstellen am Tastenfeld?' } : undefined;
 }
 
-const CHECK_BUTTON = 'Prüfe Lötstelle und Kabel an dieser Taste.';
+const CHECK_BUTTON = 'Lötstelle und Kabel an dieser Taste?';
 
 function buttonHint(t: PartsTest, row: PartRow): RowHint | undefined {
   const [key, press] = row.id.split(':') as [ButtonKey, PressKind];
@@ -423,21 +423,21 @@ function buttonHint(t: PartsTest, row: PartRow): RowHint | undefined {
   if (other) {
     const swapped = (key === 'up' && other.startsWith('Zurück')) || (key === 'down' && other.startsWith('Vor'));
     if (other.startsWith(name)) {
-      return { text: `Statt „${row.label}“ kam „${other}“. ${press === 'long' ? 'Halte die Taste länger, etwa eine Sekunde.' : 'Drücke nur kurz.'}` };
+      return { text: `Statt „${row.label}“ kam „${other}“. ${press === 'long' ? 'Lang heißt etwa eine Sekunde.' : 'Kurz heißt nur antippen.'}` };
     }
     // The other press of this button came through: its wire is right, so not swapped but loose or bridged.
     const siblingOk = t.rows().some((r) => r.id === buttonId(key, press === 'short' ? 'long' : 'short') && r.at !== undefined);
     const cause = siblingOk ? 'Vielleicht ein Wackelkontakt, oder eine Lötstelle berührt die Nachbarin.' : 'Vielleicht sind Kabel vertauscht, oder eine Lötstelle berührt die Nachbarin.';
     return {
       text:
-        `Als du ${name} drücken solltest, hat die Box „${other}“ gemeldet. ${cause} ${CHECK_BUTTON} Neu aufspielen musst du die Firmware dafür nicht.` +
+        `Statt ${name} hat die Box „${other}“ gemeldet. ${cause} ${CHECK_BUTTON} Die Firmware ist nicht schuld.` +
         (swapped ? ' Sind nur Vor und Zurück vertauscht, ist vielleicht die Tastenplatine verkehrt herum eingebaut.' : ''),
     };
   }
   const shortOk = press === 'long' && t.rows().some((r) => r.id === buttonId(key, 'short') && r.at !== undefined);
   if (shortOk) {
     const playing = key === 'four' || key === 'five' ? ' Lang meldet die Box diese Taste nur, während sie spielt.' : '';
-    return { text: `Kurz drücken kam an, lang nicht.${playing} Halte die Taste etwa eine Sekunde gedrückt.` };
+    return { text: `Kurz drücken kam an, lang nicht.${playing} Lang heißt etwa eine Sekunde.` };
   }
   return { text: `Die Box hat diese Taste nie gemeldet. ${CHECK_BUTTON} Oft ist es eine kalte Lötstelle: Sie sieht matt oder rissig aus statt glatt und glänzend.` };
 }
@@ -445,8 +445,8 @@ function buttonHint(t: PartsTest, row: PartRow): RowHint | undefined {
 /** What the page says about a line that fits no row. */
 export function otherHint(o: OtherReport): string {
   return o.combo
-    ? 'Das meldet die Box, wenn mehrere Tasten zugleich gedrückt sind. Hast du nur eine gedrückt, berühren sich vielleicht zwei Lötstellen.'
-    : 'Diese Meldung gehört zu keiner Taste deiner Box.';
+    ? 'Das meldet die Box, wenn mehrere Tasten zugleich gedrückt sind. Bei nur einer Taste berühren sich vielleicht zwei Lötstellen.'
+    : 'Diese Meldung gehört zu keiner Taste der Box.';
 }
 
 /** Every point has arrived: the moment of the last tick, for the double knock (src/ui/sound.ts). */
@@ -461,12 +461,12 @@ export function summary(t: PartsTest): { tone: 'ok' | 'warn'; title: string; tex
   const open = total - done;
   const doubled = t.rows().some((r) => r.doubled);
   if (!open && !doubled && !t.rfidBroken && !t.mp3Broken && !t.mp3Errors.length) {
-    return { tone: 'ok', title: 'Alles ist angekommen', text: 'Jede Taste, der Kartenleser und der MP3-Player haben sich gemeldet. Ob auch Ton kam, hörst du selbst.' };
+    return { tone: 'ok', title: 'Alles ist angekommen', text: 'Jede Taste, der Kartenleser und der MP3-Player haben sich gemeldet. Ob auch Ton kam, ist nur zu hören.' };
   }
-  if (!open) return { tone: 'warn', title: 'Alles kam an, aber nicht ganz sauber', text: 'Schaue dir die Hinweise unten an.' };
+  if (!open) return { tone: 'warn', title: 'Alles kam an, aber nicht ganz sauber', text: '' };
   return {
     tone: 'warn',
     title: open === 1 ? 'Ein Punkt fehlt noch' : `${open} Punkte fehlen noch`,
-    text: 'Bei jedem offenen Punkt steht, was du prüfen kannst.',
+    text: '',
   };
 }

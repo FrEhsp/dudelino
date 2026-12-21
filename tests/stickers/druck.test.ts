@@ -201,7 +201,7 @@ describe('papers to cut at the card edge', () => {
   it.each(['card-a4', 'film-a4'])('%s prints 3 mm past the card where the gap has room, and says how to cut', (id) => {
     const t = template(id);
     expect(t.defaultBleedMm).toBe(3);
-    expect(t.notes).toContain('lege die Karte darauf und schneide an der Kartenkante entlang');
+    expect(t.notes).toContain('die Karte darauflegen und an der Kartenkante entlang schneiden');
     const [first] = slotRects(t);
     // Left and between the columns (8 mm) the full 3 mm; between the rows (3 mm) half the gap.
     expect(printBleeds(t, first, t.defaultBleedMm)).toEqual({ left: 3, right: 3, top: 3, bottom: 1.5 });

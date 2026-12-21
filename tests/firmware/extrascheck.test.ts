@@ -70,9 +70,9 @@ describe('extras before a firmware update', () => {
     const { before, problem } = await checkExtrasKept(manifest, asRead(image(knobRing)), image(plainWeiter), true);
     expect(before.build?.id).toBe(knobRing.id);
     expect(problem?.code).toBe('extras-lost');
-    expect(problem?.title).toBe('Der neuen Firmware fehlen Extras deiner Box');
+    expect(problem?.title).toBe('Der neuen Firmware fehlen Extras der Box');
     expect(problem?.explanation).toContain('Drehregler und Leuchtring');
-    expect(problem?.explanation).toContain('noch nichts geschrieben');
+    expect(problem?.explanation).toContain('Noch ist nichts geschrieben');
     expect(problem?.steps[0]).toContain('Extras übernehmen');
   });
 
@@ -93,6 +93,6 @@ describe('extras before a firmware update', () => {
   it('names a single extra in the title', () => {
     const p = extrasLostProblem(['headphones'], { has: new Set(['headphones']) });
     expect(p.title).toBe('Der neuen Firmware fehlt „Kopfhörer-Erkennung“');
-    expect(p.steps[0]).toContain('Wähle unter „Extras“');
+    expect(p.steps[0]).toContain('Unter „Extras“ dieselben Extras');
   });
 });

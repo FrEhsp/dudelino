@@ -11,18 +11,28 @@ import type { ByteSource } from '../../platform/types';
 import { COVER_COLORS, inkOn, KIND_ICONS } from '../../ui/components/Cover';
 import { nextTask } from '../../ui/quiet';
 import { boxScan, catalog, coverUrlFor, coverUrlForCard, profile } from '../../app/state';
-import type { CatalogFolder } from '../../core/tonuino/catalog';
+import type { CatalogFolder, StickerLook } from '../../core/tonuino/catalog';
 import { cardItems, isSelected, setSelected, type CardItem } from '../cards/items';
 import { MODIFIER_ICONS } from '../cards/SpecialCardDialog';
 import { iconImage } from './icons';
 import { NO_RECIPE, SHIPPED_RECIPES, shelfChoice, shippedRecipeById } from '../../core/covers/shelf';
 import type { Recipe } from '../../core/covers/recipe';
 import { workColors, workColorsByTitle, type WorkColors } from '../../core/stickers/works';
+import { spineFor, spineFromTitle, spineName, tidyWording } from '../../core/stickers/wording';
 
 /** Everything one sticker shows. */
+/** The kind as a real tape prints it on its inlay. */
+const KIND_WORDS: Record<string, string> = { hoerspiel: 'Hörspiel', hoerbuch: 'Hörbuch', musik: 'Musik', lieder: 'Lieder' };
+
 export interface StickerItem {
   key: string;
   title: string;
+  /** Style "Kassette": own text on the spine in place of series or artist (StickerTweaks.spine). */
+  spine?: string;
+  /** Style "Kassette": the name for the spine found in the files' title and artist, the work or figure as on a real tape. */
+  spineAuto?: string;
+  /** Who wrote or sings it, in full, for the flap when the spine already says the title (Fable 17.11.2026). */
+  byline?: string;
   subtitle?: string;
   /** Series and episode, or the artist, for the head band of the style "Kassette" (portrait); else the subtitle goes there. */
   series?: string;
@@ -34,6 +44,8 @@ export interface StickerItem {
    * and round ones this in place of the number, so each can be told apart.
    */
   part?: string;
+  /** What kind of recording, printed small on the flap of "Kassette" as on real tapes ("Hörspiel", "Musik"). */
+  kindWord?: string;
   /** Short detail that is always shown, e.g. "15 Min." on a sleep card. */
   detail?: string;
   /** What the folder holds: tracks, their running time and kind, for the flap of "Kassette" ("14 Titel · 52 Min."). */
@@ -44,6 +56,8 @@ export interface StickerItem {
   icon: LucideIcon;
   /** Chosen background colour (hex), else the work's (`work`), else taken from the picture. */
   color?: string;
+  /** The band of "Kassette" chosen on the sheet (balanceSheets): another colour of the cover than the neighbours'. */
+  bandColor?: string;
   /**
    * The colours of a well-known work this sticker belongs to, recognised by
    * its title, series and artist (src/core/stickers/works.ts): the band of
@@ -58,6 +72,8 @@ export interface StickerItem {
   zoom?: number;
   /** This sticker turned differently from the design. */
   orientation?: Orientation;
+  /** This sticker's own look over the design for all: style, font, title, "Dauer" … ("Sticker anpassen"; design.ts designFor). */
+  design?: StickerLook;
   /** Pictures dropped onto the page: not from the SD card. */
   loose?: boolean;
   /**
@@ -71,6 +87,8 @@ export interface StickerItem {
    * On a sticker from an own picture (loose) it takes the picture's place: without an SD card that is the only way to one.
    */
   pictogram?: number;
+  /** Its picture is an ARASAAC pictogram (cover search or word card): the printed sheet names the source. */
+  pictogramCover?: boolean;
 }
 
 /**
@@ -111,11 +129,19 @@ function colorFor(seed: number): string {
 export function folderSticker(folder: number, fallbackTitle: string, key = `f${folder}`): StickerItem {
   const f = catalog.value?.folders[pad2(folder)];
   const url = coverUrlFor(folder);
+  // Title and artist from the files, tidied like a real cassette's inlay (Fable 17.11.2026); own sticker text stays.
+  const w = f ? tidyWording(f.title, f.artist) : undefined;
+  const fromFiles = !!f && fallbackTitle.trim() === f.title.trim();
+  const tidy = f && w ? { title: fromFiles ? w.title : f.title, artist: (w.work ?? w.artist) ? spineName((w.work ?? w.artist)!) : fromFiles ? spineFromTitle(w.title) : undefined, series: f.series, episode: f.episode ?? w.episode } : f;
   return {
     key,
-    title: f?.sticker?.title?.trim() || fallbackTitle,
-    subtitle: folderSubtitle(f),
-    series: folderSeries(f),
+    title: f?.sticker?.title?.trim() || (fromFiles && w ? w.title : fallbackTitle),
+    spine: f?.sticker?.spine?.trim() || undefined,
+    byline: f && w && fromFiles && w.artist ? w.artist : undefined,
+    kindWord: f ? KIND_WORDS[f.kind ?? ''] : undefined,
+    spineAuto: f && w && fromFiles && !f.series ? spineFor(w, f.kind === 'musik' || f.kind === 'lieder', /\s\/\s/.test(f.title) ? undefined : workColors(f)?.name) : undefined,
+    subtitle: folderSubtitle(tidy),
+    series: folderSeries(tidy),
     number: pad2(folder),
     folder,
     picture: url ? { kind: 'url', url } : undefined,
@@ -127,9 +153,11 @@ export function folderSticker(folder: number, fallbackTitle: string, key = `f${f
     focusY: f?.sticker?.focusY,
     zoom: f?.sticker?.zoom,
     orientation: f?.sticker?.orientation,
+    design: f?.sticker?.design,
     recipe: folderRecipe(f),
     length: folderLength(folder, f),
     pictogram: f?.sticker?.pictogram,
+    pictogramCover: f?.coverSource === 'ARASAAC' || undefined,
   };
 }
 
@@ -166,7 +194,9 @@ export function stickerFromCard(item: CardItem): StickerItem {
   if (item.folder !== undefined) return folderSticker(item.folder, item.title, item.key);
   // Special cards: text and colour stay, so they are known at a glance; a Bildkarte may show a pictogram for the drawn motif.
   const pictogram = item.extra?.sticker?.pictogram;
-  const special = (s: Omit<StickerItem, 'pictogram'>): StickerItem => (pictogram ? { ...s, pictogram } : s);
+  // A special card may have a look of its own too (Frank, 14.11.2026: „Kann man Karten auch einzeln ändern im Stil?“).
+  const ownLook = item.extra?.sticker?.design;
+  const special = (s: Omit<StickerItem, 'pictogram' | 'design'>): StickerItem => ({ ...s, ...(pictogram ? { pictogram } : {}), ...(ownLook ? { design: ownLook } : {}) });
   if (d.folder === 0 && d.mode === ADMIN_MODE) {
     return special({ key: item.key, title: 'Admin-Karte', subtitle: 'Öffnet das Admin-Menü', icon: KeyRound, flatColor: SPECIAL_COLORS.admin });
   }
@@ -198,6 +228,7 @@ export function stickerFromCard(item: CardItem): StickerItem {
     key: item.key,
     // The card's own name big ("Das Hexenfest"), the folder under it: the list's title has both.
     title: own?.title?.trim() || (item.extra?.label ?? item.title),
+    spine: own?.spine?.trim() || f?.sticker?.spine?.trim() || undefined,
     subtitle: f?.title,
     number: pad2(d.folder),
     part: folderPart(d),
@@ -211,6 +242,7 @@ export function stickerFromCard(item: CardItem): StickerItem {
     focusY: look.focusY,
     zoom: look.zoom,
     orientation: look.orientation,
+    design: look.design,
     recipe: folderRecipe(f),
     pictogram: look.pictogram,
   };
@@ -258,6 +290,12 @@ export function folderSeries(f: { artist?: string; series?: string; episode?: nu
 export interface LooseSticker {
   id: string;
   title: string;
+  /** Style "Kassette": own text on the spine in place of series or artist (StickerTweaks.spine). */
+  spine?: string;
+  /** Artist line, e.g. from a cover search hit. */
+  artist?: string;
+  /** Tracks and running time, e.g. from a cover search hit, for the flap of "Kassette". */
+  length?: FolderLength;
   number?: number;
   /** Name of the file it came from, to notice the same picture added twice. */
   file?: string;
@@ -270,6 +308,10 @@ export interface LooseSticker {
   focusY?: number;
   zoom?: number;
   orientation?: Orientation;
+  /** Its own look (StickerItem.design); missing: as the others. */
+  design?: StickerLook;
+  /** Its picture is an ARASAAC pictogram on its white plate (cover search): printed without the white around it. */
+  pictoBild?: boolean;
   /** An ARASAAC pictogram (pictograms.ts) a Bildkarte shows in place of the picture. */
   pictogram?: number;
   /** Not chosen for printing: it stays in the list, but not on the sheet. */
@@ -290,7 +332,7 @@ export function titleFromFileName(name: string): { title: string; number?: numbe
 }
 
 /** Adds pictures as stickers; a picture that is there already (same file name and size) is left out. Returns how many were left out. */
-export function addLooseStickers(files: { name: string; blob: Blob }[]): number {
+export function addLooseStickers(files: { name: string; blob: Blob; title?: string; artist?: string; length?: FolderLength; pictogram?: boolean }[]): number {
   const sameFile = (name: string, size: number) => `${name}\n${size}`;
   const there = new Set(looseStickers.value.filter((l) => l.file).map((l) => sameFile(l.file!, l.blob.size)));
   const added: LooseSticker[] = [];
@@ -298,7 +340,7 @@ export function addLooseStickers(files: { name: string; blob: Blob }[]): number 
     const key = sameFile(f.name, f.blob.size);
     if (there.has(key)) return;
     there.add(key);
-    added.push({ id: `l${Date.now().toString(36)}${i}`, ...titleFromFileName(f.name), file: f.name, blob: f.blob, url: URL.createObjectURL(f.blob) });
+    added.push({ id: `l${Date.now().toString(36)}${i}`, ...titleFromFileName(f.name), ...(f.title ? { title: f.title } : {}), ...(f.pictogram ? { pictoBild: true } : {}), artist: f.artist, length: f.length, file: f.name, blob: f.blob, url: URL.createObjectURL(f.blob) });
   });
   if (added.length) looseStickers.value = [...looseStickers.value, ...added];
   return files.length - added.length;
@@ -350,15 +392,16 @@ export function removeLooseSticker(id: string) {
 
 /**
  * "Anderes Bild" for a sticker from an own picture: the new picture takes
- * its place, title and number stay. Colour, section and orientation were
+ * its place, title, artist, length and number stay. Colour, section and orientation were
  * chosen for the old picture and go, as for a new cover (see setCovers).
  */
-export function replaceLoosePicture(id: string, blob: Blob) {
+export function replaceLoosePicture(id: string, blob: Blob, pictogram = false) {
   const s = looseStickers.value.find((x) => x.id === id);
   if (!s) return;
   URL.revokeObjectURL(s.url);
   forgetPicture(stickerFromLoose(s, 0));
-  const next: LooseSticker = { id: s.id, title: s.title, number: s.number, blob, url: URL.createObjectURL(blob), rev: (s.rev ?? 0) + 1, pictogram: s.pictogram, off: s.off };
+  // Artist and length belong to the album, not to the picture (audit R3 Sticker 4).
+  const next: LooseSticker = { id: s.id, title: s.title, artist: s.artist, length: s.length, number: s.number, blob, url: URL.createObjectURL(blob), rev: (s.rev ?? 0) + 1, pictogram: s.pictogram, design: s.design, off: s.off, spine: s.spine, pictoBild: pictogram || undefined };
   looseStickers.value = looseStickers.value.map((x) => (x.id === id ? next : x));
 }
 
@@ -372,7 +415,7 @@ export function looseIdOf(item: Pick<StickerItem, 'key' | 'loose'>): string | un
   return item.loose && item.key.startsWith('l:') ? item.key.slice(2) : undefined;
 }
 
-export function updateLooseSticker(id: string, patch: Partial<Pick<LooseSticker, 'title' | 'color' | 'focusX' | 'focusY' | 'zoom' | 'orientation' | 'pictogram'>>) {
+export function updateLooseSticker(id: string, patch: Partial<Pick<LooseSticker, 'title' | 'spine' | 'color' | 'focusX' | 'focusY' | 'zoom' | 'orientation' | 'design' | 'pictogram'>>) {
   looseStickers.value = looseStickers.value.map((x) => (x.id === id ? { ...x, ...patch } : x));
 }
 
@@ -380,6 +423,9 @@ function stickerFromLoose(l: LooseSticker, index: number): StickerItem {
   return {
     key: `l:${l.id}`,
     title: l.title,
+    spine: l.spine?.trim() || undefined,
+    subtitle: l.artist && l.artist !== l.title ? l.artist : undefined,
+    length: l.length,
     number: l.number ? pad2(l.number) : undefined,
     picture: { kind: 'blob', id: loosePictureId(l), blob: l.blob },
     icon: KIND_ICONS.sonstiges,
@@ -390,7 +436,9 @@ function stickerFromLoose(l: LooseSticker, index: number): StickerItem {
     focusY: l.focusY,
     zoom: l.zoom,
     orientation: l.orientation,
+    design: l.design,
     pictogram: l.pictogram,
+    pictogramCover: isWordSticker(l) || l.pictoBild || undefined,
     loose: true,
   };
 }
@@ -454,6 +502,8 @@ export interface GeneratedLook {
   strip: boolean;
   number: boolean;
   edge: number;
+  /** A pictogram keeps its whole white plate (style "Vollbild": the plate is made for it, pictogramCover.ts). */
+  plate?: boolean;
 }
 
 /** Size of a generated picture: sharp at 300 dpi for printing, a quarter of the pixels for previews and the shelf. */
@@ -462,8 +512,9 @@ export const GENERATED_EDGE = { print: 1024, preview: 512 } as const;
 const DEFAULT_LOOK: GeneratedLook = { strip: false, number: true, edge: GENERATED_EDGE.print };
 
 function pictureKey(item: StickerItem, look: GeneratedLook = DEFAULT_LOOK): string {
-  if (item.picture?.kind === 'url') return `u:${item.picture.url}`;
-  if (item.picture?.kind === 'blob') return `b:${item.picture.id}`;
+  const p = look.plate ? '|plate' : '';
+  if (item.picture?.kind === 'url') return `u:${item.picture.url}${p}`;
+  if (item.picture?.kind === 'blob') return `b:${item.picture.id}${p}`;
   return generatedKey(item, look);
 }
 
@@ -531,10 +582,106 @@ function safeHex(hex: string): RGB | undefined {
 async function loadPicture(item: StickerItem, look: GeneratedLook): Promise<LoadedPicture> {
   if (!item.picture) return loadGenerated(item, look);
   const source = item.picture.kind === 'url' ? item.picture.url : item.picture.blob;
-  const image = await withDecodeSlot(async () => shrink(await loadImageBitmap(source)));
+  let image: DrawableImage = await withDecodeSlot(async () => shrink(await loadImageBitmap(source)));
+  // A pictogram sits small in the middle of its white plate (pictogramCover.ts): the sticker shows only
+  // the pictogram with a little white around it, so it fills the picture field (Frank 15.11.2026).
+  // Own stickers from the cover search before 0.4.53 carry no mark: a plate has its own size (pictogramCover.ts PLATE_W × PLATE_H).
+  const plate = item.loose && imageSize(image).width === 1600 && imageSize(image).height === 1000;
+  if (item.pictogramCover || plate) {
+    const cut = trimWhite(image, !!look.plate);
+    if (cut !== image && 'close' in image) image.close();
+    image = cut;
+  } else if (!item.loose) {
+    // A cover scanned or saved with white bars beside it: real tapes fill the window to the edge (Fable 17.11.2026).
+    const cut = cutFrame(image);
+    if (cut !== image && 'close' in image) image.close();
+    image = cut;
+  }
   // Its colours in a task of their own (see renderItem).
   await nextTask();
   return { image, palette: paletteOf(image), generated: false };
+}
+
+/**
+ * The picture cut to what is not white or transparent, with a white margin of 8 % around it and at
+ * least as wide as high (a pictogram plate keeps its shape for "Vollbild"). Unchanged when nothing is found.
+ */
+export function trimWhite(image: DrawableImage, plate = false): DrawableImage {
+  const { width: w, height: h } = imageSize(image);
+  if (w < 4 || h < 4) return image;
+  const scan = createCanvas(w, h);
+  const sc = get2d(scan);
+  sc.drawImage(image, 0, 0, w, h);
+  const d = sc.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (d[i + 3] > 24 && (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235)) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) { scan.width = scan.height = 0; return image; }
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  const pad = Math.round(Math.max(cw, ch) * 0.08);
+  let ow = cw + 2 * pad, oh = ch + 2 * pad, top = Math.round((oh - ch) / 2);
+  if (ow < oh) ow = oh;
+  if (plate) {
+    // "Vollbild": the shape of the plate (1.6 : 1), the pictogram 52 % high near the top, the band below free;
+    // an upright sticker shows the middle 38 % of the width, the pictogram fits in there.
+    oh = Math.round(Math.max(cw, ch) / 0.52);
+    ow = Math.round(oh * 1.6);
+    top = Math.round(oh * 0.1 + (Math.max(cw, ch) - ch) / 2);
+  }
+  if (ow >= w * 0.95 && oh >= h * 0.95) { scan.width = scan.height = 0; return image; }
+  const out = createCanvas(ow, oh);
+  const oc = get2d(out);
+  oc.fillStyle = '#ffffff';
+  oc.fillRect(0, 0, ow, oh);
+  oc.drawImage(scan as unknown as DrawableImage, x0, y0, cw, ch, Math.round((ow - cw) / 2), top, cw, ch);
+  scan.width = 0;
+  scan.height = 0;
+  return out as unknown as DrawableImage;
+}
+
+/**
+ * The cover without plain white bars along its edges (a portrait cover saved on a square white ground):
+ * a bar counts from 5 % of the width or height, a row or column 97 % white; what stays must be half the picture.
+ */
+export function cutFrame(image: DrawableImage): DrawableImage {
+  const { width: w, height: h } = imageSize(image);
+  if (w < 20 || h < 20) return image;
+  const scan = createCanvas(w, h);
+  const sc = get2d(scan);
+  sc.drawImage(image, 0, 0, w, h);
+  const d = sc.getImageData(0, 0, w, h).data;
+  const white = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return d[i + 3] < 24 || (d[i] > 232 && d[i + 1] > 232 && d[i + 2] > 232);
+  };
+  const row = (y: number) => { let n = 0; for (let x = 0; x < w; x++) if (white(x, y)) n++; return n >= w * 0.97; };
+  const col = (x: number) => { let n = 0; for (let y = 0; y < h; y++) if (white(x, y)) n++; return n >= h * 0.97; };
+  let t = 0, b = h - 1, l = 0, r = w - 1;
+  while (t < h / 2 && row(t)) t++;
+  while (b > h / 2 && row(b)) b--;
+  while (l < w / 2 && col(l)) l++;
+  while (r > w / 2 && col(r)) r--;
+  const minX = w * 0.05, minY = h * 0.05;
+  if (l < minX) l = 0;
+  if (w - 1 - r < minX) r = w - 1;
+  if (t < minY) t = 0;
+  if (h - 1 - b < minY) b = h - 1;
+  const cw = r - l + 1, ch = b - t + 1;
+  if ((cw === w && ch === h) || cw < w / 2 || ch < h / 2) { scan.width = scan.height = 0; return image; }
+  const out = createCanvas(cw, ch);
+  get2d(out).drawImage(scan as unknown as DrawableImage, l, t, cw, ch, 0, 0, cw, ch);
+  scan.width = 0;
+  scan.height = 0;
+  return out as unknown as DrawableImage;
 }
 
 /** The picture at most MAX_PICTURE_EDGE pixels long; the full-size decode is freed right away. */
@@ -785,6 +932,7 @@ export async function measurePictures(items: readonly StickerItem[]): Promise<vo
 /** Forgets a cached picture that no sticker shows any more, e.g. the old one after "Anderes Bild". */
 function forgetPicture(item: StickerItem) {
   pictures.drop(pictureKey(item));
+  pictures.drop(pictureKey(item, { ...DEFAULT_LOOK, plate: true }));
 }
 
 /** Pictures that can become stickers. */

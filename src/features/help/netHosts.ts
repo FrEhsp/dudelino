@@ -30,7 +30,7 @@ const hostOf = (url: string) => new URL(url).host;
 const unique = (xs: string[]) => [...new Set(xs)];
 
 /** The pages and feeds the desktop app builds the list of „Entdecken“ from (sources_net.rs). */
-export const SOURCES_LIST_HOSTS = ['www.kakadu.de', 'www.ardsounds.de', 'www.ohrka.de'];
+export const SOURCES_LIST_HOSTS = ['www.kakadu.de', 'www.srf.ch', 'www.ardsounds.de', 'www.ohrka.de'];
 
 /** Albums under a free licence: archive.org with its file servers (ia800….us.archive.org), and gitlab.com. */
 export const FREE_ALBUM_HOSTS = ['archive.org', '*.archive.org', 'gitlab.com'];

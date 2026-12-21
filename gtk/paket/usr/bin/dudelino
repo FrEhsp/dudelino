@@ -1,0 +1,4 @@
+#!/bin/sh
+# Bildpuffer nach dem PDF an das System zurückgeben (Audit 0.4.8).
+export MALLOC_MMAP_THRESHOLD_=131072 GLIBC_TUNABLES=glibc.malloc.arena_max=2
+exec gjs -m /usr/lib/dudelino/tonuino-studio.js "$@"

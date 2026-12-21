@@ -187,7 +187,7 @@ export function formatDay(ms: number): string {
  * asks where the stories come from.
  */
 export function sourcesListText(catalog: Pick<Catalog, 'folders'>, boxName: string, now: number): string {
-  const lines = [`Quellen der Box „${boxName}“, erstellt mit TonUINO Studio am ${formatDay(now)}`];
+  const lines = [`Quellen der Box „${boxName}“, erstellt mit Dudelino am ${formatDay(now)}`];
   for (const key of Object.keys(catalog.folders).sort()) {
     const f = catalog.folders[key];
     if (!f.origins?.length) continue;

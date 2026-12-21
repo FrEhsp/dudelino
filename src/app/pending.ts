@@ -380,7 +380,7 @@ function endSession(s: Session) {
 async function startSession(r: SnapshotResult, carry?: Map<string, Uint8Array | null>): Promise<void> {
   const my = ++openSeq;
   const access = plat().cardSnapshot;
-  if (!access) throw new Error('Dieser Browser kann die Karte nicht einlesen.');
+  if (!access) throw new Error('Dieser Browser kann die SD-Karte nicht einlesen.');
   const read = await catalogIn(r.root);
   const cardId = read?.id ?? null;
   // A reading of its own (not the one after a check): perhaps a Paket from an earlier visit waits for this card.
@@ -476,13 +476,13 @@ const COPY_WRITES: readonly WriteKind[] = ['tracks', 'repair', 'order', 'sounds'
 /** Something is being written into the copy right now: no Paket until it is done. */
 export const copyBusy = computed(() => writeGuard.running.value.some((k) => COPY_WRITES.includes(k)));
 
-export const BUSY_TEXT = 'Gerade lege ich noch etwas fürs Paket bereit. Warte, bis ich fertig bin. Danach kannst du das Paket herunterladen.';
+export const BUSY_TEXT = 'Das Paket wird noch vorbereitet. Danach lässt es sich herunterladen.';
 
 function busyNow(s: Session): boolean {
   return copyBusy.peek() || s.overlay.writing > 0;
 }
 
-const STALE_TEXT = 'Auf der Karte ist inzwischen ein anderes Paket. Übernimm zuerst die Karte, wie sie jetzt ist. Danach passt das nächste Paket wieder.';
+const STALE_TEXT = 'Auf der SD-Karte ist inzwischen ein anderes Paket. Erst nach dem Übernehmen der SD-Karte passt das nächste Paket wieder.';
 
 /** What was packed when, to tell a Paket that still fits the copy from one that does not. */
 const packed = new WeakMap<PackageManifest, { session: Session; version: number; appBlobs: Map<string, Blob> }>();
@@ -499,7 +499,7 @@ export async function makePackage(
 ): Promise<{ blob: Blob; manifest: PackageManifest; needsClick: boolean }> {
   const s = current.peek();
   const p = plan.peek();
-  if (!s || !p) throw new Error('Es ist keine eingelesene Karte offen. Lies die Karte zuerst ein.');
+  if (!s || !p) throw new Error('Keine eingelesene SD-Karte offen.');
   if (cardChangedElsewhere.peek()) throw new Error(STALE_TEXT);
   if (busyNow(s)) throw new Error(BUSY_TEXT);
   const at = new Date();
@@ -520,7 +520,7 @@ export async function makePackage(
 export function startPackageDownload(blob: Blob, manifest: PackageManifest): StartedDownload {
   const s = current.peek();
   const p = packed.get(manifest);
-  if (!s || !p || p.session !== s) throw new Error('Das Paket gehört zu einer Karte, die nicht mehr offen ist. Packe es neu.');
+  if (!s || !p || p.session !== s) throw new Error('Das Paket gehört zu einer SD-Karte, die nicht mehr offen ist.');
   if (busyNow(s)) throw new Error(BUSY_TEXT);
   if (s.overlay.version !== p.version) throw new Error('Seit dem Packen hat sich etwas geändert. Packe das Paket noch einmal.');
   if (cardChangedElsewhere.peek()) throw new Error(STALE_TEXT);

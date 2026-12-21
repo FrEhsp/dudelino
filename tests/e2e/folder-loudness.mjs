@@ -58,7 +58,7 @@ export async function folderLoudness(browser) {
   const mp3 = readFileSync(MP3).toString('base64');
   const { page, errors } = await openApp(browser, { mode: 'direct', init: [{ fn: PICKER }] });
   await fillCard(page, { mp3: { '0001.mp3': mp3 }, '01': { '001.mp3': mp3, '002.mp3': mp3 } });
-  await page.getByRole('button', { name: 'SD-Karte auswählen' }).first().click();
+  await page.getByRole('button', { name: /^SD-Karte (auswählen|öffnen)$/ }).first().click();
   await shown(page).locator('.page-header h1').waitFor();
 
   await (await folderPage(page, '01')).click();
@@ -104,10 +104,7 @@ export async function folderLoudness(browser) {
   const tile = shown(page).locator('.shelf .tile[title*="leiser gestellt"]');
   await tile.first().waitFor();
   check((await tile.count()) === 1, 'the cover says "leiser gestellt" in its tooltip');
-  await shown(page).getByRole('button', { name: 'Liste' }).click();
-  await shown(page).locator('.shelf-row-meta', { hasText: 'leiser gestellt' }).waitFor();
-  await shot(page, 'loudness-02-shelf-list');
-  await shown(page).getByRole('button', { name: 'Cover' }).click();
+  // 0.8: the list view comes only from 30 folders on; the tooltip says it on the sticker.
 
   noErrors(errors);
   await page.context().close();

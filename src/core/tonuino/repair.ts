@@ -16,6 +16,7 @@ import {
   parseFolderNumber,
   parseHelperTrackName,
   parseNumberedAudio,
+  parseTransferMarker,
   REORDER_DONE_MARKER,
   REORDER_MARKER,
   scanSd,
@@ -114,7 +115,7 @@ export function planFix(scan: SdScan, fix: FixAction, opts: PlanOptions = {}): R
       return planRenameFolder(scan, fix, opts.catalog);
     case 'rename-root-folder': {
       const title = `Ordner „${fix.name}“ umbenennen`;
-      if (scan.system[fix.to]) return { title, summary: [], steps: [], leftovers: [`Den Ordner ${fix.to} gibt es schon. Lies die Karte neu ein.`] };
+      if (scan.system[fix.to]) return { title, summary: [], steps: [], leftovers: [`Den Ordner ${fix.to} gibt es schon. Karte neu einlesen.`] };
       return {
         title,
         summary: [`„${fix.name}“ heißt danach „${fix.to}“.`, 'Die Ansagen darin bleiben, wie sie sind.'],
@@ -131,7 +132,7 @@ export function planFix(scan: SdScan, fix: FixAction, opts: PlanOptions = {}): R
     case 'install-system-sounds':
       throw new Error('Dieser Schritt wird mit dem Systemansagen-Assistenten ausgeführt.');
     case 'confirm-fat32':
-      throw new Error('Diesen Schritt bestätigst du direkt im Gesundheitscheck.');
+      throw new Error('Dieser Schritt wird unter „SD-Karte prüfen“ bestätigt.');
     case 'make-writable': {
       const paths = scan.readOnly ?? [];
       const all = (scan.readOnlyTotal ?? 0) > paths.length;
@@ -153,7 +154,7 @@ function sameName(a: string, b: string): boolean {
 
 function folderOf(scan: SdScan, n: number): SdFolder {
   const f = scan.folders.find((x) => x.number === n);
-  if (!f) throw new Error(`Ordner ${folderName(n)} gibt es nicht mehr. Lies die Karte neu ein.`);
+  if (!f) throw new Error(`Ordner ${folderName(n)} gibt es nicht mehr. Karte neu einlesen.`);
   return f;
 }
 
@@ -164,7 +165,7 @@ function trackFileName(n: number, t: { suffix: string; ext: string }, pure: bool
 /** A helper folder of an earlier repair of this folder that still holds files. */
 function pendingHelper(folder: SdFolder, tempDirs: SdTempDir[] | undefined): string | null {
   if (!tempDirs?.some((t) => helperFolders(t).includes(folder.number))) return null;
-  return `Eine frühere Änderung an Ordner ${folder.name} wurde unterbrochen. Lege zuerst die Dateien zurück: Tippe unter „Meine Box“ auf „Ansehen und reparieren“ und dann auf „Dateien zurücklegen“.`;
+  return `Eine frühere Änderung an Ordner ${folder.name} wurde unterbrochen. Zuerst „Dateien zurücklegen“ unter „SD-Karte prüfen“.`;
 }
 
 function planCleanJunk(scan: SdScan, keepRoot: boolean): RepairPlan {
@@ -177,7 +178,8 @@ function planCleanJunk(scan: SdScan, keepRoot: boolean): RepairPlan {
     if (!s) continue;
     for (const e of s.junk) remove([s.dirName, e.name], e.kind);
   }
-  if (!keepRoot) for (const e of scan.rootJunk) remove([e.name], e.kind);
+  // A transfer marker (sd.ts TRANSFER_PREFIX) is the app's own file: it goes also from a drive of the computer.
+  for (const e of scan.rootJunk) if (!keepRoot || (e.kind === 'file' && parseTransferMarker(e.name) !== null)) remove([e.name], e.kind);
   const dirs = steps.filter((st) => st.op === 'delete' && st.recursive).length;
   const filesOnly = steps.length - dirs;
   const what = [
@@ -190,7 +192,7 @@ function planCleanJunk(scan: SdScan, keepRoot: boolean): RepairPlan {
     title: 'Versteckte Dateien entfernen',
     summary: [
       `${what} ${steps.length === 1 ? 'wird' : 'werden'} gelöscht.`,
-      'Deine Hörspiele, die Systemansagen und der Katalog bleiben unverändert.',
+      'Titel, Systemansagen und Namen bleiben unverändert.',
     ],
     steps,
     leftovers: [],
@@ -204,7 +206,7 @@ function planRemoveEmptyTracks(folder: SdFolder): RepairPlan {
   const summary: string[] = [];
   if (n) summary.push(`${n === 1 ? 'Diese Datei hat' : `Diese ${n} Dateien haben`} 0 Byte und ${n === 1 ? 'wird' : 'werden'} gelöscht:`, ...folder.empty.slice(0, 20));
   if (cut.length) summary.push(`${cut.length === 1 ? 'Dieser Titel ist' : `Diese ${cut.length} Titel sind`} nur halb kopiert und ${cut.length === 1 ? 'wird' : 'werden'} gelöscht:`, ...cut.slice(0, 20));
-  summary.push('Spiele die fehlenden Titel danach noch einmal auf.');
+  summary.push('Die fehlenden Titel danach noch einmal aufspielen.');
   return {
     title: n ? `Leere Dateien in Ordner ${folder.name} löschen` : `Halbe Titel in Ordner ${folder.name} löschen`,
     summary,
@@ -251,8 +253,8 @@ function planRemoveOthers(folder: SdFolder, catalog: PlanOptions['catalog']): Re
   if (cover) {
     summary.push(
       entry
-        ? `Das Bild ${cover} übernehme ich vorher als Cover.`
-        : `Ordner ${folder.name} kenne ich noch nicht. Ich übernehme ihn vorher mit den Angaben aus den Dateien und das Bild ${cover} als Cover.`,
+        ? `Das Bild ${cover} wird das Cover.`
+        : `Ordner ${folder.name} ist noch unbekannt. Er wird mit den Angaben aus den Dateien übernommen, das Bild ${cover} wird das Cover.`,
     );
   }
   const n = files.length;
@@ -262,10 +264,10 @@ function planRemoveOthers(folder: SdFolder, catalog: PlanOptions['catalog']): Re
   if (music.length) {
     const one = music.length === 1;
     summary.push(
-      `${one ? `${music[0]} ist` : `${music.length} Dateien davon sind`} Musik in einem Format, das die Box nicht abspielen kann. Brauchst du sie noch, kopiere sie vorher auf deinen Computer und füge sie dann über „Hinzufügen“ wieder hinzu. Ich wandle sie dabei in MP3 um.`,
+      `${one ? `${music[0]} ist` : `${music.length} Dateien davon sind`} Musik in einem Format, das die Box nicht abspielen kann. Zum Behalten vorher auf den Computer kopieren, über „Titel hinzufügen“ ${one ? 'wird sie' : 'werden sie'} dann zu MP3.`,
     );
   }
-  summary.push('Deine Titel bleiben, wie sie sind.');
+  summary.push('Die Titel bleiben, wie sie sind.');
   return {
     title: `Andere Dateien aus Ordner ${folder.name} entfernen`,
     summary,
@@ -281,12 +283,12 @@ function planRenameFolder(scan: SdScan, fix: Extract<FixAction, { kind: 'rename-
   const to = folderName(fix.to);
   const title = `Ordner „${fix.name}“ umbenennen`;
   if (scan.folders.some((f) => f.number === fix.to)) {
-    return { title, summary: [], steps: [], leftovers: [`Ordner ${to} gibt es schon. Lies die Karte neu ein.`] };
+    return { title, summary: [], steps: [], leftovers: [`Ordner ${to} gibt es schon. Karte neu einlesen.`] };
   }
   const summary = [`„${fix.name}“ heißt danach „${to}“.`];
   const known = catalog?.folders[to];
-  if (fix.title && known) summary.push(`Ordner ${to} kenne ich schon als „${known.title}“ und behalte diesen Titel.`);
-  else if (fix.title) summary.push(`Den Namen „${fix.title}“ übernehme ich als Titel.`);
+  if (fix.title && known) summary.push(`Ordner ${to} heißt schon „${known.title}“ und behält den Titel.`);
+  else if (fix.title) summary.push(`Der Name „${fix.title}“ wird der Titel.`);
   return {
     title,
     summary,
@@ -337,12 +339,12 @@ export function planRenumberFolder(scan: SdScan, from: number, to: number, catal
   const title = `Ordner ${name} bekommt die Nummer ${target}`;
   const stop = (why: string): RepairPlan => ({ title, summary: [], steps: [], leftovers: [why] });
   const folder = scan.folders.find((f) => f.number === from);
-  if (!folder) return stop(`Ordner ${name} gibt es auf der Karte nicht mehr. Lies die Karte neu ein.`);
+  if (!folder) return stop(`Ordner ${name} gibt es auf der Karte nicht mehr. Karte neu einlesen.`);
   if (to === from || to < 1 || to > MAX_FOLDER || !renumberTargets(scan, catalog).includes(to)) return stop(`Die Nummer ${target} ist nicht frei.`);
   if (scan.tempDirs.some((t) => t.folder === null || helperFolders(t).includes(from))) {
-    return stop('Eine frühere Änderung wurde unterbrochen, ein Teil der Dateien wartet noch im Hilfsordner. Lege sie erst zurück, unter „Meine Box“ mit „Ansehen und reparieren“.');
+    return stop('Eine frühere Änderung wurde unterbrochen, ein Teil der Dateien wartet noch im Hilfsordner. Zurücklegen unter „SD-Karte prüfen“.');
   }
-  if (scan.readOnly?.includes(name)) return stop(`Ordner ${name} ist schreibgeschützt. Hebe den Schutz erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.`);
+  if (scan.readOnly?.includes(name)) return stop(`Ordner ${name} ist schreibgeschützt. Den Schutz erst unter „SD-Karte prüfen“ aufheben.`);
   const known = catalog?.folders[name];
   return {
     title,
@@ -406,14 +408,14 @@ export function planSwapFolders(scan: SdScan, a: number, b: number): RepairPlan 
   const title = `Ordner ${na} und ${nb} tauschen ihre Nummern`;
   const stop = (why: string): RepairPlan => ({ title, summary: [], steps: [], leftovers: [why] });
   for (const n of [a, b]) {
-    if (!scan.folders.some((f) => f.number === n)) return stop(`Ordner ${folderName(n)} gibt es auf der Karte nicht mehr. Lies die Karte neu ein.`);
+    if (!scan.folders.some((f) => f.number === n)) return stop(`Ordner ${folderName(n)} gibt es auf der Karte nicht mehr. Karte neu einlesen.`);
   }
   if (a === b) return stop('Ein Ordner kann nicht mit sich selbst tauschen.');
   if (scan.tempDirs.length) {
-    return stop('Eine frühere Änderung wurde unterbrochen, ein Teil der Dateien wartet noch im Hilfsordner. Lege sie erst zurück, unter „Meine Box“ mit „Ansehen und reparieren“.');
+    return stop('Eine frühere Änderung wurde unterbrochen, ein Teil der Dateien wartet noch im Hilfsordner. Zurücklegen unter „SD-Karte prüfen“.');
   }
   for (const n of [na, nb]) {
-    if (scan.readOnly?.includes(n)) return stop(`Ordner ${n} ist schreibgeschützt. Hebe den Schutz erst unter „Meine Box“ mit „Ansehen und reparieren“ auf.`);
+    if (scan.readOnly?.includes(n)) return stop(`Ordner ${n} ist schreibgeschützt. Den Schutz erst unter „SD-Karte prüfen“ aufheben.`);
   }
   const ha = swapHelperName(a, b);
   const hb = swapHelperName(b, a);
@@ -450,7 +452,7 @@ function keepWords(dir: string, t: { name: string; suffix: string; ext: string }
 }
 
 /** The line for the preview when words go into titles. */
-export const KEEP_WORDS_LINE = 'Die Reihenfolge bleibt. Hat eine Datei noch keinen Titel, schreibe ich die Wörter aus ihrem alten Namen hinein, damit sie nicht verloren gehen.';
+export const KEEP_WORDS_LINE = 'Die Reihenfolge bleibt. Hat eine Datei noch keinen Titel, kommen die Wörter aus ihrem alten Namen hinein.';
 
 function planNormalizeNames(folder: SdFolder, opts: PlanOptions, tempDirs?: SdTempDir[]): RepairPlan {
   const title = `Dateinamen in Ordner ${folder.name} korrigieren`;
@@ -484,7 +486,7 @@ function planNormalizeNames(folder: SdFolder, opts: PlanOptions, tempDirs?: SdTe
   // no longer lie in the order of their numbers on the card, which is what some MP3 players play by.
   // So they move through the helper folder in that order and come back under their new names, as in
   // "Ordner neu ordnen" (planRebuildOrder); an interruption is put back by planRecoverTemp.
-  const pending = folder.subfolders.length ? `Ordner ${folder.name} enthält Unterordner. Verschiebe sie zuerst.` : pendingHelper(folder, tempDirs);
+  const pending = folder.subfolders.length ? `Ordner ${folder.name} enthält Unterordner. Die zuerst verschieben.` : pendingHelper(folder, tempDirs);
   if (pending) {
     for (const [from, to] of renamed) steps.push({ op: 'rename', dir: [folder.name], from, to });
     return { title, summary, steps, leftovers };
@@ -590,7 +592,7 @@ function planNumberUnnumbered(folder: SdFolder, opts: PlanOptions): RepairPlan {
 function planRebuildOrder(folder: SdFolder, tempDirs?: SdTempDir[]): RepairPlan {
   const title = `Ordner ${folder.name} neu ordnen`;
   if (folder.subfolders.length) {
-    return { title, summary: [], steps: [], leftovers: [`Ordner ${folder.name} enthält Unterordner. Verschiebe sie zuerst, dann kann ich den Ordner neu ordnen.`] };
+    return { title, summary: [], steps: [], leftovers: [`Ordner ${folder.name} enthält Unterordner.`] };
   }
   const pending = pendingHelper(folder, tempDirs);
   if (pending) return { title, summary: [], steps: [], leftovers: [pending] };
@@ -611,7 +613,7 @@ function planRebuildOrder(folder: SdFolder, tempDirs?: SdTempDir[]): RepairPlan 
     title,
     summary: [
       `Die ${folder.tracks.length} Titel werden in der Reihenfolge ihrer Nummern neu in den Ordner gelegt.`,
-      'Dazu wandern sie kurz in einen Hilfsordner. Ziehe die Karte währenddessen nicht ab.',
+      'Dazu wandern sie kurz in einen Hilfsordner. SD-Karte bis zum Ende stecken lassen.',
     ],
     steps,
     leftovers: [],
@@ -714,7 +716,7 @@ function planRecoverTemp(scan: SdScan, catalog: PlanOptions['catalog']): RepairP
   }
   // The marker of a swap goes last: while a helper of it still waits, it says which way the files go.
   if (!blocked) for (const t of markers) steps.push({ op: 'rmdir', path: [t.name] });
-  return { title: 'Unterbrochene Reparatur abschließen', summary, steps, leftovers };
+  return { title: 'Unterbrochene Änderung abschließen', summary, steps, leftovers };
 }
 
 function planNormalizeSystemNames(scan: SdScan): RepairPlan {
@@ -861,7 +863,7 @@ export async function executePlan(
           if (step.fresh) {
             const parent = await dirAt(step.path.slice(0, -1));
             if (await parent.exists(step.path[step.path.length - 1])) {
-              throw new Error(`Den Hilfsordner ${step.path.join('/')} gibt es schon: Eine frühere Reparatur wurde unterbrochen. Öffne den Gesundheitscheck und tippe auf „Dateien zurücklegen“.`);
+              throw new Error(`Den Hilfsordner ${step.path.join('/')} gibt es schon: Eine frühere Änderung wurde unterbrochen. Unter „SD-Karte prüfen“ „Dateien zurücklegen“.`);
             }
           }
           await dirAt(step.path, true);
@@ -1037,7 +1039,7 @@ export async function repairAll(
 export function planReorder(folder: SdFolder, order: string[], opts: PlanOptions & { tempDirs?: SdTempDir[] } = {}): RepairPlan {
   const title = `Ordner ${folder.name} neu sortieren`;
   if (folder.subfolders.length) {
-    return { title, summary: [], steps: [], leftovers: [`Ordner ${folder.name} enthält Unterordner. Verschiebe sie zuerst.`] };
+    return { title, summary: [], steps: [], leftovers: [`Ordner ${folder.name} enthält Unterordner. Die zuerst verschieben.`] };
   }
   if (order.length > MAX_TRACKS) {
     return { title, summary: [], steps: [], leftovers: [`Ein Ordner kann höchstens ${MAX_TRACKS} Titel haben.`] };
@@ -1048,7 +1050,7 @@ export function planReorder(folder: SdFolder, order: string[], opts: PlanOptions
   const keep = new Set(order.map((n) => n.toLowerCase()));
   const missing = order.filter((n) => !byName.has(n.toLowerCase()));
   if (missing.length) {
-    return { title, summary: [], steps: [], leftovers: missing.map((n) => `${folder.name}/${n} gibt es nicht mehr. Lies die Karte neu ein.`) };
+    return { title, summary: [], steps: [], leftovers: missing.map((n) => `${folder.name}/${n} gibt es nicht mehr. Karte neu einlesen.`) };
   }
   const temp = tempDirName(folder.number);
   const pure = !!opts.pureNumbers;

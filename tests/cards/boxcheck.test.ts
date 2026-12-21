@@ -48,7 +48,7 @@ describe('soundsWarning', () => {
     expect(w.tone).toBe('danger');
     expect(w.text).toContain('fehlen');
     expect(w.text).toContain('Oh, eine neue Karte!');
-    expect(w.action).toEqual({ kind: 'link', href: '#/werkstatt/ansagen', label: 'Systemansagen installieren' });
+    expect(w.action).toEqual({ kind: 'link', href: '#/werkstatt/ansagen', label: 'Systemansagen aufspielen' });
   });
 
   it('a card with mp3/ but without advert/ still speaks in the menus', async () => {
@@ -79,7 +79,7 @@ describe('soundsWarning', () => {
     expect(w.problem).toBe('broken');
     expect(w.tone).toBe('warning');
     expect(w.text).toContain('fehlen oder heißen falsch');
-    expect(w.action).toEqual({ kind: 'health', label: 'Ansehen und reparieren' });
+    expect(w.action).toEqual({ kind: 'health', label: 'SD-Karte prüfen' });
   });
 
   it('missing announcements every box needs are an error with the same text', async () => {
@@ -160,7 +160,7 @@ describe('soundsNotice', () => {
     const report = await reportFor(tree);
     const notice = soundsNotice({ status: 'ready', scan: await scanSd(memDir(tree)), report, soundsPending: true });
     expect(notice).toEqual({ kind: 'pending', text: SOUNDS_PENDING });
-    expect(SOUNDS_PENDING).toContain('noch nicht auf der Karte');
+    expect(SOUNDS_PENDING).toContain('noch nicht auf der SD-Karte');
     expect(SOUNDS_PENDING).toContain('stumm');
     expect(soundsNotice({ status: 'ready', scan: await scanSd(memDir(tree)), report, soundsPending: false })).toBeNull();
     expect(soundsNotice({ status: 'scanning', soundsPending: true })).toBeNull();
@@ -236,5 +236,15 @@ describe('the help on teaching cards', () => {
     expect(searchHelp('Box sagt nichts').hits.slice(0, 2).map((h) => h.id)).toEqual(['box-bleibt-stumm', 'keine-ansagen']);
     expect(searchHelp('Karte geht nicht').hits[0]?.id).toBe('karte-geht-nicht');
     expect(searchHelp('Karte reagiert nicht').hits[0]?.id).toBe('karte-geht-nicht');
+  });
+});
+
+describe('„Klappt es nicht?“ at the box', () => {
+  it('names no button the card dialog does not have (audit 1b K7)', () => {
+    for (const p of ['tng', 'classic21'] as const) {
+      const admin = boxTrouble(p).find((t) => t.title === 'Admin-Menü gesperrt, PIN vergessen')!;
+      expect(admin.text).not.toContain('„Spezialkarte hinzufügen“');
+      expect(admin.text).toContain('Spezialkarten');
+    }
   });
 });

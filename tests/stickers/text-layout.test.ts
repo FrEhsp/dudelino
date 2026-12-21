@@ -318,21 +318,17 @@ describe('stickerLayout', () => {
     expect(stickerLayout(HERMA, { style: 'blur', title: true, badge: true, logo: true }).badge!.kind).toBe('big');
   });
 
-  it('shows a square cover whole on a portrait Vollbild, its top edge carried on, instead of cutting a third off', () => {
+  it('fills a portrait Vollbild above the band with any picture, a square cover too (Frank 14.11.2026)', () => {
     const portrait = orientGeometry(HERMA, 'portrait');
-    for (const title of [true, false]) {
-      const l = stickerLayout(portrait, { style: 'full', title, badge: true, logo: true, pictureAspect: 1 });
-      const visible = Math.min(l.picture.y + l.picture.height, l.band ? l.band.y + 0.3 : portrait.heightMm + portrait.bleedMm) - Math.max(l.picture.y, -portrait.bleedMm);
-      // The box has the cover's shape: filling it cuts (almost) nothing.
-      expect(l.picture.width / visible).toBeGreaterThan(0.95);
-      expect(l.extend).toBeDefined();
-      expect(l.extend!.y + l.extend!.height).toBeCloseTo(l.picture.y);
-      expect(l.pictureFit).toBeUndefined();
+    for (const pictureAspect of [1, 1.5, 0.64]) {
+      for (const title of [true, false]) {
+        const l = stickerLayout(portrait, { style: 'full', title, badge: true, logo: true, pictureAspect });
+        // The box starts at the top of the bleed and reaches the band (or the foot): no empty room above the picture.
+        expect(l.picture.y).toBeCloseTo(-portrait.bleedMm);
+        expect(l.picture.y + l.picture.height).toBeCloseTo(l.band ? l.band.y + 0.3 : portrait.heightMm + portrait.bleedMm);
+        if (title) expect(l.pictureFit).toBeDefined();
+      }
     }
-    // A tall picture still fills the sticker as before.
-    const tall = stickerLayout(portrait, { style: 'full', title: true, badge: true, logo: false, pictureAspect: 0.64 });
-    expect(tall.extend).toBeUndefined();
-    expect(tall.pictureFit).toBeDefined();
   });
 
   describe('on small labels', () => {

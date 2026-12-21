@@ -40,12 +40,12 @@ const BLOCKED = 'Kam kein Auswahlfenster? Dann hat dein Browser den Zugriff für
 export async function serialFake(browser) {
   console.log('USB in Firefox (faked)');
   const { page, errors } = await openApp(browser, { init: [{ fn: FAKE_SERIAL }], hash: '#/werkstatt' });
-  await page.getByRole('heading', { name: 'Werkstatt' }).waitFor();
+  await page.getByRole('heading', { name: 'Für Bastler' }).waitFor();
   check((await page.getByText(/Per USB nur in/).filter({ visible: true }).count()) === 0, 'with Web Serial the overview has no USB note');
   check((await page.getByText('Dieser Browser kann nicht über USB mit der Box sprechen.').filter({ visible: true }).count()) === 0, 'no NoSerial box');
   check(await page.getByRole('link', { name: /Paket auf die Karte bringen/ }).isVisible(), 'the Paket tool is there too');
 
-  await page.getByRole('link', { name: /Box-Logbuch/ }).click();
+  await page.getByRole('link', { name: /Logbuch der Box/ }).click();
   await page.getByText('Dein Browser fragt gleich, welches Gerät ich benutzen darf. Wähle die Box aus.').waitFor();
   check(await page.getByText(/Fragt dein Browser vorher, ob er ein Add-on hinzufügen darf\?/).isVisible(), 'the add-on question is named before the first pick');
   await shot(page, 'serial-01-prompt-hint');

@@ -36,7 +36,7 @@ export type LogFilter = 'important' | 'all';
 export const NOTES = {
   connected: (label: string) => `Verbunden mit ${label}.`,
   restartRequested: 'Neustart angestoßen …',
-  noRestart: 'Die Box hat nicht neu gestartet. Schalte sie aus und wieder ein, dann siehst du ihren Start.',
+  noRestart: 'Die Box hat nicht neu gestartet.',
   disconnected: 'Verbindung getrennt.',
   lost: 'Die Verbindung ist weg. Wurde das USB-Kabel abgezogen oder die Box ausgeschaltet?',
   broken: (message: string) => `Die Verbindung ist abgebrochen: ${message}`,
@@ -46,8 +46,8 @@ const CONNECTED_PREFIX = 'Verbunden mit ';
 const BROKEN_PREFIX = 'Die Verbindung ist abgebrochen: ';
 const BOOT_TEXT = 'Die Box startet';
 const REBOOT_TEXT = 'Die Box ist neu gestartet';
-const EXPORT_TITLE = 'TonUINO Studio: Box-Logbuch';
-const FORUM_TITLE = 'Box-Logbuch aus TonUINO Studio';
+const EXPORT_TITLE = 'Dudelino: Box-Logbuch';
+const FORUM_TITLE = 'Box-Logbuch aus Dudelino';
 /** The time the Box-Logbuch writes in front of every line: "[15:40:01.123] ". */
 const STAMP_RE = /^\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\] ?/;
 
@@ -406,11 +406,11 @@ export interface EmptyLogState {
 
 /** What an empty list says, so it never claims "no messages" while lines are only filtered out or paused. */
 export function emptyLogText(s: EmptyLogState): string {
-  if (s.filter === 'important' && s.shown.some((e) => e.kind === 'line')) return 'Noch nichts Wichtiges dabei. Unter „Alles“ siehst du jede Zeile.';
-  if (s.paused) return 'Angehalten, bevor eine Meldung kam. Klicke auf „Weiter“, dann siehst du die neuen Meldungen.';
-  if (s.live) return 'Warte auf Meldungen der Box … Kommt nichts, klicke auf „Box neu starten“ oder schalte die Box aus und wieder ein. Bleibt es still, nimm ein anderes USB-Kabel: Manche Kabel laden nur.';
-  if (!s.canConnect) return 'Noch keine Meldungen. Öffne eine gespeicherte Logbuch-Datei, dann siehst du sie hier.';
-  return 'Noch keine Meldungen. Verbinde die Box, dann erscheinen hier ihre Meldungen.';
+  if (s.filter === 'important' && s.shown.some((e) => e.kind === 'line')) return 'Noch nichts Wichtiges dabei.';
+  if (s.paused) return 'Angehalten, bevor eine Meldung kam.';
+  if (s.live) return 'Warten auf Meldungen der Box …';
+  if (!s.canConnect) return 'Noch keine Meldungen.';
+  return 'Noch keine Meldungen.';
 }
 
 function two(n: number): string {
@@ -479,19 +479,19 @@ export const MAX_LOG_FILE = 8 * 1024 * 1024;
 /** Reads a saved log file. Returns its text, or a German sentence saying what is wrong with it. */
 export async function readLogFile(source: ByteSource): Promise<{ text: string } | { error: string }> {
   if (source.size > MAX_LOG_FILE) {
-    return { error: `„${source.name}“ ist mit ${formatBytes(source.size)} zu groß für ein Logbuch. Wähle die .txt-Datei, die du gespeichert hast.` };
+    return { error: `„${source.name}“ ist mit ${formatBytes(source.size)} zu groß für ein Logbuch.` };
   }
   let bytes: Uint8Array;
   try {
     bytes = await source.read(0, source.size);
   } catch {
-    return { error: `„${source.name}“ ließ sich nicht lesen. Vielleicht wurde die Datei verschoben oder gelöscht. Wähle sie noch einmal aus.` };
+    return { error: `„${source.name}“ ließ sich nicht lesen. Vielleicht wurde die Datei verschoben oder gelöscht.` };
   }
   // Text has (almost) no zero bytes; images, archives and firmware files have many.
   const sample = bytes.subarray(0, 4096);
   const zeros = sample.reduce((n, b) => n + (b === 0 ? 1 : 0), 0);
   if (sample.length && zeros > sample.length / 100) {
-    return { error: `„${source.name}“ ist keine Textdatei. Wähle eine Logbuch-Datei (.txt oder .log).` };
+    return { error: `„${source.name}“ ist keine Textdatei (.txt oder .log).` };
   }
   return { text: new TextDecoder('utf-8').decode(bytes) };
 }

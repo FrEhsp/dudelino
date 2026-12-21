@@ -50,7 +50,7 @@ export async function launch() {
  * A page of the app. mode 'package': as in Firefox and Safari; 'direct': as
  * in Chrome and Edge. `init`: more scripts to run before the app. `hash`:
  * the page to open; "#/" is Meine Box, where most checks begin (the bare
- * address opens „Musik auf die SD-Karte“ since 0.6: pass '' for that).
+ * address opens it too since 0.7: pass '' for that).
  */
 export async function openApp(browser, { mode = 'package', theme = 'light', width = 1280, height = 900, init = [], hash = '#/' } = {}) {
   const context = await browser.newContext({

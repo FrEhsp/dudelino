@@ -110,5 +110,5 @@ export function cardWaysElsewhere(a: WebAbilities): string {
 export function handheldLead(device: Exclude<Device, 'computer'>): string {
   return device === 'apple'
     ? 'Am iPhone und iPad kommt kein Browser an die SD-Karte, an die Box oder an NFC-Karten. Eine App dafür gibt es nicht.'
-    : 'Im Browser kommt dein Handy nicht an die SD-Karte, an die Box oder an NFC-Karten. Der Browser kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest. Das alles kann TonUINO Studio als Android-App.';
+    : 'Im Browser kommt das Handy nicht an die SD-Karte, an die Box oder an NFC-Karten. Der Browser kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest. Das alles kann Dudelino als Android-App.';
 }

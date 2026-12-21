@@ -97,7 +97,7 @@ describe('writing cards through the box', () => {
     await until(() => box.received.at(-1) === 'WRITECARD 1,5');
     await until(() => w.step.kind === 'problem');
     expect(w.step).toMatchObject({ problem: 'no-answer' });
-    expect(problemText('no-answer').text).toMatch(/Musik mit Play\/Pause an, nimm die Karte runter/);
+    expect(problemText('no-answer').text).toMatch(/Musik mit Play\/Pause anhalten, die Karte herunternehmen/);
     box.pause();
     await w.start(1);
     await until(() => w.step.kind === 'place');

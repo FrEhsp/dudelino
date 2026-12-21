@@ -110,8 +110,10 @@ describe('TNG release from the version the box names', () => {
   });
   it('names the known states of TNG by the date in the version line', () => {
     expect(tngStandOf({ version: '3.3.3', date: '2026-02-25' })).toMatchObject({ label: 'Release vom 25.02.2026' });
-    // The state the app puts on boxes (CHECKED_TNG): main of 17.09.2026, never a tagged release.
-    expect(tngStandOf({ version: '3.3.3', date: '2026-09-17' })).toMatchObject({ label: 'Stand vom 17.09.2026', checked: true });
+    expect(tngStandOf({ version: '3.3.3', date: '2026-09-17' })).toMatchObject({ label: 'Stand vom 17.09.2026' });
+    expect(tngStandOf({ version: '3.3.3', date: '2026-09-17' })?.checked).toBeUndefined();
+    // The state the app puts on boxes (CHECKED_TNG): the release of 14.12.2026.
+    expect(tngStandOf({ version: '3.4.0', date: '2026-12-14' })).toMatchObject({ label: 'Release vom 14.12.2026', checked: true });
     const october = tngStandOf({ version: '3.3.3', date: '2026-10-16' })!;
     expect(october).toMatchObject({ label: 'Testversion vom 16.10.2026', preview: true });
     expect(october.note).toContain('nach einer Ansage hängen');
@@ -119,7 +121,7 @@ describe('TNG release from the version the box names', () => {
     expect(tngReleaseOf({ version: '3.3.3', date: '2026-10-16' })).toBe('newer');
     expect(tngStandOf({ version: '3.3.3', date: '2026-06-11' })?.label).toBe('Zwischenstand vom 11.06.2026');
     expect(tngStandOf({ version: '3.3.3', date: '2026-11-02' })?.label).toBe('Stand vom 02.11.2026');
-    expect(tngStandOf({ version: '3.3.3', date: '2026-11-02' })?.note).toContain('Neuer als die Firmware, die TonUINO Studio aufspielt');
+    expect(tngStandOf({ version: '3.3.3', date: '2026-11-02' })?.note).toContain('Älter als die Firmware, die Dudelino aufspielt');
     expect(tngStandOf({ version: '3.3.3' })).toBeUndefined();
     // main of 26.10.2026: version string 3.3.4 while the README says 3.4.0; settings layout 3.
     expect(tngStandOf({ version: '3.3.4', date: '2026-10-26' })).toMatchObject({ label: 'Stand vom 26.10.2026' });

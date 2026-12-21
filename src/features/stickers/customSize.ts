@@ -52,7 +52,7 @@ export function templateFromForm(form: OwnSizeForm): OwnSizeResult {
   const w = parseLength(form.width);
   const h = round ? w : parseLength(form.height);
   if (w === undefined || h === undefined) {
-    return { problem: round ? 'Gib den Durchmesser in Millimetern ein.' : 'Gib Breite und Höhe eines Etiketts in Millimetern ein.', empty: true };
+    return { problem: round ? 'Den Durchmesser in Millimetern eingeben.' : 'Breite und Höhe eines Etiketts in Millimetern eingeben.', empty: true };
   }
   if (Number.isNaN(w)) return { problem: notALength(round ? 'Durchmesser' : 'Breite') };
   if (Number.isNaN(h)) return { problem: notALength('Höhe') };
@@ -72,7 +72,7 @@ export function templateFromForm(form: OwnSizeForm): OwnSizeResult {
     ];
     for (const [field, label, key] of counts) {
       const n = parseCount(form[field]);
-      if (Number.isNaN(n)) return { problem: `„${label}“ braucht eine ganze Zahl ab 1. Lässt du das Feld leer, nehme ich so viele, wie passen.` };
+      if (Number.isNaN(n)) return { problem: `„${label}“ braucht eine ganze Zahl ab 1. Leer: so viele, wie passen.` };
       if (n !== undefined) params[key] = n;
     }
     const lengths: [keyof OwnSizeForm, string, 'marginLeftMm' | 'marginTopMm' | 'gapXMm' | 'gapYMm'][] = [
@@ -83,7 +83,7 @@ export function templateFromForm(form: OwnSizeForm): OwnSizeResult {
     ];
     for (const [field, label, key] of lengths) {
       const v = parseLength(form[field]);
-      if (Number.isNaN(v)) return { problem: `${notALength(label)} Lässt du das Feld leer, rechne ich selbst.` };
+      if (Number.isNaN(v)) return { problem: `${notALength(label)} Leer: wird selbst berechnet.` };
       if (v !== undefined) params[key] = v;
     }
   }
@@ -95,7 +95,7 @@ export function templateFromForm(form: OwnSizeForm): OwnSizeResult {
 }
 
 function notALength(label: string): string {
-  return `„${label}“ ist keine Zahl. Gib Millimeter ein, zum Beispiel 4,5.`;
+  return `„${label}“ ist keine Zahl. Millimeter eingeben, zum Beispiel 4,5.`;
 }
 
 /** The form for a stored size, to change it. */

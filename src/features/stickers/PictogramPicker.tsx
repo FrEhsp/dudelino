@@ -133,7 +133,7 @@ export function PictogramPicker({ word, value, own, onChange }: { word: string; 
         ) : null}
         {value ? (
           <p class="tiny soft">
-            {PICTOGRAM_CREDIT}. Das steht klein auf der Karte{own === 'picture' ? '' : ', mit Rückseite dort'}. Für deine Karten frei, aber nicht zum Verkaufen (<ExternalLink href={ARASAAC_LICENSE_URL}>Lizenz</ExternalLink>).
+            {PICTOGRAM_CREDIT}. Das steht klein unten auf dem Bogen, mit Rückseite dort. Für deine Karten frei, aber nicht zum Verkaufen (<ExternalLink href={ARASAAC_LICENSE_URL}>Lizenz</ExternalLink>).
           </p>
         ) : null}
       </div>

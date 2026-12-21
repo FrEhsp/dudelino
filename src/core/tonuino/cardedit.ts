@@ -73,14 +73,14 @@ export type HexParse = { ok: true; card: FullCard } | { ok: false; message: stri
  */
 export function parseCardHex(text: string): HexParse {
   const clean = text.replace(/0x/gi, '').replace(/[\s:,;-]+/g, '');
-  if (!clean) return { ok: false, message: 'Gib die Bytes als Hex-Zahlen ein, zum Beispiel 13 37 b3 47 02 05 05 00 00.' };
+  if (!clean) return { ok: false, message: 'Die Bytes als Hex-Zahlen eingeben, zum Beispiel 13 37 b3 47 02 05 05 00 00.' };
   if (!/^[0-9a-f]+$/i.test(clean)) return { ok: false, message: 'Erlaubt sind nur die Ziffern 0 bis 9 und die Buchstaben a bis f.' };
   if (clean.length % 2) return { ok: false, message: 'Jedes Byte hat zwei Zeichen. Eins ist zu viel oder fehlt.' };
   const bytes = clean.match(/../g)!.map((h) => parseInt(h, 16));
   if (bytes.length < 9) return { ok: false, message: 'Es fehlen Bytes. Eine Karte braucht mindestens neun: Kennung (4), Version, Ordner, Modus, Extra 1 und Extra 2.' };
   if (bytes.length > 16) return { ok: false, message: 'Auf die Karte passen nur 16 Bytes.' };
   if (!CARD_COOKIE.every((b, i) => bytes[i] === b)) return { ok: false, message: 'Die ersten vier Bytes müssen 13 37 b3 47 sein. Nur daran erkennt die Box ihre Karten.' };
-  if (bytes.slice(9).some((b) => b !== 0)) return { ok: false, message: 'Nach den ersten neun Bytes schreibe ich nur Nullen. Lasse die übrigen Bytes weg oder setze sie auf 00.' };
+  if (bytes.slice(9).some((b) => b !== 0)) return { ok: false, message: 'Nach den ersten neun Bytes kommen nur Nullen. Die übrigen Bytes weglassen oder auf 00 setzen.' };
   return { ok: true, card: { version: bytes[4], folder: bytes[5], mode: bytes[6], special: bytes[7], special2: bytes[8] } };
 }
 
@@ -128,6 +128,6 @@ export function rawCardProblems(card: FullCard, profile: FirmwareProfile): strin
 /** Whether minutes fit on a Schlummerkarte of this firmware: 1 to 127 (TNG) or 255 (2.1). */
 export function sleepMinutesProblem(minutes: number, profile: FirmwareProfile): string | undefined {
   const max = sleepMaxMinutes(profile);
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > max) return `Gib eine ganze Zahl von 1 bis ${max} Minuten ein.`;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > max) return `Eine ganze Zahl von 1 bis ${max} Minuten eingeben.`;
   return undefined;
 }

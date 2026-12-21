@@ -66,10 +66,10 @@ export async function tidyMacJunk(root: Dir): Promise<MacTidy> {
 export function macTidyText(t: MacTidy | undefined): string | undefined {
   if (!t || (!t.removed.length && !t.left.length)) return undefined;
   const parts: string[] = [];
-  if (t.removed.length) parts.push(`Vorher hab ich ${t.removed.length === 1 ? 'eine versteckte Datei' : `${t.removed.length} versteckte Dateien`} vom Mac weggeräumt.`);
+  if (t.removed.length) parts.push(`Vorher ${t.removed.length === 1 ? 'eine versteckte Datei' : `${t.removed.length} versteckte Dateien`} vom Mac weggeräumt.`);
   const inFolders = t.left.filter((p) => p.includes('/'));
   if (inFolders.length) {
-    parts.push(`${inFolders.length === 1 ? 'Eine versteckte Datei' : `${inFolders.length} versteckte Dateien`} vom Mac in den Ordnern der Box ${inFolders.length === 1 ? 'ließ' : 'ließen'} sich nicht löschen, zum Beispiel ${inFolders[0]}. Die Box spielt sie vielleicht als Titel ab. Lösche sie am Computer und prüfe die Karte noch einmal.`);
+    parts.push(`${inFolders.length === 1 ? 'Eine versteckte Datei' : `${inFolders.length} versteckte Dateien`} vom Mac in den Ordnern der Box ${inFolders.length === 1 ? 'ließ' : 'ließen'} sich nicht löschen, zum Beispiel ${inFolders[0]}. Die Box spielt sie vielleicht als Titel ab. Am Computer löschen, dann die Karte noch einmal prüfen.`);
   } else if (t.left.length) {
     parts.push('Der Mac legt ein paar versteckte Ordner beim Einstecken immer wieder an. Die Box stört das nicht.');
   }

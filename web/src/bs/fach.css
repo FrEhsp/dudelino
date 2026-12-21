@@ -1,0 +1,125 @@
+/* Anordnung für das Fach, seine Dialoge und „Titel hinzufügen“ (fach.tsx, fachdialoge.tsx, hinzufuegen.tsx).
+   Nur Anordnung; Farben aus --adw-* und Bootstrap. */
+
+/* Kopf des Fachs: Cover links, Zahlen und Knöpfe rechts */
+.fach-kopf { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
+.fach-kopf .fach-cover { flex: none; width: 128px; height: 128px; padding: 0; border-radius: 12px; overflow: hidden; }
+.fach-kopf .fach-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fach-kopf .fach-cover .leer { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #fff; padding: 8px; text-align: center; white-space: normal; line-height: 1.2; }
+.fach-kopf .fach-cover .leer .bi { font-size: 1.6rem; }
+.fach-kopf .fach-zahlen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fach-zahlen .stufe-hinweis, .herkunft-link { font-size: inherit; vertical-align: baseline; border: 0; }
+/* „Karte einrichten“ und „Sticker drucken“ nebeneinander, gleich breit (wie fach.ts der GTK-App) */
+.fach-knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+.fach-knoepfe .btn { width: 100%; min-width: 0; padding-inline: 10px; white-space: normal; }
+
+/* Regal als Liste: Platz fürs Cover, ohne Cover ein graues Feld mit Symbol (wie .cover.leer der Kacheln) */
+.regal-zeile-leer { width: 40px; height: 40px; border-radius: 6px; background: var(--adw-btn); color: var(--adw-dim); display: inline-flex; align-items: center; justify-content: center; }
+
+/* Titel eines Dialogs in zwei Zeilen wie Adw.WindowTitle: oben das Tun, darunter klein der Name (am Handy nicht abgeschnitten) */
+.titel-zwei { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; }
+.titel-zwei > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.titel-zwei > .caption { font-weight: 400; }
+
+/* Titelzeile: Knopf vorn, darunter beim Abspielen der Regler */
+.titel-zeile .row-prefix .btn-icon { margin-left: -6px; }
+/* Wie eine aktivierbare Zeile in Adwaita (GTK 0.4.44): Hover- und Klickfarbe, der zuletzt angeklickte Titel bleibt markiert. */
+.titel-zeile { cursor: default; }
+.titel-zeile:hover { background: var(--adw-row-hover); }
+.titel-zeile:active:not(:has(button:active, input:active, .zieh-griff:active)) { background: var(--adw-btn); }
+.titel-zeile.titel-gewaehlt { background: var(--adw-selected); }
+.titel-zeile.spielt { background: var(--adw-selected); }
+.titel-zeile .row-text .form-range { margin-top: 6px; }
+.titel-zeile .badge { vertical-align: 1px; }
+.titel-fehlt .row-title { text-decoration: line-through; color: var(--adw-dim); }
+.zeilen-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+
+/* Zeit-Feld: − Feld + */
+.zeit-feld { display: flex; align-items: center; gap: 4px; }
+.zeit-feld .form-control { width: 6.2em; text-align: center; padding-inline: 4px; }
+
+/* Abspielen im Schnitt */
+/* Zuschneiden wie GarageBand (wie GTK 0.4.39): Wellenbild, Leiste, die bei schmalen Fenstern umbricht */
+.schnitt-karte { padding: 8px 10px 6px; margin-bottom: 10px; }
+.schnitt-welle { display: block; width: 100%; touch-action: none; border-radius: 4px; color: var(--bs-body-color); }
+.schnitt-welle:focus-visible { outline: 2px solid var(--adw-accent); outline-offset: 2px; }
+.schnitt-rollen { margin-top: 4px; }
+.schnitt-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
+.schnitt-spiel.btn { width: 42px; height: 42px; }
+.schnitt-uhr { font-size: 1.25rem; font-weight: 700; min-width: 5.2em; }
+.schnitt-rechts { display: flex; gap: 6px; margin-left: auto; }
+
+/* Cover-Suche: Treffer als Kacheln */
+.cover-treffer { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.cover-treffer .btn { padding: 6px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; text-align: left; white-space: normal; }
+.cover-treffer img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: var(--adw-btn); }
+/* Kassetten hochkant; quadratische Treffer werden dabei nicht beschnitten (GTK 0.4.12), sie stehen ganz im Rahmen. */
+.cover-treffer.hoch img { aspect-ratio: 3 / 4; }
+/* Three lines for the name, two for who made it, cut only after that: episodes of a series often differ only at the
+   end of the name (Audit 1b CG3, TG4). */
+.cover-treffer .t { font-size: 0.8rem; font-weight: 700; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.cover-treffer .a { font-size: 0.75rem; line-height: 1.2; color: var(--adw-dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+/* The chosen hit (GTK: .gewaehlt), like the hits in „Cover suchen“ (Audit 1b C12). */
+.cover-treffer .btn.active { background: var(--adw-selected); box-shadow: 0 0 0 2px var(--adw-accent); }
+.cover-treffer.pikto img { background: #fff; }
+.cover-vorschau { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+.cover-vorschau .bild { width: 112px; height: 112px; flex: none; border-radius: 10px; overflow: hidden; background: var(--adw-btn); display: flex; align-items: center; justify-content: center; }
+.cover-vorschau .bild img { width: 100%; height: 100%; object-fit: contain; }
+.cover-vorschau .info { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 auto; }
+/* „Cover auswählen“: fixed height as in GTK (640 x 680), the buttons stay put when switching the source (Audit 1b C17).
+   The preview stays on top, only the hits scroll (CG3); -12px: over the padding of .modal-body. */
+.modal-content:has(> .modal-body > .cover-dialog) { height: min(680px, calc(100dvh - 3.5rem)); }
+.cover-dialog .cover-vorschau { position: sticky; top: -12px; z-index: 3; background: var(--bs-modal-bg); padding: 12px 0; margin: -12px 0 4px; }
+@media (max-width: 575.98px) {
+  .modal-content:has(> .modal-body > .cover-dialog) { height: min(680px, calc(100dvh - 2rem)); }
+  .cover-vorschau .bild { width: 88px; height: 88px; }
+}
+.umschalter-mitte { display: flex; justify-content: center; margin-bottom: 14px; flex-wrap: wrap; }
+/* Am Handy passen drei Wege nicht nebeneinander: umbrechen statt aus dem Dialog ragen. */
+.umschalter-mitte > .view-switcher { flex-wrap: wrap; justify-content: center; max-width: 100%; }
+.umschalter-mitte > .view-switcher .btn { padding-left: 0.7rem; padding-right: 0.7rem; }
+
+/* Aufnehmen */
+.aufnahme-uhr { font-size: 2.6rem; font-weight: 800; text-align: center; margin: 8px 0 4px; }
+.aufnahme-knoepfe { display: flex; justify-content: center; gap: 14px; margin: 6px 0 10px; }
+.aufnahme-knoepfe .btn-icon { width: 56px; height: 56px; }
+.aufnahme-knoepfe .btn-icon .bi { font-size: 1.4rem; }
+
+/* Titel hinzufügen */
+.ablage { border: 2px dashed var(--adw-shade); border-radius: 18px; padding: 28px 16px; text-align: center; transition: background 0.15s; }
+.ablage.drueber, .hinzu-ziel.drueber { background: var(--adw-selected); border-color: var(--adw-accent); }
+.fenster-drop { position: fixed; inset: 10px; z-index: 40; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 2px dashed var(--adw-accent); border-radius: 18px; background: color-mix(in srgb, var(--adw-window) 85%, transparent); color: var(--adw-fg); }
+.fenster-drop .bi { font-size: 56px; color: var(--adw-dim); }
+.ablage > .bi { font-size: 56px; color: var(--adw-dim); opacity: 0.7; }
+.ablage .knopf-spalte { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 18px; }
+.ablage .knopf-spalte .btn { min-width: 240px; }
+.album-kopf { display: flex; gap: 14px; align-items: center; }
+.album-kopf .album-cover { width: 72px; height: 72px; flex: none; border-radius: 8px; overflow: hidden; background: var(--adw-btn); display: flex; align-items: center; justify-content: center; color: var(--adw-dim); }
+.album-kopf .album-cover img { width: 100%; height: 100%; object-fit: cover; }
+.hinzu-fuss { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
+.hinzu-fuss .platz { flex: 1 1 200px; min-width: 0; }
+@media (max-width: 640px) {
+  .ablage .knopf-spalte .btn { min-width: 0; width: 100%; }
+  .hinzu-fuss .btn-primary { width: 100%; }
+  .fach-kopf .fach-cover { width: 108px; height: 108px; }
+}
+
+/* „Box auf diesem Gerät merken?“ am Handy: Knöpfe unter den Text statt daneben */
+@media (max-width: 640px) {
+  .row-item.merk-zeile { flex-wrap: wrap; }
+  .row-item.merk-zeile .row-text { flex-basis: calc(100% - 40px); }
+  .row-item.merk-zeile .row-suffix { margin-left: auto; }
+}
+
+/* Fixed bar at the bottom of the folder while a change waits (Gtk.ActionBar in fach.ts of the GTK app) */
+.fach-leiste { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-top: 1px solid var(--adw-border); background: var(--adw-sidebar); }
+.fach-leiste .heading { font-weight: 700; }
+/* Up and down right at the title row */
+.titel-zeile .zeilen-pfeile { display: inline-flex; }
+.titel-zeile .zeilen-pfeile .btn-icon { width: 32px; min-width: 32px; padding-inline: 0; }
+/* Ziehen zum Umsortieren (Frank 14.11.): Griff, gezogene Zeile blass, Linie, wo sie landet. */
+.titel-zeile .zieh-griff { display: inline-flex; align-items: center; justify-content: center; width: 28px; align-self: stretch; cursor: grab; touch-action: none; color: var(--adw-dim, inherit); opacity: .7; }
+.titel-zeile .zieh-griff:active { cursor: grabbing; }
+.titel-zeile.wird-gezogen { opacity: .5; }
+.titel-zeile.zieh-linie-oben { box-shadow: inset 0 3px 0 var(--bs-primary); }
+.titel-zeile.zieh-linie-unten { box-shadow: inset 0 -3px 0 var(--bs-primary); }

@@ -1,5 +1,5 @@
 /**
- * Box einstellen: volume limits, Ausschalt-Timer, buttons, lock and more,
+ * Box einstellen: volume limits, Standby-Timer, buttons, lock and more,
  * chosen in sentences (VerhaltenSaetze.tsx, the same as the step „Verhalten“ of
  * the firmware wizard) and done step by step in the box's own admin menu.
  * The steps come from settingsguide.ts; what the box has now comes from the
@@ -81,7 +81,7 @@ export function BoxSettingsTool() {
 
   return (
     <div class="page narrow ws-page">
-      <ToolHeader title="Box einstellen" intro="Lautstärke begrenzen, Ausschalt-Timer, Sperren: Wähle hier aus, wie die Box sein soll. Danach zeigt die Seite Schritt für Schritt, welche Tasten du an der Box drückst." />
+      <ToolHeader title="Box einstellen" intro="Lautstärke begrenzen, Standby-Timer, Sperren: Wähle hier aus, wie die Box sein soll. Danach zeigt die Seite Schritt für Schritt, welche Tasten du an der Box drückst." />
 
       <section class="card pad stack" aria-labelledby="ws-set-box">
         <h2 id="ws-set-box" class="ws-set-title">

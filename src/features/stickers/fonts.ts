@@ -6,7 +6,7 @@
 import fredokaText from '@expo-google-fonts/fredoka/500Medium/Fredoka_500Medium.ttf?url';
 import figtreeTitle from '@expo-google-fonts/figtree/800ExtraBold/Figtree_800ExtraBold.ttf?url';
 import figtreeText from '@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf?url';
-import bitterTitle from '@expo-google-fonts/bitter/700Bold/Bitter_700Bold.ttf?url';
+import bitterTitle from '@expo-google-fonts/bitter/800ExtraBold/Bitter_800ExtraBold.ttf?url';
 import bitterText from '@expo-google-fonts/bitter/500Medium/Bitter_500Medium.ttf?url';
 import patrickHand from '@expo-google-fonts/patrick-hand/400Regular/PatrickHand_400Regular.ttf?url';
 import nunitoTitle from '@expo-google-fonts/nunito/900Black/Nunito_900Black.ttf?url';
@@ -46,9 +46,16 @@ export const STICKER_FONTS: readonly StickerFont[] = [
   { id: 'comic', name: 'Comic', title: { family: 'TS Lilita One', weight: 400, url: lilitaOne }, text: { family: 'TS Fredoka', weight: 500, url: fredokaText }, tracking: 0.01 },
   { id: 'storybook', name: 'Bilderbuch', title: { family: 'TS Caprasimo', weight: 400, url: caprasimo }, text: { family: 'TS Bitter', weight: 500, url: bitterText }, tracking: 0 },
   { id: 'clear', name: 'Klar', title: { family: 'TS Figtree', weight: 800, url: figtreeTitle }, text: { family: 'TS Figtree', weight: 600, url: figtreeText }, tracking: 0 },
-  { id: 'book', name: 'Buch', title: { family: 'TS Bitter', weight: 700, url: bitterTitle }, text: { family: 'TS Bitter', weight: 500, url: bitterText }, tracking: 0 },
+  { id: 'book', name: 'Buch', title: { family: 'TS Bitter', weight: 800, url: bitterTitle }, text: { family: 'TS Bitter', weight: 500, url: bitterText }, tracking: 0 },
   { id: 'hand', name: 'Handschrift', title: { family: 'TS Patrick Hand', weight: 400, url: patrickHand }, text: { family: 'TS Patrick Hand', weight: 400, url: patrickHand }, tracking: 0.02 },
 ];
+
+/**
+ * The fonts offered to choose (Fable 17.11.2026, Frank let Fable decide): "Rund" as the default, "Detektiv" narrow
+ * for long titles, "Buch" with serifs. Comic and Klar looked almost like Rund, Handschrift was too thin in the turned
+ * band, Bilderbuch doubled Buch; nobody had a reason to choose them. Known series keep their own type.
+ */
+export const FONT_CHOICES: readonly StickerFont[] = STICKER_FONTS.filter((f) => f.id === 'round' || f.id === 'detective' || f.id === 'book');
 
 export function stickerFont(id: FontId): StickerFont {
   return STICKER_FONTS.find((f) => f.id === id) ?? STICKER_FONTS[0];

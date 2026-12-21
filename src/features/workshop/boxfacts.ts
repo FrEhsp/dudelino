@@ -88,7 +88,7 @@ export function boxFacts(info: BoxInfo): BoxFacts {
   if (s.headphoneVolume) settings.push({ id: 'headphone', label: 'Kopfhörer', value: levels(s.headphoneVolume) });
   if (s.eq !== undefined) settings.push({ id: 'eq', label: 'Klang', value: s.eqName ?? EQ_NAMES[s.eq - 1] ?? String(s.eq) });
   if (s.standbyTimerMinutes !== undefined) {
-    settings.push({ id: 'standby', label: 'Ausschalt-Timer', value: s.standbyTimerMinutes === 0 ? 'aus' : `nach ${s.standbyTimerMinutes} Minuten ohne Musik` });
+    settings.push({ id: 'standby', label: 'Standby-Timer', value: s.standbyTimerMinutes === 0 ? 'aus' : `nach ${s.standbyTimerMinutes} Minuten ohne Musik` });
   }
   if (s.adminLock) {
     const lock = { none: 'nicht gesperrt', card: 'nur mit Admin-Karte', pin: 'mit PIN gesperrt', calc: 'mit Rechenaufgabe gesperrt', unknown: 'unbekannte Sperre' }[s.adminLock.kind];

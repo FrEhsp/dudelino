@@ -178,9 +178,9 @@ describe('write guard', () => {
   });
 
   it('says what closing would do, in plain words', () => {
-    expect(CLOSE_RISKS.firmware).toBe('Gerade wird die Firmware aufgespielt. Wenn du jetzt schließt, kann die Box danach nicht mehr starten.');
+    expect(CLOSE_RISKS.firmware).toBe('Gerade wird die Firmware aufgespielt. Beim Schließen startet die Box danach nicht mehr.');
     for (const text of Object.values(CLOSE_RISKS)) {
-      expect(text).toMatch(/^Gerade .+\. Wenn du jetzt schließt, .+\.$/);
+      expect(text).toMatch(/^[^.]+\. Beim Schließen [^.]+\.$/);
     }
   });
 });
@@ -231,7 +231,7 @@ describe('closing the desktop window', () => {
     expect(ipc.requestClose()).toBe(false);
     expect(guard.asking.value).toBe(true);
     expect(guard.running.value).toEqual(['downloads']);
-    expect(CLOSE_RISKS.downloads).toContain('musst du sie noch einmal laden');
+    expect(CLOSE_RISKS.downloads).toContain('Beim Schließen sind sie weg.');
     guard.keepOpen();
     // A transfer that starts meanwhile is named first.
     const release = guard.hold('tracks');

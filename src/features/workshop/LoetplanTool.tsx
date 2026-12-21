@@ -4,8 +4,8 @@
  * (design/06-umbau/loetplan, entwurf-loetplan-*.png). Above it the board and
  * the extras as tick boxes; beside it the steps, the legend of the three
  * kinds of wire and what to check before soldering; "Schritt für Schritt"
- * lights up one step and zooms to it. On a phone the picture can be zoomed
- * and swiped, with a small map of the whole.
+ * lights up one step and zooms to it. On a phone the picture opens whole and
+ * can be zoomed and swiped; held sideways, it takes the full height.
  * Below the first screen: all wires with their sources, the extras in
  * detail, and "Box testen".
  * The Classic without board and the view from below keep their pictures of
@@ -16,7 +16,7 @@ import '../../ui/styles/loetplan.css';
 import { KastenJa } from './BaukastenBilder';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { route } from '../../app/router';
-import { ArrowLeft, ArrowRight, ChevronDown, Minus, Plus, Printer, X } from 'lucide-preact';
+import { ArrowLeft, ArrowRight, ChevronDown, Maximize2, Minus, Plus, Printer, X } from 'lucide-preact';
 import { Button, Callout, Segmented } from '../../ui/components/controls';
 import { useMedia } from '../../ui/useMedia';
 import { ExternalLink } from '../help/ExternalLink';
@@ -54,10 +54,30 @@ import { a5Konflikt, d6Konflikt, extras, firmwareText, schema, schemaText, type 
 import { LoetplanSchema } from './LoetplanSchema';
 import { LoetplanSketch, sketchLabel } from './LoetplanSketch';
 import { keepsLogConnection, logSession } from './logsession';
+import { altPdf, loetplanPdf, loetplanPdfName } from './loetplanPdf';
+import { plat } from '../../app/state';
+import { toastError } from '../../ui/components/Toast';
 
-const PHONE = '(max-width: 760px)';
+/** A phone upright, or held sideways: then it is low rather than narrow (a big phone is up to some 930 px wide). */
+const PHONE = '(max-width: 760px), (max-height: 500px) and (max-width: 1000px) and (orientation: landscape)';
+/** A phone held sideways: the picture on the left at full height, the rest in a column beside it (loetplan.css). */
+const QUER = '(max-height: 500px) and (orientation: landscape)';
 
-function print() {
+/**
+ * "Drucken": the browser's print of the page (loetplan.css, @media print);
+ * in the Android app, whose WebView does nothing with window.print(), a PDF
+ * of the same sheet to the phone's print service (loetplanPdf.ts).
+ */
+async function drucke(name: string, pdf: () => Promise<Blob>) {
+  const p = plat();
+  if (p.printPdf) {
+    try {
+      await p.printPdf(name, await pdf());
+    } catch (e) {
+      toastError('Drucken hat nicht geklappt', e);
+    }
+    return;
+  }
   try {
     window.print();
   } catch {
@@ -65,9 +85,16 @@ function print() {
   }
 }
 
+/** Whether "Drucken" can print here: not in the Android app without its print bridge. */
+function druckt(): boolean {
+  const p = plat();
+  return !!p.printPdf || !p.mobile;
+}
+
 export function LoetplanTool() {
   const wahl = loetplanWahl.value;
   const phone = useMedia(PHONE);
+  const quer = useMedia(QUER) && phone;
   // Box testen sends you here to look at a joint and keeps the box connected; any other page frees the port.
   useEffect(
     () => () => {
@@ -92,7 +119,7 @@ export function LoetplanTool() {
   }, [b, schrittNr]);
 
   return (
-    <div class={`schirm lp-neu lp-page${phone ? ' handy' : ''}${aktiv ? ' im-schritt' : ''}`}>
+    <div class={`schirm lp-neu lp-page${phone ? ' handy' : ''}${quer ? ' quer' : ''}${aktiv ? ' im-schritt' : ''}`}>
       <section class="lp-oben">
         {phone ? <HandyKopf aktiv={aktiv} b={b} onZu={() => setSchrittNr(null)} /> : null}
         <div class="lp-bildseite">
@@ -113,7 +140,7 @@ export function LoetplanTool() {
           {b && aktiv ? (
             <SchrittAnsicht b={b} s={aktiv} phone={phone} onNr={setSchrittNr} />
           ) : b ? (
-            <Uebersicht b={b} phone={phone} onSchritt={setSchrittNr} />
+            <Uebersicht b={b} wahl={wahl} phone={phone} onSchritt={setSchrittNr} />
           ) : (
             <AlteUebersicht wahl={wahl} />
           )}
@@ -432,22 +459,16 @@ function Blatt({ b, aktiv, phone }: { b: Bild; aktiv: BildSchritt | null; phone:
           <span>{b.unter}</span>
         </figcaption>
       )}
-      {phone ? (
-        <>
-          <ZoomBild b={b} aktiv={aktiv} />
-          {/* Paper always gets the whole picture. */}
-          <div class="lp-print-only lp-druck-bild">
-            <FitBild b={b} aktiv={null} druck />
-          </div>
-        </>
-      ) : (
-        <FitBild b={b} aktiv={aktiv} />
-      )}
+      {/* On every screen the picture can be zoomed (0.7.3, Frank: "Zoomen ist beim Lötplan weiterhin nicht möglich"); paper always gets the whole picture. */}
+      <ZoomBild b={b} aktiv={aktiv} />
+      <div class="lp-print-only lp-druck-bild">
+        <FitBild b={b} aktiv={null} druck />
+      </div>
     </figure>
   );
 }
 
-/** On a computer: the whole picture fits the sheet; a step zooms to its part. */
+/** The whole picture fitted into its box: what goes on paper. */
 function FitBild({ b, aktiv, druck = false }: { b: Bild; aktiv: BildSchritt | null; druck?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [mass, setMass] = useState<[number, number]>([1000, 700]);
@@ -468,115 +489,207 @@ function FitBild({ b, aktiv, druck = false }: { b: Bild; aktiv: BildSchritt | nu
   );
 }
 
-/** Room the + and − take at the right edge of the picture on a phone (loetplan.css, .lp-zoom-knoepfe). */
-const ZOOM_KNOEPFE = 64;
+/** The most the picture zooms in: the smallest pin names at about 45 px. */
+const ZOOM_MAX = 3.2;
+/** One step of +, −, a wheel notch or a key. */
+const STUFE = 1.25;
+/** Where the last zoom of the overview is kept, so the picture opens again as you left it. */
+const ZOOM_KEY = 'tonuino.loetplan.zoom';
+
+/** How far in, as a multiple of the whole picture, and which point of it stood in the middle (0..1). */
+type Gemerkt = { mal: number; mx: number; my: number };
+
+function liesZoom(): Gemerkt | null {
+  try {
+    const g = JSON.parse(localStorage.getItem(ZOOM_KEY) ?? 'null') as Gemerkt | null;
+    if (!g || !(g.mal >= 1) || !(g.mx >= 0 && g.mx <= 1) || !(g.my >= 0 && g.my <= 1)) return null;
+    return g;
+  } catch {
+    return null;
+  }
+}
+
+function merkeZoom(g: Gemerkt | null) {
+  try {
+    if (g && g.mal > 1.01) localStorage.setItem(ZOOM_KEY, JSON.stringify(g));
+    else localStorage.removeItem(ZOOM_KEY);
+  } catch {
+    // A private window: the picture just opens whole next time.
+  }
+}
 
 /**
- * On a phone: the picture so big that its smallest text is 14 px, to swipe
- * with one finger and zoom with two or with + and −; a small map shows where
- * you are. A step zooms to its wires.
+ * The picture, on every screen: it opens whole, fitted into its box, and never
+ * gets smaller than that (0.6.0 on an Android phone: it opened at 14 px text and
+ * could not be zoomed out any further, so the whole was never in view).
+ * Finger: two fingers zoom, one swipes, a double tap zooms in or back.
+ * Mouse: the wheel zooms at the pointer, pressed down it drags, a double click
+ * zooms in or back. Keys: + and − zoom, 0 shows the whole.
+ * The buttons stand in a strip beside the picture, never on it. A step zooms
+ * to its wires; the overview opens again at the zoom you left it at.
  */
 function ZoomBild({ b, aktiv }: { b: Bild; aktiv: BildSchritt | null }) {
   const ref = useRef<HTMLDivElement>(null);
-  // A step shows all of its pins, also when its text then is smaller than 14 px: a pin cut off (3.3 V!) is worse (Prüfrunde 1, bastler 8).
-  const [stepZoom, setStepZoom] = useState<number | null>(null);
-  const minZoom = Math.min(14 / b.minSchrift, stepZoom ?? Infinity);
-  const [zoom, setZoom] = useState(minZoom);
-  const [sicht, setSicht] = useState<Rect>(b.box);
+  const finger = useMedia('(pointer: coarse)');
   const bw = b.box.x1 - b.box.x0;
   const bh = b.box.y1 - b.box.y0;
+  /** The zoom that shows the whole picture in the view: the floor. */
+  const fitVon = (el: HTMLElement | null) => (el && el.clientWidth && el.clientHeight ? Math.min(el.clientWidth / bw, el.clientHeight / bh) : 0.3);
+  /** The ceiling: small pin names readable, and on a big screen still at least four times the whole. */
+  const maxVon = (f: number) => Math.max(ZOOM_MAX, f * 4);
+  const [fit, setFit] = useState(0.3);
+  const fitRef = useRef(fit);
+  const [zoom, setZoom] = useState(fit);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const aktivRef = useRef(aktiv);
+  aktivRef.current = aktiv;
 
-  /** The part of the picture in view, for the small map. */
+  /** Where the picture starts in the view: smaller than the view, it stands in its middle (loetplan.css, margin: auto). */
+  const rand = (el: HTMLElement, z: number): [number, number] => [Math.max(0, (el.clientWidth - Math.round(bw * z)) / 2), Math.max(0, (el.clientHeight - Math.round(bh * z)) / 2)];
+  const setze = (z: number) => {
+    zoomRef.current = z;
+    setZoom(z);
+  };
+  /** Keeps the overview's zoom for next time (not a step's: that one is chosen by the step). */
   const merke = () => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || aktivRef.current) return;
     const z = zoomRef.current;
-    setSicht({ x0: b.box.x0 + el.scrollLeft / z, y0: b.box.y0 + el.scrollTop / z, x1: b.box.x0 + (el.scrollLeft + el.clientWidth) / z, y1: b.box.y0 + (el.scrollTop + el.clientHeight) / z });
+    const [ox, oy] = rand(el, z);
+    merkeZoom({
+      mal: z / fitRef.current,
+      mx: Math.min(1, Math.max(0, (el.scrollLeft + el.clientWidth / 2 - ox) / (bw * z))),
+      my: Math.min(1, Math.max(0, (el.scrollTop + el.clientHeight / 2 - oy) / (bh * z))),
+    });
   };
   /** Zooms and keeps the point of the picture at (px, py) of the view where it is. */
   const zoomeAuf = (z: number, px?: number, py?: number) => {
     const el = ref.current;
-    const neu = Math.min(Math.max(z, minZoom), 3.2);
-    if (!el) return setZoom(neu);
+    const neu = Math.min(Math.max(z, fitRef.current), maxVon(fitRef.current));
+    if (!el) return setze(neu);
     const cx = px ?? el.clientWidth / 2;
     const cy = py ?? el.clientHeight / 2;
-    const ux = (el.scrollLeft + cx) / zoomRef.current;
-    const uy = (el.scrollTop + cy) / zoomRef.current;
-    zoomRef.current = neu;
-    setZoom(neu);
+    const [ox, oy] = rand(el, zoomRef.current);
+    const ux = (el.scrollLeft + cx - ox) / zoomRef.current;
+    const uy = (el.scrollTop + cy - oy) / zoomRef.current;
+    setze(neu);
     requestAnimationFrame(() => {
-      el.scrollLeft = ux * neu - cx;
-      el.scrollTop = uy * neu - cy;
+      const [nx, ny] = rand(el, neu);
+      el.scrollLeft = ux * neu + nx - cx;
+      el.scrollTop = uy * neu + ny - cy;
       merke();
     });
   };
-  const zeige = (r: Rect, z: number, frei = 0) => {
+  /** Shows the point (x, y) of the picture in the middle at zoom z. */
+  const zeigePunkt = (x: number, y: number, z: number) => {
     const el = ref.current;
-    zoomRef.current = z;
-    setZoom(z);
+    setze(z);
     requestAnimationFrame(() => {
       if (!el) return;
-      el.scrollLeft = ((r.x0 + r.x1) / 2 - b.box.x0) * z - (el.clientWidth - frei) / 2;
-      el.scrollTop = ((r.y0 + r.y1) / 2 - b.box.y0) * z - el.clientHeight / 2;
-      merke();
+      el.scrollLeft = (x - b.box.x0) * z - el.clientWidth / 2;
+      el.scrollTop = (y - b.box.y0) * z - el.clientHeight / 2;
     });
   };
-  // A new picture or a new step: the overview starts at the board, a step shows its wires.
+  /** Shows the middle of r at zoom z. */
+  const zeige = (r: Rect, z: number) => zeigePunkt((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, z);
+  const ganz = () => {
+    zeige(b.box, fitRef.current);
+    if (!aktivRef.current) merkeZoom(null);
+  };
+
+  // A new picture or a new step: a step shows its wires; the overview opens at the zoom it was left at, else whole.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (aktiv) {
-      // The + and − stand at the right edge: the step goes into the room beside them.
-      const frei = ZOOM_KNOEPFE;
-      const passt = (r: Rect) => Math.min((el.clientWidth - frei) / (r.x1 - r.x0), el.clientHeight / (r.y1 - r.y0));
-      // The whole step at 14 px if it fits; else all its pins (kern), even when their names get smaller.
-      // A step without wires (the headers) stays at 14 px and is swiped.
-      const lesbar = 14 / b.minSchrift;
-      const kern = passt(aktiv.bereich) < lesbar ? aktiv.kern : undefined;
-      const r = kern ?? aktiv.bereich;
-      // Near the picture's left or top edge the view cannot scroll further: the part then has to fit from that edge on,
-      // or its far end lay under + and − or below the view (Prüfrunde 2, bastler 2).
-      const amRand = (z: number) => {
-        let out = z;
-        if (((r.x0 + r.x1) / 2 - b.box.x0) * z < (el.clientWidth - frei) / 2) out = Math.min(out, (el.clientWidth - frei) / (r.x1 - b.box.x0));
-        if (((r.y0 + r.y1) / 2 - b.box.y0) * z < el.clientHeight / 2) out = Math.min(out, el.clientHeight / (r.y1 - b.box.y0));
-        return out;
-      };
-      const fit = amRand(passt(r));
-      setStepZoom(kern ? fit : null);
-      zeige(r, Math.min(kern ? fit : amRand(Math.max(fit, lesbar)), 2.4), frei);
-    } else {
-      setStepZoom(null);
-      zoomRef.current = minZoom;
-      setZoom(minZoom);
-      requestAnimationFrame(() => {
-        // Like the design: the card reader at the top left, the first thing to solder.
-        const rf = b.schritte.find((x) => x.key === 'rfid')?.bereich;
-        el.scrollLeft = rf ? (rf.x0 - b.box.x0) * minZoom - 16 : 0;
-        el.scrollTop = rf ? (rf.y0 - b.box.y0) * minZoom - 16 : 0;
-        merke();
-      });
+    const f = fitVon(el);
+    fitRef.current = f;
+    setFit(f);
+    if (!aktiv) {
+      const g = liesZoom();
+      if (!g) return zeige(b.box, f);
+      return zeigePunkt(b.box.x0 + g.mx * bw, b.box.y0 + g.my * bh, Math.min(f * g.mal, maxVon(f)));
     }
+    const passt = (r: Rect) => Math.min(el.clientWidth / (r.x1 - r.x0), el.clientHeight / (r.y1 - r.y0));
+    // The whole step at 14 px if it fits; else all its pins (kern), even when their names get smaller.
+    // A step without wires (the headers) stays at 14 px and is swiped.
+    const lesbar = 14 / b.minSchrift;
+    const kern = passt(aktiv.bereich) < lesbar ? aktiv.kern : undefined;
+    const r = kern ?? aktiv.bereich;
+    // Near the picture's left or top edge the view cannot scroll further: the part then has to fit from that edge on,
+    // or its far end lay outside the view (Prüfrunde 2, bastler 2).
+    const amRand = (z: number) => {
+      let out = z;
+      if (((r.x0 + r.x1) / 2 - b.box.x0) * z < el.clientWidth / 2) out = Math.min(out, el.clientWidth / (r.x1 - b.box.x0));
+      if (((r.y0 + r.y1) / 2 - b.box.y0) * z < el.clientHeight / 2) out = Math.min(out, el.clientHeight / (r.y1 - b.box.y0));
+      return out;
+    };
+    const z = amRand(passt(r));
+    zeige(r, Math.max(f, Math.min(kern ? z : amRand(Math.max(z, lesbar)), 2.4)));
   }, [b, aktiv?.key]);
 
-  // Two fingers zoom (the page itself does not: touch-action lets the browser only swipe).
+  // Turning the phone or resizing the window: a picture shown whole stays whole; a zoomed one never gets smaller than the whole.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const alt = fitRef.current;
+      const f = fitVon(el);
+      if (Math.abs(f - alt) < 0.001) return;
+      fitRef.current = f;
+      setFit(f);
+      if (zoomRef.current <= alt * 1.01 || zoomRef.current < f) setze(f);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [b]);
+
+  // Fingers and mouse. Two fingers zoom (the page itself does not: touch-action lets the browser only swipe);
+  // a double tap or double click zooms in or back to the whole; the wheel zooms at the pointer; a pressed mouse drags.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const finger = new Map<number, [number, number]>();
     let start: { abstand: number; zoom: number } | null = null;
+    let tipp: { x: number; y: number; t: number; zwei: boolean } | null = null;
+    let letzterTipp: { x: number; y: number; t: number } | null = null;
+    let beruehrt = -1e9;
+    let ziehen: { id: number; x: number; y: number; sl: number; st: number } | null = null;
+    let gemerktNach = 0;
     const abstand = () => {
       const [a, c] = [...finger.values()];
       return Math.hypot(a[0] - c[0], a[1] - c[1]);
     };
+    const doppelt = (x: number, y: number) => {
+      const box = el.getBoundingClientRect();
+      if (zoomRef.current > fitRef.current * 1.02) ganz();
+      else zoomeAuf(Math.max(14 / b.minSchrift, fitRef.current * 2), x - box.left, y - box.top);
+    };
     const down = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') {
+        // Only the left button, and only when there is something to drag.
+        if (e.button !== 0 || zoomRef.current <= fitRef.current * 1.01) return;
+        ziehen = { id: e.pointerId, x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop };
+        el.setPointerCapture?.(e.pointerId);
+        el.classList.add('zieht');
+        e.preventDefault();
+        return;
+      }
       if (e.pointerType !== 'touch') return;
+      beruehrt = e.timeStamp;
       finger.set(e.pointerId, [e.clientX, e.clientY]);
-      if (finger.size === 2) start = { abstand: abstand(), zoom: zoomRef.current };
+      if (finger.size === 1) tipp = { x: e.clientX, y: e.clientY, t: e.timeStamp, zwei: false };
+      if (finger.size === 2) {
+        start = { abstand: abstand(), zoom: zoomRef.current };
+        if (tipp) tipp.zwei = true;
+      }
     };
     const move = (e: PointerEvent) => {
+      if (ziehen && e.pointerId === ziehen.id) {
+        el.scrollLeft = ziehen.sl - (e.clientX - ziehen.x);
+        el.scrollTop = ziehen.st - (e.clientY - ziehen.y);
+        return;
+      }
       if (!finger.has(e.pointerId)) return;
       finger.set(e.pointerId, [e.clientX, e.clientY]);
       if (finger.size === 2 && start) {
@@ -586,64 +699,100 @@ function ZoomBild({ b, aktiv }: { b: Bild; aktiv: BildSchritt | null }) {
       }
     };
     const up = (e: PointerEvent) => {
+      if (ziehen && e.pointerId === ziehen.id) {
+        ziehen = null;
+        el.classList.remove('zieht');
+        merke();
+        return;
+      }
+      if (!finger.has(e.pointerId)) return;
       finger.delete(e.pointerId);
       if (finger.size < 2) start = null;
+      if (e.type !== 'pointerup' || finger.size || !tipp) return;
+      const kurz = !tipp.zwei && e.timeStamp - tipp.t < 300 && Math.hypot(e.clientX - tipp.x, e.clientY - tipp.y) < 12;
+      tipp = null;
+      if (!kurz) {
+        merke();
+        return (letzterTipp = null);
+      }
+      if (letzterTipp && e.timeStamp - letzterTipp.t < 350 && Math.hypot(e.clientX - letzterTipp.x, e.clientY - letzterTipp.y) < 40) {
+        letzterTipp = null;
+        doppelt(e.clientX, e.clientY);
+      } else letzterTipp = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    };
+    // A mouse: its double click does the same; a finger's has been handled above.
+    const dbl = (e: MouseEvent) => {
+      if (e.timeStamp - beruehrt < 1000) return;
+      doppelt(e.clientX, e.clientY);
+    };
+    // The wheel (and a touchpad's pinch, which arrives as a wheel with Ctrl) zooms at the pointer, never the page.
+    const rad = (e: WheelEvent) => {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      const schritt = e.ctrlKey ? Math.exp(-e.deltaY / 100) : e.deltaY < 0 ? STUFE : 1 / STUFE;
+      zoomeAuf(zoomRef.current * schritt, e.clientX - box.left, e.clientY - box.top);
+    };
+    // Swiping or dragging moves the picture: keep where it stands, at most every half second.
+    const gerollt = () => {
+      const t = Date.now();
+      if (t - gemerktNach < 500) return;
+      gemerktNach = t;
+      setTimeout(merke, 500);
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    el.addEventListener('dblclick', dbl);
+    el.addEventListener('wheel', rad, { passive: false });
+    el.addEventListener('scroll', gerollt, { passive: true });
     return () => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
+      el.removeEventListener('dblclick', dbl);
+      el.removeEventListener('wheel', rad);
+      el.removeEventListener('scroll', gerollt);
     };
   }, [b]);
 
-  const karteW = 132;
-  const k = karteW / bw;
+  // Keys + and − zoom, 0 shows the whole (not while typing, and not with Ctrl: that stays the browser's own zoom).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (e.key === '+' || e.key === '=') zoomeAuf(zoomRef.current * STUFE);
+      else if (e.key === '-') zoomeAuf(zoomRef.current / STUFE);
+      else if (e.key === '0') ganz();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [b]);
+
+  const ganzZu = zoom <= fit * 1.01;
+  const hinweis = finger ? 'Mit zwei Fingern vergrößern.' : 'Mit dem Mausrad vergrößern, mit der Maus verschieben.';
   return (
     <div class="lp-zoombild">
-      <div class="lp-zoom" ref={ref} onScroll={merke}>
+      <div class={`lp-zoom${ganzZu ? '' : ' gross'}`} ref={ref}>
         <svg class="lp-svg" viewBox={vbText(b.box)} width={Math.round(bw * zoom)} height={Math.round(bh * zoom)} role="img" aria-label={b.kopf}>
           <Inhalt b={b} aktiv={aktiv} id="lp-inhalt" />
         </svg>
       </div>
       <div class="lp-zoom-knoepfe">
-        <Button aria-label="Vergrößern" title="Vergrößern" icon={Plus} onClick={() => zoomeAuf(zoom * 1.3)} />
-        <Button aria-label="Verkleinern" title="Verkleinern" icon={Minus} disabled={zoom <= minZoom + 0.01} onClick={() => zoomeAuf(zoom / 1.3)} />
+        {ganzZu ? (
+          <p class="lp-wisch-hinweis">{hinweis}</p>
+        ) : (
+          <Button class="lp-ganz" aria-label="Ganzes Bild zeigen" title="Ganzes Bild (Taste 0)" icon={Maximize2} onClick={ganz}>
+            <span>Ganzes Bild</span>
+          </Button>
+        )}
+        <Button aria-label="Verkleinern" title="Verkleinern (Taste −)" icon={Minus} disabled={ganzZu} onClick={() => zoomeAuf(zoom / STUFE)} />
+        <Button aria-label="Vergrößern" title="Vergrößern (Taste +)" icon={Plus} disabled={zoom >= maxVon(fit) - 0.01} onClick={() => zoomeAuf(zoom * STUFE)} />
       </div>
-      {aktiv ? null : (
-        <>
-          <button
-            type="button"
-            class="lp-minikarte"
-            aria-label="Übersicht: Tippe, wohin das Bild springen soll"
-            style={{ height: `${Math.round(bh * k)}px` }}
-            onClick={(e) => {
-              const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              const x = b.box.x0 + (e.clientX - box.left) / k;
-              const y = b.box.y0 + (e.clientY - box.top) / k;
-              zeige({ x0: x, y0: y, x1: x, y1: y }, zoom);
-            }}
-          >
-            <svg viewBox={vbText(b.box)} width={karteW} height={Math.round(bh * k)} aria-hidden="true">
-              <use href="#lp-inhalt" />
-            </svg>
-            <span
-              class="lp-minikarte-rahmen"
-              style={{
-                left: `${Math.max(0, (sicht.x0 - b.box.x0) * k)}px`,
-                top: `${Math.max(0, (sicht.y0 - b.box.y0) * k)}px`,
-                width: `${Math.min(karteW, (sicht.x1 - sicht.x0) * k)}px`,
-                height: `${Math.min(bh * k, (sicht.y1 - sicht.y0) * k)}px`,
-              }}
-            />
-          </button>
-          <p class="lp-wisch-hinweis">Mit zwei Fingern vergrößern.</p>
-        </>
-      )}
     </div>
   );
 }
@@ -727,8 +876,10 @@ function OffenBox({ b }: { b: Bild }) {
   );
 }
 
-function Uebersicht({ b, phone, onSchritt }: { b: Bild; phone: boolean; onSchritt: (n: number) => void }) {
+function Uebersicht({ b, wahl, phone, onSchritt }: { b: Bild; wahl: LoetplanWahl; phone: boolean; onSchritt: (n: number) => void }) {
   const z = zaehle(b);
+  const print = () => void drucke(loetplanPdfName(b), () => loetplanPdf(b, wahl));
+  const kannDrucken = druckt();
   if (phone)
     return (
       <div class="lp-fest lp-noprint">
@@ -749,9 +900,11 @@ function Uebersicht({ b, phone, onSchritt }: { b: Bild; phone: boolean; onSchrit
           </p>
         ) : null}
         <div class="lp-knoepfe">
-          <Button icon={Printer} onClick={print}>
-            Drucken
-          </Button>
+          {kannDrucken ? (
+            <Button icon={Printer} onClick={print}>
+              Drucken
+            </Button>
+          ) : null}
           <Button variant="primary" onClick={() => onSchritt(0)}>
             Schritt für Schritt
           </Button>
@@ -778,9 +931,11 @@ function Uebersicht({ b, phone, onSchritt }: { b: Bild; phone: boolean; onSchrit
       <OffenBox b={b} />
       <div class="lp-knoepfe lp-noprint">
         <Button onClick={() => onSchritt(0)}>Schritt für Schritt</Button>
-        <Button variant="primary" icon={Printer} onClick={print}>
-          Drucken
-        </Button>
+        {kannDrucken ? (
+          <Button variant="primary" icon={Printer} onClick={print}>
+            Drucken
+          </Button>
+        ) : null}
       </div>
     </>
   );
@@ -889,7 +1044,7 @@ function HandyKopf({ aktiv, b, onZu }: { aktiv: BildSchritt | null; b: Bild | nu
           <X size={26} strokeWidth={2.4} />
         </button>
       ) : (
-        <a class="lp-rund" href="#/werkstatt" aria-label="Zurück zur Werkstatt">
+        <a class="lp-rund" href="#/werkstatt" aria-label="Zurück zu Für Bastler">
           <ArrowLeft size={26} strokeWidth={2.4} />
         </a>
       )}
@@ -1044,6 +1199,13 @@ const STEP_OPTIONS = ([1, 2, 3, 4, 5] as const).map((n) => ({ value: n as Schrit
 function AlteUebersicht({ wahl }: { wahl: LoetplanWahl }) {
   const plan = schema(wahl);
   const text = plan ? schemaText(wahl) : null;
+  const kannDrucken = druckt();
+  const print = () =>
+    void drucke('Loetplan.pdf', () => {
+      const svg = document.querySelector<SVGSVGElement>('.lp-blatt.lp-alt svg.lp-sketch');
+      if (!svg) return Promise.reject(new Error('Das Bild ist nicht da.'));
+      return text ? altPdf(svg, wahlText(wahl), text.li, text.warnung) : altPdf(svg, wahlText(wahl), [SCHRITTE[0].li.join(' ')], warnung(0, wahl));
+    });
   return (
     <div class="lp-alt-text">
       {text ? (
@@ -1066,9 +1228,11 @@ function AlteUebersicht({ wahl }: { wahl: LoetplanWahl }) {
         </>
       )}
       <div class="lp-knoepfe lp-noprint">
-        <Button variant="primary" icon={Printer} onClick={print}>
-          Drucken
-        </Button>
+        {kannDrucken ? (
+          <Button variant="primary" icon={Printer} onClick={print}>
+            Drucken
+          </Button>
+        ) : null}
       </div>
     </div>
   );

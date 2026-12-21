@@ -91,7 +91,7 @@ describe('serial and nfc', () => {
     });
     const err = await new TauriSerial(bridge).open({ id: '/dev/ttyUSB0', label: 'x' }, 57600).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'permission' });
-    expect((err as Error).message).toMatch(/USB-Zugriff einmalig/);
+    expect((err as Error).message).toBe('Kein Zugriff auf die Box.');
   });
 
   it('reads and writes the 16 TonUINO bytes', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTemplate } from '../../src/core/stickers/templates';
 import { slotsPerSheet } from '../../src/core/stickers/slots';
-import { chosenLine, firstField, folderRuns, paperName, paperSize, sheetLine } from '../../src/features/stickers/summary';
+import { chosenLine, firstField, folderRuns, paperName, paperSize, sheetLine, withFirstField } from '../../src/features/stickers/summary';
 
 describe('folderRuns', () => {
   it('writes runs of folders as "bis", two in a row as two', () => {
@@ -44,8 +44,18 @@ describe('the short lines of „Sticker drucken“ (0.6)', () => {
     expect(firstField([0, 1, 2], 3)).toBe(1);
   });
 
+  it('keeps labels marked one by one when the first free field is set', () => {
+    // Field 4 marked by itself, then "Erstes freies Feld" up to 2: field 4 stays gone.
+    expect(withFirstField([3], 2)).toEqual([0, 3]);
+    expect(firstField(withFirstField([3], 2), 10)).toBe(2);
+    expect(withFirstField([0, 3], 3)).toEqual([0, 1, 3]);
+    // Down again: only the leading labels come back.
+    expect(withFirstField([0, 1, 3], 1)).toEqual([3]);
+    expect(withFirstField([0, 1, 2, 5], 2)).toEqual([0, 5]);
+  });
+
   it('says what a sheet holds', () => {
     const herma = getTemplate('herma-5028')!;
-    expect(sheetLine(herma, 10, false)).toBe('10 Stück · 83,8 × 50,8 mm');
+    expect(sheetLine(herma, 10, false)).toBe('10 pro Blatt');
   });
 });

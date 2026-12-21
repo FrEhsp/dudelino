@@ -8,6 +8,7 @@
 import { effect } from '@preact/signals';
 import { kv } from '../../platform/web/idb';
 import { loosePictureId, looseStickers, type LooseSticker } from './content';
+import { restoreSheet } from './sheetStore';
 
 const LIST_KEY = 'sticker-loose';
 const PICTURE_PREFIX = 'sticker-loose:';
@@ -29,6 +30,8 @@ let writing: Promise<void> = Promise.resolve();
  * then keeps the store up to date with every change. Runs once per page load.
  */
 export function restoreLooseStickers(): Promise<void> {
+  // The rest of the half-done sheet too: selection, labels gone, moved stickers, special cards without a card.
+  void restoreSheet();
   restoring ??= (async () => {
     const back: LooseSticker[] = [];
     try {
@@ -80,5 +83,5 @@ async function save(list: readonly LooseSticker[]): Promise<void> {
 }
 
 function meta(l: LooseSticker): StoredLoose {
-  return { id: l.id, title: l.title, number: l.number, file: l.file, rev: l.rev, color: l.color, focusX: l.focusX, focusY: l.focusY, zoom: l.zoom, orientation: l.orientation, pictogram: l.pictogram, off: l.off };
+  return { id: l.id, title: l.title, number: l.number, file: l.file, rev: l.rev, color: l.color, focusX: l.focusX, focusY: l.focusY, zoom: l.zoom, orientation: l.orientation, design: l.design, pictogram: l.pictogram, off: l.off, artist: l.artist, length: l.length };
 }

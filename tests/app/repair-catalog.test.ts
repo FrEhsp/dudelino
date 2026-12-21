@@ -133,7 +133,7 @@ describe('a reorder that stops for good', () => {
     const run = await runRepair(plan, { kind: 'order', folders: () => [3] });
     expect(run.result.error?.step).toBe(plan.steps[plan.commitAt!]);
     expect(run.result.error?.message).toBe(
-      'Die neue Reihenfolge ließ sich nicht auf der Karte speichern. Deshalb hab ich aufgehört. Die Datei ist gesperrt oder schreibgeschützt. Ist der Schreibschutzschalter der SD-Karte auf „Lock“?',
+      'Die neue Reihenfolge ließ sich nicht auf der SD-Karte speichern. Darum abgebrochen. Die Datei ist gesperrt oder schreibgeschützt. Ist der Schreibschutzschalter der SD-Karte auf „Lock“?',
     );
     // Put back, the tracks have their old names, and the old titles fit.
     const scan = await scanSd(inner);
@@ -301,7 +301,7 @@ describe('a swap of two folders that stops for good', () => {
     const plan = planSwapFolders(await scanSd(inner), 5, 12);
     const run = await runRepair(plan, { kind: 'repair', folders: () => [5, 12] });
     expect(run.result.error?.step).toBe(plan.steps[plan.commitAt!]);
-    expect(run.result.error?.message).toBe('Die neuen Nummern ließen sich nicht auf der Karte speichern. Deshalb hab ich aufgehört. Die Datei ist gesperrt.');
+    expect(run.result.error?.message).toBe('Die neuen Nummern ließen sich nicht auf der SD-Karte speichern. Darum abgebrochen. Die Datei ist gesperrt.');
     const { rows } = await afterSwapRestart(inner);
     expect(rows.map((r) => [r.folder, r.title])).toEqual([
       ['05', 'Bibi eins'],

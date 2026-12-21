@@ -128,7 +128,7 @@ export const ALARM_TEXT: ExtraText = {
  */
 export const WRITE_CARD_TEXT: ExtraText = {
   label: 'Vorschau: Karten über die Box beschreiben',
-  text: 'Ich schicke die Karte per USB an die Box, und die Box schreibt sie selbst. Das ist eine Vorschau, bis die offizielle Firmware das kann: Der Code ist von donschoof und liegt bei TonUINO TNG erst in einem Arbeitszweig. Sonst ist es die normale TNG; Karten und Einstellungen bleiben, wie sie sind.',
+  text: 'Die Karte geht per USB an die Box, und die Box schreibt sie selbst. Das ist eine Vorschau, bis die offizielle Firmware das kann: Der Code ist von donschoof und liegt bei TonUINO TNG erst in einem Arbeitszweig. Sonst ist es die normale TNG; Karten und Einstellungen bleiben, wie sie sind.',
   parts: 'Braucht kein Bauteil, nur das USB-Kabel zum Computer.',
 };
 
@@ -140,7 +140,7 @@ export const WRITE_CARD_TEXT: ExtraText = {
  * is fine as long as D6 is not used otherwise. Only one of them can have D6.
  */
 export const D6_WARNING =
-  'D6 kann nur eins: den Verstärker an- und ausschalten (SPKONOFF, gegen das Knacken), das Lämpchen der Vor-Taste (leuchtende Tasten) oder ein Bluetooth-Modul einschalten. Schließe an D6 nur eins davon an.';
+  'D6 kann nur eins: den Verstärker an- und ausschalten (SPKONOFF, gegen das Knacken), das Lämpchen der Vor-Taste (leuchtende Tasten) oder ein Bluetooth-Modul einschalten. An D6 nur eins davon anschließen.';
 
 export const PRESET_TEXTS: Record<PresetId, ExtraText> = {
   standard: { label: 'Wie gewohnt', text: 'Die Box verhält sich wie mit der fertigen Firmware.' },
@@ -453,7 +453,9 @@ export function sourceText(manifest: BaukastenManifest, build: BaukastenBuild): 
   const extra = build.defines.filter((d) => !/^(F_CPU|CLOCK_SOURCE|SERIAL_RX_BUFFER_SIZE|ARDUINO|ARDUINO_ARCH_AVR|ARDUINO_AVR_\w+|__IN_VS_CODE__)\b/.test(d));
   const preview = build.writeCard ? manifest.writeCardPreview : undefined;
   if (preview) {
-    return `TonUINO TNG ${manifest.tng.version} (${preview.repository}, Branch ${preview.branch}, Commit ${preview.commit.slice(0, 7)}, Kartenschreiben von ${preview.author}, freie Software unter der ${preview.license}), gebaut mit ${extra.map((d) => `-D ${d}`).join(' ')}`;
+    // The preview comes from its own work branch, whatever state the other builds have (its version line says which).
+    const version = /^V(\d+\.\d+\.\d+)/.exec(preview.versionString ?? '')?.[1] ?? manifest.tng.version;
+    return `TonUINO TNG ${version} (${preview.repository}, Branch ${preview.branch}, Commit ${preview.commit.slice(0, 7)}, Kartenschreiben von ${preview.author}, freie Software unter der ${preview.license}), gebaut mit ${extra.map((d) => `-D ${d}`).join(' ')}`;
   }
   // Since TNG of 26.10.2026 the switches go into a config.hpp (TNG README), not to the compiler.
   const how = manifest.tng.config === 'config.hpp' ? `gebaut mit config.hpp: ${extra.map((d) => `#define ${d.replace('=', ' ')}`).join(', ')}` : `gebaut mit ${extra.map((d) => `-D ${d}`).join(' ')}`;
@@ -579,4 +581,16 @@ export function choiceOf(build: BaukastenBuild): ExtrasChoice {
   if (build.alarm) c.alarm = true;
   if (build.writeCard) c.writeCard = true;
   return c;
+}
+
+/**
+ * The TNG stand a build of this choice really runs: the write-card preview is
+ * built from its own branch (manifest.writeCardPreview, still 3.3.3 when the
+ * main builds are 3.4.0). For key swapping and the file name (Prüfung 16.12.2026).
+ */
+export function tngOfChoice(manifest: BaukastenManifest, choice: Pick<ExtrasChoice, 'writeCard'> | undefined): { version: string; date: string } {
+  const p = choice?.writeCard && !manifest.tng.writeCard ? manifest.writeCardPreview : undefined;
+  const m = p && /^V(\d+\.\d+\.\d+)\s+(\d\d)\.(\d\d)\.(\d\d)\b/.exec(p.versionString);
+  if (!m) return { version: manifest.tng.version, date: manifest.tng.date ?? '' };
+  return { version: m[1]!, date: `20${m[4]}-${m[3]}-${m[2]}` };
 }

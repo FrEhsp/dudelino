@@ -225,8 +225,8 @@ export function baukastenProblem(e: unknown): FlashProblem {
   return {
     code: 'bad-image',
     title: 'Die Firmware mit Extras ließ sich nicht laden',
-    explanation: 'Die Firmware mit Extras ist in TonUINO Studio eingebaut, aber die Datei fehlt oder ist beschädigt.',
-    steps: ['Versuche es noch einmal.', 'Klappt es wieder nicht, lade TonUINO Studio neu oder installiere die Desktop-App neu.'],
+    explanation: 'Die Firmware mit Extras ist in Dudelino eingebaut, aber die Datei fehlt oder ist beschädigt.',
+    steps: ['Noch einmal versuchen.', 'Sonst Dudelino neu starten oder neu installieren.'],
     technical: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
   };
 }
@@ -285,7 +285,7 @@ export function readyMadeAllowed(board: BoardId | BoardInfo, shutdown: ShutdownK
 }
 
 /** Next to a disabled download or „Weiter“ while the answer how the box switches off is missing. */
-export const ASK_SHUTDOWN_FIRST = 'Sage zuerst oben, wie deine Box ausgeht.';
+export const ASK_SHUTDOWN_FIRST = 'Erst oben wählen, wie die Box ausgeht.';
 
 /**
  * Why „Weiter“ stays off in the source step, when it is the shutdown
@@ -294,7 +294,7 @@ export const ASK_SHUTDOWN_FIRST = 'Sage zuerst oben, wie deine Box ausgeht.';
 export function sourceBlocker(board: BoardInfo, source: 'download' | 'file' | null, shutdown: ShutdownKind | undefined): string | undefined {
   if (source !== 'download' || !askShutdown(board)) return undefined;
   if (!shutdown) return ASK_SHUTDOWN_FIRST;
-  return readyMadeAllowed(board, shutdown) ? undefined : 'Nimm für deine Box „Eigene Datei“.';
+  return readyMadeAllowed(board, shutdown) ? undefined : 'Für diese Box: „Eigene Datei“.';
 }
 
 /** Whether a step may open with what is chosen so far. */
@@ -359,13 +359,13 @@ export function variantsFor(board: BoardInfo): { id: ButtonVariant; label: strin
 /** The answers to „Wie geht deine Box aus?“, in the order the page shows them. */
 export const SHUTDOWN_CHOICES: readonly { id: ShutdownKind; label: string; description?: string }[] = [
   { id: 'switch', label: 'Mit Schalter oder Powerbank', description: 'Die Box hat keine Platine, die sie selbst ausschaltet.' },
-  { id: 'pololu', label: 'Mit Pololu-Schalter', description: 'Kleine Zusatzplatine mit Taster. Sie schaltet die Box nach dem Ausschalt-Timer selbst aus.' },
+  { id: 'pololu', label: 'Mit Pololu-Schalter', description: 'Kleine Zusatzplatine mit Taster. Sie schaltet die Box nach dem Standby-Timer selbst aus.' },
   {
     id: 'traeger',
     label: 'Mit CubieKid- oder Trägerplatine',
-    description: 'Wähle das nur, wenn deine Box eine CubieKid-Platine oder die Trägerplatine von Thomas Lehnert hat. Diese schalten die Box selbst ein und aus.',
+    description: 'CubieKid-Platine oder Trägerplatine von Thomas Lehnert. Sie schalten die Box selbst ein und aus.',
   },
-  { id: 'unknown', label: 'Weiß ich nicht', description: 'Im Zweifel weiß es, wer die Box gebaut hat.' },
+  { id: 'unknown', label: 'Unbekannt', description: '' },
 ];
 
 export interface ShutdownAdvice {
@@ -385,16 +385,16 @@ export function shutdownAdvice(board: BoardInfo, shutdown: ShutdownKind | undefi
   if (shutdown === 'traeger' && isBaukastenBoard(board.id)) {
     return {
       tone: 'neutral',
-      text: 'Für deine Box nehm ich eine eigene Fassung der fertigen Firmware, bei der die Abschaltung andersherum arbeitet. Sie ist in der App dabei.',
+      text: 'Für diese Box: eine eigene Fassung der fertigen Firmware, bei der die Abschaltung andersherum arbeitet. Sie ist in der App dabei.',
     };
   }
   if (!readyMadeShutdownFits(board, shutdown)) {
     return {
       tone: 'warning',
-      text: `Für deine Box gibt es keine fertige Firmware. Die Abschaltung würde verkehrt herum arbeiten: Meist geht die Box dann gleich nach dem Einschalten wieder aus. ${
+      text: `Für diese Box gibt es keine fertige Firmware. Die Abschaltung würde verkehrt herum arbeiten: Meist geht die Box dann gleich nach dem Einschalten wieder aus. ${
         esp32
-          ? 'Frage, wer die Box gebaut hat, nach der passenden Datei. Die Schritte unten zeigen, wie du sie aufspielst.'
-          : 'Frage, wer die Box gebaut hat, nach der passenden Datei und nimm „Eigene Datei“.'
+          ? 'Die passende Datei hat, wer die Box gebaut hat.'
+          : 'Die passende Datei hat, wer die Box gebaut hat. Aufspielen über „Eigene Datei“.'
       }`,
     };
   }
@@ -402,8 +402,8 @@ export function shutdownAdvice(board: BoardInfo, shutdown: ShutdownKind | undefi
   return {
     tone: 'neutral',
     text: esp32
-      ? 'Geht die Box nach dem Update gleich wieder aus, passt die Abschaltung nicht. Dann brauchst du eine passende Datei von dem, der die Box gebaut hat.'
-      : 'Lasse „Alte Firmware vorher sichern“ an. Geht die Box nach dem Aufspielen ohne USB-Kabel gleich wieder aus, passt die Abschaltung nicht. Dann spielst du die Sicherung zurück.',
+      ? 'Geht die Box nach dem Update gleich wieder aus, passt die Abschaltung nicht. Die passende Datei hat, wer die Box gebaut hat.'
+      : 'Geht die Box nach dem Aufspielen ohne USB-Kabel gleich wieder aus, passt die Abschaltung nicht. Mit „Alte Firmware vorher sichern“ lässt sich die Sicherung dann zurückspielen.',
   };
 }
 
@@ -425,7 +425,7 @@ export function sizeProblem(image: HexImage, board: BoardInfo): FlashProblem | n
     code: 'too-large',
     title: 'Die Firmware ist zu groß für diese Platine',
     explanation: `Die Firmware braucht ${formatBytes(size)}, auf „${board.shortName}“ ist aber nur Platz für ${formatBytes(max)}. Wahrscheinlich ist die Datei für eine andere Platine gebaut.`,
-    steps: ['Prüfe, ob die richtige Platine ausgewählt ist.', 'Nimm die fertige Firmware für diese Platine.'],
+    steps: ['Ist die richtige Platine gewählt?', 'Die fertige Firmware passt zu dieser Platine.'],
     technical: `image ends at 0x${(image.startAddress + image.data.length).toString(16)}, ${size} bytes, limit ${max}`,
   };
 }
@@ -446,7 +446,7 @@ export async function loadReadyMade(fetchFn: FetchFn, board: BoardInfo, variant:
     throw new FirmwareDownloadError({
       ...problem,
       explanation: `Die heruntergeladene Datei ist beschädigt. ${problem.explanation}`,
-      steps: ['Versuche den Download noch einmal.', `Klappt es wieder nicht, lade die Datei selbst von ${file.url} herunter und wähle sie als eigene Datei aus.`],
+      steps: ['Noch einmal versuchen.', `Sonst die Datei von ${file.url} laden und als eigene Datei wählen.`],
     });
   }
   const choice: FirmwareChoice = { kind: 'download', board: board.id, variant, fileName: file.fileName, url: file.url, fileBytes: file.bytes.length, image };
@@ -463,13 +463,13 @@ export function uncheckedText(unchecked: { version?: string; date?: string }): {
   const named = unchecked.version ? `TonUINO TNG ${unchecked.version}${unchecked.date ? ` vom ${unchecked.date.split('-').reverse().join('.')}` : ''}` : 'eine Firmware ohne Versionsangabe';
   const layout = knownStand(unchecked)?.settingsLayout;
   return {
-    title: 'Diese Firmware hat TonUINO Studio noch nicht geprüft',
+    title: 'Diese Firmware hat Dudelino noch nicht geprüft',
     text:
-      `Auf der Seite von TonUINO TNG liegt immer der neueste Entwicklungsstand, gerade ${named}. Geprüft ist bei TonUINO Studio ${standTitle(CHECKED_TNG)}. ` +
+      `Auf der Seite von TonUINO TNG liegt immer der neueste Entwicklungsstand, gerade ${named}. Geprüft ist bei Dudelino ${standTitle(CHECKED_TNG)}. ` +
       'Meist klappt auch der neue Stand, aber er kann sich anders verhalten, als die App erwartet.' +
-      (layout && layout > CHECKED_TNG.settingsLayout ? ' Er speichert die Einstellungen in neuer Form. Prüfe danach unter „Box einstellen“, ob alles stimmt.' : '') +
-      ' Die alte Firmware sichere ich vorher, du kannst sie zurückspielen.',
-    confirm: 'Ich möchte diese Firmware trotzdem aufspielen',
+      (layout && layout > CHECKED_TNG.settingsLayout ? ' Er speichert die Einstellungen in neuer Form, danach „Box einstellen“ prüfen.' : '') +
+      ' Die alte Firmware wird vorher gesichert.',
+    confirm: 'Trotzdem aufspielen',
   };
 }
 
@@ -483,8 +483,8 @@ export async function readOwnFirmware(source: ByteSource, board: BoardInfo): Pro
       problem: {
         code: 'bad-image',
         title: 'Die Firmware-Datei passt nicht',
-        explanation: `Die Datei ist mit ${formatBytes(source.size)} viel zu groß für eine Firmware-Datei. Wähle die Datei mit der Endung .hex.`,
-        steps: ['Wähle die Firmware-Datei (.hex) für deine Platine.'],
+        explanation: `Die Datei ist mit ${formatBytes(source.size)} viel zu groß für eine Firmware-Datei.`,
+        steps: ['Firmware-Datei (.hex) für die Platine wählen.'],
         technical: `${source.name}: ${source.size} bytes`,
       },
     };
@@ -498,7 +498,7 @@ export async function readOwnFirmware(source: ByteSource, board: BoardInfo): Pro
         code: 'bad-image',
         title: 'Die Datei ließ sich nicht lesen',
         explanation: 'Die Datei konnte nicht geöffnet werden. Vielleicht wurde sie verschoben oder gelöscht.',
-        steps: ['Wähle die Datei noch einmal aus.'],
+        steps: ['Datei noch einmal wählen.'],
         technical: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
       },
     };
@@ -515,11 +515,11 @@ export async function readOwnFirmware(source: ByteSource, board: BoardInfo): Pro
       problem: {
         ...problem,
         explanation: isBin
-          ? `„${source.name}“ ist eine .bin-Datei. Für „${board.shortName}“ brauchst du die Firmware als .hex-Datei.`
+          ? `„${source.name}“ ist eine .bin-Datei. „${board.shortName}“ braucht eine .hex-Datei.`
           : brokenHex
             ? `„${source.name}“ ist keine gültige Firmware im HEX-Format. Ist die Datei vollständig heruntergeladen?`
             : `Mit „${source.name}“ stimmt etwas nicht. ${problem.explanation}`,
-        steps: ['Lade die Firmware-Datei neu herunter.', 'Oder nimm die fertige Firmware von TonUINO TNG.'],
+        steps: ['Firmware-Datei neu herunterladen.', 'Oder die fertige Firmware von TonUINO TNG nehmen.'],
       },
     };
   }
@@ -628,13 +628,13 @@ export function versionFacts(file: FirmwareVersion | undefined, box: FirmwareVer
  * settings too, since the bootloader writes only the program memory.
  */
 export function keepsText(from?: FirmwareFamily): string {
-  const base = 'Deine Karten funktionieren weiter, und die Einstellungen aus dem Admin-Menü bleiben erhalten. Die SD-Karte bleibt, wie sie ist.';
-  return from === 'classic21' ? `${base} Kommt die Box von TonUINO 2.1, prüfe danach trotzdem die Einstellungen im Admin-Menü.` : base;
+  const base = 'Karten, Einstellungen aus dem Admin-Menü und SD-Karte bleiben, wie sie sind.';
+  return from === 'classic21' ? `${base} Kommt die Box von TonUINO 2.1, danach trotzdem die Einstellungen im Admin-Menü prüfen.` : base;
 }
 
 /** Factory reset of TNG boxes, for the rare box that misbehaves after an update. It also forgets where audiobooks stopped. */
 export const RESET_GUIDE =
-  'Halte beim Einschalten Play/Pause, Vor und Zurück gleichzeitig gedrückt, oder wähle im Admin-Menü „alle Einstellungen löschen“. Danach stellst du Lautstärke und Co. unter „Box einstellen“ neu ein, und Hörbücher fangen wieder vorn an. Karten und SD-Karte bleiben.';
+  'Zurücksetzen: Play/Pause, Vor und Zurück beim Einschalten gedrückt halten, oder im Admin-Menü „alle Einstellungen löschen“. Danach Lautstärke und Co. unter „Box einstellen“ neu einstellen. Hörbücher fangen wieder vorn an, Karten und SD-Karte bleiben.';
 
 /** The Werkstatt tool that walks through the admin menu. */
 export const SETTINGS_LINK = { label: 'Box einstellen', href: '#/werkstatt/einstellen' } as const;
@@ -684,7 +684,7 @@ export function applyGuess(s: WizardState, guess: BoxGuess): WizardState {
 export function variantAdvice(board: BoardInfo, reported?: '3' | '5' | '3x3'): string | undefined {
   if (!board.variants.includes('5f')) return undefined;
   const lead = reported === '5' ? 'Die Box meldet 5 Tasten, aber nicht, ob die Extras dabei sind. ' : '';
-  return `${lead}Hat deine Box einen LED-Ring, oder spielst du Quiz und Memory? Dann nimm „${VARIANTS['5f'].label}“. Sonst, und im Zweifel, nimm „${VARIANTS['5'].label}“.`;
+  return `${lead}Mit LED-Ring oder für Quiz und Memory: „${VARIANTS['5f'].label}“. Sonst „${VARIANTS['5'].label}“.`;
 }
 
 /* -------------------------------------------------------------- result */
@@ -747,23 +747,23 @@ function powerStep(firmware: FirmwareChoice, { shutdown, backup }: AfterUpload):
   const step: NextStep = {
     id: 'power',
     title: 'Einmal ganz aus- und einschalten',
-    text: 'Schalte die Box einmal ganz aus und wieder ein, mit ein paar Sekunden Pause dazwischen. Ziehe dafür auch das USB-Kabel zum Computer ab. So startet auch der MP3-Player neu. Sonst meldet er manchmal Fehler, die nichts mit der SD-Karte zu tun haben.',
+    text: 'Box einmal ganz aus- und wieder einschalten, mit ein paar Sekunden Pause, auch ohne USB-Kabel. So startet auch der MP3-Player neu. Sonst meldet er manchmal Fehler, die nichts mit der SD-Karte zu tun haben.',
   };
   if (firmware.kind !== 'download' || !shutdown) return step;
   if (shutdown === 'pololu' || shutdown === 'traeger') {
     step.note =
-      'Ob sich die Box von selbst ausschaltet, siehst du erst ohne USB-Kabel am Computer, denn über das Kabel bekommt sie weiter Strom. Sie schaltet sich aus, wenn der Ausschalt-Timer im Admin-Menü abläuft oder wenn du in der Pause Play/Pause lang drückst.';
+      'Ob sich die Box von selbst ausschaltet, zeigt sich erst ohne USB-Kabel, denn über das Kabel bekommt sie weiter Strom. Sie schaltet sich aus, wenn der Standby-Timer abläuft oder Play/Pause in der Pause lang gedrückt wird.';
   } else if (shutdown === 'switch') {
     step.note =
-      'Ein langer Druck auf Play/Pause in der Pause legt deine Box schlafen. Sie reagiert dann erst wieder, wenn du sie aus- und einschaltest. Das passiert auch, wenn der Ausschalt-Timer abläuft.';
+      'Ein langer Druck auf Play/Pause in der Pause legt die Box schlafen, ebenso der Standby-Timer. Sie reagiert erst wieder nach Aus- und Einschalten.';
   } else {
     // Only without the USB cable a wrong shutdown pin cuts the power (the cable keeps the box on).
     const wrong = backup
-      ? 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Stecke sie dann wieder an und klicke oben auf „Alte Firmware wieder aufspielen“.'
+      ? 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Zurück geht es mit „Alte Firmware wieder aufspielen“.'
       : isBaukastenBoard(firmware.board)
-        ? 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Dann spiele die Firmware noch einmal auf und antworte auf „Wie geht deine Box aus?“ mit „Mit CubieKid- oder Trägerplatine“.'
-        : 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Dann brauchst du eine passende Datei von dem, der die Box gebaut hat. Du spielst sie über „Eigene Datei“ auf.';
-    step.note = `${wrong} Bei TonUINO TNG schaltet ein langer Druck auf Play/Pause in der Pause die Box aus. Ohne Abschalt-Platine legt sie sich dann nur schlafen und reagiert erst wieder, wenn du sie einmal aus- und einschaltest. Das passiert auch, wenn der Ausschalt-Timer abläuft.`;
+        ? 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Dann noch einmal aufspielen, mit „Mit CubieKid- oder Trägerplatine“.'
+        : 'Geht die Box ohne USB-Kabel gleich nach dem Einschalten wieder aus, passt die Abschaltung nicht. Die passende Datei hat, wer die Box gebaut hat, aufspielen über „Eigene Datei“.';
+    step.note = `${wrong} Bei TonUINO TNG schaltet ein langer Druck auf Play/Pause in der Pause die Box aus. Ohne Abschalt-Platine legt sie sich dann nur schlafen und reagiert erst wieder nach Aus- und Einschalten. Das passiert auch, wenn der Standby-Timer abläuft.`;
   }
   return step;
 }
@@ -782,9 +782,9 @@ export interface AfterUpload {
 export function nextSteps(board: BoardInfo, firmware: FirmwareChoice, profile: FirmwareProfile, after: AfterUpload = {}): NextStep[] {
   const steps: NextStep[] = [];
   if (board.method === 'stk500' && board.holdPlayPause) {
-    steps.push({ id: 'release', title: 'Play/Pause loslassen', text: 'Du kannst die Taste jetzt loslassen. Die Box startet mit der neuen Firmware.' });
+    steps.push({ id: 'release', title: 'Play/Pause loslassen', text: 'Die Box startet mit der neuen Firmware.' });
   }
-  const logbook: NextStep = { id: 'logbook', title: 'Start der Box ansehen', text: 'Im Box-Logbuch siehst du, ob Kartenleser und MP3-Player antworten.' };
+  const logbook: NextStep = { id: 'logbook', title: 'Start der Box ansehen', text: 'Antworten Kartenleser und MP3-Player?' };
   // The old firmware is back: its announcements and settings fit as before.
   if (firmware.kind === 'backup') return [...steps, logbook];
   steps.push(powerStep(firmware, after));
@@ -793,14 +793,14 @@ export function nextSteps(board: BoardInfo, firmware: FirmwareChoice, profile: F
     title: 'Ansagen passend zur Firmware',
     text:
       firmware.kind === 'download'
-        ? 'Neue Firmware braucht oft neue Ansagen. Spiele die aktuellen Ansagen auf die SD-Karte, sonst sagt die Box Falsches an oder schweigt.'
+        ? 'Neue Firmware braucht oft neue Ansagen, sonst sagt die Box Falsches an oder schweigt.'
         : 'Passen die Ansagen auf der SD-Karte nicht zu dieser Firmware, sagt die Box Falsches an oder schweigt.',
   });
   if (firmware.kind === 'download' && profile === 'classic21') {
     steps.push({
       id: 'profile',
       title: 'Auf TonUINO TNG umstellen',
-      text: 'In TonUINO Studio ist noch die alte Firmware 2.1 eingestellt. Stelle auf TNG um, damit neue Karten und Ansagen zur Box passen.',
+      text: 'In Dudelino ist noch die alte Firmware 2.1 eingestellt.',
     });
   }
   // Chosen under „Verhalten“: the steps at the box come right after the upload, before anything else to check.
@@ -808,7 +808,7 @@ export function nextSteps(board: BoardInfo, firmware: FirmwareChoice, profile: F
     steps.push({
       id: 'einstellen',
       title: 'Jetzt an der Box einstellen',
-      text: `Du hast unter „Verhalten“ gewählt: ${after.einstellen.join(', ')}. Die App zeigt dir Schritt für Schritt, welche Tasten du dafür drückst.`,
+      text: `Unter „Verhalten“ gewählt: ${after.einstellen.join(', ')}.`,
       link: { label: 'Jetzt an der Box einstellen', href: SETTINGS_LINK.href },
     });
   }
@@ -817,12 +817,12 @@ export function nextSteps(board: BoardInfo, firmware: FirmwareChoice, profile: F
     steps.push({ id: 'reset', title: 'Nur wenn die Box spinnt: Einstellungen zurücksetzen', text: RESET_GUIDE, link: SETTINGS_LINK });
     return steps;
   }
-  // Both firmwares ship with the Ausschalt-Timer off: an AiO then runs until the battery is empty.
+  // Both firmwares ship with the Standby-Timer off: an AiO then runs until the battery is empty.
   // An update keeps the settings, so this is a check, not a "set it again".
   steps.push({
     id: 'einstellen',
     title: 'Box einstellen',
-    text: 'Bei einer neuen Box ist der Ausschalt-Timer aus. Ob er bei deiner Box an ist, siehst du im Box-Logbuch. Unter „Box einstellen“ stellst du ihn ein und begrenzt auf Wunsch die Lautstärke.',
+    text: 'Bei einer neuen Box ist der Standby-Timer aus. Ob er an ist, steht im Box-Logbuch.',
     link: SETTINGS_LINK,
   });
   steps.push({ id: 'reset', title: 'Nur wenn die Box spinnt: Einstellungen zurücksetzen', text: RESET_GUIDE, link: SETTINGS_LINK });
@@ -930,42 +930,42 @@ export function esp32Guide(board: Esp32Board, fileName: string | null, boxAddres
   const u = board.update;
   const apPage = `${u.apUrl}${u.otaPath}`;
   const steps: GuideStep[] = [
-    { text: fileName ? `Lade die Firmware herunter. Die Datei heißt „${fileName}“.` : 'Hole dir die passende Firmware-Datei von dem, der die Box gebaut hat.' },
+    { text: fileName ? `Firmware „${fileName}“ herunterladen.` : 'Passende Firmware-Datei besorgen, von dem, der die Box gebaut hat.' },
   ];
   if (boxAddress) {
     const page = `${boxAddress}${u.otaPath}`;
-    steps.push({ text: `Öffne die Update-Seite deiner Box: ${page}`, link: { label: 'Update-Seite öffnen', url: page } });
-    steps.push({ text: `Geht die Seite nicht auf, ist die Box gerade nicht in deinem WLAN. Dann öffnet sie ihr eigenes WLAN „${u.apSsid}“. Verbinde dich damit und öffne ${apPage}.` });
+    steps.push({ text: `Update-Seite der Box öffnen: ${page}`, link: { label: 'Update-Seite öffnen', url: page } });
+    steps.push({ text: `Geht die Seite nicht auf, ist die Box nicht im WLAN. Dann öffnet sie ihr eigenes WLAN „${u.apSsid}“, darin ${apPage} öffnen.` });
   } else {
-    steps.push({ text: `Öffne die Update-Seite der Box. Ist die Box in deinem WLAN, findest du ihre Adresse in deinem Router und hängst ${u.otaPath} an.` });
-    steps.push({ text: `Ist sie nicht in deinem WLAN, öffnet sie ihr eigenes WLAN „${u.apSsid}“. Verbinde dich damit und öffne ${apPage}.` });
+    steps.push({ text: `Update-Seite der Box öffnen: Adresse aus dem Router, dahinter ${u.otaPath}.` });
+    steps.push({ text: `Ohne WLAN öffnet sie ihr eigenes WLAN „${u.apSsid}“, darin ${apPage} öffnen.` });
   }
   steps.push({
     text:
       u.otaUser === u.otaPassword
-        ? `Melde dich an. Benutzername und Passwort sind beide „${u.otaUser}“.`
-        : `Melde dich an: Benutzername „${u.otaUser}“, Passwort „${u.otaPassword}“.`,
+        ? `Anmelden: Benutzername und Passwort „${u.otaUser}“.`
+        : `Anmelden: Benutzername „${u.otaUser}“, Passwort „${u.otaPassword}“.`,
   });
   steps.push({
     text: fileName
-      ? `Wähle die Datei „${fileName}“ aus und starte das Update. Die Box startet danach von selbst neu.`
-      : 'Wähle die Datei aus, die du bekommen hast, und starte das Update. Die Box startet danach von selbst neu.',
+      ? `Datei „${fileName}“ wählen und Update starten. Die Box startet danach von selbst neu.`
+      : 'Datei wählen und Update starten. Die Box startet danach von selbst neu.',
   });
 
   const notes: GuideStep[] = [
     // The box serves its pages over plain HTTP (TNG webservice.cpp).
-    { text: 'Dein Browser zeigt bei der Webseite der Box „Nicht sicher“, weil die Box kein HTTPS kann. Das ist hier in Ordnung.' },
-    { text: `Passwort für das Box-WLAN vergessen? Halte beim Einschalten die Taste „Vor“ gedrückt. Dann öffnet die Box ihr WLAN „${u.apSsid}“ ohne Passwort.` },
+    { text: '„Nicht sicher“ im Browser kommt vom fehlenden HTTPS der Box und ist hier in Ordnung.' },
+    { text: `Passwort für das Box-WLAN vergessen: „Vor“ beim Einschalten gedrückt halten, dann öffnet die Box ihr WLAN „${u.apSsid}“ ohne Passwort.` },
   ];
   if (u.dfu) {
     const hex = (n: number) => n.toString(16).padStart(4, '0');
-    const file = fileName ?? 'deine-datei.bin';
+    const file = fileName ?? 'datei.bin';
     notes.push({
-      text: `Ohne WLAN geht es per USB-Kabel: ${u.dfu.hint} Spiele die Datei dann mit dem Programm dfu-util auf${fileName ? '' : `. Setze statt „${file}“ den Namen deiner Datei ein`}:`,
+      text: `Ohne WLAN geht es per USB-Kabel: ${u.dfu.hint} Dann mit dfu-util aufspielen${fileName ? '' : `, statt „${file}“ den echten Dateinamen`}:`,
       command: `dfu-util --device ${hex(u.dfu.vendorId)}:${hex(u.dfu.productId)} -D ${file}`,
     });
   } else {
-    notes.push({ text: 'Ist noch keine TonUINO-Firmware auf der Box, spielst du sie einmalig mit PlatformIO oder der Arduino IDE auf. Danach geht jedes Update über WLAN.' });
+    notes.push({ text: 'Die erste TonUINO-Firmware kommt einmalig mit PlatformIO oder der Arduino IDE drauf. Danach geht jedes Update über WLAN.' });
   }
   return { steps, notes };
 }

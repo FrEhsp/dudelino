@@ -88,6 +88,19 @@ describe('prepareAlbum', SLOW, () => {
     expect(files[0].length).toBeLessThan(monoMp3().length + 200);
   });
 
+  it('keeps the artist of a file added to a folder, the album is the folder (audit 1b M12)', async () => {
+    const t = track(monoMp3(), '04 Abendlied.mp3', { artist: 'Die Waldmäuse', album: 'Waldlieder', trackNo: 4 });
+    const a = album([t], { title: 'Gute-Nacht-Lieder von Oma', artist: 'Oma' });
+    const added = await run(a, options({ stripTags: true, ownArtist: true }));
+    expect(parseId3v2(added.files[0])?.tags).toEqual({ title: '04 Abendlied', artist: 'Die Waldmäuse', album: 'Gute-Nacht-Lieder von Oma' });
+    // Without an artist of its own, the folder's.
+    const bare = await run(album([track(monoMp3(), '05.mp3')], { title: 'Gute-Nacht-Lieder von Oma', artist: 'Oma' }), options({ stripTags: true, ownArtist: true }));
+    expect(parseId3v2(bare.files[0])?.tags).toEqual({ title: '05', artist: 'Oma', album: 'Gute-Nacht-Lieder von Oma' });
+    // A new album: the album's artist, as set in the review.
+    const fresh = await run(a, options({ stripTags: true }));
+    expect(parseId3v2(fresh.files[0])?.tags).toEqual({ title: '04 Abendlied', artist: 'Oma', album: 'Gute-Nacht-Lieder von Oma' });
+  });
+
   it('brings an album to the target loudness with the same change for every MP3', async () => {
     const tracks = [track(monoMp3(), '01.mp3'), track(stereoMp3(), '02.mp3')];
     const before = await Promise.all([analyzeBytes(monoMp3()), analyzeBytes(stereoMp3())]);

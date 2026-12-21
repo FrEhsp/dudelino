@@ -58,7 +58,7 @@ describe('backContentFor', () => {
     const back = backContentFor(sticker('x:s1'))!;
     expect(back.tracks).toBeUndefined();
     expect(back.text).toMatch(/15 Minuten/);
-    expect(back.text).toMatch(/Lege die Karte kurz auf/);
+    expect(back.text).toMatch(/Karte kurz auflegen/);
     expect(backContentFor({ ...sticker('f3'), key: 'l:1', loose: true })).toBeUndefined();
   });
 

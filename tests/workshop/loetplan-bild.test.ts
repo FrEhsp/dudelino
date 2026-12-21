@@ -9,7 +9,9 @@
  * - no pin carries two functions in one picture;
  * - a wire is drawn as sure, "check first" or dashed "?" exactly as its
  *   proofs say, and every "?" is explained in the note beside the picture;
- * - every chosen extra that fits gets its step.
+ * - every chosen extra that fits gets its step;
+ * - no wire runs through a button, a resistor, a box or their names, and no
+ *   wire lies along another one (Franks Fund 28.10.2026, LED-Tasten).
  * For every board, both Arduinos, 3 and 5 buttons, every headphone choice,
  * every extra alone and every set of extras that fits together.
  */
@@ -17,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_WAHL, EXTRAS, SCHLIESST_AUS, type ExtraId, type LoetplanWahl } from '../../src/features/workshop/loetplan';
 import { BELEGE, stufeVon } from '../../src/features/workshop/loetplanBelege';
 import { bild, chipsVon, drahtSvg, listeVon, teilsOffen, type Bild } from '../../src/features/workshop/loetplanBild';
-import { extras } from '../../src/features/workshop/loetplanVerdrahtung';
+import { extras, schema } from '../../src/features/workshop/loetplanVerdrahtung';
 import { TNG_PINS } from '../../src/features/workshop/tngPins';
 
 /** All extras of a board that fit together, greedily, in two orders, so every pair of neighbours is drawn once. */
@@ -45,6 +47,67 @@ function alleWahlen(): LoetplanWahl[] {
           for (const satz of passendeSaetze(ids)) out.push({ ...basis, extras: satz });
           for (const schalter of [2, 3, 4] as const) out.push({ ...basis, extras: ['schalter'], schalter });
         }
+  return out;
+}
+
+type Pt = readonly [number, number];
+function* proben(pts: readonly Pt[], step = 1.5): Generator<Pt> {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [p, q] = [pts[i], pts[i + 1]];
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    for (let t = 0; t < l; t += step) yield [p[0] + ((q[0] - p[0]) * t) / l, p[1] + ((q[1] - p[1]) * t) / l];
+  }
+  yield pts[pts.length - 1];
+}
+function abstand(x: Pt, pts: readonly Pt[]): number {
+  let m = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [p, q] = [pts[i], pts[i + 1]];
+    const [vx, vy] = [q[0] - p[0], q[1] - p[1]];
+    const t = Math.max(0, Math.min(1, ((x[0] - p[0]) * vx + (x[1] - p[1]) * vy) / (vx * vx + vy * vy || 1)));
+    m = Math.min(m, Math.hypot(x[0] - p[0] - t * vx, x[1] - p[1] - t * vy));
+  }
+  return m;
+}
+const dicht = (p: Pt, pts: readonly Pt[], r: number) => pts.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < r);
+
+/** What runs through a part or lies along another wire: a wire may start and end in a part, and cross another one. */
+function imWeg(b: Bild): string[] {
+  const out: string[] = [];
+  const d = b.drahte;
+  for (const x of d) {
+    const enden = [x.pts[0], x.pts[x.pts.length - 1]];
+    for (const h of b.hindernisse) {
+      const r = h.rect;
+      if (r && enden.some((p) => p[0] > r.x0 - 4 && p[0] < r.x1 + 4 && p[1] > r.y0 - 4 && p[1] < r.y1 + 4)) continue;
+      for (const p of proben(x.pts)) {
+        if (dicht(p, enden, 10)) continue;
+        const k = h.kreis;
+        if (k ? Math.hypot(p[0] - k.cx, p[1] - k.cy) < k.r + 2 : p[0] > r!.x0 - 2 && p[0] < r!.x1 + 2 && p[1] > r!.y0 - 2 && p[1] < r!.y1 + 2) {
+          out.push(`${x.schritt} ${x.von} → ${x.nach} durch ${h.was}`);
+          break;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < d.length; i++)
+    for (let j = i + 1; j < d.length; j++) {
+      const [a, c] = [d[i], d[j]];
+      // A step's own pairs run side by side on purpose (a button's two wires, 5V and GND of a module); one net may share its way.
+      if (a.schritt === c.schritt && a.schritt !== 'ledtasten') continue;
+      const ea = [a.pts[0], a.pts[a.pts.length - 1]];
+      const ec = [c.pts[0], c.pts[c.pts.length - 1]];
+      if (a.farbe === c.farbe && ea.some((p) => dicht(p, ec, 3))) continue;
+      // Along: closer than a wire's width for longer than a crossing takes.
+      let lauf = 0;
+      let am = 0;
+      for (const p of proben(a.pts)) {
+        if (dicht(p, c.pts, 14) && (dicht(p, ea, 14) || dicht(p, ec, 14))) lauf = 0;
+        else if (abstand(p, c.pts) < 8.5) am = Math.max(am, (lauf += 1.5));
+        else lauf = 0;
+      }
+      if (am > 22) out.push(`${a.schritt} ${a.von} → ${a.nach} liegt an ${c.schritt} ${c.von} → ${c.nach}`);
+    }
   return out;
 }
 
@@ -168,6 +231,13 @@ describe('Lötplan 0.6: the picture', () => {
     expect(fehler).toEqual([]);
   });
 
+  // Every picture sampled every 1.5 units: some seconds, longer while the machine is busy.
+  it('runs no wire through a button, a resistor, a box or a name, and no wire along another one', () => {
+    const fehler = new Set<string>();
+    for (const [w, b] of BILDER) for (const f of imWeg(b)) fehler.add(`${b.platine} ${w.tasten} Tasten: ${f}`);
+    expect([...fehler]).toEqual([]);
+  }, 60_000);
+
   it('keeps the smallest text big enough for 14 px on a phone without zooming beyond 1.6', () => {
     for (const [w, b] of BILDER) expect(14 / b.minSchrift, name(w)).toBeLessThanOrEqual(1.6);
   });
@@ -186,10 +256,11 @@ describe('Lötplan 0.6: the pins of each board', () => {
     expect(pins({ extras: ['poti'] }, 'poti')).toEqual(['A3:poti']);
     expect(pins({ extras: ['ring'] }, 'ring')).toEqual(['D5:ring']);
     expect(new Set(pins({ extras: ['ledtasten'] }, 'ledtasten'))).toEqual(new Set(['A5:ledPlay', 'D6:ledUp', 'D5:ledDown']));
-    expect(new Set(pins({ extras: ['wecker'] }, 'wecker'))).toEqual(new Set(['A6:specialStart']));
+    // The alarm start left the list (13.11.2026): not drawn.
+    expect(pins({ extras: ['wecker'] }, 'wecker')).toEqual([]);
     expect(pins({ extras: ['akkumessung'] }, 'akkumessung')).toEqual(['A5:batVoltage']);
-    expect(pins({ extras: ['hperkennung'] }, 'hperkennung')).toEqual(['D8:hpDetect']);
-    expect(pins({ extras: ['lsaus'] }, 'lsaus')).toEqual(['D6:spkOnOff']);
+    expect(pins({ extras: ['hperkennung'], kh: 'keine' }, 'hperkennung')).toEqual(['D8:hpDetect']);
+    expect(pins({ extras: ['lsaus'], kh: 'keine' }, 'lsaus')).toEqual(['D6:spkOnOff']);
     expect(pins({ extras: ['pololu'] }, 'pololu')).toEqual(['D7:shutdown']);
   });
 
@@ -222,7 +293,7 @@ describe('Lötplan 0.6: the pins of each board', () => {
     expect(drei.teile).not.toContain('Firmware fehlt');
     expect(drei.teile).toContain('Firmware: selbst bauen');
     expect(drei.teile).toContain('Fertig nur mit 5 Tasten');
-    expect(drei.schritte.find((x) => x.key === 'drehgeber')?.kurz).toMatch(/baust du selbst/);
+    expect(drei.schritte.find((x) => x.key === 'drehgeber')?.kurz).toMatch(/selbst bauen/);
     const fuenf = bild({ ...DEFAULT_WAHL, platine: 'aioplus', tasten: 5, extras: ['ring'] })!;
     expect(fuenf.teile).not.toContain('Fertig nur mit 5 Tasten');
     expect(fuenf.schritte.find((x) => x.key === 'ring')?.kurz).toMatch(/„5 Tasten mit allen Extras“/);
@@ -235,5 +306,22 @@ describe('Lötplan 0.6: the pins of each board', () => {
   it('offers on each board only the extras it has', () => {
     expect(chipsVon('aio')).toEqual(['drehgeber', 'poti', 'ring', 'akku']);
     expect(chipsVon('classic').every((x) => EXTRAS.includes(x))).toBe(true);
+  });
+});
+
+describe('the headphone board in the wire list (audit R3 Lötplan, R2 Lötplan 9)', () => {
+  it('names the two SK pads apart and says „Speaker → Lautsprecher“ once', () => {
+    const b = bild({ ...DEFAULT_WAHL, kh: 'platine' })!;
+    const rows = b.schritte.flatMap((s) => listeVon(b, s.key)).map((r) => `${r.von} → ${r.nach}`);
+    expect(rows.filter((r) => r.includes('Kopfhörerplatine SK'))).toEqual(['+ → Kopfhörerplatine SK 1', '− → Kopfhörerplatine SK 2']);
+    expect(rows.filter((r) => r.startsWith('Speaker →'))).toEqual(['Speaker → Lautsprecher, beide Kabel']);
+    // Both speaker wires are still drawn.
+    expect(b.drahte.filter((d) => d.von === 'Speaker')).toHaveLength(2);
+  });
+
+  it('does the same without a board', () => {
+    const p = schema({ ...DEFAULT_WAHL, platine: 'frei', kh: 'platine' })!;
+    const sk = p.kabel.map((k) => k.text).filter((t) => t.includes('Kopfhörerplatine SK'));
+    expect(sk.sort()).toEqual(['MP3-Player SPK_1 (Pin 6) → Kopfhörerplatine SK 1', 'MP3-Player SPK_2 (Pin 8) → Kopfhörerplatine SK 2']);
   });
 });

@@ -141,7 +141,7 @@ describe('downloadFiles', SLOW, () => {
     const e = r.failed[0].error;
     expect([e.code, e.status, e.retryAfterSec]).toEqual(['busy', 429, 120]);
     expect(r.skipped.map((f) => f.name)).toEqual(['b.mp3']);
-    expect(messageFor(e, 'a')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Versuche es in 2 Minuten noch einmal.');
+    expect(messageFor(e, 'a')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Abhilfe: in 2 Minuten noch einmal versuchen.');
   });
 
   it('waits once as asked when the publisher is busy for a short time', async () => {
@@ -229,7 +229,7 @@ describe('downloadFiles', SLOW, () => {
     const r = await downloadFiles([spec('a.mp3'), spec('b.mp3')], h.options);
     expect(r.failed[0].error.code).toBe('blocked');
     expect(r.skipped).toHaveLength(1);
-    expect(messageFor(r.failed[0].error, 'Folge 1')).toBe('Der Anbieter gibt „Folge 1“ gerade über einen Dienst heraus, der Downloads zählt. Darum laden wir die Datei nicht. Wir schauen uns das an.');
+    expect(messageFor(r.failed[0].error, 'Folge 1')).toBe('Der Anbieter gibt „Folge 1“ gerade über einen Dienst heraus, der Downloads zählt. Darum lädt Dudelino die Datei nicht. Das Problem ist bekannt.');
   });
 
   it('tries a broken connection once more after 3 seconds', async () => {
@@ -275,7 +275,7 @@ describe('downloadFiles', SLOW, () => {
     const r = await downloadFiles([spec('a.mp3')], h.options);
     const e = r.failed[0].error;
     expect([e.code, e.status]).toEqual(['http', 403]);
-    expect(messageFor(e, 'a')).toBe('Der Anbieter hat die Datei nicht herausgegeben (Fehler 403). Versuche es später noch einmal.');
+    expect(messageFor(e, 'a')).toBe('Der Anbieter hat die Datei nicht herausgegeben (Fehler 403). Später noch einmal versuchen.');
   });
 
   it('keeps a second between requests to archive.org', async () => {
@@ -345,18 +345,18 @@ describe('messages', () => {
   it('explains every failure in plain words', () => {
     const e = (code: DownloadError['code'], o: { status?: number; retryAfterSec?: number } = {}) => new DownloadError(code, 'x.mp3', o);
     expect(messageFor(e('network'), 'Kapitel 7')).toBe(
-      '„Kapitel 7“ ließ sich nicht laden. Prüfe deine Internetverbindung und versuche es noch einmal. Klappt es weiter nicht, öffne die Folge auf der Webseite und lade sie dort herunter.',
+      '„Kapitel 7“ ließ sich nicht laden. Internetverbindung prüfen und noch einmal versuchen. Klappt es weiter nicht: die Folge auf der Webseite öffnen und sie dort herunterladen.',
     );
     // An album's song is no "Folge".
-    expect(messageFor(e('network'), 'Hänsel und Gretel', { part: 'Lied' })).toMatch(/öffne das Lied auf der Webseite und lade es dort herunter\.$/);
-    expect(messageFor(e('not-audio'), 'x', { part: 'Titel' })).toBe('Statt der Hördatei kam eine Webseite zurück. Öffne den Titel auf der Webseite des Anbieters.');
-    expect(messageFor(e('offline'), 'x')).toBe('Du bist offline. Verbinde dich mit dem Internet und versuche es noch einmal.');
+    expect(messageFor(e('network'), 'Hänsel und Gretel', { part: 'Lied' })).toMatch(/das Lied auf der Webseite öffnen und es dort herunterladen\.$/);
+    expect(messageFor(e('not-audio'), 'x', { part: 'Titel' })).toBe('Statt der Hördatei kam eine Webseite zurück. Den Titel auf der Webseite des Anbieters öffnen.');
+    expect(messageFor(e('offline'), 'x')).toBe('Keine Verbindung zum Internet. Nach dem Verbinden noch einmal versuchen.');
     expect(messageFor(e('gone'), 'Das Mammut')).toBe('„Das Mammut“ ist beim Anbieter nicht mehr online. Podcasts bleiben oft nur eine Zeit lang verfügbar.');
     expect(messageFor(e('gone'), 'Schulkleidung', { podcast: false })).toBe('„Schulkleidung“ ist beim Anbieter nicht mehr online.');
-    expect(messageFor(e('busy'), 'x')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Versuche es in ein paar Minuten noch einmal.');
-    expect(messageFor(e('busy', { retryAfterSec: 30 }), 'x')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Versuche es in einer Minute noch einmal.');
-    expect(messageFor(e('not-audio'), 'x')).toBe('Statt der Hördatei kam eine Webseite zurück. Öffne die Folge auf der Webseite des Anbieters.');
-    expect(messageFor(e('incomplete'), 'x')).toBe('Die Datei kam nicht vollständig an. Versuche es noch einmal.');
+    expect(messageFor(e('busy'), 'x')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Abhilfe: in ein paar Minuten noch einmal versuchen.');
+    expect(messageFor(e('busy', { retryAfterSec: 30 }), 'x')).toBe('Der Anbieter bekommt gerade zu viele Anfragen. Abhilfe: in einer Minute noch einmal versuchen.');
+    expect(messageFor(e('not-audio'), 'x')).toBe('Statt der Hördatei kam eine Webseite zurück. Die Folge auf der Webseite des Anbieters öffnen.');
+    expect(messageFor(e('incomplete'), 'x')).toBe('Die Datei kam nicht vollständig an. Noch einmal versuchen.');
   });
 });
 

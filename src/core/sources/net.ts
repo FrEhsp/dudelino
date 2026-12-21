@@ -175,7 +175,7 @@ export class Net {
       if ((res.status === 429 || res.status === 503) && attempt < MAX_TRIES) {
         const wait = retryAfterSec(res.headers.get('retry-after'), this.now()) ?? DEFAULT_RETRY_SEC;
         await res.body?.cancel();
-        this.log?.(`${new URL(url).hostname}: HTTP ${res.status}, warte ${wait} s (Versuch ${attempt} von ${MAX_TRIES})`);
+        this.log?.(`${new URL(url).hostname}: HTTP ${res.status}, Pause ${wait} s (Versuch ${attempt} von ${MAX_TRIES})`);
         await this.sleep(wait * 1000);
         continue;
       }

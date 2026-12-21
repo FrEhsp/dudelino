@@ -10,10 +10,11 @@ import { addSources, markRecording, resetImport, session, type ImportSession } f
 
 /** Why a recording cannot join the import for `folder` now, in words; null when it can. */
 export function recordingBlocked(s: Pick<ImportSession, 'phase' | 'forFolder' | 'albums' | 'result'>, folder: number | undefined): string | null {
-  if (s.phase === 'writing') return 'Gerade kommen Titel auf die Karte. Warte, bis das fertig ist, dann übernimm die Aufnahme.';
-  if (s.phase === 'done' && s.result?.rest.length) return 'Unter „Hinzufügen“ wartet noch, was beim letzten Übertragen nicht auf die Karte kam. Übertrage es oder verwirf es, dann übernimm die Aufnahme.';
+  // Only the state, no request (Frank rule 2, audit R3 Nach 3); no page name, the pages are named differently in each app.
+  if (s.phase === 'writing') return 'Gerade kommen Titel auf die SD-Karte.';
+  if (s.phase === 'done' && s.result?.rest.length) return 'Ein Rest vom letzten Übertragen ist noch nicht auf der SD-Karte.';
   if ((s.phase === 'review' || s.phase === 'reading') && s.albums.length && s.forFolder !== folder) {
-    return 'Unter „Hinzufügen“ wartet noch eine andere Auswahl. Übertrage sie oder verwirf sie, dann übernimm die Aufnahme.';
+    return 'Eine andere Auswahl zum Hinzufügen wartet noch.';
   }
   return null;
 }

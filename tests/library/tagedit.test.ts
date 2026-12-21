@@ -54,6 +54,23 @@ describe('suggestTags', () => {
     expect(changes.map((c) => c.tags.artist)).toEqual(['Die Eulen', 'Die Eulen', 'Die Eulen']);
   });
 
+  it('takes the artist all tracks name when the folder knows none, so a typed one reaches every file', () => {
+    // Click test 17.11.2026: the folder field stayed empty, every track kept „Band 1“ as its own, and a typed
+    // folder artist was written to no file.
+    const sources = [1, 2, 3].map((n) => src(n, { title: `Lied ${n}`, artist: 'Band 1', album: 'Album 1', track: String(n) }, { untitled: false }));
+    const d = suggestTags(sources, { title: 'Ordner 01' });
+    expect(d.artist).toEqual({ value: 'Band 1' });
+    expect(d.tracks.map((t) => t.artist)).toEqual([null, null, null]);
+    expect(changedFiles(d, tagsMap(sources))).toEqual([]);
+    const t = setFolderField(d, 'artist', 'Die Testband');
+    expect(changedFiles(t, tagsMap(sources)).map((c) => c.tags.artist)).toEqual(['Die Testband', 'Die Testband', 'Die Testband']);
+  });
+
+  it('never takes a song title from the artist field as the folder artist', () => {
+    const sources = [1, 2].map((n) => src(n, { title: 'Rolltreppenmax', artist: 'Rolltreppenmax' }, { untitled: false }));
+    expect(suggestTags(sources, { title: 'Ordner 02' }).artist.value).toBe('');
+  });
+
   it('keeps an own artist where a track really names another one', () => {
     const sources = [
       src(1, { title: 'A', artist: 'Rolf Zuckowski', album: 'X' }),

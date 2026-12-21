@@ -579,25 +579,25 @@ export function messageFor(e: DownloadError, title: string, o: { podcast?: boole
   const [article, pronoun] = PART[part];
   switch (e.code) {
     case 'offline':
-      return 'Du bist offline. Verbinde dich mit dem Internet und versuche es noch einmal.';
+      return 'Keine Verbindung zum Internet. Nach dem Verbinden noch einmal versuchen.';
     case 'network':
-      return `„${title}“ ließ sich nicht laden. Prüfe deine Internetverbindung und versuche es noch einmal. Klappt es weiter nicht, öffne ${article} ${part} auf der Webseite und lade ${pronoun} dort herunter.`;
+      return `„${title}“ ließ sich nicht laden. Internetverbindung prüfen und noch einmal versuchen. Klappt es weiter nicht: ${article} ${part} auf der Webseite öffnen und ${pronoun} dort herunterladen.`;
     case 'gone':
       return `„${title}“ ist beim Anbieter nicht mehr online.${o.podcast === false ? '' : ' Podcasts bleiben oft nur eine Zeit lang verfügbar.'}`;
     case 'busy': {
       const min = e.retryAfterSec !== undefined ? Math.max(1, Math.ceil(e.retryAfterSec / 60)) : undefined;
       const when = min === undefined || min > 120 ? 'in ein paar Minuten' : min === 1 ? 'in einer Minute' : `in ${min} Minuten`;
-      return `Der Anbieter bekommt gerade zu viele Anfragen. Versuche es ${when} noch einmal.`;
+      return `Der Anbieter bekommt gerade zu viele Anfragen. Abhilfe: ${when} noch einmal versuchen.`;
     }
     case 'http':
-      return `Der Anbieter hat die Datei nicht herausgegeben (Fehler ${e.status ?? '?'}). Versuche es später noch einmal.`;
+      return `Der Anbieter hat die Datei nicht herausgegeben (Fehler ${e.status ?? '?'}). Später noch einmal versuchen.`;
     case 'not-audio':
-      return `Statt der Hördatei kam eine Webseite zurück. Öffne ${article} ${part} auf der Webseite des Anbieters.`;
+      return `Statt der Hördatei kam eine Webseite zurück. ${article[0].toUpperCase()}${article.slice(1)} ${part} auf der Webseite des Anbieters öffnen.`;
     case 'incomplete':
-      return 'Die Datei kam nicht vollständig an. Versuche es noch einmal.';
+      return 'Die Datei kam nicht vollständig an. Noch einmal versuchen.';
     case 'aborted':
       return 'Abgebrochen. Es wurde nichts auf die SD-Karte geschrieben.';
     case 'blocked':
-      return `Der Anbieter gibt „${title}“ gerade über einen Dienst heraus, der Downloads zählt. Darum laden wir die Datei nicht. Wir schauen uns das an.`;
+      return `Der Anbieter gibt „${title}“ gerade über einen Dienst heraus, der Downloads zählt. Darum lädt Dudelino die Datei nicht. Das Problem ist bekannt.`;
   }
 }

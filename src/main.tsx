@@ -11,6 +11,8 @@ import './ui/styles/handy.css';
 import './ui/styles/box.css';
 // 0.6 „Schlank neu“: the bars and the three screens in front, last of all.
 import './ui/styles/schlank.css';
+// 0.8: the prototype of the 7 agents (design/7-agenten/ergebnis), last of all.
+import './ui/styles/prototyp.css';
 import { boot, card, remembered } from './app/state';
 import { route, startAt } from './app/router';
 import { startPage } from './app/Kopf';

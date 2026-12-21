@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { BookOpen, CircleAlert, CircleCheck, Download, Info, TriangleAlert, Wrench } from 'lucide-preact';
 import type { Issue } from '../../core/tonuino/health';
 import { isAutoFixable, KEEP_WORDS_LINE, noteNewFolder, planFix, repairAll, touchedFolders, type RepairPlan, type StepFailure } from '../../core/tonuino/repair';
@@ -99,16 +99,18 @@ type Mode =
   | { kind: 'waiting' }
   | { kind: 'thorough' };
 
-export function HealthDialog({ onClose }: { onClose: () => void }) {
+export function HealthDialog({ onClose, fix }: { onClose: () => void; fix?: Issue }) {
   const s = card.value!;
   const report = s.report!;
   const [mode, setMode] = useState<Mode>({ kind: 'list' });
   const fixable = report.issues.filter(isAutoFixable);
   // Firefox, Safari: a repair changes the app's copy of the card and comes with the next Paket.
   const packaged = s.volume.access === 'snapshot';
+  // Opened for one problem from „Noch zu tun“: straight to its repair, and closed again after it.
+  const back = () => (fix ? onClose() : setMode({ kind: 'list' }));
 
   const startFix = (issue: Issue) => {
-    if (!issue.fix || !s.scan) return;
+    if (!issue.fix || !s.scan) return back();
     if (!canChangeCard()) return setMode({ kind: 'waiting' });
     if (issue.fix.kind === 'install-system-sounds') return setMode({ kind: 'sounds' });
     if (issue.fix.kind === 'confirm-fat32') {
@@ -118,12 +120,13 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
       })
         .then(() => toast.success('Danke, notiert', 'Bei dieser Karte frag ich nicht mehr nach dem Format.'))
         .catch((e) => toastError('Das ließ sich nicht auf der Karte speichern', e));
-      return;
+      return back();
     }
     try {
       setMode({ kind: 'preview', issue, plan: planFix(s.scan, issue.fix, { pureNumbers: settings.value.pureNumbers, catalog: s.catalog }) });
     } catch (e) {
       toastError('Diese Reparatur geht gerade nicht', e);
+      back();
     }
   };
 
@@ -160,7 +163,7 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
         setMode({ kind: 'result', ok: false, title: 'Nicht alles hat geklappt', lines: [...problems.map((p) => `• ${p}`), ...skippedHints(result.skipped)] });
       } else {
         toast.success(plan.title, packaged ? 'Kommt ins Paket für die Karte.' : 'Erledigt.');
-        setMode({ kind: 'list' });
+        back();
       }
     } catch (e) {
       setMode({ kind: 'result', ok: false, title: 'Die Reparatur wurde unterbrochen', lines: [message(e)] });
@@ -202,19 +205,24 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  if (mode.kind === 'sounds') return <SoundsDialog onClose={() => setMode({ kind: 'list' })} />;
-  if (mode.kind === 'waiting') return <PackageWaitingDialog onClose={() => setMode({ kind: 'list' })} />;
-  if (mode.kind === 'thorough') return <ThoroughDialog onClose={onClose} onBack={() => setMode({ kind: 'list' })} />;
+  useEffect(() => {
+    if (fix) startFix(fix);
+  }, []);
+
+  if (fix && mode.kind === 'list') return null;
+  if (mode.kind === 'sounds') return <SoundsDialog onClose={() => back()} />;
+  if (mode.kind === 'waiting') return <PackageWaitingDialog onClose={() => back()} />;
+  if (mode.kind === 'thorough') return <ThoroughDialog onClose={onClose} onBack={() => back()} />;
 
   if (mode.kind === 'preview') {
     const { plan, issue } = mode;
     return (
       <Dialog
         title={plan.title}
-        onClose={() => setMode({ kind: 'list' })}
+        onClose={() => back()}
         footer={
           <>
-            <Button onClick={() => setMode({ kind: 'list' })}>Abbrechen</Button>
+            <Button onClick={() => back()}>Abbrechen</Button>
             <Button variant="primary" disabled={!plan.steps.length} onClick={() => runPlan(plan)}>
               {!plan.steps.length ? 'Nichts zu tun' : packaged ? 'Reparatur planen' : 'Jetzt reparieren'}
             </Button>
@@ -263,11 +271,11 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
     return (
       <Dialog
         title={mode.title}
-        onClose={() => setMode({ kind: 'list' })}
+        onClose={() => back()}
         footer={
           packaged && mode.ok ? (
             <>
-              <Button onClick={() => setMode({ kind: 'list' })}>Weiter</Button>
+              <Button onClick={() => back()}>Weiter</Button>
               <Button
                 variant="primary"
                 icon={Download}
@@ -280,7 +288,7 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
               </Button>
             </>
           ) : (
-            <Button variant="primary" onClick={() => setMode({ kind: 'list' })}>
+            <Button variant="primary" onClick={() => back()}>
               Weiter
             </Button>
           )
@@ -291,7 +299,7 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
             <div class="small">{fixableLine(l)}</div>
           ))}
           {/* The app may not write on the card: get the rights here, then repair again from the list. */}
-          {mode.ok ? null : <WriteFixButton error={mode.lines.join(' ')} onFixed={() => setMode({ kind: 'list' })} />}
+          {mode.ok ? null : <WriteFixButton error={mode.lines.join(' ')} onFixed={() => back()} />}
         </div>
       </Dialog>
     );
@@ -302,10 +310,10 @@ export function HealthDialog({ onClose }: { onClose: () => void }) {
     return (
       <Dialog
         title="Alles reparieren?"
-        onClose={() => setMode({ kind: 'list' })}
+        onClose={() => back()}
         footer={
           <>
-            <Button onClick={() => setMode({ kind: 'list' })}>Abbrechen</Button>
+            <Button onClick={() => back()}>Abbrechen</Button>
             <Button variant="primary" icon={Wrench} onClick={runAll}>
               {packaged ? 'Reparatur planen' : 'Jetzt reparieren'}
             </Button>

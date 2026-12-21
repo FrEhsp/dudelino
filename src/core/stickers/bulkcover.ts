@@ -45,18 +45,26 @@ export function folderHasCover(entry: Pick<CatalogFolder, 'cover'> | undefined, 
  * Folders on the card that the catalog knows and that have no cover yet, in
  * folder order. Folders the app does not know yet (copied with another
  * program) are left out: "Übernehmen" on Meine Box gives them a name first.
- * `only` limits the list to these folder numbers.
+ * `only` limits the list to these folder numbers. `unknown`: list those with
+ * titles too, without a name to search for (a dialog the user goes through, where an own
+ * picture still fits; saving gives them their entry).
  */
 export function coverlessFolders(
   scan: Pick<SdScan, 'folders'>,
   catalog: Pick<Catalog, 'folders'> | null | undefined,
   covers: { has(name: string): boolean },
   only?: readonly number[],
+  unknown = false,
 ): BulkTarget[] {
   const out: BulkTarget[] = [];
   for (const f of [...scan.folders].sort((a, b) => a.number - b.number)) {
     if (only && !only.includes(f.number)) continue;
     const entry = catalog?.folders[f.name];
+    if (!entry && unknown) {
+      // Only folders with titles: an empty folder gets no sticker (audit R3 Cover 3).
+      if (f.tracks.length) out.push({ folder: f.number, title: `Ordner ${folderName(f.number)}`, query: '', specific: false });
+      continue;
+    }
     if (!entry || folderHasCover(entry, covers)) continue;
     const query = buildFolderQuery(entry);
     const title = entry.title?.trim() || `Ordner ${folderName(f.number)}`;
@@ -469,7 +477,7 @@ export function needsLook(row: BulkRow): boolean {
 
 /** The line above the rows once the search is through. */
 export function reviewSummary(rows: readonly BulkRow[]): string {
-  if (!rows.some((r) => r.target.query)) return 'Für diese Ordner suche ich nicht, weil genaue Namen fehlen. Nimm für jeden ein eigenes Bild.';
+  if (!rows.some((r) => r.target.query)) return 'Für diese Ordner fehlen genaue Namen.';
   const total = rows.length;
   const proposed = rows.filter((r) => r.status === 'found' && r.candidates.length).length;
   const unsure = rows.filter(needsLook).length;
@@ -479,8 +487,8 @@ export function reviewSummary(rows: readonly BulkRow[]): string {
     : `Bei ${failed === 1 ? 'einem Ordner' : `${failed} Ordnern`} hat die Suche nicht geklappt, weil ein Dienst nicht geantwortet hat.`;
   if (!proposed) {
     return failed
-      ? `${notAnswered} Versuche es noch einmal oder nimm ein eigenes Bild.`
-      : 'Für keinen Ordner gab es einen Treffer. Nimm ein eigenes Bild oder gib den Ordnern genauere Namen.';
+      ? `${notAnswered} Noch einmal versuchen oder ein eigenes Bild nehmen.`
+      : 'Für keinen Ordner gab es einen Treffer.';
   }
   const head =
     proposed === total
@@ -488,8 +496,8 @@ export function reviewSummary(rows: readonly BulkRow[]): string {
         ? 'Für den Ordner gibt es einen Vorschlag.'
         : `Für alle ${total} Ordner gibt es einen Vorschlag.`
       : `Für ${proposed} von ${total} Ordnern gibt es einen Vorschlag.`;
-  const look = !unsure ? '' : unsure === 1 ? ' Einer ist unsicher: Sieh ihn dir an und hake ihn an, wenn er passt.' : ` ${unsure} sind unsicher: Sieh sie dir an und hake sie an, wenn sie passen.`;
-  return `${head}${look}${notAnswered ? ` ${notAnswered}` : ''} Ein anderes Bild nimmst du, indem du es anklickst.`;
+  const look = !unsure ? '' : unsure === 1 ? ' Einer ist unsicher.' : ` ${unsure} sind unsicher.`;
+  return `${head}${look}${notAnswered ? ` ${notAnswered}` : ''}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,15 +511,15 @@ export function reviewSummary(rows: readonly BulkRow[]): string {
 export const SEARCH_SPACING_MS = 0;
 export const searchSpacing = new RateLimiter(SEARCH_SPACING_MS);
 
-/** About this long per folder, for the time the dialog announces (measured with tests/covers/franks-ordner). */
+/** About this long per folder, for the time the dialog announces (measured on a real card with 20 folders). */
 export const SEARCH_SECONDS_PER_FOLDER = 1.5;
 
 /** At most this many searches run at the same time. */
 export const SEARCH_CONCURRENCY = 4;
 
-export const UNREACHABLE_MESSAGE = 'Ich erreiche gerade keinen der Dienste (iTunes, Deezer, MusicBrainz), oder sie sind ausgelastet. Prüfe die Internetverbindung. Blockiert vielleicht ein Filter? Welche Adressen frei sein müssen, steht in der Hilfe unter „Internetfilter und Firewall“. Versuche es in ein paar Minuten noch einmal. Geändert wurde nichts.';
-export const OFFLINE_MESSAGE = 'Dein Computer ist gerade nicht mit dem Internet verbunden. Verbinde ihn und versuche es noch einmal. Geändert wurde nichts.';
-export const BUSY_MESSAGE = 'iTunes und MusicBrainz sind gerade ausgelastet. Warte ein paar Minuten und versuche es dann noch einmal. Geändert wurde nichts.';
+export const UNREACHABLE_MESSAGE = 'Keiner der Dienste (iTunes, Deezer, MusicBrainz) ist erreichbar, oder sie sind ausgelastet. Welche Adressen frei sein müssen, steht in der Hilfe unter „Internetfilter und Firewall“. Geändert wurde nichts.';
+export const OFFLINE_MESSAGE = 'Keine Internetverbindung. Geändert wurde nichts.';
+export const BUSY_MESSAGE = 'iTunes und MusicBrainz sind gerade ausgelastet. Geändert wurde nichts.';
 
 /** The message for a failed name or track search (lookupAlbumTracks and friends): busy (429, 503) or not reachable. */
 export function lookupFailureMessage(e: unknown): string {

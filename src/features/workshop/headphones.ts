@@ -33,7 +33,7 @@ export function hasHeadphoneDetection(opts: { info?: BoxInfo; build?: KnownBuild
 
 const PLUG_IN: BoxStep = {
   kind: 'admin',
-  text: 'Stecke einen Kopfhörer ein und lasse ihn drin, bis du fertig bist. Nur dann gelten die Werte für den Kopfhörer.',
+  text: 'Kopfhörer einstecken und bis zum Schluss drin lassen. Nur dann gelten die Werte für den Kopfhörer.',
 };
 
 /** The steps at the box for these headphone volumes: plug in first, then the volume menus. */
@@ -44,6 +44,6 @@ export function headphoneGuide(profile: FirmwareProfile, volume: Volumes, now: V
   // The general hint about headphones is for the speaker's volume.
   const notes = r.guide.notes.filter((n) => !n.includes('Kopfhörer'));
   if (!r.guide.steps.length) return { ok: true, guide: { ...r.guide, notes, unchanged } };
-  notes.push('Danach kannst du den Kopfhörer abziehen. Der Lautsprecher behält seine eigenen Grenzen.');
+  notes.push('Danach den Kopfhörer abziehen. Der Lautsprecher behält seine eigenen Grenzen.');
   return { ok: true, guide: { ...r.guide, steps: [PLUG_IN, ...r.guide.steps], notes, unchanged } };
 }

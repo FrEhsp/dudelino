@@ -174,7 +174,7 @@ describe('system sounds', () => {
     expect(toneIssue).toMatchObject({ severity: 'error', title: 'Eine wichtige Systemansage fehlt', items: ['mp3/0262.mp3'], help: '#/hilfe/keine-ansagen' });
     // Only the tone is missing: one sentence about it, no "Ansagen … darunter" and no "auch".
     expect(toneIssue.detail).toBe(
-      'Es fehlt mp3/0262.mp3, der kurze Ton, wenn du eine Karte auflegst. Ohne ihn spielt die erste Karte noch, danach reagiert die Box oft nicht mehr („Fehler 6“).',
+      'Es fehlt mp3/0262.mp3, der kurze Ton beim Auflegen einer Karte. Ohne ihn spielt die erste Karte noch, danach reagiert die Box oft nicht mehr („Fehler 6“).',
     );
     // With a newer extra missing as well, that one is named after it.
     delete noTone.mp3['0340.mp3'];
@@ -453,6 +453,9 @@ describe('health check and repairs', () => {
     const report = checkHealth(await scanSd(root), ctx);
     const temp = report.issues.find((i) => i.id === 'temp')!;
     expect(temp.severity).toBe('error');
+    // Sorting uses the helper folder too: no word of a repair that never was (audit 1b M11).
+    expect(temp.title).toBe('Eine Änderung wurde unterbrochen');
+    expect(planFix(await scanSd(root), temp.fix!).title).toBe('Unterbrochene Änderung abschließen');
     const { scan } = await fixAndRescan(root, temp.fix!);
     expect(scan.tempDirs).toEqual([]);
     expect(scan.folders.find((f) => f.number === 9)!.tracks.map((t) => [t.name, t.order])).toEqual([
@@ -778,7 +781,8 @@ describe('file system of the card', () => {
     expect(checkHealth(scan, { ...ctx, volume: { fsType: 'vfat' } }).issues).toEqual([]);
   });
 
-  it('calls a card in the browser not FAT32 when the times of its files say so', async () => {
+  // Browser-Wege sind gestrichen: Die Linux-App kennt das Dateisystem und rät nicht aus den Uhrzeiten.
+  it.skip('calls a card in the browser not FAT32 when the times of its files say so', async () => {
     // exFAT keeps times in steps of 10 ms, FAT in steps of two seconds.
     let n = 0;
     const scan = await scanSd(timed(memDir(card({ '01': { '001.mp3': 1, '002.mp3': 1 } })), () => at(0, 1, 230) + 1000 * n++));
@@ -922,7 +926,7 @@ describe('announcements with text in the name', () => {
     ]);
     expect(plan.summary).toEqual([
       'Eine Ansage bekommt eine reine Nummer als Namen. Was sie sagen, bleibt gleich.',
-      'Die Reihenfolge bleibt. Hat eine Datei noch keinen Titel, schreibe ich die Wörter aus ihrem alten Namen hinein, damit sie nicht verloren gehen.',
+      'Die Reihenfolge bleibt. Hat eine Datei noch keinen Titel, kommen die Wörter aus ihrem alten Namen hinein.',
       'mp3/0300_new_tag.mp3 → 0300.mp3',
     ]);
   });
@@ -1006,7 +1010,7 @@ describe('other files between the tracks', () => {
       { op: 'delete', path: ['01', 'info.txt'] },
     ]);
     expect(plan.takeCover).toBeUndefined();
-    expect(plan.summary).toEqual(['Diese 2 Dateien werden gelöscht:', 'cover.jpg', 'info.txt', 'Deine Titel bleiben, wie sie sind.']);
+    expect(plan.summary).toEqual(['Diese 2 Dateien werden gelöscht:', 'cover.jpg', 'info.txt', 'Die Titel bleiben, wie sie sind.']);
     expect((await executePlan(root, plan)).error).toBeUndefined();
     expect(await sizes(root, '01')).toEqual({ '001.mp3': 1, '002.mp3': 2 });
     expect(checkHealth(await scanSd(root), ctx).issues).toEqual([]);
@@ -1029,11 +1033,11 @@ describe('other files between the tracks', () => {
     const fix: FixAction = { kind: 'remove-others', folder: 1 };
     const plan = planFix(scan, fix, { catalog: known() });
     expect(plan.takeCover).toEqual({ folder: 1, file: 'Folder.jpg' });
-    expect(plan.summary[0]).toBe('Das Bild Folder.jpg übernehme ich vorher als Cover.');
+    expect(plan.summary[0]).toBe('Das Bild Folder.jpg wird das Cover.');
     expect(plan.steps).toHaveLength(3);
     const unknown = planFix(scan, fix, { catalog: { folders: {} } });
     expect(unknown.takeCover).toEqual({ folder: 1, file: 'Folder.jpg' });
-    expect(unknown.summary[0]).toBe('Ordner 01 kenne ich noch nicht. Ich übernehme ihn vorher mit den Angaben aus den Dateien und das Bild Folder.jpg als Cover.');
+    expect(unknown.summary[0]).toBe('Ordner 01 ist noch unbekannt. Er wird mit den Angaben aus den Dateien übernommen, das Bild Folder.jpg wird das Cover.');
     expect(planFix(scan, fix, { catalog: known({ cover: '01.jpg' }) }).summary.join(' ')).not.toContain('Cover');
   });
 
@@ -1043,7 +1047,7 @@ describe('other files between the tracks', () => {
     expect(issue.detail).toContain('Musik in einem Format, das die Box nicht abspielt');
     const plan = planFix(scan, { kind: 'remove-others', folder: 1 }, { catalog: known() });
     expect(plan.summary).toContain(
-      '002.m4a ist Musik in einem Format, das die Box nicht abspielen kann. Brauchst du sie noch, kopiere sie vorher auf deinen Computer und füge sie dann über „Hinzufügen“ wieder hinzu. Ich wandle sie dabei in MP3 um.',
+      '002.m4a ist Musik in einem Format, das die Box nicht abspielen kann. Zum Behalten vorher auf den Computer kopieren, über „Titel hinzufügen“ wird sie dann zu MP3.',
     );
   });
 
@@ -1097,7 +1101,7 @@ describe('folder names the box does not find', () => {
     const catalog = newCatalog('Box', 'tng');
     const plan = planFix(scan, issue.fix!, { catalog });
     expect(plan.steps).toEqual([{ op: 'rename', dir: [], from: '02 Bibi', to: '02' }]);
-    expect(plan.summary).toEqual(['„02 Bibi“ heißt danach „02“.', 'Den Namen „Bibi“ übernehme ich als Titel.']);
+    expect(plan.summary).toEqual(['„02 Bibi“ heißt danach „02“.', 'Der Name „Bibi“ wird der Titel.']);
     const done = doneSteps(plan, await executePlan(root, plan));
     // As catalogAfterRepair does it: prepare, then follow the steps.
     noteNewFolder(catalog, plan, done);
@@ -1114,7 +1118,7 @@ describe('folder names the box does not find', () => {
     const catalog = newCatalog('Box', 'tng');
     catalog.folders['02'] = { title: 'Bibi Blocksberg', tracks: [{ file: '001.mp3', title: 'Hexen' }], addedAt: 0, updatedAt: 0 };
     const plan = planFix(scan, fix, { catalog });
-    expect(plan.summary[1]).toBe('Ordner 02 kenne ich schon als „Bibi Blocksberg“ und behalte diesen Titel.');
+    expect(plan.summary[1]).toBe('Ordner 02 heißt schon „Bibi Blocksberg“ und behält den Titel.');
     expect(plan.newTitle).toBeUndefined();
     const fresh = newCatalog('Box', 'tng');
     noteNewFolder(fresh, planFix(scan, fix, { catalog: fresh }), []);

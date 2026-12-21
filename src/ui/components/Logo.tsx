@@ -1,3 +1,4 @@
+import logoKarte from './logo-d.svg?raw';
 
 /** The app mark; the sidebar shows it a little bigger than the default. */
 export function LogoMark({ size = 36 }: { size?: number }) {
@@ -49,4 +50,13 @@ export function Logo({ home = '#/' }: { home?: string }) {
       </div>
     </a>
   );
+}
+
+/**
+ * Logo D1 (design/7-agenten, Frank's pick 5.11.2026, 16:03): an NFC card in
+ * credit-card format with the sticker „TonUINO Studio“, turned by −4° on
+ * every device. The drawing is the one of the prototype (logo-d.svg).
+ */
+export function LogoD() {
+  return <span class="logo-d" dangerouslySetInnerHTML={{ __html: logoKarte }} />;
 }

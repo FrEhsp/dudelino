@@ -677,6 +677,9 @@ pub(crate) mod platform {
             // pkexec: 126 = the password dialog was closed, 127 = not authorized.
             Some(126) => "cancelled",
             Some(127) => "permission",
+            // 10 = umount failed (REMOUNT_SCRIPT): in German "Das Ziel wird gerade benutzt", so not by the
+            // words; the card was still in use after all retries (Frank 20.12.2026).
+            Some(10) => "busy",
             _ if s.contains("busy") => "busy",
             _ => "other",
         }
@@ -711,7 +714,10 @@ pub(crate) mod platform {
     /// Runs as root through pkexec. A fixed script: the values come in as
     /// arguments ($1 mount point, $2 type, $3 options, $4 device), never as text
     /// inside it. Should mounting fail, it puts the card back as before (fstab).
-    const REMOUNT_SCRIPT: &str = "umount -- \"$1\" || exit 10; mount -t \"$2\" -o \"$3\" -- \"$4\" \"$1\" || { mount -- \"$1\"; exit 11; }";
+    /// Right after the card comes in, the desktop and Dudelino itself still read it for a few seconds
+    /// (Frank 20.12.2026: three tries in the first 40 s failed, later it worked): umount is tried for
+    /// about 10 s under one password. If it stays in use, fuser names who holds it ("holders: …").
+    const REMOUNT_SCRIPT: &str = "export LC_ALL=C; i=0; until umount -- \"$1\"; do i=$((i+1)); if [ $i -ge 10 ]; then h=$(fuser -vm \"$1\" 2>&1 | awk 'NR>1 && $0 !~ /kernel/ {print $NF}' | sort -u | tr '\\n' ' '); echo \"holders: $h\" >&2; exit 10; fi; sleep 1; done; mount -t \"$2\" -o \"$3\" -- \"$4\" \"$1\" || { mount -- \"$1\"; exit 11; }";
 
     fn remount_with_pkexec(entry: &MountEntry) -> CmdResult<()> {
         if !safe_mount_args(&entry.source, &entry.mount_point) || !UID_FS.contains(&entry.fs_type.as_str()) {
@@ -728,7 +734,9 @@ pub(crate) mod platform {
             return Ok(());
         }
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-        Err(CmdError::new(pkexec_error_code(out.status.code(), &stderr), format!("pkexec remount: {}", stderr.trim())))
+        // Still in use: only the line that names who holds the card, not ten times "target is busy".
+        let detail = stderr.lines().rev().find(|l| l.starts_with("holders:")).unwrap_or(stderr.trim());
+        Err(CmdError::new(pkexec_error_code(out.status.code(), &stderr), format!("pkexec remount: {}", detail.trim())))
     }
 
     fn remount_with_udisks(device: &str) -> CmdResult<()> {
@@ -1019,6 +1027,8 @@ pub(crate) mod platform {
             assert_eq!(pkexec_error_code(Some(127), "Error executing command as another user: Not authorized"), "permission");
             assert_eq!(pkexec_error_code(Some(10), "umount: /mnt/usb-x: target is busy."), "busy");
             assert_eq!(pkexec_error_code(Some(11), "mount: wrong fs type"), "other");
+            // German umount says "Das Ziel wird gerade benutzt": exit 10 alone means busy.
+            assert_eq!(pkexec_error_code(Some(10), "umount: /mnt/usb-x: Das Ziel wird gerade benutzt."), "busy");
         }
 
         #[test]

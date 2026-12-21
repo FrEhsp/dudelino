@@ -78,7 +78,7 @@ describe('searching ARASAAC', () => {
     });
     await expect(offline).rejects.toBeInstanceOf(PictogramError);
     await expect(offline).rejects.toThrow(/nicht zu erreichen/);
-    await expect(searchPictograms('Katze', { fetchFn: async () => new Response('<html>', { status: 200 }) })).rejects.toThrow(/nicht lesen/);
+    await expect(searchPictograms('Katze', { fetchFn: async () => new Response('<html>', { status: 200 }) })).rejects.toThrow(/Unlesbares/);
   });
 
   it('leaves out what ARASAAC marks as violence or sex, doubles and broken entries, and stops at the limit', () => {

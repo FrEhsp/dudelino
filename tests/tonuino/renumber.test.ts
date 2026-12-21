@@ -102,7 +102,7 @@ describe('giving a folder another number', () => {
     const scan = await scanSd(memDir(tree({ [tempDirName(45)]: { '001.mp3': 1 } })));
     const plan = planRenumberFolder(scan, 45, 5);
     expect(plan.steps).toEqual([]);
-    expect(plan.leftovers[0]).toContain('Lege sie erst zurück');
+    expect(plan.leftovers[0]).toContain('Zurücklegen unter „SD-Karte prüfen“.');
   });
 
   it('notices a file that did not arrive whole, and an old folder that stayed', async () => {

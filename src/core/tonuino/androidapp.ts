@@ -13,7 +13,7 @@ import type { CardData } from './card';
  *   card opens ReadActivity, which names the mode from a list of 14 entries
  *   without checking the bounds (ReadActivity.kt, `edit_mode[mode - 1]`).
  *   Any mode from 15 up crashes the app there, whatever the folder:
- *   Teekesselchen (15), Hörbuch, Teil eines Ordners (16) and the admin card
+ *   Teekesselchen (15), Hörbuch von-bis (16) and the admin card
  *   of the box (folder 0, mode 255). That is the crash of forum 2151#208.
  * - The app knows the card formats up to TNG 3.1 (its README): modes 1 to 14
  *   and modifier cards 1 to 7. It shows modifier cards under the names of
@@ -32,7 +32,7 @@ export type PhoneAppSupport = 'ok' | 'unknown' | 'readCrash';
 const LAST_NAMED_MODE = 14;
 /** Modifier cards up to Bluetooth (7) are in the app; Jukebox and later are not. */
 const LAST_KNOWN_MODIFIER = 7;
-/** Hörbuch and Hörbuch Stück für Stück: special2 > 0 is the surprise folder of TNG 3.3.3. */
+/** Hörbuch and Hörbuch einzeln: special2 > 0 is the surprise folder of TNG 3.3.3. */
 const FOLDER_RANGE_MODES = [5, 10];
 
 export function androidAppSupport(card: CardData): PhoneAppSupport {
@@ -67,9 +67,9 @@ function quoted(titles: string[]): string {
 /** Cards in the codes that the phone app cannot read back without crashing. */
 export function readCrashNotice(titles: string[]): string {
   if (titles.length === 1) {
-    return `Die Handy-App kann „${titles[0]}“ schreiben, aber nicht auslesen. Halte die Karte danach nicht zum Prüfen ans Handy, sonst stürzt die App ab. Prüfe sie lieber an der Box.`;
+    return `Die Handy-App kann „${titles[0]}“ schreiben, aber nicht auslesen. Die Karte danach nicht zum Prüfen ans Handy halten, sonst stürzt die App ab. Besser an der Box prüfen.`;
   }
-  return `Die Handy-App kann diese Karten schreiben, aber nicht auslesen: ${quoted(titles)}. Halte sie danach nicht zum Prüfen ans Handy, sonst stürzt die App ab. Prüfe sie lieber an der Box.`;
+  return `Die Handy-App kann diese Karten schreiben, aber nicht auslesen: ${quoted(titles)}. Danach nicht zum Prüfen ans Handy halten, sonst stürzt die App ab. Besser an der Box prüfen.`;
 }
 
 /**
@@ -79,11 +79,11 @@ export function readCrashNotice(titles: string[]): string {
  */
 export function phoneAppSteps(several: boolean, paper = false): string[] {
   return [
-    'Öffne in der App „Liste eingeben“ und tippe auf „QRCode einlesen“.',
-    `Scanne ${several ? 'den ersten Code' : 'den Code'}${paper ? '' : ' unten'}. Die Karten erscheinen als Liste. Tippe auf „Abarbeiten starten“.`,
-    'Halte die erste Karte an die Rückseite des Handys. Sobald die App sie erkennt, tippe auf „Daten auf Tag … schreiben“ (der Tag ist die Karte).',
-    'Meldet die App „Erfolg“, tippe auf „Nächste Zeile“ und halte die nächste Karte ans Handy. Nach der letzten Karte tippst du auf „OK“.',
-    ...(several ? ['Für den nächsten Code gehst du in der App zurück zum Startbildschirm und öffnest „Liste eingeben“ neu. Sonst fängt die App nicht bei der ersten Karte an.'] : []),
+    'In der App „Liste eingeben“ öffnen und auf „QRCode einlesen“ tippen.',
+    `${several ? 'Den ersten Code' : 'Den Code'}${paper ? '' : ' unten'} scannen. Die Karten erscheinen als Liste. Auf „Abarbeiten starten“ tippen.`,
+    'Die erste Karte an die Rückseite des Handys halten. Sobald die App sie erkennt, auf „Daten auf Tag … schreiben“ tippen (der Tag ist die Karte).',
+    'Meldet die App „Erfolg“: auf „Nächste Zeile“ tippen und die nächste Karte ans Handy halten. Nach der letzten Karte auf „OK“ tippen.',
+    ...(several ? ['Für den nächsten Code in der App zurück zum Startbildschirm und „Liste eingeben“ neu öffnen. Sonst fängt die App nicht bei der ersten Karte an.'] : []),
   ];
 }
 
@@ -92,8 +92,8 @@ export const READ_CRASH_SHEET_NOTE = '* Diese Karten kann die App schreiben, abe
 
 /** Cards in the codes that the phone app may not know. */
 export function unknownNotice(titles: string[]): string {
-  if (titles.length === 1) return `„${titles[0]}“ ist neuer als die Handy-App. Prüfe die Karte nach dem Schreiben an der Box.`;
-  return `Diese Karten sind neuer als die Handy-App: ${quoted(titles)}. Prüfe sie nach dem Schreiben an der Box.`;
+  if (titles.length === 1) return `„${titles[0]}“ ist neuer als die Handy-App. Die Karte nach dem Schreiben an der Box prüfen.`;
+  return `Diese Karten sind neuer als die Handy-App: ${quoted(titles)}. Nach dem Schreiben an der Box prüfen.`;
 }
 
 /** Picks out the cards the notices name, keeping their order. Every card stays in the codes. */

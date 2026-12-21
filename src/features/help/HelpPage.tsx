@@ -3,7 +3,7 @@ import { createContext } from 'preact';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArrowLeft, ArrowRight, ChevronDown, ScrollText, Search, SearchX, X } from 'lucide-preact';
 import { usePageShown } from '../../app/pageAlive';
-import { parseHash, previousPage } from '../../app/router';
+import { parseHash, previousPage, routeToHash } from '../../app/router';
 import { platform } from '../../app/state';
 import { APP_VERSION, runsAs } from '../../app/version';
 import { BUILTIN_TEMPLATES } from '../../core/stickers/templates';
@@ -11,7 +11,7 @@ import { MODES, modifiersFor, type ModeInfo, type ModifierInfo } from '../../cor
 import { Badge, Button, Callout } from '../../ui/components/controls';
 import { CommandLine } from '../../ui/components/Hints';
 import { LogoMark } from '../../ui/components/Logo';
-import { ExternalLink } from './ExternalLink';
+import { ExternalLink, FORUM_URL } from './ExternalLink';
 import { forumLink } from './forum';
 import { GLOSSARY, glossaryAnchor, type GlossaryEntry } from './glossary';
 import { HelpArt } from './HelpArt';
@@ -37,6 +37,7 @@ import {
 } from './topics';
 import '../../ui/styles/help.css';
 import { BackToWorkshop } from '../../ui/components/BackToWorkshop';
+import tastenArt from '../../ui/components/art/tasten.svg?raw';
 
 /** Kept while the help is open, so going back from a page shows the same results. */
 const query = signal('');
@@ -55,12 +56,76 @@ const OFTEN = ['geschenkt', 'box-bleibt-stumm', 'aussetzer', 'box-geht-aus', 'ka
  */
 export function HelpPage({ topic }: { topic?: string }) {
   const target = resolveHelp(topic);
+  if (target.kind !== 'topic' && target.kind !== 'missing' && !allTopics.value) return <HelpStart />;
   if (target.kind !== 'topic') return <HelpIndex missing={target.kind === 'missing' ? target.id : undefined} />;
   if (!target.section) return <HelpCategory topic={target.topic} key={target.topic.id} />;
   return <HelpArticle topic={target.topic} section={target.section} part={target.part} routeId={topic} key={target.section.id} />;
 }
 
 /* ------------------------------------------------------------------ start page */
+
+/** „Alle Themen …“ on the short start page opens the whole index with its search. */
+const allTopics = signal(false);
+
+/** The questions of the prototype (7 agents): plain lines, each one opens its page. */
+const QUESTIONS: { text: string; id: string }[] = [
+  { text: 'Sie reagiert gar nicht auf eine Karte', id: 'karte-geht-nicht' },
+  { text: 'Sie spielt nur den ersten Titel', id: 'box-spielt-nicht-richtig' },
+  { text: 'Sie spielt das Falsche', id: 'falsche-titel' },
+  { text: 'Sie ist zu laut oder zu leise', id: 'lautstaerke' },
+  { text: 'Eine Karte ist kaputt oder weg', id: 'anlernen-klappt-nicht' },
+  { text: 'Sie sagt nichts', id: 'box-bleibt-stumm' },
+  { text: 'Sie leiert, stockt oder hängt', id: 'aussetzer' },
+  { text: 'Die Sticker sitzen schief', id: 'verrutscht' },
+];
+
+/** The keys of the box: three caps on the front, what a short and a long press does. */
+const KEYS: { name: string; cap: 'rot' | 'gelb' | 'blau'; short: string; long: string }[] = [
+  { name: 'Zurück', cap: 'rot', short: 'Titel davor', long: 'leiser' },
+  { name: 'Pause', cap: 'gelb', short: 'Pause', long: 'Titel ansagen' },
+  { name: 'Vor', cap: 'blau', short: 'nächster Titel', long: 'lauter' },
+];
+
+function HelpStart() {
+  return (
+    <div class="page hilfe-start">
+      <section class="hilfe-fragen" aria-labelledby="hilfe-fragen-h">
+        <h1 id="hilfe-fragen-h">Klappt was nicht?</h1>
+        <ul class="was">
+          {QUESTIONS.map((q) => (
+            <li key={q.id}>
+              <a href={routeToHash({ page: 'help', topic: q.id })}>{q.text}</a>
+            </li>
+          ))}
+          <li>
+            <ExternalLink href={FORUM_URL}>Etwas anderes (TonUINO-Forum)</ExternalLink>
+          </li>
+        </ul>
+      </section>
+      <section class="hilfe-tasten" aria-labelledby="hilfe-tasten-h">
+        <h2 id="hilfe-tasten-h">So geht die Box</h2>
+        {/* The prototype's drawing (bilder.js, tasten): the box's front with its three caps. */}
+        <div class="tasten-bild" aria-hidden="true" dangerouslySetInnerHTML={{ __html: tastenArt }} />
+        <div class="tasten-woerter">
+          <span />
+          {KEYS.map((k) => (
+            <span key={k.name}>
+              <b>{k.name}</b>
+              <small>
+                kurz: {k.short}
+                <br />
+                lang: {k.long}
+              </small>
+            </span>
+          ))}
+        </div>
+        <p class="karte-satz">
+          <b>Karte</b> auflegen: spielt, wegnehmen: Pause
+        </p>
+      </section>
+    </div>
+  );
+}
 
 function HelpIndex({ missing }: { missing?: string }) {
   const input = useRef<HTMLInputElement>(null);

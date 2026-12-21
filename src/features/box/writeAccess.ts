@@ -17,7 +17,7 @@ export const FIX_LABEL = 'Schreibrechte holen';
 export const WRITE_HELP = '#/hilfe/sd-karte-schreibrechte';
 export const CHECK_HELP = '#/hilfe/sd-karte-pruefen';
 
-export const WRITE_NOTICE_TITLE = 'Ich kann die Karte zeigen, aber nichts darauf ändern';
+export const WRITE_NOTICE_TITLE = 'Karte nur lesbar';
 
 /** Which notice "Meine Box" shows for the open card, if any. */
 export function writeNoticeKind(
@@ -39,13 +39,13 @@ export function canFixOn(p: Pick<Platform, 'volumes'> | null): boolean {
 export function writeNoticeText(kind: WriteNoticeKind, foreignOwner: boolean): string {
   switch (kind) {
     case 'fix':
-      return `Dein Benutzerkonto hat keine Schreibrechte für die SD-Karte${foreignOwner ? ', sie gehört einem anderen Konto' : ''}. Deshalb klappen Löschen, Hinzufügen und neue Ordner nicht. „${FIX_LABEL}“ bindet die Karte für dich neu ein. Dabei fragt der Computer vielleicht nach deinem Passwort.`;
+      return `Keine Schreibrechte für die SD-Karte${foreignOwner ? ', sie gehört einem anderen Konto' : ''}. Deshalb klappen Löschen, Hinzufügen und neue Ordner nicht. „${FIX_LABEL}“ bindet die Karte neu ein, eventuell mit Passwort.`;
     case 'denied':
-      return 'Dein Benutzerkonto hat keine Schreibrechte für die SD-Karte. Deshalb klappen Löschen, Hinzufügen und neue Ordner nicht. Wirf die Karte im Dateimanager aus, ziehe sie heraus und stecke sie neu ein.';
+      return 'Keine Schreibrechte für die SD-Karte. Deshalb klappen Löschen, Hinzufügen und neue Ordner nicht.';
     case 'read-only':
-      return 'Die SD-Karte ist schreibgeschützt. Schiebe den kleinen Schalter an der Seite der Karte oder des Adapters nach oben und stecke sie neu ein.';
+      return 'Die SD-Karte ist schreibgeschützt. Abhilfe: den kleinen Schalter an der Seite der SD-Karte oder des Adapters nach oben schieben, SD-Karte neu einstecken.';
     case 'read-only-system':
-      return 'Am Schalter liegt es nicht: Der Computer gibt die Karte nur zum Lesen frei. Das passiert, wenn die Verbindung beim Schreiben abgebrochen ist und auf der Karte etwas nicht mehr stimmt. Neu einstecken hilft dann nicht, die Karte muss einmal geprüft werden.';
+      return 'Am Schalter liegt es nicht: Der Computer gibt die SD-Karte nur zum Lesen frei. Das passiert, wenn die Verbindung beim Schreiben abgebrochen ist und auf der SD-Karte etwas nicht mehr stimmt. Neu einstecken hilft dann nicht, die SD-Karte muss einmal geprüft werden.';
   }
 }
 
@@ -95,15 +95,30 @@ export async function fixWriteAccess(volume?: Volume): Promise<Volume | null> {
       const now = await fix.call(plat().volumes, v);
       fresh = now.info.writable !== false && !now.info.readOnly ? now : null;
     }
-    if (fresh) toast.success('Jetzt darf ich auf die Karte schreiben');
+    if (fresh) toast.success('Schreibrechte da');
     return fresh;
   } catch (e) {
     // The password window was closed: nothing to report.
-    if (errorCode(e) !== 'cancelled') toast.error('Schreibrechte holen hat nicht geklappt', e instanceof Error ? e.message : String(e));
+    if (errorCode(e) !== 'cancelled') toast.error('Schreibrechte holen hat nicht geklappt', errorCode(e) === 'busy' ? busyText(e) : e instanceof Error ? e.message : String(e));
     return null;
   } finally {
     fixing.value = false;
   }
+}
+
+/** Programs that held the card, by the names fuser gives (Frank 20.12.2026: right after putting the card in). */
+const HOLDER_NAMES: [RegExp, string][] = [
+  [/^(gjs|tonuino-dienst|tonuino-studio|dudelino)/, 'Dudelino'],
+  [/^(nemo|nautilus|caja|thunar|dolphin|pcmanfm|nemo-desktop)/, 'Dateimanager'],
+  [/^(tracker|localsearch|baloo)/, 'Dateisuche'],
+];
+
+/** "Die SD-Karte wird gerade benutzt" and, when the system named them, by what. */
+export function busyText(e: unknown): string {
+  const detail = (e as { detail?: unknown } | null)?.detail;
+  const line = typeof detail === 'string' ? /holders:\s*(.*)$/m.exec(detail)?.[1] ?? '' : '';
+  const names = [...new Set(line.split(/\s+/).filter(Boolean).map((n) => HOLDER_NAMES.find(([r]) => r.test(n))?.[1] ?? n))];
+  return names.length ? `Die SD-Karte wird gerade benutzt, von ${names.join(', ')}. Gleich noch einmal versuchen.` : 'Die SD-Karte wird gerade benutzt. Gleich noch einmal versuchen.';
 }
 
 /** Runs "Schreibrechte holen" for the open card. */
@@ -128,7 +143,7 @@ export function writeErrorAction(e: unknown): ToastAction | undefined {
 
 async function askAgain(ask: () => Promise<boolean>) {
   try {
-    if (await ask()) toast.success('Zugriff erlaubt', 'Versuche es jetzt noch einmal.');
+    if (await ask()) toast.success('Zugriff erlaubt');
   } catch {
     // Asked again next time.
   }

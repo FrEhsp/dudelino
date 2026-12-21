@@ -228,7 +228,7 @@ describe('Box testen: what a line means', () => {
       const b = of(l)!;
       expect(b.teil).toBe('leser');
       expect(b.stellen).toEqual(['rfid:SO', 'rfid:SI', 'rfid:SCK']);
-      expect(b.text).toMatch(/andere Karte/);
+      expect(b.text).toMatch(/Bei jeder Karte: Datenleitungen SO \(MISO\), SI \(MOSI\) und SCK zum Kartenleser prüfen\./);
     }
     expect(of('com to mfrc broken')!.stellen).toEqual(LESER_STELLEN);
   });

@@ -77,8 +77,8 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         : info(
             'boot',
             'Die Box startet (TonUINO 2.1)',
-            'Auf der Box läuft noch die alte Firmware TonUINO 2.1. Deine Musik-Karten funktionieren auch mit der neuen Firmware TonUINO TNG.',
-            'Wenn du möchtest, spiele unter „Firmware“ die aktuelle Version auf.',
+            'Auf der Box läuft noch die alte Firmware TonUINO 2.1. Die Karten funktionieren auch mit der neuen Firmware TonUINO TNG.',
+            'Die aktuelle Version gibt es unter „Firmware“.',
           );
     case 'version': {
       const title = `TonUINO TNG ${record.version}${record.date ? ` vom ${germanDate(record.date)}` : ''}`;
@@ -93,7 +93,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         'hardware',
         `Platine: ${board.shortName}, ${VARIANTS[record.buttons].label}`,
         `Die Firmware ist für „${board.name}“ mit ${VARIANTS[record.buttons].label} gebaut.`,
-        'Passt das nicht zu deiner Box, spiele die passende Firmware auf. Sonst reagieren die Tasten falsch.',
+        'Passt das nicht zur Box, reagieren die Tasten falsch.',
       );
     }
     case 'setting':
@@ -116,7 +116,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
               'mp3-no-files',
               'Keine Dateien auf der SD-Karte',
               'Der MP3-Player findet keine Dateien. Die SD-Karte fehlt, ist leer oder falsch formatiert.',
-              `Prüfe, ob die SD-Karte richtig in der Box steckt. Ist sie leer, spiele deine Ordner und die Ordner „mp3“ und „advert“ wieder drauf. Sind deine Ordner auf der Karte, ist sie vielleicht falsch formatiert: Sie braucht FAT32 und darf höchstens 32 GB haben. ${REBUILD}`,
+              `SD-Karte richtig gesteckt? Ist sie leer, fehlen die Ordner samt „mp3“ und „advert“. Sind die Ordner auf der Karte, ist sie vielleicht falsch formatiert: Sie braucht FAT32 und darf höchstens 32 GB haben. ${REBUILD}`,
             ),
             fixIn: 'rebuild',
           }
@@ -131,7 +131,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
               `folder-empty-${folder}`,
               `Ordner ${folder} ist leer oder fehlt`,
               `Eine Karte will Ordner ${folder} abspielen, aber der MP3-Player findet darin keine Titel.`,
-              `Prüfe, ob es auf der SD-Karte den Ordner „${folder}“ gibt und ob darin Dateien wie „001.mp3“ liegen. Sind sie da und der MP3-Player findet sie trotzdem nicht: ${REBUILD}`,
+              `Gibt es auf der SD-Karte den Ordner „${folder}“ mit Dateien wie „001.mp3“? Sind sie da und der MP3-Player findet sie trotzdem nicht: ${REBUILD}`,
             ),
             fixIn: 'rebuild',
           }
@@ -167,7 +167,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         'card-bad-version',
         'Karte von einer anderen TonUINO-Version',
         `Die Karte hat das Format ${record.version}. Diese Firmware kann sie nicht lesen.`,
-        'Beschreibe die Karte neu.',
+        'Karte neu beschreiben.',
       );
     case 'card-error':
       return explainCardError(record.op, record.status);
@@ -202,9 +202,9 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         ? info('headphones', 'Kopfhörer eingesteckt', 'Die Box nutzt jetzt die Kopfhörer-Lautstärke.')
         : info('headphones', 'Kopfhörer ausgesteckt', 'Die Box spielt wieder über den Lautsprecher.');
     case 'standby':
-      if (record.event === 'started') return info('standby', 'Ausschalt-Timer läuft', 'Spielt nichts mehr, schaltet sich die Box bald aus.');
-      if (record.event === 'stopped') return info('standby', 'Ausschalt-Timer gestoppt', 'Die Box bleibt an.');
-      return info('power-off', 'Die Box schaltet sich aus', 'Der Ausschalt-Timer ist abgelaufen, oder die Box wurde ausgeschaltet.');
+      if (record.event === 'started') return info('standby', 'Standby-Timer läuft', 'Spielt nichts mehr, schaltet sich die Box bald aus.');
+      if (record.event === 'stopped') return info('standby', 'Standby-Timer gestoppt', 'Die Box bleibt an.');
+      return info('power-off', 'Die Box schaltet sich aus', 'Der Standby-Timer ist abgelaufen, oder die Box wurde ausgeschaltet.');
     case 'battery-voltage':
       return record.low ? batteryLow(record.volts) : null;
     case 'shortcut-missing':
@@ -213,7 +213,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
       return info(
         'battery-correction',
         'Akku-Messung abgeglichen',
-        `Die Box hat den neuen Korrekturwert ${record.value} gespeichert. Er bleibt auch, wenn du danach eine Firmware ohne Abgleich aufspielst.`,
+        `Die Box hat den neuen Korrekturwert ${record.value} gespeichert. Er bleibt auch mit einer Firmware ohne Abgleich.`,
       );
     case 'battery-empty':
       // TNG of 26.10.2026 computes the voltage wrong on Arduino boards (tngstands.ts batteryMathBrokenOnAvr).
@@ -222,28 +222,28 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
           'battery-empty',
           'Akku leer',
           'Die Box hält den Akku für leer und schaltet sich gleich aus. Bei TonUINO TNG vom 26.10.2026 liegt das oft an der Firmware: Sie rechnet die Akku-Messung auf dieser Platine falsch, auch bei vollem Akku.',
-          'Ist der Akku voll, spiele eine Firmware ohne Akku-Messung auf, bis eine neue Firmware das behebt.',
+          'Ist der Akku voll: eine Firmware ohne Akku-Messung aufspielen, bis eine neue Firmware das behebt.',
         );
       }
       return warn(
         'battery-empty',
         'Akku leer',
         'Die Spannung ist zu niedrig. Die Box schaltet sich gleich aus.',
-        'Lade den Akku oder schließe ein Netzteil an.',
+        'Akku laden oder Netzteil anschließen.',
       );
     case 'settings-cleared':
       return warn(
         'settings-cleared',
         'Einstellungen gelöscht',
         'Die Box hat alle Einstellungen und gemerkten Hörbuch-Stellen gelöscht. Das passiert, wenn beim Einschalten Play/Pause, Vor und Zurück gleichzeitig gedrückt sind, oder über „alle Einstellungen löschen“ im Admin-Menü.',
-        'Wolltest du das nicht und passiert es bei jedem Start, klemmt vielleicht eine Taste.',
+        'Passiert es ungewollt bei jedem Start, klemmt vielleicht eine Taste.',
       );
     case 'eeprom-failed':
       return error(
         'eeprom-failed',
         'Einstellungen nicht gespeichert',
         'Die Box konnte ihren Speicher für Einstellungen nicht benutzen.',
-        `Spiele die Firmware neu auf. ${FORUM}`,
+        `Firmware neu aufspielen. ${FORUM}`,
       );
     case 'quiz-error':
       return error(
@@ -252,7 +252,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         record.field === 'answers'
           ? `Die Karte verlangt ${record.value} Antworten. Erlaubt sind 0, 2 oder 4.`
           : `Die Karte hat bei „Lösung“ den Wert ${record.value}. Erlaubt sind 0 oder 1.`,
-        'Beschreibe die Quiz-Karte neu.',
+        'Quiz-Karte neu beschreiben.',
       );
     case 'wifi':
       return explainWifi(record.mode, record.ssid, record.ip);
@@ -261,7 +261,7 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         'wifi-static-ip',
         'Feste IP-Adresse passt nicht',
         'Die Box konnte die eingestellte feste IP-Adresse nicht übernehmen.',
-        'Prüfe auf der WLAN-Seite der Box IP-Adresse, Gateway und Subnetz, oder schalte die feste IP-Adresse aus.',
+        'Auf der WLAN-Seite der Box IP-Adresse, Gateway und Subnetz prüfen oder die feste IP-Adresse ausschalten.',
       );
     case 'ota-done':
       return info('ota-done', 'Update fertig', 'Die neue Firmware ist gespeichert. Die Box startet gleich neu.');
@@ -270,14 +270,14 @@ export function explainRecord(record: LogRecord, ctx: ExplainContext = {}): Line
         'ota-error',
         'Update fehlgeschlagen',
         'Die neue Firmware konnte nicht gespeichert werden. Die alte Firmware läuft weiter.',
-        'Versuche es noch einmal. Prüfe dabei, ob du die richtige Datei (firmware.bin für deine Platine) gewählt hast.',
+        'Noch einmal versuchen, mit der richtigen Datei (firmware.bin für die Platine).',
       );
     case 'garbled':
       return warn(
         'garbled',
         'Unleserliche Zeichen',
         'Die Box sendet Zeichen, die keinen Sinn ergeben. Meist passt die Geschwindigkeit der Verbindung nicht.',
-        'Stelle 115200 Baud ein. Bleibt es unleserlich, ist die Firmware vielleicht für eine andere Platine gebaut: Spiele die passende fertige Firmware auf.',
+        'Vielleicht ist die Firmware für eine andere Platine gebaut. Die passende fertige Firmware behebt das.',
       );
   }
 }
@@ -288,9 +288,9 @@ export function explainDfPlayerError(code: number, ctx: ExplainContext = {}): Li
   const transmission = mp3TransmissionFix(ctx.board);
   switch (code) {
     case 1:
-      return warn(id, 'MP3-Player beschäftigt', 'Der MP3-Player war noch beschäftigt. Direkt nach dem Einschalten heißt das oft: Er findet keine SD-Karte.', `Prüfe, ob die SD-Karte richtig steckt. Hilft das nicht: ${SD_FORMAT}`);
+      return warn(id, 'MP3-Player beschäftigt', 'Der MP3-Player war noch beschäftigt. Direkt nach dem Einschalten heißt das oft: Er findet keine SD-Karte.', `SD-Karte richtig gesteckt? Sonst: ${SD_FORMAT}`);
     case 2:
-      return warn(id, 'MP3-Player schläft', 'Der MP3-Player war im Ruhezustand und hat einen Befehl nicht ausgeführt.', 'Meist harmlos. Passiert es oft, schalte die Box aus und wieder ein.');
+      return warn(id, 'MP3-Player schläft', 'Der MP3-Player war im Ruhezustand und hat einen Befehl nicht ausgeführt.', 'Meist harmlos. Passiert es oft: Box aus- und wieder einschalten.');
     case 3:
       return warn(id, 'Übertragungsfehler zum MP3-Player', 'Der MP3-Player hat einen Befehl nur unvollständig bekommen.', transmission);
     case 4:
@@ -300,7 +300,7 @@ export function explainDfPlayerError(code: number, ctx: ExplainContext = {}): Li
         withFile(id, ctx.lastFile),
         'Titelnummer gibt es nicht',
         `Die Box wollte einen Titel abspielen, den es auf der SD-Karte nicht gibt.${requested(ctx.lastFile)}`,
-        'Prüfe, ob die Karte auf den richtigen Ordner zeigt und ob alle Titel auf der SD-Karte sind.',
+        'Zeigt die Karte auf den richtigen Ordner? Sind alle Titel auf der SD-Karte?',
       );
     case 6: {
       const missing = error(
@@ -322,12 +322,12 @@ export function explainDfPlayerError(code: number, ctx: ExplainContext = {}): Li
           withFile(id, ctx.lastFile?.startsWith('advert/') ? ctx.lastFile : undefined),
           'Ansage nicht eingeblendet',
           `Der MP3-Player konnte eine Ansage nicht einblenden. Das geht nur, während ein Titel läuft.${ctx.lastFile?.startsWith('advert/') ? requested(ctx.lastFile) : ''}`,
-          `Einzeln ist das harmlos. Passiert es öfter: ${RENEW_SOUNDS} Prüfe auch, ob es den Ordner „01“ mit „001.mp3“ gibt. Den braucht die Box, um Ansagen abzuspielen, wenn gerade nichts läuft.`,
+          `Einzeln ist das harmlos. Passiert es öfter: ${RENEW_SOUNDS} Ohne Ordner „01“ mit „001.mp3“ spielt die Box keine Ansagen, wenn gerade nichts läuft.`,
         ),
         fixIn: 'sounds',
       };
     case 8:
-      return error(id, 'SD-Karte nicht lesbar', 'Der MP3-Player kann die SD-Karte nicht lesen. Sie fehlt, sitzt locker oder ist beschädigt.', `Stecke die SD-Karte neu ein. Hilft das nicht: ${SD_FORMAT} Oder nimm eine andere Karte.`);
+      return error(id, 'SD-Karte nicht lesbar', 'Der MP3-Player kann die SD-Karte nicht lesen. Sie fehlt, sitzt locker oder ist beschädigt.', `SD-Karte neu einstecken. Sonst: ${SD_FORMAT} Oder eine andere Karte.`);
     case 9:
       return warn(id, 'Interner Speicher nicht lesbar', 'Der MP3-Player meldet einen Fehler mit seinem eingebauten Speicher. Mit SD-Karte ist das meist egal.');
     case 10:
@@ -348,8 +348,8 @@ export function explainReboot(count = 1): LineExplanation {
   return warn(
     'reboot',
     count > 1 ? `Die Box ist ${count}-mal neu gestartet` : 'Die Box ist neu gestartet',
-    'Hast du sie nicht selbst neu gestartet, ist kurz der Strom weggebrochen. Das passiert oft bei hoher Lautstärke oder schwachem Akku.',
-    'Probiere ein stärkeres Netzteil oder einen vollen Akku. Hilft das nicht, senke die höchste Lautstärke.',
+    'Ohne eigenen Neustart ist kurz der Strom weggebrochen. Das passiert oft bei hoher Lautstärke oder schwachem Akku.',
+    'Stärkeres Netzteil oder vollen Akku probieren, sonst die höchste Lautstärke senken.',
   );
 }
 
@@ -379,13 +379,13 @@ export function rfidChip(version: number): { chip: string; ok: boolean } {
 
 // ---------------------------------------------------------------------------
 
-const FORUM = 'Hilft das nicht, frage im TonUINO-Forum (discourse.voss.earth).';
+const FORUM = 'Weitere Hilfe im TonUINO-Forum (discourse.voss.earth).';
 /** The way out the app offers for a card the MP3 player reads badly; the Box-Logbuch shows a button for it (fixIn 'rebuild'). */
 const REBUILD =
-  'Baue die SD-Karte neu auf. Ich sichere alles, und nach dem Formatieren kommt alles in der richtigen Reihenfolge zurück auf die Karte. Ich führ dich durch die Schritte. Deine Ordnernummern bleiben gleich.';
-const SD_FORMAT = 'Formatiere die SD-Karte mit FAT32 (höchstens 32 GB).';
+  'SD-Karte neu aufbauen: Alles wird gesichert und nach dem Formatieren in der richtigen Reihenfolge zurückgespielt. Die Ordnernummern bleiben gleich.';
+const SD_FORMAT = 'SD-Karte mit FAT32 formatieren (höchstens 32 GB).';
 const RESET_SETTINGS =
-  'Setze die Einstellungen zurück: Halte beim Einschalten Play/Pause, Vor und Zurück gleichzeitig gedrückt. Danach stellst du alles unter „Box einstellen“ neu ein.';
+  'Einstellungen zurücksetzen: Play/Pause, Vor und Zurück beim Einschalten gedrückt halten. Danach alles unter „Box einstellen“ neu einstellen.';
 const KEY_NAMES = ['?', 'Play/Pause', 'Vor', 'Zurück'];
 
 function info(id: string, title: string, explanation: string, fix?: string): LineExplanation {
@@ -427,19 +427,19 @@ function classicWiring(board: BoardId | undefined): boolean {
 
 function mp3ConnectionFix(board: BoardId | undefined): string {
   if (classicWiring(board)) {
-    return 'Prüfe die Kabel zum MP3-Player: D2 an TX, D3 über einen 1-kΩ-Widerstand an RX (nicht vertauschen), BUSY an D4, dazu 5 V und GND. Steckt die SD-Karte richtig? Hilft das nicht, probiere einen anderen MP3-Player.';
+    return 'Kabel zum MP3-Player prüfen: D2 an TX, D3 über einen 1-kΩ-Widerstand an RX (nicht vertauschen), BUSY an D4, dazu 5 V und GND. SD-Karte richtig gesteckt? Sonst anderen MP3-Player probieren.';
   }
   if (isAio(board)) {
-    return `Der MP3-Player sitzt auf der Platine. Prüfe, ob die SD-Karte richtig steckt, und schalte die Box aus und wieder ein. ${FORUM}`;
+    return `Der MP3-Player sitzt auf der Platine. SD-Karte richtig gesteckt? Box aus- und wieder einschalten. ${FORUM}`;
   }
-  return 'Prüfe die Kabel zwischen Mikrocontroller und MP3-Player und ob die SD-Karte richtig steckt.';
+  return 'Kabel zwischen Mikrocontroller und MP3-Player prüfen, SD-Karte richtig gesteckt?';
 }
 
 function mp3TransmissionFix(board: BoardId | undefined): string {
   if (classicWiring(board)) {
-    return 'Häufen sich die Meldungen, prüfe die Kabel zum MP3-Player (D2 an TX, D3 über 1 kΩ an RX). Wackelige Steckverbindungen verursachen solche Fehler.';
+    return 'Häufen sich die Meldungen, die Kabel zum MP3-Player prüfen (D2 an TX, D3 über 1 kΩ an RX). Wackelige Steckverbindungen verursachen solche Fehler.';
   }
-  return 'Häufen sich die Meldungen, prüfe die Stromversorgung und die SD-Karte.';
+  return 'Häufen sich die Meldungen, Stromversorgung und SD-Karte prüfen.';
 }
 
 function withFile(id: string, file: string | undefined): string {
@@ -451,7 +451,7 @@ function requested(file: string | undefined): string {
 }
 
 /** Where the app puts the announcements that fit the firmware onto the SD card. */
-const RENEW_SOUNDS = 'Erneuere die Systemansagen: In TonUINO Studio unter „Werkstatt“ und „Systemansagen“ kommen die Ordner „mp3“ und „advert“ passend zur Firmware auf die SD-Karte.';
+const RENEW_SOUNDS = 'Systemansagen erneuern: In Dudelino unter „Werkstatt“ und „Systemansagen“ kommen die Ordner „mp3“ und „advert“ passend zur Firmware auf die SD-Karte.';
 
 function missingFileFix(file: string | undefined): string {
   if (file && /^(mp3|advert)\//.test(file)) {
@@ -459,18 +459,18 @@ function missingFileFix(file: string | undefined): string {
   }
   const m = file?.match(/^(\d{2})\/(\d{3})\.mp3$/);
   if (m) {
-    return `Prüfe Ordner ${m[1]}: Gibt es dort „${m[2]}.mp3“? Die Titel müssen ohne Lücke 001.mp3, 002.mp3 … heißen. Ist der Ordner leer oder fehlt er, kopiere die Titel neu drauf.`;
+    return `Ordner ${m[1]}: Gibt es dort „${m[2]}.mp3“? Die Titel müssen ohne Lücke 001.mp3, 002.mp3 … heißen.`;
   }
-  return `Prüfe die Dateinamen auf der SD-Karte. Nach einem Firmware-Update brauchst du meist auch neue Ansagen. ${RENEW_SOUNDS}`;
+  return `Dateinamen auf der SD-Karte prüfen. Nach einem Firmware-Update braucht es meist auch neue Ansagen. ${RENEW_SOUNDS}`;
 }
 
 function missingFinishedFix(board: BoardId | undefined): string {
   const first = classicWiring(board)
-    ? 'Brechen Titel mittendrin ab, prüfe das Kabel von BUSY (MP3-Player) zu D4.'
+    ? 'Brechen Titel mittendrin ab, das Kabel von BUSY (MP3-Player) zu D4 prüfen.'
     : board === 'aioplus'
-      ? 'Brechen Titel mittendrin ab, spiele die aktuelle Firmware auf (bei der AiO+ ab TNG 3.3.3 behoben).'
-      : 'Brechen Titel mittendrin ab, spiele die aktuelle Firmware auf.';
-  return `${first} Passiert es nur bei bestimmten Titeln, wandle diese Dateien neu um. Hilft das nicht: ${REBUILD}`;
+      ? 'Brechen Titel mittendrin ab, die aktuelle Firmware aufspielen (bei der AiO+ ab TNG 3.3.3 behoben).'
+      : 'Brechen Titel mittendrin ab, die aktuelle Firmware aufspielen.';
+  return `${first} Passiert es nur bei bestimmten Titeln, diese Dateien neu umwandeln. Hilft das nicht: ${REBUILD}`;
 }
 
 /** Firmware built with battery measurement warns with advert 262 while the voltage is low (batVoltage.cpp, lowMessage). */
@@ -479,7 +479,7 @@ function batteryLow(volts: number): LineExplanation {
     'battery-low',
     'Akku fast leer',
     `Spielt die Box immer wieder einen kurzen Pling-Ton (Ansage 262), warnt sie: Ihr Akku ist fast leer. Zuletzt hat sie ${volts.toLocaleString('de-DE')} Volt gemessen. Ein Fehler beim Abspielen oder bei Bluetooth ist das nicht.`,
-    'Lade den Akku oder schließe ein Netzteil an. Kommt die Warnung auch mit vollem Akku, misst die Box die Spannung zu niedrig: Miss mit einem Messgerät nach und vergleiche mit dem Wert hier. Abgleichen kann das nur eine selbst gebaute Firmware: ab TonUINO TNG vom 26.10.2026 mit Abgleich über das Box-Logbuch, sonst frage im TonUINO-Forum (discourse.voss.earth).',
+    'Akku laden oder Netzteil anschließen. Kommt die Warnung auch mit vollem Akku, misst die Box zu niedrig: mit dem Messgerät nachmessen und vergleichen. Abgleichen kann das nur eine selbst gebaute Firmware: ab TonUINO TNG vom 26.10.2026 mit Abgleich über das Box-Logbuch, sonst Hilfe im TonUINO-Forum (discourse.voss.earth).',
   );
 }
 
@@ -494,21 +494,21 @@ function explainShortcutMissing(count: number): LineExplanation {
     return warn(
       'shortcut-repeat',
       'Kurzwahl immer wieder ausgelöst',
-      `Die Box hat seit dem Start ${count}-mal eine Kurzwahl gestartet, für die nichts gespeichert ist. Hast du nicht so oft lang auf eine Taste gedrückt, löst eine Taste von selbst aus. Dann reagiert die Box oft nicht mehr auf die Tasten.`,
-      'Prüfe die Tasten und ihre Kabel: Klemmt eine Taste, berühren sich Lötstellen, oder steckt ein Jumper am Tastenfeld falsch? Ein defektes Tastenfeld tauschst du aus.',
+      `Die Box hat seit dem Start ${count}-mal eine Kurzwahl gestartet, für die nichts gespeichert ist. Ohne so viele lange Tastendrücke löst eine Taste von selbst aus. Dann reagiert die Box oft nicht mehr auf die Tasten.`,
+      'Tasten und Kabel prüfen: Klemmt eine Taste, berühren sich Lötstellen, steckt ein Jumper am Tastenfeld falsch?',
     );
   }
-  if (count === 2) return info('shortcut-missing', 'Kurzwahl nicht belegt', 'Eine Taste hat eine Kurzwahl gestartet, für die nichts gespeichert ist. Hast du lang auf eine Taste gedrückt, ist das normal.');
-  return info('shortcut-missing', 'Kein Startsound eingestellt', 'Beim Start sucht die Box einen Startsound und findet keinen. Das ist normal, solange du im Admin-Menü keinen eingestellt hast.');
+  if (count === 2) return info('shortcut-missing', 'Kurzwahl nicht belegt', 'Eine Taste hat eine Kurzwahl gestartet, für die nichts gespeichert ist. Nach einem langen Tastendruck ist das normal.');
+  return info('shortcut-missing', 'Kein Startsound eingestellt', 'Beim Start sucht die Box einen Startsound und findet keinen. Normal, solange im Admin-Menü keiner eingestellt ist.');
 }
 
 function rfidMissing(board: BoardId | undefined): LineExplanation {
   const fix =
     classicWiring(board)
-      ? 'Prüfe die Kabel zum Kartenleser: 3,3 V (nicht 5 V), GND, RST an D9, SDA an D10, MOSI an D11, MISO an D12, SCK an D13. Manche Nano-Nachbauten liefern am 3V3-Pin zu wenig Spannung: Miss nach, ob dort wirklich 3,3 V anliegen.'
+      ? 'Kabel zum Kartenleser prüfen: 3,3 V (nicht 5 V), GND, RST an D9, SDA an D10, MOSI an D11, MISO an D12, SCK an D13. Manche Nano-Nachbauten liefern am 3V3-Pin zu wenig Spannung: Nachmessen.'
       : isAio(board)
-        ? 'Prüfe das Kabel zwischen Platine und Kartenleser und ob der Stecker richtig herum steckt.'
-        : 'Prüfe die Kabel zum Kartenleser. Er braucht 3,3 V, nicht 5 V.';
+        ? 'Kabel zwischen Platine und Kartenleser prüfen, Stecker richtig herum?'
+        : 'Kabel zum Kartenleser prüfen. Er braucht 3,3 V, nicht 5 V.';
   return error('rfid-none', 'Kartenleser antwortet nicht', 'Die Box bekommt keine Antwort vom Kartenleser. Karten werden nicht erkannt.', fix);
 }
 
@@ -520,7 +520,7 @@ function explainRfidVersion(version: number, board: BoardId | undefined): LineEx
     return info(
       'rfid-counterfeit',
       'Kartenleser: Nachbau-Chip',
-      'Der Kartenleser antwortet. Er meldet sich als Nachbau (0x12). Die meisten davon funktionieren. Werden Karten nicht zuverlässig erkannt, tausche den Kartenleser testweise aus. Unter Werkstatt → Kartenleser testen siehst du, wie gut er liest.',
+      'Der Kartenleser antwortet. Er meldet sich als Nachbau (0x12). Die meisten davon funktionieren. Wie gut er liest, zeigt „Kartenleser testen“.',
     );
   }
   if (chip.startsWith('unbekannt')) {
@@ -528,7 +528,7 @@ function explainRfidVersion(version: number, board: BoardId | undefined): LineEx
       'rfid-unknown',
       'Unbekannter Kartenleser',
       `Der Kartenleser meldet die Kennung ${version}. Diesen Chip kennt die Box nicht.`,
-      'Werden Karten nicht erkannt, prüfe die Kabel oder tausche den Kartenleser aus.',
+      'Werden Karten nicht erkannt, die Kabel prüfen oder den Kartenleser tauschen.',
     );
   }
   if (chip.includes('Nachbau')) {
@@ -555,7 +555,7 @@ function explainCardError(op: 'auth' | 'read' | 'write', status: number): LineEx
       'card-write',
       'Karte nicht beschrieben',
       `Die Box konnte die Karte nicht beschreiben (${reason}).`,
-      'Lege die Karte ruhig auf und lasse sie liegen, bis die Box das Schreiben bestätigt. Manche Karten sind schreibgeschützt.',
+      'Karte ruhig auflegen und liegen lassen, bis die Box das Schreiben bestätigt. Manche Karten sind schreibgeschützt.',
     );
   }
   const collision = status === 2 ? ' Lag mehr als eine Karte auf der Box?' : ' Oft wurde sie zu schnell wieder weggenommen.';
@@ -563,7 +563,7 @@ function explainCardError(op: 'auth' | 'read' | 'write', status: number): LineEx
     `card-${op}`,
     'Karte nicht lesbar',
     `Die Box konnte die Karte nicht ${op === 'auth' ? 'entsperren' : 'lesen'} (${reason}).${collision}`,
-    'Lege die Karte ruhig auf. Passiert es bei einer Karte immer, ist es vielleicht kein passender Kartentyp (MIFARE Classic oder NTAG).',
+    'Karte ruhig auflegen. Passiert es bei einer Karte immer, ist es vielleicht kein passender Kartentyp (MIFARE Classic oder NTAG).',
   );
 }
 
@@ -571,13 +571,13 @@ function explainCardData(bytes: number[], ctx: ExplainContext): LineExplanation 
   const card = decodeCard(Uint8Array.from(bytes));
   switch (card.kind) {
     case 'empty':
-      return info('card-empty', 'Leere Karte', 'Die Karte ist noch nicht beschrieben. Du kannst sie an der Box oder hier in der App einrichten.');
+      return info('card-empty', 'Leere Karte', 'Die Karte ist noch nicht beschrieben.');
     case 'foreign':
       return warn(
         'card-foreign',
         'Fremde Karte',
         'Auf der Karte stehen Daten, die nicht von TonUINO kommen.',
-        'Beschreibe die Karte neu. Manche Karten anderer Systeme lassen sich nicht überschreiben.',
+        'Karte neu beschreiben. Manche Karten anderer Systeme lassen sich nicht überschreiben.',
       );
     case 'bad-version':
       return null; // The firmware follows up with "bad ver".
@@ -617,7 +617,7 @@ function explainWifi(mode: 'station' | 'access-point', ssid: string | undefined,
     return info('wifi', 'WLAN verbunden', `Die Box ist mit „${ssid ?? '?'}“ verbunden${ip ? ` und unter http://${ip} erreichbar` : ''}.`);
   }
   if (ssid === undefined) {
-    return info('wifi-ap', 'Eigenes WLAN aktiv', `Verbinde dich mit dem WLAN „TonUINO“. Dann erreichst du die Box unter http://${ip ?? '192.168.4.1'}.`);
+    return info('wifi-ap', 'Eigenes WLAN aktiv', `Im WLAN „TonUINO“ ist die Box unter http://${ip ?? '192.168.4.1'} erreichbar.`);
   }
   if (ssid === '') {
     return info('wifi-ap', 'Eigenes WLAN aktiv', 'Es ist noch kein WLAN eingerichtet. Die Box hat ihr eigenes WLAN „TonUINO“ geöffnet.');
@@ -626,7 +626,7 @@ function explainWifi(mode: 'station' | 'access-point', ssid: string | undefined,
     'wifi-failed',
     'WLAN nicht gefunden',
     `Die Box konnte sich nicht mit „${ssid}“ verbinden und hat ihr eigenes WLAN „TonUINO“ geöffnet.`,
-    'Verbinde dich mit dem WLAN „TonUINO“, öffne http://192.168.4.1 und prüfe Name und Passwort deines WLANs.',
+    'Im WLAN „TonUINO“ unter http://192.168.4.1 Name und Passwort des WLANs prüfen.',
   );
 }
 
@@ -638,8 +638,8 @@ const SETTING_LABELS: Record<string, string> = {
   'Minimal Volume': 'niedrigste Lautstärke',
   'Initial Volume': 'Lautstärke beim Start',
   EQ: 'Klang',
-  ST: 'Ausschalt-Timer',
-  'Sleep Timer': 'Ausschalt-Timer',
+  ST: 'Standby-Timer',
+  'Sleep Timer': 'Standby-Timer',
   IB: 'Tastenbelegung',
   'Inverted Volume Buttons': 'Tastenbelegung',
   AL: 'Admin-Menü',
@@ -698,10 +698,10 @@ function explainSetting(rec: SettingRecord, ctx: ExplainContext): LineExplanatio
     const off = p.standbyTimerMinutes === 0;
     // An AiO switches itself off only through the timer: without it the battery runs flat.
     if (off && isAio(ctx.board)) {
-      return { ...warn(id, 'Ausschalt-Timer ist aus', 'Die Box schaltet sich nie selbst aus.', 'Stelle den Ausschalt-Timer unter „Box einstellen“ ein.'), fixIn: 'settings' };
+      return { ...warn(id, 'Standby-Timer ist aus', 'Die Box schaltet sich nie selbst aus.', 'Standby-Timer unter „Box einstellen“.'), fixIn: 'settings' };
     }
     const text = off ? 'Aus. Die Box schaltet sich nicht von selbst ab.' : `Die Box schaltet sich nach ${p.standbyTimerMinutes} Minuten ohne Musik von selbst ab.`;
-    return info(id, 'Ausschalt-Timer', isEsp32(ctx.board) ? `${text} Ändern kannst du das unter „Box einstellen“. Das geht auch auf der Webseite der Box.` : text);
+    return info(id, 'Standby-Timer', isEsp32(ctx.board) ? `${text} Änderbar unter „Box einstellen“ oder auf der Webseite der Box.` : text);
   }
   if (p.invertVolumeButtons !== undefined) {
     // commands.cpp: before TNG of 26.10.2026 there is no play_invert with FIVEBUTTONS, the setting does nothing;
@@ -721,7 +721,7 @@ function explainSetting(rec: SettingRecord, ctx: ExplainContext): LineExplanatio
         id,
         'Tastenbelegung',
         kind === 'none'
-          ? 'Gilt bei dieser Firmware nur für 3 Tasten. Deine Box hat 5: Vor und Zurück wechseln den Titel, Lauter und Leiser ändern die Lautstärke.'
+          ? 'Gilt bei dieser Firmware nur für 3 Tasten. Die Box hat 5: Vor und Zurück wechseln den Titel, Lauter und Leiser ändern die Lautstärke.'
           : 'Bei 3 Tasten: kurz oder lang drücken. Bei 5 Tasten tauscht eine neue Firmware (ab 26.10.2026) damit Vor/Zurück und Lauter/Leiser, ältere tun damit nichts.',
       );
     }
@@ -757,7 +757,7 @@ function explainSetting(rec: SettingRecord, ctx: ExplainContext): LineExplanatio
     );
   }
   if (p.voltMeasCorrection !== undefined) {
-    return info(id, 'Akku-Messung', `Die Box misst die Spannung des Akkus. Ihr Korrekturwert ist ${p.voltMeasCorrection}. Er gleicht die Messung an deine Platine an.`);
+    return info(id, 'Akku-Messung', `Die Box misst die Spannung des Akkus. Ihr Korrekturwert ist ${p.voltMeasCorrection}. Er gleicht die Messung an die Platine an.`);
   }
   return null;
 }

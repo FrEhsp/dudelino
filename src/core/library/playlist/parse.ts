@@ -92,7 +92,7 @@ async function parseZip(bytes: Uint8Array): Promise<ParseResult> {
   // The ZIP says at its end how many files it holds: thousands are no data export, and opening them would take long.
   const count = zipEntryCount(bytes);
   if (count !== undefined && count > MAX_ZIP_ENTRIES) {
-    return { lists: [], problem: 'In dieser ZIP-Datei sind sehr viele Dateien, das ist kein Spotify-Export. Wähle die ZIP-Datei mit deinen Spotify-Kontodaten.' };
+    return { lists: [], problem: 'In dieser ZIP-Datei sind sehr viele Dateien, das ist kein Spotify-Export. Gesucht ist die ZIP-Datei mit den Spotify-Kontodaten.' };
   }
   const { default: JSZipLib } = await import('jszip');
   const zip = await JSZipLib.loadAsync(bytes);
@@ -129,11 +129,11 @@ async function parseZip(bytes: Uint8Array): Promise<ParseResult> {
     if (history && !parsed.some(hasPlaylists)) {
       return {
         lists: [],
-        problem: 'In dieser ZIP-Datei steht nur, was du gehört hast, aber keine Playlist. Fordere bei Spotify die „Kontodaten“ an, darin stehen deine Playlists.',
+        problem: 'In dieser ZIP-Datei steht nur der Hörverlauf, aber keine Playlist. Die Playlists stehen in den „Kontodaten“, die sich bei Spotify anfordern lassen.',
       };
     }
     if (!parsed.some(hasPlaylists)) {
-      return { lists: [], problem: 'In dieser ZIP-Datei ist keine Playlist. Wähle die ZIP-Datei mit deinen Spotify-Kontodaten.' };
+      return { lists: [], problem: 'In dieser ZIP-Datei ist keine Playlist. Gesucht ist die ZIP-Datei mit den Spotify-Kontodaten.' };
     }
   }
   return finish(lists, spotifyProblem(parsed), room);
@@ -622,7 +622,7 @@ function parseText(body: string, listName: string): ParseResult {
   if (!drafts.length && links) {
     return {
       lists: [],
-      problem: 'Das sind Links. Ich frage bei Spotify nichts nach, schreibe die Titel selbst hin („Künstler - Titel“) oder nimm deine Spotify-Kontodaten.',
+      problem: 'Das sind Links. Bei Spotify wird nichts nachgefragt. Die Titel selbst hinschreiben („Künstler - Titel“) oder die Spotify-Kontodaten nehmen.',
     };
   }
   return finish([makeList(listName, listName, ORIGIN.text, drafts, skipped)], 'Darin stehen keine Titel. Schreibe einen Titel pro Zeile, gern als „Künstler - Titel“.');
@@ -669,7 +669,7 @@ function finish(lists: TrackList[], problem: string, room?: Room): ParseResult {
 
 function notAListText(ext: string): string {
   if (['mp3', 'm4a', 'flac', 'ogg', 'wav'].includes(ext)) {
-    return 'Das ist ein Lied, keine Titelliste. Deine Lieder wählst du im nächsten Schritt.';
+    return 'Das ist ein Lied, keine Titelliste. Die Lieder kommen im nächsten Schritt.';
   }
   if (['xlsx', 'xls', 'ods'].includes(ext)) {
     return 'Tabellen bitte als CSV-Datei speichern (in Excel oder LibreOffice: „Speichern unter“ → CSV).';

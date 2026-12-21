@@ -182,7 +182,7 @@ function Detected({ on, fallback }: { on: boolean; fallback?: string }) {
 }
 
 const FACT_NAMES: Partial<Record<ManualFact, string>> = {
-  standby: 'Ausschalt-Timer',
+  standby: 'Standby-Timer',
   pauseWhenCardRemoved: 'Karte abnehmen',
   lock: 'Admin-Sperre',
   headphones: 'Kopfhörer',

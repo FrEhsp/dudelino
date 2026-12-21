@@ -1,3 +1,4 @@
+import { pictureSizeFromHead } from '../../core/stickers/image';
 import { effect, signal } from '@preact/signals';
 import { mapLimit } from '../../core/async';
 import { checkMp3, GAIN_STEP_DB, MAX_BOOST_DB, mp3DurationOf, mp3DurationSec, QUIET_SHORTFALL_DB, type Mp3Rebuild } from '../../core/audio';
@@ -10,7 +11,7 @@ import { applyHints } from '../../core/library/hints';
 import { albumFromSources, coverCredit, creditTagsFor, recordOrigins, seriesFor, UNCHANGED_NOT_MP3, type TrackOrigin, type WrittenTrack } from '../../core/sources/origin';
 import { CONTENT_KINDS, newId, type Catalog, type CatalogFolder, type CatalogTrack } from '../../core/tonuino/catalog';
 import { executePlan, planFix } from '../../core/tonuino/repair';
-import { folderName, helperFolders, importTrackName, isOutOfOrder, MAX_TRACKS, nextFolderNumber, parseNumberedAudio, type SdScan } from '../../core/tonuino/sd';
+import { folderName, helperFolders, importTrackName, isOutOfOrder, MAX_TRACKS, nextFolderNumber, parseNumberedAudio, transferMarker, type SdFolder, type SdScan, type SdTrack } from '../../core/tonuino/sd';
 import { seriesKey, seriesOfTitle } from '../../core/tonuino/series';
 import type { ByteSource, Dir } from '../../platform/types';
 import { normalizeCover } from '../../ui/image';
@@ -168,7 +169,7 @@ export type ImportNote =
   /** An MP3 that was damaged or joined from several files, converted anew. `file` is its path as picked. */
   | { kind: 'rebuilt'; reason: Mp3Rebuild; file: string; folder: number }
   /** An MP3 album that stayed about `db` decibels under the others, because its MP3s would clip otherwise. */
-  /** `boostLeft`: dB the album would still lack with „Leise MP3s lauter machen“, which boosts by MAX_BOOST_DB at most. */
+  /** `boostLeft`: dB the album would still lack with „Leise MP3-Dateien lauter machen“, which boosts by MAX_BOOST_DB at most. */
   | { kind: 'quiet'; title: string; folder: number; db: number; boostLeft?: number }
   /** A quiet MP3 album whose MP3s were converted to make it louder (boostQuietMp3). */
   /** `db`: how much quieter than the others the album stayed, beyond the largest boost. */
@@ -176,11 +177,13 @@ export type ImportNote =
   /** Titles that went to the card without their spoken title (the extra "Titelansagen"), with the first reason. */
   | { kind: 'unannounced'; folder: number; titles: string[]; reason: string }
   /** The loudness change „Gleiche Lautstärke“ gave the album, in dB (negative: quieter). */
-  | { kind: 'level'; title: string; folder: number; db: number }
+  | { kind: 'level'; title: string; folder: number; db: number; added?: boolean; count?: number }
   /** Files that were clipped before they came here (isClipped); `file` is the path as picked. */
   | { kind: 'clipped'; file: string; folder: number }
   /** The album's cover (found in its files or chosen in the review) could not be stored for its folder. */
-  | { kind: 'cover'; folder: number; title: string; reason: string };
+  | { kind: 'cover'; folder: number; title: string; reason: string }
+  /** Name and artist of the album could not be noted on the card (tonuino-studio.json not writable or not readable). */
+  | { kind: 'names'; folder: number; title: string; reason: string };
 
 /** Something that will not be transferred, with the reason in words for the user. */
 export interface RejectedEntry {
@@ -397,7 +400,7 @@ async function readSources(
       if (COVER_FILE.test(s.name) || !images.has(dir)) images.set(dir, s);
       quiet.push({ name: s.relativePath ?? s.name, reason: 'Ein Bild, keine Audiodatei.' });
     } else if (PACKED_EXT.includes(ext)) {
-      rejected.push({ name: s.relativePath ?? s.name, reason: `${ext.toUpperCase()}-Datei. Ich öffne nur ZIP-Archive. Entpacke sie zuerst (Rechtsklick › Hier entpacken) und nimm dann den Ordner mit den Audiodateien.` });
+      rejected.push({ name: s.relativePath ?? s.name, reason: `${ext.toUpperCase()}-Datei. Nur ZIP-Archive lassen sich öffnen.` });
     } else if (!hidden) {
       if (ext === 'cue') cueFiles.push(s);
       (QUIET_EXT.includes(ext) ? quiet : rejected).push({ name: s.relativePath ?? s.name, reason: 'Keine Audiodatei.' });
@@ -473,12 +476,19 @@ async function findCover(album: AlbumDraft, images: Map<string, ByteSource>, alb
   for (const t of album.tracks.slice(0, 3)) {
     try {
       const info = await readTrackInfo(t.source, { cover: true });
-      if (info.picture) return info.picture;
+      // A wide picture in the tag is a video still (YouTube preview, Frank 14.11.), no cover: the automatic search finds the real one.
+      if (info.picture && !isVideoStill(info.picture.data)) return info.picture;
     } catch {
       // Next track.
     }
   }
   return img && alone ? readImage(img) : undefined;
+}
+
+/** A picture clearly wider than tall (16:9 and the like): a still from a video, not an album cover. */
+export function isVideoStill(data: Uint8Array): boolean {
+  const size = pictureSizeFromHead(data);
+  return !!size && size.width >= size.height * 1.5;
 }
 
 async function readImage(img: ByteSource): Promise<{ data: Uint8Array; mimeType: string }> {
@@ -512,12 +522,12 @@ export function waitingFolders(scan: SdScan): Set<number> {
 }
 
 /**
- * Why nothing goes into such a folder, and what to do. On the album card the
- * button for it sits right below the text; after a transfer it is on "Meine Box".
+ * Why nothing goes into such a folder, and what to do. The web app names only the
+ * state on the album card, where its button "SD-Karte prüfen …" sits next to the
+ * text; the GTK album card has no such button, so the text always names the way.
  */
-function helperWaiting(folder: number, button: 'below' | 'box'): string {
-  const where = button === 'below' ? 'Tippe unten auf' : 'Tippe unter „Meine Box“ auf';
-  return `In Ordner ${folderName(folder)} wurde eine frühere Änderung unterbrochen. Ein Teil seiner Titel wartet noch im Hilfsordner der App. Lege sie zuerst zurück: ${where} „Ansehen und reparieren“ und dann auf „Dateien zurücklegen“. Danach kannst du das Album hinzufügen.`;
+function helperWaiting(folder: number, _button: 'below' | 'box'): string {
+  return `Eine frühere Änderung an Ordner ${folderName(folder)} wurde unterbrochen. Ein Teil der Titel liegt im Hilfsordner der App. Zuerst „Dateien zurücklegen“ unter „SD-Karte prüfen“.`;
 }
 
 /** Folder numbers for new albums: the first free ones, in the order of the list. */
@@ -816,10 +826,10 @@ export async function trimTracks(id: string, edits: ReadonlyMap<ByteSource, Trim
  * (a toast says it). It is cut from the picked file, which stays as it is.
  */
 export function trimPendingProblem(a: ImportAlbum, t: DraftTrack): { title: string; text: string } | null {
-  if (a.unchanged) return { title: 'Diesen Titel darf ich nicht verändern', text: 'Der Anbieter erlaubt keine Änderungen. Er kommt so auf die Karte, wie er ist.' };
+  if (a.unchanged) return { title: 'Dieser Titel darf nicht verändert werden', text: 'Der Anbieter erlaubt keine Änderungen. Er kommt so auf die Karte, wie er ist.' };
   if (!isPlayableAsIs(t))
-    return { title: 'Zuschneiden geht hier nur bei MP3-Dateien', text: 'Diese Datei wandle ich beim Kopieren in MP3 um. Danach kannst du sie hier in der Liste oder auf der Seite des Ordners zuschneiden.' };
-  if (a.resume?.parts.has(t.source)) return { title: 'Ein Teil davon ist schon auf der Karte', text: 'Kopiere zuerst den Rest. Danach kannst du ihn auf der Seite des Ordners zuschneiden.' };
+    return { title: 'Zuschneiden geht hier nur bei MP3-Dateien', text: 'Die Datei wird beim Kopieren zu MP3. Danach lässt sie sich zuschneiden.' };
+  if (a.resume?.parts.has(t.source)) return { title: 'Ein Teil davon ist schon auf der SD-Karte', text: 'Erst den Rest kopieren, dann zuschneiden.' };
   return null;
 }
 
@@ -873,8 +883,8 @@ export function problems(sess: ImportSession, scan: SdScan): Problem[] {
     }
     if (waiting.has(a.target)) out.push({ album: a.id, text: helperWaiting(a.target, 'below'), helper: true });
     const existing = scan.folders.find((f) => f.number === a.target);
-    if (existing && !a.append) out.push({ album: a.id, text: `Ordner ${folderName(a.target)} gibt es schon. Wähle einen anderen Ordner.` });
-    const base = a.append && existing ? Math.max(0, ...existing.tracks.map((t) => t.number)) : 0;
+    if (existing && !a.append) out.push({ album: a.id, text: `Ordner ${folderName(a.target)} gibt es schon.` });
+    const base = a.append && existing ? lastTrackFor(a, existing) : 0;
     if (a.resume && base !== a.resume.last) out.push({ album: a.id, text: changedSinceStop(a.target) });
     // What albums before this one put into the same folder counts too.
     const have = base + (planned.get(a.target) ?? 0);
@@ -1031,13 +1041,14 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
       out.push({
         album: a.id,
         inside: true,
-        text: `In „${a.title}“ ist ${names.length === 2 ? 'zweimal' : `${names.length}-mal`} derselbe Ton unter anderem Namen: ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}. Vermutlich ist der Download fehlerhaft. Lade das Album neu herunter oder nimm die doppelten Titel heraus.`,
+        text: `In „${a.title}“ ist ${names.length === 2 ? 'zweimal' : `${names.length}-mal`} derselbe Ton unter anderem Namen: ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}. Vermutlich ist der Download fehlerhaft.`,
       });
     }
-    for (const gap of numberGaps(a.tracks)) {
+    // The rest of an album lacks its start on purpose: that start is on the SD card already (audit 1b M5).
+    for (const gap of a.resume ? [] : numberGaps(a.tracks)) {
       const where = gap.disc ? ` auf CD ${gap.disc}` : '';
       const which = gap.missing.length === 1 ? `fehlt Titel ${gap.missing[0]}` : `fehlen die Titel ${listing(gap.missing.map(String))}`;
-      out.push({ album: a.id, inside: true, text: `In „${a.title}“${where} ${which}. Vielleicht ist der Download unvollständig. Fehlt nichts mit Absicht, lade das Album neu herunter.` });
+      out.push({ album: a.id, inside: true, text: `In „${a.title}“${where} ${which}.` });
     }
     const short = tooShort(a.tracks);
     if (short.length) {
@@ -1045,20 +1056,20 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
       out.push({
         album: a.id,
         inside: true,
-        text: `In „${a.title}“ ${short.length === 1 ? 'ist' : 'sind'} ${names} kürzer als ${SHORT_SEC} Sekunden. Vermutlich ${short.length === 1 ? 'ist die Datei' : 'sind die Dateien'} kaputt. Höre kurz rein und nimm sie heraus, wenn nichts zu hören ist.`,
+        text: `In „${a.title}“ ${short.length === 1 ? 'ist' : 'sind'} ${names} kürzer als ${SHORT_SEC} Sekunden. Vermutlich ${short.length === 1 ? 'ist die Datei' : 'sind die Dateien'} kaputt. Kurz reinhören und herausnehmen, wenn nichts zu hören ist.`,
       });
     }
     if (a.append || !a.title.trim()) continue;
     const key = albumKey(a.title, a.artist);
-    if (seen.has(key)) out.push({ album: a.id, text: `„${a.title}“ ist zweimal ausgewählt. Ist es dasselbe Album, nimm eins heraus.` });
+    if (seen.has(key)) out.push({ album: a.id, text: `„${a.title}“ ist zweimal ausgewählt. Ist es dasselbe Album, eins herausnehmen.` });
     else if (onCard.has(key)) {
       const name = onCard.get(key)!;
       // A folder that comes with the next Paket is not on the card yet.
       out.push({
         album: a.id,
         text: notOnCard.has(Number(name))
-          ? `„${a.title}“ wartet schon als Ordner ${name} im Paket. Ist es dasselbe Album, lasse es hier weg.`
-          : `„${a.title}“ ist schon in Ordner ${name} auf der Karte. Ist es dasselbe Album, nimm es hier heraus.`,
+          ? `„${a.title}“ wartet schon als Ordner ${name} im Paket. Ist es dasselbe Album, hier weglassen.`
+          : `„${a.title}“ ist schon in Ordner ${name} auf der SD-Karte. Ist es dasselbe Album, hier herausnehmen.`,
       });
     }
     seen.add(key);
@@ -1090,13 +1101,13 @@ export function trackCountOf(a: ImportAlbum): { count: number; exact: boolean } 
 
 /** An album that does not fit on the card any more, with what to do. */
 function noSpace(need: number, free: number, boosted: boolean): string {
-  const why = boosted ? ' Ich mache die leisen MP3-Dateien lauter und wandle sie dafür um. Dadurch werden sie größer.' : '';
-  return `Auf der Karte ist nicht genug Platz. Das Album braucht etwa ${formatBytes(need)}, frei sind noch ${formatBytes(Math.max(0, free))}.${why} Lösche auf der Karte etwas, das du nicht mehr brauchst. Dann übertrage den Rest.`;
+  const why = boosted ? ' Leise MP3-Dateien werden lauter gemacht und dafür umgewandelt. Dadurch werden sie größer.' : '';
+  return `Auf der SD-Karte ist nicht genug Platz. Das Album braucht etwa ${formatBytes(need)}, frei sind noch ${formatBytes(Math.max(0, free))}.${why}`;
 }
 
 /** The limit of 255 titles per folder, with what to do. */
 function tooManyTitles(a: Pick<ImportAlbum, 'target' | 'split'>, count: number, exact: boolean): string {
-  const todo = a.split === 'pauses' ? 'Wähle längere Titel beim Teilen.' : a.split === 'chapters' ? 'Teile an Sprechpausen und wähle lange Titel.' : 'Nimm ein paar Dateien heraus.';
+  const todo = a.split === 'pauses' ? 'Längere Teile helfen.' : a.split === 'chapters' ? 'Teilen an Sprechpausen mit langen Teilen hilft.' : 'Zu viele Dateien.';
   return `In Ordner ${folderName(a.target)} passen nur ${MAX_TRACKS} Titel. Es wären ${exact ? '' : 'etwa '}${count}. ${todo}`;
 }
 
@@ -1150,9 +1161,28 @@ function defaultEntry(a: ImportAlbum, now: number): CatalogFolder {
   return entry;
 }
 
+/**
+ * The empty file a stopped transfer leaves when the SD card went in the
+ * middle of it: right after the last title that arrived, with no bytes. It
+ * is the app's own, not a change made elsewhere; going on writes it anew
+ * (audit 1, PG1).
+ */
+export function strayAfterStop(a: Pick<ImportAlbum, 'resume'>, f: SdFolder | undefined): SdTrack[] {
+  if (!a.resume || !f) return [];
+  const next = a.resume.last + 1;
+  const stray = f.tracks.filter((t) => t.number === next && t.size === 0);
+  return stray.length && !f.tracks.some((t) => t.number > next) ? stray : [];
+}
+
+/** The highest title number in the folder, not counting such an empty file. */
+function lastTrackFor(a: Pick<ImportAlbum, 'resume'>, f: SdFolder): number {
+  const stray = strayAfterStop(a, f);
+  return Math.max(0, ...f.tracks.filter((t) => !stray.includes(t)).map((t) => t.number));
+}
+
 /** The rest would not join what is on the card: never write it then. */
 function changedSinceStop(folder: number): string {
-  return `In Ordner ${folderName(folder)} hat sich seit dem Abbruch etwas geändert, oder es steckt eine andere SD-Karte im Computer. Stecke die Karte von vorhin ein oder wähle „Alles verwerfen“.`;
+  return `In Ordner ${folderName(folder)} hat sich seit dem Abbruch etwas geändert, oder es steckt eine andere SD-Karte im Computer.`;
 }
 
 /** A cut file goes on where it stopped only when it is cut into the same parts as before. Files left out are not checked. */
@@ -1162,7 +1192,7 @@ function checkResume(a: ImportAlbum, jobs: TrackJob[], skipped: Set<DraftTrack>)
     if (!p || skipped.has(t)) continue;
     const left = jobs.filter((j) => j.source === t.source);
     if (left.length !== p.of - p.done || left.some((j) => j.parts !== p.of)) {
-      throw new Error(`„${t.title}“ lässt sich nicht mehr genauso teilen wie vorhin. Lösche die Teile in Ordner ${folderName(a.target)} und füge die Datei noch einmal hinzu.`);
+      throw new Error(`„${t.title}“ lässt sich nicht mehr genauso teilen wie vorhin. Die Teile in Ordner ${folderName(a.target)} löschen und die Datei neu hinzufügen.`);
     }
   }
 }
@@ -1270,6 +1300,7 @@ async function writeAlbums(): Promise<void> {
     let dir: Dir | undefined;
     /** The folder is new: it goes again when nothing got into it. */
     let created = false;
+    let marked = false;
     /** Number of the next file in the folder. */
     let next = 1;
     /** The file being written, and where its titles start in `written`. */
@@ -1360,6 +1391,8 @@ async function writeAlbums(): Promise<void> {
         analysisOf: measuredOf,
         onPrepare: (detail, fraction) => state({ step: 'prepare', detail, fraction, bytesDone: bar.prepare(fraction) }),
         tagsFor: creditTagsFor,
+        // Added to a folder: a song of another artist stays theirs (the rest of a stopped transfer stays as it began).
+        ownArtist: a.append && !a.resume,
         ...announcing(a, result),
         // Going on with a transfer that stopped: the parts on the card stay, the loudness stays the same.
         skipParts: a.resume ? new Map([...a.resume.parts].map(([source, p]) => [source, p.done])) : undefined,
@@ -1370,16 +1403,22 @@ async function writeAlbums(): Promise<void> {
       checkResume(a, jobs, skipped);
       const scan = card.value?.scan ?? s.scan;
       const existing = scan.folders.find((f) => f.number === a.target);
-      if (existing && !a.append) throw new AlbumError(`Ordner ${name} gibt es inzwischen schon. Es wurde nichts überschrieben. Wähle einen anderen Ordner.`);
-      next = a.append && existing ? Math.max(0, ...existing.tracks.map((t) => t.number)) + 1 : 1;
+      if (existing && !a.append) throw new AlbumError(`Ordner ${name} gibt es inzwischen schon. Es wurde nichts überschrieben.`);
+      next = a.append && existing ? lastTrackFor(a, existing) + 1 : 1;
       if (a.resume && next - 1 !== a.resume.last) throw new Error(changedSinceStop(a.target));
+      const stray = a.append ? strayAfterStop(a, existing) : [];
       if (next - 1 + jobs.length > MAX_TRACKS) throw new AlbumError(tooManyTitles(a, next - 1 + jobs.length, true), jobs.length);
       // Measured again now that the work is known: converted files (a quiet album made louder) can be bigger than the review thought.
       const free = card.value?.info.freeBytes;
       const need = jobs.reduce((sum, j) => (skipped.has(j.track) ? sum : sum + j.estimateBytes), 0);
       if (free !== undefined && need > free) throw new AlbumError(noSpace(need, free, !!prepared.gain.boosted));
       created = !existing;
+      // A marker in the root until the catalog knows the new titles: after a crash the next start says „Übertragung abgebrochen“ (sd.ts TRANSFER_PREFIX).
+      // Not in a Paket (snapshot): it would end up in the ZIP.
+      if (s.volume.access !== 'snapshot') marked = await s.volume.root.write(transferMarker(a.target), new Uint8Array(0)).then(() => true, () => false);
       dir = await s.volume.root.dir(name, { create: true });
+      // The empty file the stopped run left goes first; if it stays, the folder had two files with one number.
+      for (const t of stray) await dir.remove(t.name);
       // A cut file that cannot be read any more takes the parts it has on the card with it.
       for (const t of skipped) await dropEarlier(t);
       state({ tracks: jobs.length });
@@ -1427,7 +1466,7 @@ async function writeAlbums(): Promise<void> {
           });
         } catch (e) {
           // Never leave half a file behind: the box would play it.
-          await dir.remove(file).catch(() => undefined);
+          await Promise.race([dir.remove(file).catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
           throw e;
         }
         const track: CatalogTrack = { file, title: job.title, durationSec: job.durationSec };
@@ -1512,7 +1551,10 @@ async function writeAlbums(): Promise<void> {
           entry.updatedAt = now;
         },
         { touchFolders: [a.target] },
-      ).catch(() => undefined);
+      ).catch((e: unknown) => {
+        // The files are there, but without their names: the done screen says so (audit R2, Titel 2).
+        if (written.length && !a.append) (result.notes ??= []).push({ kind: 'names', folder: a.target, title: shownTitle(a), reason: e instanceof Error ? e.message : String(e) });
+      });
       if (written.length && a.cover && !hasCover(a.target)) {
         // A picture that cannot be stored is no reason to stop, but the done screen says so (TODO #84: it went missing without a word).
         let failed: string | null = null;
@@ -1521,7 +1563,7 @@ async function writeAlbums(): Promise<void> {
           // A cassette cover from the search turns its sticker upright, as on the folder page.
           const kind = a.coverFrom?.kind;
           if (!(await setCover(a.target, img.data, img.mimeType, a.coverFrom?.source ?? coverCredit(a.tracks), kind ? uprightFor(kind, img) : undefined))) {
-            failed = 'Der Ordner fehlt im Inhaltsverzeichnis der Karte.';
+            failed = 'Der Ordner fehlt im Inhaltsverzeichnis der SD-Karte.';
           }
         } catch (e) {
           failed = e instanceof Error ? e.message : String(e);
@@ -1531,6 +1573,12 @@ async function writeAlbums(): Promise<void> {
           (result.notes ??= []).push({ kind: 'cover', folder: a.target, title: shownTitle(a), reason: failed });
         }
       }
+    }
+    // Handled here (also a stop or an error): the catalog is up to date, the marker goes.
+    if (marked) {
+      await s.volume.root.remove(transferMarker(a.target)).catch(() => undefined);
+      // A Mac writes a hidden twin next to it.
+      if (await s.volume.root.exists(`._${transferMarker(a.target)}`).catch(() => false)) await s.volume.root.remove(`._${transferMarker(a.target)}`).catch(() => undefined);
     }
     if (result.cancelled || result.error) {
       result.rest.push(...albums.slice(ai + 1));
@@ -1615,7 +1663,7 @@ function addNotes(result: ImportResult, a: ImportAlbum, prepared: PreparedAlbum,
     if (!notes.some((n) => n.kind === 'clipped' && n.folder === a.target && n.file === file)) notes.push({ kind: 'clipped', file, folder: a.target });
   }
   if (prepared.levelDb !== undefined && arrived.length && !notes.some((n) => n.kind === 'level' && n.folder === a.target && n.title === title)) {
-    notes.push({ kind: 'level', title, folder: a.target, db: prepared.levelDb });
+    notes.push({ kind: 'level', title, folder: a.target, db: prepared.levelDb, ...(a.append ? { added: true, count: arrived.length } : {}) });
   }
   const { gain } = prepared;
   // Only MP3s that went to the card as they are stay quiet; converted files got the whole change.
@@ -1687,9 +1735,9 @@ export function unorderedNote(r: ImportResult): { text: string; health: boolean 
   const folders = r.unordered ?? [];
   if (!folders.length) return undefined;
   const junk = new Set((r.junk ?? []).map((p) => Number(p.split('/')[0])));
-  const first = `In ${foldersWords(folders)} liegen die Titel auf der Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander.`;
-  if (folders.every((n) => junk.has(n))) return { text: `${first} Räume unten zuerst die versteckten Dateien auf. Dann ordne ich die Titel neu.`, health: false };
-  return { text: `${first} Öffne „Meine Box“ und tippe auf „Ansehen und reparieren“. Dort bringe ich das in Ordnung.`, health: true };
+  const first = `In ${foldersWords(folders)} liegen die Titel auf der SD-Karte nicht in der Reihenfolge ihrer Nummern. Die Box spielt sie dann durcheinander.`;
+  if (folders.every((n) => junk.has(n))) return { text: `${first} Erst die versteckten Dateien aufräumen.`, health: false };
+  return { text: `${first} Reparieren unter „SD-Karte prüfen“.`, health: true };
 }
 
 /** Hidden files in these folders, as "03/._001.mp3". */
@@ -1742,7 +1790,7 @@ export function rebuildNote(damaged: number, joined: number): string {
     const many = parts.length ? `${joined} sind` : `${joined} MP3-Dateien sind`;
     parts.push(`${joined === 1 ? one : many} aus mehreren Dateien zusammengesetzt`);
   }
-  return `${parts.join(', ')}. Ich wandle sie neu um, damit die Box nicht hängen bleibt oder aussetzt.`;
+  return `${parts.join(', ')}. ${damaged + joined === 1 ? 'Sie wird' : 'Sie werden'} neu umgewandelt, damit die Box nicht hängen bleibt.`;
 }
 
 /** A paragraph of the done screen about what the app did on its own, with the files it is about. */
@@ -1775,7 +1823,7 @@ export function doneNotes(r: ImportResult): DoneNote[] {
   const joined = notes.flatMap((n) => (n.kind === 'rebuilt' && n.reason === 'joined' ? [n.file] : []));
   if (damaged.length) {
     out.push({
-      text: `${damaged.length === 1 ? 'Eine beschädigte Datei hab' : `${damaged.length} beschädigte Dateien hab`} ich neu erstellt. An kaputten Stellen kann die Box sonst hängen bleiben.`,
+      text: `${damaged.length === 1 ? 'Eine beschädigte Datei wurde' : `${damaged.length} beschädigte Dateien wurden`} neu erstellt.`,
       files: damaged,
     });
   }
@@ -1800,24 +1848,26 @@ export function doneNotes(r: ImportResult): DoneNote[] {
     if (n.kind === 'cover') {
       const reason = /[.!?]$/.test(n.reason.trim()) ? n.reason.trim() : `${n.reason.trim()}.`;
       out.push({
-        text: `Das Cover von „${n.title}“ konnte ich nicht speichern, Ordner ${folderName(n.folder)} hat darum noch keins. ${reason} Du kannst es auf der Seite des Ordners noch einmal festlegen.`,
+        text: `Das Cover von „${n.title}“ ließ sich nicht speichern, Ordner ${folderName(n.folder)} hat noch keins. ${reason}`,
         folder: n.folder,
       });
+    } else if (n.kind === 'names') {
+      const reason = /[.!?]$/.test(n.reason.trim()) ? n.reason.trim() : `${n.reason.trim()}.`;
+      out.push({ text: `Ordner ${folderName(n.folder)} ist ohne den Namen „${n.title}“ auf der SD-Karte. ${reason}`, folder: n.folder });
     } else if (n.kind === 'unannounced') {
       const names = n.titles.slice(0, 3).map((t) => `„${t}“`);
       const list = n.titles.length > 3 ? `${names.join(', ')} und ${n.titles.length - 3} weitere` : names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
       const reason = /[.!?]$/.test(n.reason.trim()) ? n.reason.trim() : `${n.reason.trim()}.`;
       out.push({ text: `Ohne Titelansage in Ordner ${folderName(n.folder)}: ${list}. ${reason}`, help: 'titelansagen', folder: n.folder });
     } else if (n.kind === 'boosted') {
-      const still = n.db ? ` Ganz so laut wie deine anderen Alben ist es trotzdem nicht: Es bleibt etwa ${n.db}\u00a0dB leiser, weil ich höchstens um ${MAX_BOOST_DB}\u00a0dB anhebe.` : '';
-      out.push({ text: `„${n.title}“ war sehr leise. Ich hab die MP3-Dateien lauter gemacht und dafür neu umgewandelt.${still}`, help: 'lautstaerke' });
+      // No decibels: a word says enough (audit R1 Eltern 8).
+      const still = n.db ? ' Es ist trotzdem leiser als die anderen Alben.' : '';
+      out.push({ text: `„${n.title}“ war sehr leise und ist lauter umgewandelt.${still}`, help: 'lautstaerke' });
     } else if (n.kind === 'quiet') {
       out.push({
         text:
-          `„${n.title}“ ist etwa ${n.db}\u00a0dB leiser geblieben als deine anderen Alben. Ohne Umwandeln ging es nicht lauter, weil einzelne Stellen sonst übersteuern würden. ` +
-          `Mit „Leise MP3s lauter machen“ in den Einstellungen mache ich solche Alben lauter. Dafür löschst du auf der Seite von Ordner ${folderName(n.folder)} die Titel und fügst die Dateien mit „Titel hinzufügen“ neu hinzu.` +
-          // No figure for the largest boost here: it starts from the original files, not from what is left, and invites a wrong sum.
-          (n.boostLeft ? ` Es wird dann lauter, aber nicht ganz so laut wie die anderen: Es bliebe etwa ${n.boostLeft}\u00a0dB leiser.` : ''),
+          `„${n.title}“ ist leiser geblieben als die anderen Alben, sonst würden einzelne Stellen übersteuern. ` +
+          (n.boostLeft ? 'Mit „Leise MP3-Dateien lauter machen“ ginge es lauter, aber nicht ganz so laut.' : 'Mit „Leise MP3-Dateien lauter machen“ ginge es lauter.'),
         help: 'lautstaerke',
         settings: true,
         folder: n.folder,
@@ -1829,14 +1879,16 @@ export function doneNotes(r: ImportResult): DoneNote[] {
   return out;
 }
 
-/** What „Gleiche Lautstärke“ did to each album, in one sentence: „A“ 3 dB leiser, „B“ passte schon. */
-export function levelNote(levels: readonly { title: string; db: number }[]): string | undefined {
+/** What „Gleiche Lautstärke“ did to each album, in one sentence: „A“ etwas leiser gemacht, „B“ passte schon. */
+export function levelNote(levels: readonly { title: string; db: number; added?: boolean; count?: number }[]): string | undefined {
   if (!levels.length) return undefined;
   // Half decibels at most: finer is not heard, and the MP3 steps are 1.5 dB anyway.
-  const rounded = levels.map((l) => ({ title: l.title, db: Math.round(l.db * 2) / 2 }));
-  const dB = (db: number) => `${Math.abs(db).toLocaleString('de-DE', { maximumFractionDigits: 1 })}\u00a0dB`;
+  const rounded = levels.map((l) => ({ title: l.title, added: l.added, count: l.count, db: Math.round(l.db * 2) / 2 }));
+  // In words, not in decibels (audit R1 Eltern 8): from 6 dB on it is a clear step.
+  const how = (db: number) => `${Math.abs(db) >= 6 ? 'deutlich' : 'etwas'} ${db < 0 ? 'leiser' : 'lauter'} gemacht`;
   if (rounded.length <= 6) {
-    const parts = rounded.map((l) => `„${l.title}“ ${l.db < 0 ? `${dB(l.db)} leiser` : l.db > 0 ? `${dB(l.db)} lauter` : 'passte schon'}`);
+    // Titles added to a folder: only they were changed, not the folder (audit 1b, M6). One title: „der neue Titel in …“ (audit 1, EG5).
+    const parts = rounded.map((l) => `${l.added ? (l.count === 1 ? 'der neue Titel in ' : 'neue Titel in ') : ''}„${l.title}“ ${l.db ? how(l.db) : 'passte schon'}`);
     return `Gleiche Lautstärke: ${parts.join(', ')}.`;
   }
   const quieter = rounded.filter((l) => l.db < 0).length;
@@ -1867,7 +1919,7 @@ export function resultNotes(r: ImportResult, opts: { packaged?: boolean } = {}):
   if (r.rest.length) {
     const names = r.rest.map((a) => (a.target === r.partial?.folder ? `${plural(a.tracks.length, 'Datei', 'Dateien')} für Ordner ${folderName(a.target)}` : `„${shownTitle(a)}“`));
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
-    notes.push(p ? `Noch nicht im Paket: ${list}. Mit „Rest vorbereiten“ holst du das nach.` : `Noch nicht auf der Karte: ${list}. Mit „Rest übertragen“ holst du das nach.`);
+    notes.push(p ? `Noch nicht im Paket: ${list}.` : `Noch nicht auf der Karte: ${list}.`);
   }
   return notes;
 }

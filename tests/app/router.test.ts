@@ -4,7 +4,7 @@ import { resolveHelp } from '../../src/features/help/topics';
 
 describe('parseHash', () => {
   it('reads every page and goes back to the same hash', () => {
-    for (const hash of ['#/', '#/ordner/07', '#/hinzufuegen', '#/hinzufuegen/12', '#/musik', '#/karte', '#/karte/14', '#/sticker', '#/sticker/alle', '#/karten', '#/aufnehmen', '#/werkstatt', '#/werkstatt/logbuch', '#/hilfe', '#/hilfe/lautstaerke', '#/einstellungen']) {
+    for (const hash of ['#/', '#/ordner/07', '#/hinzufuegen', '#/hinzufuegen/12', '#/musik', '#/karte', '#/karte/14', '#/sticker', '#/karten', '#/mehr', '#/aufnehmen', '#/werkstatt', '#/werkstatt/logbuch', '#/hilfe', '#/hilfe/lautstaerke', '#/einstellungen']) {
       expect(routeToHash(parseHash(hash)), hash).toBe(hash);
     }
   });
@@ -57,7 +57,6 @@ describe('router', () => {
       { page: 'karte' },
       { page: 'karte', folder: 14 },
       { page: 'sticker' },
-      { page: 'stickers' },
       { page: 'cards' },
       { page: 'record' },
       { page: 'workshop' },
@@ -67,9 +66,9 @@ describe('router', () => {
     for (const r of routes) expect(parseHash(routeToHash(r))).toEqual(r);
   });
 
-  it('keeps the sticker page with all its settings under #/sticker/alle, the front task at #/sticker (0.6)', () => {
+  it('has one sticker page: the old address with all settings leads to it too (0.7)', () => {
     expect(parseHash('#/sticker')).toEqual({ page: 'sticker' });
-    expect(parseHash('#/sticker/alle')).toEqual({ page: 'stickers' });
+    expect(parseHash('#/sticker/alle')).toEqual({ page: 'sticker' });
     expect(parseHash('#/karte/100')).toEqual({ page: 'karte' });
   });
 

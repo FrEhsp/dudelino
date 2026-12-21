@@ -30,11 +30,24 @@ import { TNG_STANDS, compareStand, knownStand } from './tngstands';
 /** Whether the Box-Logbuch offers the calibration: only for a box that logs millivolts on a firmware that can take "BAT". */
 export function calibrationOffered(info: BoxInfo): boolean {
   if (!info.batteryCalibration || info.firmware === 'classic21') return false;
+  // On Arduino boards the firmware would save a wrong factor (tngstands.ts calibrationMathBrokenOnAvr).
+  // Not only the listed stands: every later build is taken as broken until a known stand fixes it.
+  const esp32 = info.board === 'esp32nano' || info.board === 'esp32wroom';
+  if (!esp32 && !avrCalibrationFixed(info)) return false;
   if (!info.version) return true;
   const first = TNG_STANDS.find((s) => s.batCalibration);
   const order = first ? compareStand({ version: info.version, date: info.versionDate }, first) : undefined;
   // An older state never logs millivolts; the same number without a date is let through.
   return order === undefined || order >= 0;
+}
+
+function avrCalibrationFixed(info: BoxInfo): boolean {
+  const broken = TNG_STANDS.filter((s) => s.calibrationMathBrokenOnAvr);
+  const last = broken[broken.length - 1];
+  if (!last) return true;
+  const fixed = TNG_STANDS.find((s) => s.batCalibration && !s.calibrationMathBrokenOnAvr && (compareStand(s, last) ?? 0) > 0);
+  if (!fixed || !info.version) return false;
+  return (compareStand({ version: info.version, date: info.versionDate }, fixed) ?? -1) >= 0;
 }
 
 export type MeterReading = { ok: true; millivolts: number } | { ok: false; problem: string };
@@ -45,13 +58,13 @@ export type MeterReading = { ok: true; millivolts: number } | { ok: false; probl
  */
 export function readMeter(input: string): MeterReading {
   const t = input.trim().replace(/\s+/g, ' ');
-  if (!t) return { ok: false, problem: 'Trage ein, was dein Messgerät anzeigt, zum Beispiel 3,71.' };
+  if (!t) return { ok: false, problem: 'Wert vom Messgerät fehlt, zum Beispiel 3,71.' };
   const m = /^(\d+(?:[.,]\d+)?) ?(m?v)?$/i.exec(t);
-  if (!m) return { ok: false, problem: 'Das ist keine Zahl. Schreibe den Wert so: 3,71' };
+  if (!m) return { ok: false, problem: 'Keine Zahl. Beispiel: 3,71' };
   const n = Number(m[1].replace(',', '.'));
   const unit = m[2]?.toLowerCase();
   const millivolts = Math.round(unit === 'mv' || (!unit && n >= 100) ? n : n * 1000);
-  if (millivolts < 1000 || millivolts > 9999) return { ok: false, problem: 'Der Wert passt nicht zu einem Akku. Gib die Spannung in Volt an, zum Beispiel 3,71.' };
+  if (millivolts < 1000 || millivolts > 9999) return { ok: false, problem: 'Der Wert passt nicht zu einem Akku. Spannung in Volt, zum Beispiel 3,71.' };
   return { ok: true, millivolts };
 }
 
@@ -62,7 +75,7 @@ export function batLine(millivolts: number): string {
 
 /** How the line shows in the Box-Logbuch. */
 export function batNote(millivolts: number): string {
-  return `Schicke der Box den Messwert: BAT ${millivolts}`;
+  return `Der Box den Messwert schicken: BAT ${millivolts}`;
 }
 
 /** Below this the box could not run: the reading is wrong, not the battery. */
@@ -76,9 +89,9 @@ export function readingProblem(boxMillivolts: number | undefined, info: Pick<Box
   if (boxMillivolts === undefined || boxMillivolts >= IMPLAUSIBLE_MV) return undefined;
   const esp32 = info.board === 'esp32nano' || info.board === 'esp32wroom';
   if (!esp32 && knownStand({ version: info.version, date: info.versionDate })?.batteryMathBrokenOnAvr) {
-    return `Die Box misst ${voltsText(boxMillivolts)}. Das liegt an der Firmware: TonUINO TNG vom 26.10.2026 rechnet die Akku-Messung auf dieser Platine falsch. Ein Abgleich hilft da nicht. Lasse die Akku-Messung aus, bis eine neue Firmware das behebt.`;
+    return `Die Box misst ${voltsText(boxMillivolts)}. Das liegt an der Firmware: TonUINO TNG vom 26.10.2026 rechnet die Akku-Messung auf dieser Platine falsch. Ein Abgleich hilft da nicht.`;
   }
-  return `Die Box misst nur ${voltsText(boxMillivolts)}. So niedrig kann die Spannung nicht sein, sonst liefe die Box nicht. Prüfe die zwei Widerstände der Messung und ihre Kabel zum Akku und zum Messpin.`;
+  return `Die Box misst nur ${voltsText(boxMillivolts)}. So niedrig kann die Spannung nicht sein, sonst liefe die Box nicht. Zu prüfen: die zwei Widerstände der Messung und ihre Kabel zum Akku und zum Messpin.`;
 }
 
 /** "3,71 V" */
@@ -93,7 +106,7 @@ export function voltsText(millivolts: number): string {
 export function gapWarning(meter: number, box: number | undefined): string | undefined {
   if (!box) return undefined;
   if (Math.abs(meter - box) / box <= 0.25) return undefined;
-  return `Die Box misst ${voltsText(box)}, dein Messgerät ${voltsText(meter)}. Das ist ein großer Unterschied. Miss direkt an den Polen des Akkus und prüfe den Wert noch einmal.`;
+  return `Die Box misst ${voltsText(box)}, das Messgerät ${voltsText(meter)}. Das ist ein großer Unterschied. Am besten direkt an den Polen des Akkus messen.`;
 }
 
 export type CalibrationStatus =
@@ -158,7 +171,7 @@ export function statusText(status: CalibrationStatus): { tone: 'info' | 'ok' | '
     case 'idle':
       return undefined;
     case 'waiting':
-      return { tone: 'info', text: `Ich schicke ${voltsText(status.millivolts)} an die Box …` };
+      return { tone: 'info', text: `${voltsText(status.millivolts)} geht an die Box …` };
     case 'done':
       return {
         tone: 'ok',
@@ -167,11 +180,11 @@ export function statusText(status: CalibrationStatus): { tone: 'info' | 'ok' | '
     case 'no-answer':
       return {
         tone: 'warning',
-        text: 'Die Box hat nicht geantwortet. Halte die Musik an und versuche es noch einmal: Während sie spielt, nimmt die Box den Wert nicht an. Antwortet sie dann auch nicht, zeigt diese Firmware die Spannung nur an. Den Wert trägst du dann selbst in die Firmware ein.',
+        text: 'Die Box hat nicht geantwortet. Während sie spielt, nimmt sie den Wert nicht an. Manche Firmware zeigt die Spannung auch nur an.',
       };
   }
 }
 
 /** After the calibration: the calibration build stays only for calibrating. */
 export const AFTER_CALIBRATION =
-  'Spiele danach wieder deine normale Firmware auf (mit Akku-Messung, ohne Abgleich). Der Korrekturwert bleibt in der Box. Die Firmware zum Abgleichen schaltet die Box bei leerem Akku nämlich nicht ab.';
+  'Danach wieder die normale Firmware aufspielen (mit Akku-Messung, ohne Abgleich). Der Korrekturwert bleibt in der Box. Die Firmware zum Abgleichen schaltet die Box bei leerem Akku nämlich nicht ab.';

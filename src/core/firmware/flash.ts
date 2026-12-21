@@ -206,7 +206,7 @@ async function flashAttempts(opts: FlashFirmwareOptions, kept: { backup?: Firmwa
 
     try {
       await resetBoard(conn, stk);
-      report({ step: 'sync', baud, progress: 0, message: hold ? 'Warte auf die Box … Halte Play/Pause gedrückt.' : 'Warte auf die Box …' });
+      report({ step: 'sync', baud, progress: 0, message: hold ? 'Warten auf die Box … Play/Pause gedrückt halten.' : 'Warten auf die Box …' });
       await sync(conn, stk);
 
       const signature = await readSignature(conn, stk);
@@ -277,7 +277,7 @@ async function flashAttempts(opts: FlashFirmwareOptions, kept: { backup?: Firmwa
         },
       });
 
-      report({ step: 'done', baud, progress: 1, message: hold ? 'Fertig! Du kannst Play/Pause jetzt loslassen.' : 'Fertig! Die Box startet mit der neuen Firmware.' });
+      report({ step: 'done', baud, progress: 1, message: hold ? 'Fertig. Play/Pause loslassen.' : 'Fertig. Die Box startet mit der neuen Firmware.' });
       const success: FlashSuccess = {
         ok: true,
         baud,
@@ -385,35 +385,35 @@ export interface ProblemContext {
   step?: FlashStep;
 }
 
-const CABLE = 'Probiere ein anderes USB-Kabel. Viele Kabel laden nur und übertragen keine Daten.';
-const HOLD_PLAY = 'Halte die Play/Pause-Taste gedrückt, bevor du das Aufspielen startest, und lasse sie erst los, wenn „Fertig“ erscheint.';
+const CABLE = 'Anderes USB-Kabel probieren. Viele Kabel laden nur und übertragen keine Daten.';
+const HOLD_PLAY = 'Play/Pause vor dem Start gedrückt halten und erst bei „Fertig“ loslassen.';
 /** Third-party key boards wire Play/Pause to GND; only the PBP/PBN pads keep AiO boards powered (7946#8, 7946#12). */
 const HOLD_PBP =
-  'Prüfe, ob die Play/Pause-Taste an den Anschlüssen PBP und PBN der Platine hängt. Nur dann hält sie die Platine beim Aufspielen eingeschaltet. Liegt die Taste an GND, wie bei manchen Tastenplatinen, hilft das Halten nicht.';
+  'Hängt Play/Pause an PBP und PBN der Platine? Nur dann hält sie die Platine beim Aufspielen eingeschaltet. Liegt die Taste an GND, wie bei manchen Tastenplatinen, hilft das Halten nicht.';
 const CLOSE_OTHERS =
-  'Schließe die Arduino IDE, andere Programme mit seriellem Monitor (auch 3D-Drucker-Programme wie Cura) und Browser-Tabs mit anderen TonUINO-Seiten.';
-const NO_HUB = 'Stecke die Box direkt am Computer ein, nicht über einen USB-Hub.';
-const REPLUG = 'Ziehe das USB-Kabel ab, stecke es wieder ein und versuche es noch einmal.';
-const RETRY = 'Versuche es noch einmal.';
+  'Arduino IDE, andere Programme mit seriellem Monitor (auch 3D-Drucker-Programme wie Cura) und andere Fenster von Dudelino schließen.';
+const NO_HUB = 'Box direkt am Computer einstecken, nicht über einen USB-Hub.';
+const REPLUG = 'USB-Kabel ab- und wieder anstecken, dann noch einmal.';
+const RETRY = 'Noch einmal versuchen.';
 const CH340_DRIVER =
-  'Unter Windows braucht der USB-Chip vieler Nano-Nachbauten und der AiO+ (CH340) einmalig einen Treiber des Herstellers WCH. Klicke auf seiner englischen Seite auf „Download“, starte die Datei „CH341SER.EXE“ und klicke auf „INSTALL“. Stecke die Box danach neu ein.';
+  'Unter Windows braucht der USB-Chip vieler Nano-Nachbauten und der AiO+ (CH340) einmalig einen Treiber des Herstellers WCH. Auf seiner englischen Seite „Download“ anklicken, dann „CH341SER.EXE“ starten und „INSTALL“ anklicken. Danach die Box neu einstecken.';
 /**
  * The fix the TonUINO forum gives for "Failed to open serial port" on Windows
  * (thread 13551, in its FAQ): the newest CH340 driver needs SerEnum switched
  * on before a browser can open the port. The checkbox label is English.
  */
 const CH340_SERENUM =
-  'Mit dem neuesten CH340-Treiber braucht Windows eine Einstellung: Öffne im Geräte-Manager unter „Anschlüsse (COM & LPT)“ den Eintrag „USB-SERIAL CH340“. Wähle „Anschlusseinstellungen“ und „Erweitert …“, setze den Haken bei „Enabling the Serial Port Enumerator (SerEnum)“ und bestätige mit „OK“.';
+  'Mit dem neuesten CH340-Treiber braucht Windows eine Einstellung: Im Geräte-Manager unter „Anschlüsse (COM & LPT)“ „USB-SERIAL CH340“ öffnen, „Anschlusseinstellungen“, „Erweitert …“, Haken bei „Enabling the Serial Port Enumerator (SerEnum)“, „OK“.';
 const CH340_DRIVER_MAC =
-  'Auf älteren Macs braucht der USB-Chip CH340 einmalig einen Treiber des Herstellers WCH. Klicke auf seiner englischen Seite auf „Download“, installiere den Treiber aus der ZIP-Datei und stecke die Box danach neu ein.';
+  'Auf älteren Macs braucht der USB-Chip CH340 einmalig einen Treiber des Herstellers WCH. Auf seiner englischen Seite „Download“ anklicken, den Treiber aus der ZIP-Datei installieren und die Box neu einstecken.';
 const LINUX_BRLTTY =
-  'Unter Ubuntu und Linux Mint belegt manchmal das Programm „brltty“ (für Braillezeilen) den Anschluss. Brauchst du keine Braillezeile, entferne es im Terminal mit: sudo apt remove brltty';
+  'Unter Ubuntu und Linux Mint belegt manchmal das Programm „brltty“ (für Braillezeilen) den Anschluss. Ohne Braillezeile entfernen mit: sudo apt remove brltty';
 const LINUX_ACCESS = [
-  'Richte den USB-Zugriff einmalig ein. In der Desktop-App von TonUINO Studio geht das mit dem Knopf „USB-Zugriff einrichten“.',
-  'Ohne Desktop-App gib im Terminal diesen Befehl ein und melde dich danach einmal ab und wieder an (bei manchen Systemen heißt die Gruppe „uucp“ statt „dialout“): sudo usermod -aG dialout $USER',
+  'Der USB-Zugriff muss einmalig eingerichtet werden. In der Desktop-App von Dudelino geht das mit dem Knopf „USB-Zugriff einrichten“.',
+  'Im Terminal, danach einmal ab- und wieder anmelden (manchmal heißt die Gruppe „uucp“ statt „dialout“): sudo usermod -aG dialout $USER',
 ];
 const USB_SETUP: FlashProblemAction = { kind: 'usb-access-setup', label: 'USB-Zugriff einrichten' };
-const FORUM = 'Hilft das nicht, frage im TonUINO-Forum (discourse.voss.earth) und kopiere die technischen Details dazu.';
+const FORUM = 'Hilft das nicht: im TonUINO-Forum (discourse.voss.earth) fragen und die technischen Details dazu kopieren.';
 
 /** Turns any error from flashing or downloading into a FlashProblem. */
 export function describeFlashError(error: unknown, ctx: ProblemContext = {}): FlashProblem {
@@ -435,7 +435,7 @@ export function describeFlashError(error: unknown, ctx: ProblemContext = {}): Fl
           code: 'protocol',
           title: 'Die Box hat unerwartet geantwortet',
           explanation: 'Die Verbindung ist gestört, oder an diesem Anschluss hängt keine TonUINO-Platine.',
-          steps: [CABLE, 'Prüfe, ob die richtige Platine und der richtige Anschluss ausgewählt sind.', NO_HUB, RETRY],
+          steps: [CABLE, 'Richtige Platine und richtiger Anschluss gewählt?', NO_HUB, RETRY],
           technical: error.detail,
         };
       case 'too-large':
@@ -445,7 +445,7 @@ export function describeFlashError(error: unknown, ctx: ProblemContext = {}): Fl
               code: 'too-large',
               title: 'Die Firmware ist zu groß für diese Platine',
               explanation: 'Die Firmware passt nicht in den Speicher der Platine.',
-              steps: ['Prüfe, ob die richtige Platine ausgewählt ist.', 'Nimm eine fertige Firmware für diese Platine.'],
+              steps: ['Richtige Platine gewählt?', 'Fertige Firmware für diese Platine nehmen.'],
               technical: error.detail,
             };
       case 'aborted':
@@ -469,20 +469,20 @@ function noAnswer(board: BoardInfo | undefined, ctx: ProblemContext, error: Flas
   const bauds = ctx.baudRates ?? [];
   const hold = board?.method === 'stk500' && board.holdPlayPause;
   const others = usbSuggests(board, ctx.port);
-  const parts = ['TonUINO Studio hat die Box über USB gerufen, aber keine Antwort bekommen.'];
+  const parts = ['Dudelino hat die Box über USB gerufen, aber keine Antwort bekommen.'];
   if (others.length) parts.push(`Der USB-Anschluss gehört eher zu ${orList(others.map((b) => `„${b.shortName}“`))} als zu „${board?.shortName}“.`);
   if (hold) parts.push(`Bei der ${board?.shortName}-Platine ist der häufigste Grund, dass die Play/Pause-Taste nicht die ganze Zeit gedrückt war. Dann geht die Platine aus.`);
   if (board?.id === 'classic' && bauds.length > 1) parts.push('Probiert wurden beide üblichen Geschwindigkeiten, für alte und neue Nanos.');
 
   const steps: string[] = [];
-  if (others.length) steps.push(`Wähle ${orList(others.map((b) => `„${b.shortName}“`))} aus und starte noch einmal.`);
+  if (others.length) steps.push(`${orList(others.map((b) => `„${b.shortName}“`))} wählen und noch einmal starten.`);
   if (hold) steps.push(HOLD_PLAY, HOLD_PBP);
   steps.push(CABLE);
   if (!others.length) {
     steps.push(
       board
-        ? `Ausgewählt ist „${board.shortName}“. Prüfe, ob das wirklich deine Platine ist (Classic, AiO oder AiO+).`
-        : 'Prüfe, ob die richtige Platine ausgewählt ist (Classic, AiO oder AiO+).',
+        ? `Gewählt ist „${board.shortName}“. Stimmt das (Classic, AiO oder AiO+)?`
+        : 'Richtige Platine gewählt (Classic, AiO oder AiO+)?',
     );
     if (board?.id === 'aio' || board?.id === 'aioplus') {
       steps.push('AiO (Version 1) und AiO+ (Version 2) sehen sich ähnlich, brauchen aber verschiedene Firmware.');
@@ -493,7 +493,7 @@ function noAnswer(board: BoardInfo | undefined, ctx: ProblemContext, error: Flas
   steps.push(NO_HUB);
   if (hold) {
     steps.push(
-      'Klappt es auch mit gedrückter Taste nie, ist vielleicht das Startprogramm (Bootloader) der Platine beschädigt. Dann frage im TonUINO-Forum (discourse.voss.earth) und kopiere die technischen Details dazu.',
+      'Klappt es auch mit gedrückter Taste nie, ist vielleicht das Startprogramm (Bootloader) der Platine beschädigt. Dann im TonUINO-Forum (discourse.voss.earth) fragen und die technischen Details dazu kopieren.',
     );
   }
   return {
@@ -526,7 +526,7 @@ function usbMismatch(board: Stk500Board, twins: BoardInfo[], port: SerialPortInf
     code: 'wrong-board',
     title: 'Ist das wirklich die richtige Platine?',
     explanation: `Ausgewählt ist „${board.shortName}“, aber der USB-Anschluss gehört zu ${names}. Beide haben denselben Chip, brauchen aber verschiedene Firmware. Deshalb wurde noch nichts aufgespielt.`,
-    steps: [`Wähle ${names} aus und starte noch einmal.`, `Bist du sicher, dass „${board.shortName}“ stimmt, kannst du trotzdem aufspielen.`],
+    steps: [`${names} wählen und noch einmal starten.`, `Stimmt „${board.shortName}“ sicher, geht Aufspielen trotzdem.`],
     action: { kind: 'flash-anyway', label: 'Trotzdem aufspielen' },
     technical: `signature ${formatBytes(board.flash.signature)} fits ${board.id}${usbText(port)} points to ${twins.map((b) => b.id).join(', ')}`,
   };
@@ -540,16 +540,16 @@ function wrongBoard(board: BoardInfo | undefined, signature: number[], error: Fl
       code: 'wrong-board',
       title: 'Unbekannte Platine',
       explanation: `Die Box meldet eine unbekannte Kennung (${formatBytes(signature)}). Vielleicht ist die Verbindung gestört, oder es ist keine TonUINO-Platine.${selected}`,
-      steps: ['Prüfe, ob die richtige Platine ausgewählt ist.', CABLE, RETRY],
+      steps: ['Richtige Platine gewählt?', CABLE, RETRY],
       technical: error.detail,
     };
   }
   const candidates = guess.boards.map(safeBoardOrNull).filter((b): b is BoardInfo => b !== null && b.id !== board?.id);
   const flashable = candidates.filter((b) => b.method === 'stk500');
   const steps: string[] = [];
-  if (flashable.length) steps.push(`Wähle ${orList(flashable.map((b) => `„${b.shortName}“`))} aus und starte noch einmal.`);
-  else if (candidates.length) steps.push(`Wähle „${candidates[0].shortName}“ aus. Dort steht, wie du diese Platine bespielst.`);
-  else steps.push('Für diesen Chip gibt es keine fertige TonUINO-Firmware. Prüfe, welche Platine in deiner Box steckt.');
+  if (flashable.length) steps.push(`${orList(flashable.map((b) => `„${b.shortName}“`))} wählen und noch einmal starten.`);
+  else if (candidates.length) steps.push(`„${candidates[0].shortName}“ wählen.`);
+  else steps.push('Für diesen Chip gibt es keine fertige TonUINO-Firmware.');
   return {
     code: 'wrong-board',
     title: 'Das ist eine andere Platine',
@@ -563,7 +563,7 @@ function connectionLost(board: BoardInfo | undefined, error: FlashError): FlashP
   const hold = board?.method === 'stk500' && board.holdPlayPause;
   const parts = ['Die Box hat mitten im Aufspielen aufgehört zu antworten.'];
   if (hold) parts.push('Meist wurde die Play/Pause-Taste zu früh losgelassen und die Platine ist ausgegangen.');
-  parts.push('Keine Sorge: Das Startprogramm der Box bleibt dabei normalerweise erhalten. Du kannst es einfach noch einmal versuchen.');
+  parts.push('Das Startprogramm der Box bleibt dabei normalerweise erhalten.');
   return {
     code: 'connection-lost',
     title: 'Die Verbindung ist abgebrochen',
@@ -586,7 +586,7 @@ function backupFailed(board: BoardInfo, error: unknown): FlashProblem {
       CABLE,
       NO_HUB,
       RETRY,
-      'Klappt das Sichern nie, nimm den Haken bei „Alte Firmware vorher sichern“ heraus. Dann wird ohne Sicherung aufgespielt.',
+      'Klappt das Sichern nie, den Haken bei „Alte Firmware vorher sichern“ herausnehmen. Dann wird ohne Sicherung aufgespielt.',
     ],
     technical: errorText(error),
   };
@@ -599,7 +599,7 @@ function verifyFailed(error: FlashError): FlashProblem {
     title: 'Die Prüfung hat Fehler gefunden',
     explanation: `Nach dem Aufspielen stimmt der Speicher der Box nicht mit der Firmware überein${at}. So läuft die Box vielleicht nicht richtig.`,
     steps: [
-      'Spiele die Firmware noch einmal auf.',
+      'Firmware noch einmal aufspielen.',
       CABLE,
       NO_HUB,
       'Passiert es immer an derselben Stelle, ist der Speicher der Platine vielleicht beschädigt.',
@@ -611,11 +611,11 @@ function verifyFailed(error: FlashError): FlashProblem {
 function tooLarge(board: BoardInfo, size: number): FlashProblem {
   const max = board.method === 'stk500' ? largestFirmware(board.flash) : 0;
   const steps = [
-    `Prüfe, ob die richtige Platine ausgewählt ist (ausgewählt ist „${board.shortName}“).`,
-    'Nimm eine fertige Firmware, die für diese Platine gebaut ist.',
+    `Richtige Platine gewählt? (gewählt: „${board.shortName}“)`,
+    'Fertige Firmware für diese Platine nehmen.',
   ];
   if (!board.variants.includes('5f')) steps.push(`Für „${board.shortName}“ gibt es keine Variante „${VARIANTS['5f'].label}“, dafür reicht der Speicher nicht.`);
-  steps.push('Hast du die Firmware selbst gebaut, schalte Funktionen ab, die du nicht brauchst.');
+  steps.push('Selbst gebaute Firmware: nicht gebrauchte Funktionen abschalten.');
   return {
     code: 'too-large',
     title: 'Die Firmware ist zu groß für diese Platine',
@@ -634,10 +634,10 @@ function tooLargeForBootloader(board: BoardInfo, size: number, room: number, boo
   return {
     code: 'too-large',
     title: 'Diese Firmware braucht einen Nano mit neuem Bootloader',
-    explanation: `Dein Nano hat das alte Startprogramm (Bootloader). Es braucht mehr Speicher als das neue, darum ist nur Platz für ${room} Bytes, diese Firmware braucht ${size} Bytes. Auf der Box hat sich nichts geändert.`,
+    explanation: `Der Nano hat das alte Startprogramm (Bootloader). Es braucht mehr Speicher als das neue, darum ist nur Platz für ${room} Bytes, diese Firmware braucht ${size} Bytes. Auf der Box hat sich nichts geändert.`,
     steps: [
-      'Nimm im Schritt „Firmware“ weniger Extras, zum Beispiel ohne Leuchtring. Dann passt die Firmware.',
-      'Oder lasse dir den neuen Bootloader (Optiboot) auf den Nano spielen. Dafür brauchst du einen zweiten Arduino oder einen Programmer, frage im Forum nach Hilfe.',
+      'Im Schritt „Firmware“ weniger Extras wählen, zum Beispiel ohne Leuchtring.',
+      'Oder den neuen Bootloader (Optiboot) auf den Nano spielen. Dafür braucht es einen zweiten Arduino oder einen Programmer, Hilfe im Forum.',
     ],
     technical: `image ${size} bytes, ${board.shortName} bootloader${bootloaderVersion ? ` ${bootloaderVersion}` : ''} leaves ${room} bytes`,
   };
@@ -648,24 +648,24 @@ function badImage(explanation: string, technical?: string): FlashProblem {
     code: 'bad-image',
     title: 'Die Firmware-Datei passt nicht',
     explanation,
-    steps: ['Lade die Firmware neu herunter.', 'Prüfe, ob die Datei zur ausgewählten Platine passt.'],
+    steps: ['Firmware neu herunterladen.', 'Passt die Datei zur gewählten Platine?'],
   };
   if (technical) problem.technical = technical;
   return problem;
 }
 
-const BEFORE_WRITING = 'Du hast abgebrochen, bevor etwas auf die Box geschrieben wurde. Sie startet wie vorher.';
+const BEFORE_WRITING = 'Abgebrochen, bevor etwas auf die Box geschrieben wurde. Sie startet wie vorher.';
 const UNCHANGED = 'Auf die Box wurde nichts geschrieben. Sie startet wie vorher.';
 
 /** What a cancel leaves on the box, by how far the upload got. */
 const ABORTED: Record<FlashStep | 'download', string> = {
-  download: `Du hast den Download abgebrochen. ${UNCHANGED}`,
+  download: `Download abgebrochen. ${UNCHANGED}`,
   connect: BEFORE_WRITING,
   sync: BEFORE_WRITING,
-  backup: `Du hast das Sichern der alten Firmware abgebrochen. ${UNCHANGED}`,
+  backup: `Sichern der alten Firmware abgebrochen. ${UNCHANGED}`,
   write:
-    'Du hast das Aufspielen mittendrin abgebrochen. Die Firmware ist nur zum Teil auf der Box, deshalb startet sie jetzt wahrscheinlich nicht richtig. Spiele die Firmware noch einmal auf, dann läuft die Box wieder.',
-  verify: 'Du hast die Prüfung abgebrochen. Die Firmware ist schon ganz auf der Box, wurde aber nicht fertig geprüft. Startet die Box nicht richtig, spiele die Firmware noch einmal auf.',
+    'Aufspielen mittendrin abgebrochen. Die Firmware ist nur zum Teil auf der Box, sie startet wahrscheinlich nicht richtig, bis sie neu aufgespielt ist.',
+  verify: 'Prüfung abgebrochen. Die Firmware ist ganz auf der Box, aber nicht fertig geprüft.',
   done: 'Das Aufspielen war schon fertig. Die Box startet mit der neuen Firmware.',
 };
 
@@ -673,7 +673,7 @@ function aborted(step?: FlashStep | 'download'): FlashProblem {
   return {
     code: 'aborted',
     title: 'Abgebrochen',
-    explanation: step ? ABORTED[step] : 'Du hast das Aufspielen abgebrochen. Startet die Box danach nicht mehr richtig, spiele die Firmware einfach noch einmal auf.',
+    explanation: step ? ABORTED[step] : 'Aufspielen abgebrochen.',
     steps: [],
   };
 }
@@ -682,7 +682,7 @@ function unsupported(board: BoardInfo): FlashProblem {
   if (board.method === 'unsupported') {
     return {
       code: 'unsupported',
-      title: `„${board.shortName}“ kann ich nicht selbst bespielen`,
+      title: `„${board.shortName}“ lässt sich hier nicht bespielen`,
       explanation: board.reason,
       steps: [board.alternative],
     };
@@ -691,7 +691,7 @@ function unsupported(board: BoardInfo): FlashProblem {
     return {
       code: 'unsupported',
       title: 'Die ESP32-Box bekommt ihre Firmware über WLAN',
-      explanation: 'Boxen mit ESP32 haben eine eigene Webseite. Darüber spielst du die neue Firmware (firmware.bin) auf.',
+      explanation: 'Boxen mit ESP32 bekommen die Firmware (firmware.bin) über ihre eigene Webseite.',
       steps: [...board.update.steps],
     };
   }
@@ -772,7 +772,7 @@ function portProblem(error: unknown, phase: 'open' | 'transfer', ctx: ProblemCon
         code: 'port-missing',
         title: 'Die Box ist nicht mehr verbunden',
         explanation: 'Die Verbindung zur Box ist mitten im Aufspielen verschwunden. Wurde das Kabel abgezogen oder ist die Box ausgegangen?',
-        steps: [...platformSteps, 'Stecke die Box wieder ein und versuche es noch einmal.', ...(hold ? [HOLD_PLAY] : []), CABLE, NO_HUB],
+        steps: [...platformSteps, 'Box wieder einstecken und noch einmal versuchen.', ...(hold ? [HOLD_PLAY] : []), CABLE, NO_HUB],
         technical: text,
       };
     }
@@ -791,8 +791,8 @@ function portProblem(error: unknown, phase: 'open' | 'transfer', ctx: ProblemCon
       return {
         code: 'port-permission',
         title: 'Kein Zugriff auf den USB-Anschluss',
-        explanation: 'Unter Linux darf nicht jedes Programm auf USB-Geräte zugreifen. Das musst du einmalig einrichten.',
-        steps: [...(platformSteps.length ? platformSteps : LINUX_ACCESS), 'Stecke die Box danach neu ein und versuche es noch einmal.'],
+        explanation: 'Unter Linux darf nicht jedes Programm auf USB-Geräte zugreifen. Einmalig einzurichten.',
+        steps: [...(platformSteps.length ? platformSteps : LINUX_ACCESS), 'Danach Box neu einstecken und noch einmal versuchen.'],
         action: USB_SETUP,
         technical: text,
       };
@@ -800,14 +800,14 @@ function portProblem(error: unknown, phase: 'open' | 'transfer', ctx: ProblemCon
     return {
       code: 'port-permission',
       title: 'Kein Zugriff auf den USB-Anschluss',
-      explanation: 'Dein Computer hat den Zugriff auf den USB-Anschluss verweigert.',
-      steps: [...platformSteps, 'Erlaube den Zugriff, wenn dein Browser oder Computer danach fragt.', 'Stecke die Box neu ein, starte TonUINO Studio neu und versuche es noch einmal.'],
+      explanation: 'Der Computer hat den Zugriff auf den USB-Anschluss verweigert.',
+      steps: [...platformSteps, 'Zugriff erlauben, wenn der Computer fragt.', 'Box neu einstecken, Dudelino neu starten, noch einmal versuchen.'],
       technical: text,
     };
   }
 
   if (trouble === 'missing') {
-    const steps = [...platformSteps, 'Stecke die Box wieder ein und wähle den Anschluss neu aus.', CABLE];
+    const steps = [...platformSteps, 'Box wieder einstecken und Anschluss neu wählen.', CABLE];
     let action: FlashProblemAction | undefined;
     if (ch340 && (os === 'windows' || os === undefined)) {
       steps.push(CH340_DRIVER);
@@ -916,7 +916,7 @@ export async function downloadFirmwareFile(
       code: 'download-failed',
       title: 'Diese Variante gibt es nicht',
       explanation: `Für „${b.shortName}“ gibt es keine fertige Firmware „${VARIANTS[variant].label}“.`,
-      steps: [`Wähle eine dieser Varianten: ${b.variants.map((v) => VARIANTS[v].label).join(', ')}.`],
+      steps: [`Eine dieser Varianten wählen: ${b.variants.map((v) => VARIANTS[v].label).join(', ')}.`],
     });
   }
   const url = firmwareUrl(b, variant);
@@ -925,7 +925,7 @@ export async function downloadFirmwareFile(
     response = await fetchFn(url, { cache: 'no-cache', signal });
   } catch (e) {
     if (isAbortError(e) || signal?.aborted) throw new FirmwareDownloadError(aborted('download'));
-    throw new FirmwareDownloadError(downloadProblem('Der Server mit der Firmware ist nicht erreichbar. Bist du mit dem Internet verbunden?', errorText(e), b, variant));
+    throw new FirmwareDownloadError(downloadProblem('Der Server mit der Firmware ist nicht erreichbar.', errorText(e), b, variant));
   }
   if (!response.ok) {
     throw new FirmwareDownloadError(
@@ -965,7 +965,7 @@ export async function downloadFirmware(
     if (e instanceof HexError) {
       throw new FirmwareDownloadError({
         ...badImage(`Die heruntergeladene Datei ist beschädigt. ${e.message}`, `HexError ${e.reason} at line ${e.line} in ${file.url}`),
-        steps: ['Versuche den Download noch einmal.', 'Alternativ: Lade die Datei unten direkt herunter und wähle sie dann als „Eigene Datei“ aus.'],
+        steps: ['Download noch einmal versuchen.', 'Oder die Datei unten herunterladen und als „Eigene Datei“ wählen.'],
         link: directLink(b, variant),
       });
     }
@@ -979,10 +979,10 @@ function downloadProblem(explanation: string, technical: string, b: BoardInfo, v
     title: 'Die Firmware konnte nicht geladen werden',
     explanation,
     steps: [
-      'Prüfe deine Internetverbindung und versuche es noch einmal.',
+      'Internetverbindung prüfen, noch einmal versuchen.',
       b.method === 'esp32'
-        ? 'Alternativ: Lade die Datei unten direkt herunter und spiele sie dann wie beschrieben über die Webseite der Box auf.'
-        : 'Alternativ: Lade die Datei unten direkt herunter und wähle sie dann als „Eigene Datei“ aus.',
+        ? 'Oder die Datei unten herunterladen und über die Webseite der Box aufspielen.'
+        : 'Alternativ: Die Datei unten direkt herunterladen und dann als „Eigene Datei“ auswählen.',
     ],
     link: directLink(b, variant),
     technical,

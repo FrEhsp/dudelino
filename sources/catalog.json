@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updatedAt": "2026-10-27",
+ "updatedAt": "2026-11-24",
  "blocked": [],
  "entries": [
   {
@@ -37,7 +37,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von Deutschlandfunk Kultur selbst herunter. Die Dateien kommen unverändert auf die Karte.",
+   "note": "Speichern geht auf der Seite von Deutschlandfunk Kultur. Die Dateien kommen unverändert auf die SD-Karte.",
    "review": {
     "at": "2026-10-13",
     "next": "2027-04-13"
@@ -70,7 +70,7 @@
     "holder": "Deutschlandradio",
     "termsUrl": "https://www.kakadu.de/nutzungsbedingungen-106.html"
    },
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Die Dateien kommen unverändert auf die Karte.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Die Dateien kommen unverändert auf die SD-Karte.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:fb1d006f6eacdcf4?w=1280&ch=befc77926763882a",
    "coverFrom": "Bild der Sendung bei ARD Sounds (Deutschlandradio)",
    "series": {
@@ -108,7 +108,7 @@
     "holder": "ARD Sounds",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Die Dateien kommen unverändert auf die Karte.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Die Dateien kommen unverändert auf die SD-Karte.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e251b72cd0da27cb?w=1280&ch=ca53f149095ab98b",
    "coverFrom": "Bild der Sendung bei ARD Sounds (BR)",
    "series": {
@@ -146,7 +146,7 @@
     "holder": "ARD Sounds",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Die Dateien kommen unverändert auf die Karte.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Die Dateien kommen unverändert auf die SD-Karte.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:b708d90da21503e8?w=1280&ch=265dc33153c36f3e",
    "coverFrom": "Bild der Sendung bei ARD Sounds (BR)",
    "series": {
@@ -160,7 +160,7 @@
   {
    "id": "srf-kids-hoerspiele",
    "type": "podcast",
-   "status": "review",
+   "status": "active",
    "title": "SRF Kids Hörspiele",
    "publisher": "Schweizer Radio und Fernsehen (SRF)",
    "pageUrl": "https://www.srf.ch/kids/eltern/srf-kids-hoerspiele-kinderhoerspiele-einfach-gratis-herunterladen",
@@ -185,7 +185,11 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Auf Schweizerdeutsch. SRF erlaubt, die Hörspiele für eine Hörspiel-Box herunterzuladen. Die Dateien kommen unverändert auf die Karte: keine Lautstärke-Anpassung, kein Teilen."
+   "note": "Auf Schweizerdeutsch. SRF erlaubt, die Hörspiele für eine Hörspiel-Box herunterzuladen. Die Dateien kommen unverändert auf die SD-Karte: keine Lautstärke-Anpassung, kein Teilen.",
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
   },
   {
    "id": "srf-schlummerland",
@@ -212,7 +216,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Auf Schweizerdeutsch. Die Dateien kommen unverändert auf die Karte."
+   "note": "Auf Schweizerdeutsch. Die Dateien kommen unverändert auf die SD-Karte."
   },
   {
    "id": "ndr-mikado-hoerspiele",
@@ -282,7 +286,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du kannst jede Geschichte hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "blurb": "Kurze Hörspiele des WDR für die Maus, je fünf bis sieben Minuten.",
    "featured": {
     "rank": 9,
@@ -373,16 +377,13 @@
    "note": "Podcast: nur für den privaten Gebrauch in der Familie."
   },
   {
+   "type": "link",
+   "status": "active",
    "id": "mdr-figarino",
-   "type": "podcast",
-   "status": "check",
    "title": "Figarinos Fahrradladen",
    "publisher": "MDR Tweens",
-   "pageUrl": "https://www.mdr.de/tweens/",
-   "feedUrl": "https://www.mdr.de/tweens/podcast/figarino/fahrradladen-mdr-100.xml",
-   "mediaHosts": [
-    "ondemand.unified.mdr.de"
-   ],
+   "pageUrl": "https://www.ardsounds.de/sendung/figarinos-fahrradladen-der-mdr-tweens-hoerspiel-podcast-fuer-kinder/urn:ard:show:c3ba319a1af2b547/",
+   "blurb": "Jede Woche neue Abenteuer in Figarinos Werkstatt, mit Nachbarin Frau Sparbrod und Kater Long John.",
    "category": "hoerspiel",
    "ages": {
     "min": 8,
@@ -390,14 +391,30 @@
     "source": "publisher",
     "text": "Geeignet für Kinder ab 8 Jahre"
    },
-   "language": "de",
    "rights": {
-    "kind": "podcast",
-    "holder": "MDR"
+    "kind": "private-use",
+    "holder": "MDR",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "delivery": "direct",
-   "editPolicy": "normal",
-   "note": "Podcast: nur für den privaten Gebrauch in der Familie."
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e01778a463244828?w=448&ch=48e418307fe13565",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (MDR)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/figarinos-fahrradladen-der-mdr-tweens-hoerspiel-podcast-fuer-kinder/urn:ard:show:c3ba319a1af2b547/"
+    ],
+    "agesFromSeries": true
+   },
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
   },
   {
    "id": "radio-klops",
@@ -450,7 +467,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du kannst jede Geschichte hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "blurb": "Hörgeschichten des rbb für Kinder zwischen 4 und 8 Jahren. Hier stehen die Geschichten, die ARD Sounds komplett in einer Folge anbietet.",
    "featured": {
     "rank": 6,
@@ -534,6 +551,126 @@
      ],
      "until": "2027-10-24",
      "embed": "https://www.ardsounds.de/embed/episode/11345635/"
+    },
+    {
+     "title": "Die Marmeladenvampire",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:9a52f8e01e6e87e5/",
+     "category": "hoerbuch",
+     "ages": {
+      "min": 6,
+      "max": 8
+     },
+     "durationSec": 3600,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:bc765b875df63e23?w=448&ch=155e3a962837093c",
+     "about": "Der Urlaub in der alten Bergvilla ist abenteuerlich!",
+     "creators": [
+      {
+       "name": "Susanne Orosz",
+       "role": "author"
+      },
+      {
+       "name": "Santiago Ziesmer",
+       "role": "reader"
+      }
+     ],
+     "until": "2027-11-07",
+     "embed": "https://www.ardsounds.de/embed/episode/11425299/"
+    },
+    {
+     "title": "Elli hilft",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:cadc2aec79971d50/",
+     "category": "hoerbuch",
+     "ages": {
+      "min": 4,
+      "max": 8
+     },
+     "durationSec": 2520,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e08f771367c605bb?w=448&ch=cdf5aa109b059e66",
+     "about": "Oma schreibt Briefe an ihr krankes Enkelkind.",
+     "creators": [
+      {
+       "name": "Gabi Unger",
+       "role": "author"
+      },
+      {
+       "name": "Uta Hallant",
+       "role": "reader"
+      }
+     ],
+     "until": "2027-11-14",
+     "embed": "https://www.ardsounds.de/embed/episode/11426395/"
+    },
+    {
+     "title": "Ein Geist muss doch spuken!",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:c2c83f52222ac356/",
+     "category": "hoerbuch",
+     "ages": {
+      "min": 6,
+      "max": 8
+     },
+     "durationSec": 2132,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:358960f84b570eed?w=448&ch=8d535301da43d892",
+     "about": "Der Geist Hubertus Plautz spukt nicht mehr, weil niemand mehr an Geister glaubt.",
+     "creators": [
+      {
+       "name": "Anja Frisch",
+       "role": "author"
+      },
+      {
+       "name": "Matthias Matschke",
+       "role": "reader"
+      }
+     ],
+     "until": "2027-11-21",
+     "embed": "https://www.ardsounds.de/embed/episode/11481103/"
+    },
+    {
+     "title": "Hanno und Boje – Hand in Hand",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:4e5899724596c8cd/",
+     "category": "hoerbuch",
+     "ages": {
+      "min": 6,
+      "max": 8
+     },
+     "durationSec": 3293,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:328f10fdd5a4307f?w=448&ch=6582613a8c170fc1",
+     "about": "Hanno rettet die kleine Schwester eines Mitschülers und hat danach den weinenden Boje an der Hand.",
+     "creators": [
+      {
+       "name": "Susanne Kornblum",
+       "role": "author"
+      },
+      {
+       "name": "Florian Lukas",
+       "role": "reader"
+      }
+     ],
+     "until": "2027-12-05",
+     "embed": "https://www.ardsounds.de/embed/episode/11533527/"
+    },
+    {
+     "title": "Wirrwarr bei der Wichtel-Weihnachts-Post!",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:45d3d2f4977fdcc7/",
+     "category": "hoerbuch",
+     "ages": {
+      "min": 4,
+      "max": 8
+     },
+     "durationSec": 3699,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:7251fec8920da38b?w=448&ch=b20db1d2cd3347cd",
+     "about": "Die Wichtel-Weihnachts-Post verschickt Rentierkot statt Schokolade. Wichtel-Detektivin Sally ermittelt.",
+     "creators": [
+      {
+       "name": "Silke Wolfrum",
+       "role": "author"
+      },
+      {
+       "name": "Sandra Schwittau",
+       "role": "reader"
+      }
+     ],
+     "until": "2027-12-31",
+     "embed": "https://www.ardsounds.de/embed/episode/11621073/"
     }
    ],
    "series": {
@@ -1314,6 +1451,39 @@
      "about": "Orchesterhörspiel des NDR von 2012 nach Charles Dickens, unter anderem mit Jens Wawrczeck, für Kinder ab 7 Jahren.",
      "until": "2030-12-18",
      "embed": "https://www.ardsounds.de/embed/episode/15623797/"
+    },
+    {
+     "title": "Prinzessin Rosenblüte",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:1dae0252cdb89bfb/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 6,
+      "max": 12
+     },
+     "durationSec": 3420,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:0c65ba6cf1fc7d03?w=448&ch=5aec3b40a74f0c94",
+     "about": "Plötzlich landet eine echte Prinzessin in Emmas Leben.",
+     "creators": [
+      {
+       "name": "Kirsten Boie",
+       "role": "author"
+      }
+     ],
+     "until": "2027-11-09",
+     "embed": "https://www.ardsounds.de/embed/episode/11527219/"
+    },
+    {
+     "title": "Ein Sommer in Sommerby",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:03cf4d7dab9bc58c/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 6
+     },
+     "durationSec": 4410,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:de282f62a8cc456c?w=448&ch=e8fb1475b627afd1",
+     "about": "Martha, Mikkel und Mats verbringen die Sommerferien bei ihrer Oma, die sie gar nicht kennen. Das Hörspiel zum Film nach Kirsten Boie.",
+     "until": "2028-12-03",
+     "embed": "https://www.ardsounds.de/embed/episode/11639885/"
     }
    ],
    "category": "hoerspiel",
@@ -1331,10 +1501,10 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Die ARD stellt jede Folge nur eine Zeit lang bereit, die meisten bis 2028.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit, die meisten bis 2028.",
    "featured": {
     "rank": 10,
-    "why": "Hier hörst du Die Schatzinsel, Kalle Blomquist, Peter Pan und mehr als echte Hörspiele mit vielen Stimmen und Musik."
+    "why": "Die Schatzinsel, Kalle Blomquist, Peter Pan und mehr als echte Hörspiele mit vielen Stimmen und Musik."
    },
    "review": {
     "at": "2026-10-09",
@@ -1506,10 +1676,10 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Sie sind dort bis Juni 2031 abrufbar.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Sie sind dort bis Juni 2031 abrufbar.",
    "featured": {
     "rank": 11,
-    "why": "Für die Kleinsten ab 2 Jahren: Mit Mucks hörst du, wie es auf dem Bauernhof, am Strand oder in der Kita klingt."
+    "why": "Für die Kleinsten ab 2 Jahren: Mucks zeigt, wie es auf dem Bauernhof, am Strand oder in der Kita klingt."
    },
    "review": {
     "at": "2026-10-09",
@@ -1628,7 +1798,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter. Der BR stellt jede Folge dort ein Jahr lang bereit.",
+   "note": "Speichern geht auf der Seite von ARD Sounds. Der BR stellt jede Folge dort ein Jahr lang bereit.",
    "featured": {
     "rank": 12,
     "why": "Der freche Kobold mit Hans Clarins Stimme: die alten Pumuckl-Hörspiele des BR, so wie sie früher im Radio liefen."
@@ -1648,31 +1818,43 @@
    "single": true
   },
   {
+   "type": "link",
+   "status": "active",
    "id": "br-betthupferl",
-   "type": "podcast",
-   "status": "check",
    "title": "Betthupferl – Gute-Nacht-Geschichten",
    "publisher": "Bayerischer Rundfunk",
-   "pageUrl": "https://www.br.de/",
-   "feedUrl": "https://feeds.br.de/betthupferl/feed.xml",
-   "mediaHosts": [
-    "media.neuland.br.de"
-   ],
-   "maxItems": 100,
+   "pageUrl": "https://www.ardsounds.de/sendung/betthupferl/urn:ard:show:f93687ef905e10d4/",
+   "blurb": "Gute-Nacht-Geschichten des BR, jeden Abend eine neue, wenige Minuten lang.",
    "category": "hoerbuch",
    "ages": {
     "min": 4,
     "max": 8,
     "source": "editor"
    },
-   "language": "de",
    "rights": {
-    "kind": "podcast",
-    "holder": "Bayerischer Rundfunk"
+    "kind": "private-use",
+    "holder": "Bayerischer Rundfunk",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:61594682249e13dd?w=448&ch=5cd084bf7a6079d6",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (BR)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/betthupferl/urn:ard:show:f93687ef905e10d4/"
+    ],
+    "agesFromSeries": true
+   },
+   "language": "de",
    "delivery": "browser",
-   "editPolicy": "normal",
-   "note": "Podcast: nur für den privaten Gebrauch in der Familie."
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
   },
   {
    "id": "commons-gesprochene-wikisource",
@@ -1829,7 +2011,7 @@
    },
    "featured": {
     "rank": 2,
-    "why": "Die Mumins von Tove Jansson hörst du hier als Hörspielserie des WDR, mit vielen Stimmen und eigener Musik."
+    "why": "Die Mumins von Tove Jansson als Hörspielserie des WDR, mit vielen Stimmen und eigener Musik."
    },
    "title": "Die Mumins – Hörspiel-Serie nach dem Kinderbuch-Klassiker",
    "publisher": "WDR",
@@ -1849,7 +2031,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:295214d25a8e6e2e?w=448&ch=820543fbeb7cf26f",
    "coverFrom": "Bild der Sendung bei ARD Sounds (WDR/Moomin Characters)",
    "items": [
@@ -1999,7 +2181,7 @@
    },
    "featured": {
     "rank": 4,
-    "why": "Hier findest du lange Hörspiele nach aktuellen Kinderbüchern, sorgfältig produziert vom WDR für die Maus."
+    "why": "Lange Hörspiele nach aktuellen Kinderbüchern, sorgfältig produziert vom WDR für die Maus."
    },
    "title": "MausHörspiel lang",
    "publisher": "WDR – Die Maus",
@@ -2019,7 +2201,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:739fb0c6b28462c0?w=448&ch=43ccd825edc7601c",
    "coverFrom": "Bild der Sendung bei ARD Sounds (WDR/Schmitt-Menzel)",
    "items": [
@@ -2126,6 +2308,46 @@
      "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:fd854c3bfef60c89?w=448&ch=909015ceeedfb4cd",
      "until": "2032-05-11",
      "embed": "https://www.ardsounds.de/embed/episode/16402417/"
+    },
+    {
+     "title": "Florentine Blix. Geheimakte Flaschenpost (1/2)",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:449ffbf130d14dff/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8,
+      "max": 12
+     },
+     "durationSec": 3120,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:ec776bd4db2b4241?w=448&ch=6b696fbdcf5ae948",
+     "about": "Als am Strand eine Flaschenpost angespült wird, wittert Florentine einen neuen mysteriösen Fall: Es scheint um einen Raub und einen Schatz auf einer Insel zu gehen!",
+     "until": "2027-11-07",
+     "embed": "https://www.ardsounds.de/embed/episode/11489659/"
+    },
+    {
+     "title": "Florentine Blix. Geheimakte Flaschenpost (2/2)",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:9ee2932cd02b26a4/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8,
+      "max": 12
+     },
+     "durationSec": 3120,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:ec776bd4db2b4241?w=448&ch=6b696fbdcf5ae948",
+     "about": "Mit der Flaschenpost hat sich ein echtes Rätsel aufgetan!",
+     "until": "2027-11-07",
+     "embed": "https://www.ardsounds.de/embed/episode/11489645/"
+    },
+    {
+     "title": "Kim und der wirklichwahre Wandelstern",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:d05b5826244f728c/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8
+     },
+     "durationSec": 3122,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:a8f78f0439e9abc4?w=448&ch=a39254913a7bbd84",
+     "until": "2031-12-05",
+     "embed": "https://www.ardsounds.de/embed/episode/11601149/"
     }
    ],
    "series": {
@@ -2146,7 +2368,7 @@
    },
    "featured": {
     "rank": 3,
-    "why": "Mit der Detektivbande aus dem Fernsehen löst du spannende Fälle, als Hörspiel professionell vom NDR produziert."
+    "why": "Spannende Fälle mit der Detektivbande aus dem Fernsehen, als Hörspiel professionell vom NDR produziert."
    },
    "title": "Die Pfefferkörner – Die Fälle als Hörspiel",
    "publisher": "NDR",
@@ -2166,7 +2388,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "dropCounter": true,
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:29fe77b199441297?w=448&ch=8ad1bea8e95d7975",
    "coverFrom": "Bild der Sendung bei ARD Sounds (NDR/Boris Laewen)",
@@ -2320,7 +2542,7 @@
    },
    "featured": {
     "rank": 7,
-    "why": "Kurze Geschichten mit Pittiplatsch und dem Sandmännchen, die du den Kleinsten vor dem Schlafen vorspielen kannst."
+    "why": "Kurze Geschichten mit Pittiplatsch und dem Sandmännchen für die Kleinsten vor dem Schlafen."
    },
    "title": "Unser Sandmännchen – Geschichten und Lieder",
    "publisher": "rbb / Antenne Brandenburg",
@@ -2340,7 +2562,7 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:62ea0bd8779dbaec?w=448&ch=6d166ad7f7919bf9",
    "coverFrom": "Bild der Sendung bei ARD Sounds (rbb)",
    "items": [
@@ -2399,7 +2621,7 @@
     "holder": "WDR",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du kannst jede Folge hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
+   "note": "Jede Folge lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt jede Folge nur eine Zeit lang bereit.",
    "featured": {
     "rank": 5,
     "why": "Charlotte und Elias besuchen mit dem kleinen Prinzen fremde Planeten, kurz genug für abends."
@@ -2513,7 +2735,7 @@
     "holder": "rbb",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du kannst jede Geschichte hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
    "featured": {
     "rank": 8,
     "why": "Kurze Geschichten vom Bären Dr. Brumm, gerade richtig für die Kleinsten."
@@ -2627,34 +2849,175 @@
    },
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit."
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Die ARD stellt jede Folge nur eine Zeit lang bereit."
   },
   {
+   "type": "link",
+   "status": "active",
+   "id": "br-achtung-glueckskekse",
+   "title": "Achtung Glückskekse!",
+   "publisher": "Bayerischer Rundfunk",
+   "pageUrl": "https://www.ardsounds.de/sendung/geschichten-fuer-kinder/urn:ard:show:c6039abe316d4045/",
+   "blurb": "Eine Adventsgeschichte vom BR über Pech und Schwindel, knapp eine Stunde lang.",
+   "category": "hoerspiel",
+   "ages": {
+    "min": 8,
+    "source": "publisher",
+    "text": "Geschichte ab 8 Jahre"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "Bayerischer Rundfunk",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Die Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt sie nur eine Zeit lang bereit.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e2421c1ea0e2c219?w=448&ch=fb6b1472e128bda2",
+   "coverFrom": "Bild der Folge bei ARD Sounds (BR)",
+   "items": [
+    {
+     "title": "Achtung Glückskekse!",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:9c2257d179600469/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8
+     },
+     "durationSec": 3284,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e2421c1ea0e2c219?w=448&ch=fb6b1472e128bda2",
+     "about": "Jule hat keinen Adventskalender und erfindet für die Klasse immer wildere Geschichten darüber.",
+     "until": "2027-11-27",
+     "embed": "https://www.ardsounds.de/embed/episode/11624871/"
+    }
+   ],
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-12-01",
+    "next": "2027-06-01"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
+   "id": "br-fluestern-der-waelder",
+   "title": "Das Flüstern der Wälder",
+   "publisher": "Bayerischer Rundfunk",
+   "pageUrl": "https://www.ardsounds.de/sendung/geschichten-fuer-kinder/urn:ard:show:c6039abe316d4045/",
+   "blurb": "Eine Detektivgeschichte vom BR: Drei Freunde vom Land suchen gestohlene Tannen, knapp eine Stunde lang.",
+   "category": "hoerspiel",
+   "ages": {
+    "min": 8,
+    "source": "publisher",
+    "text": "Detektivgeschichte ab 8 Jahren"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "Bayerischer Rundfunk",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Die Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt sie nur eine Zeit lang bereit.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:7312348b7aa70093?w=448&ch=54eb774d86658450",
+   "coverFrom": "Bild der Folge bei ARD Sounds (BR/Colourbox)",
+   "items": [
+    {
+     "title": "Das Flüstern der Wälder",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:bad4151acbaeb121/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8
+     },
+     "durationSec": 3194,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:7312348b7aa70093?w=448&ch=54eb774d86658450",
+     "about": "Bauer Guntram werden tausend Tannen gestohlen. Didi, Moni und Taff ermitteln.",
+     "until": "2027-12-11",
+     "embed": "https://www.ardsounds.de/embed/episode/11675631/"
+    }
+   ],
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-12-15",
+    "next": "2027-06-15"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
+   "id": "ndr-lindas-zeitmaschine",
+   "title": "Lindas Zeitmaschine",
+   "publisher": "NDR",
+   "pageUrl": "https://www.ardsounds.de/sendung/lindas-zeitmaschine-geschichtspodcast-fuer-kinder-mit-linda-zervakis/urn:ard:show:1af0e863e858b279/",
+   "blurb": "Geschichte für Kinder mit Linda Zervakis: Szenen über berühmte Menschen und Ereignisse, etwa 20 Minuten je Folge. Jeden Samstag kommt eine dazu.",
+   "category": "wissen",
+   "ages": {
+    "min": 8,
+    "max": 12,
+    "source": "editor"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "NDR",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e969684ceb1ec855?w=448&ch=4a04e5414766e722",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (NDR)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/lindas-zeitmaschine-geschichtspodcast-fuer-kinder-mit-linda-zervakis/urn:ard:show:1af0e863e858b279/"
+    ]
+   },
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "review": {
+    "at": "2026-12-15",
+    "next": "2027-06-15"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
    "id": "br-das-geheimnis",
-   "type": "podcast",
-   "status": "check",
    "title": "Das Geheimnis – Musikalische Rätsel und Krimis zum Mitraten",
    "publisher": "BR-Klassik",
-   "pageUrl": "https://podcasts.apple.com/de/podcast/das-geheimnis-musikalische-r%C3%A4tsel-und-krimis-zum-mitraten/id279613777",
-   "feedUrl": "https://feeds.br.de/do-re-mikro-die-musiksendung-fuer-kinder/feed.xml",
-   "mediaHosts": [
-    "media.neuland.br.de"
-   ],
+   "pageUrl": "https://www.ardsounds.de/sendung/das-geheimnis-musikalische-raetsel-und-krimis-zum-mitraten/urn:ard:show:2f55dd7fdf9023b3/",
+   "blurb": "Musikalische Rätsel und Krimis zum Mitraten von BR-Klassik, etwa eine Dreiviertelstunde lang.",
    "category": "hoerspiel",
    "ages": {
     "min": 8,
     "source": "publisher",
     "text": "Rätselkrimis für Kinder ab 8 Jahren"
    },
-   "language": "de",
    "rights": {
-    "kind": "podcast",
+    "kind": "private-use",
     "holder": "Bayerischer Rundfunk",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:d27f0672fc88304d?w=448&ch=e02fb34111123925",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (BR)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/das-geheimnis-musikalische-raetsel-und-krimis-zum-mitraten/urn:ard:show:2f55dd7fdf9023b3/"
+    ],
+    "agesFromSeries": true
+   },
+   "language": "de",
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "note": "Du lädst die Folgen auf der Seite von ARD Sounds selbst herunter und ziehst sie dann in die App. Die ARD stellt jede Folge nur eine Zeit lang bereit."
+   "single": true,
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
   },
   {
    "type": "link",
@@ -2675,7 +3038,7 @@
     "holder": "rbb",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du kannst jede Geschichte hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
    "review": {
     "at": "2026-10-27",
     "next": "2027-04-27"
@@ -2723,7 +3086,7 @@
   },
   {
    "type": "link",
-   "status": "check",
+   "status": "active",
    "id": "mdr-kruemelgeschichten",
    "title": "Krümelgeschichten",
    "publisher": "MDR SACHSEN",
@@ -2740,7 +3103,7 @@
     "holder": "MDR",
     "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
    },
-   "note": "Du kannst jede Geschichte hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:7f0b292870f5b612?w=448&ch=5a37141083a98bc0",
    "coverFrom": "Bild der Sendung bei ARD Sounds (MDR)",
    "items": [],
@@ -2748,12 +3111,137 @@
     "reader": "ardsounds",
     "urls": [
      "https://www.ardsounds.de/sendung/kruemelgeschichten/urn:ard:show:4ceb8e5cc5e6ae1e/"
-    ]
+    ],
+    "agesFromSeries": true
    },
    "language": "de",
    "delivery": "browser",
    "editPolicy": "unchanged",
-   "single": true
+   "single": true,
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
+   "id": "rbb-ard-kinder-adventskalender-2026",
+   "title": "Der ARD Kinder-Adventskalender 2026",
+   "publisher": "rbb",
+   "pageUrl": "https://www.ardsounds.de/sendung/der-ard-kinder-adventskalender-2026/urn:ard:show:d799cfbf3b6e2328/",
+   "blurb": "Vom 1. Dezember an jeden Tag eine Winter- oder Weihnachtsgeschichte, 25 insgesamt, gelesen unter anderem von Nina Hoss und Axel Prahl.",
+   "category": "hoerspiel",
+   "ages": {
+    "min": 4,
+    "max": 8,
+    "source": "editor"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "rbb",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Jede Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:3becb9081d34e161?w=448&ch=6834c610b9047628",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (rbb)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/der-ard-kinder-adventskalender-2026/urn:ard:show:d799cfbf3b6e2328/"
+    ],
+    "agesFromSeries": true
+   },
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-11-14",
+    "next": "2027-05-14"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
+   "id": "sr-bei-anruf-fluch",
+   "title": "Bei Anruf: Fluch!",
+   "publisher": "SR",
+   "pageUrl": "https://www.ardsounds.de/sendung/bei-anruf-fluch/urn:ard:show:85586d3155e3c546/",
+   "blurb": "Fantasy-Hörspiel von Markus Heitz: Ein verfluchtes, sprechendes Handy, umgedrehte Märchen und in jeder Folge ein Rätsel. 12 Folgen zu je etwa 21 Minuten, laufend.",
+   "category": "hoerspiel",
+   "ages": {
+    "min": 10,
+    "source": "publisher"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "SR",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Speichern geht auf der Seite von ARD Sounds, danach die Dateien in die App ziehen. Neue Folgen kommen nach und nach.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:6945371ff678bd4d?w=1280&ch=d1ea5258ce3cf5f9",
+   "coverFrom": "Bild der Sendung bei ARD Sounds (SR)",
+   "items": [],
+   "series": {
+    "reader": "ardsounds",
+    "urls": [
+     "https://www.ardsounds.de/sendung/bei-anruf-fluch/urn:ard:show:85586d3155e3c546/"
+    ],
+    "agesFromSeries": true
+   },
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "review": {
+    "at": "2026-11-17",
+    "next": "2027-05-17"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
+   "id": "ndr-mikado-magazin",
+   "title": "Mikado – Magazin für Kinder",
+   "publisher": "NDR",
+   "pageUrl": "https://www.ardsounds.de/sendung/mikado-magazin-fuer-kinder/urn:ard:show:9360272a7ae1ab92/",
+   "blurb": "Wissensmagazin von NDR Info. Folge vom 15.11.: Was hat ein Glas Murmeln mit Mathe zu tun? Über Rechenschwäche, mit Lerntherapeutin und Reportage.",
+   "category": "wissen",
+   "ages": {
+    "min": 7,
+    "max": 12,
+    "source": "editor"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "NDR",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Speichern geht auf der Seite von ARD Sounds. Die Dateien kommen unverändert auf die SD-Karte.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:410bd092a01b4edd?w=1024&ch=40bc22e16ba544bd",
+   "coverFrom": "Bild der Folge bei ARD Sounds (NDR)",
+   "items": [
+    {
+     "title": "Was hat ein Glas Murmeln mit Mathe zu tun?",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:6084a32f6b42f061/",
+     "category": "wissen",
+     "ages": {
+      "min": 7,
+      "max": 12
+     },
+     "durationSec": 3558,
+     "until": "2031-11-13"
+    }
+   ],
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-11-17",
+    "next": "2027-05-17"
+   }
   }
  ]
 }

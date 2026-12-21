@@ -32,7 +32,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 90
     env:
-      VITE_SOURCES_CONTACT: f.ehspanner@posteo.de
+      VITE_SOURCES_CONTACT: ${{ vars.SOURCES_CONTACT }}
       # Tauri's updater (docs/BUILD.md, "Automatische Updates"): only once the
       # owner has stored the key as a secret of the repository; empty otherwise.
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

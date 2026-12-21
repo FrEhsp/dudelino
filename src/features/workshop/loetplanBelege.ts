@@ -23,6 +23,12 @@
  * every test run). For the notes: confidence and check result read again
  * from the JSON (script in the hand-over of 0.3), plus a look at what the
  * proof really covers. Where the pass found a gap, the level went down.
+ *
+ * The sixth check (13.11.2026, notes in belegung/herleitung.md) turned the
+ * warnings into answers: where the data sheet, the schematic or the TNG
+ * source decide it, `quelle` says the answer and why in a few sentences,
+ * the level is "geprueft", and `gegenprobe` is one short measurement. What
+ * no source decides stays "nachsehen" and `quelle` says why in one sentence.
  */
 
 export type Stufe = 'geprueft' | 'nachsehen' | 'ungeprueft';
@@ -30,6 +36,12 @@ export type Stufe = 'geprueft' | 'nachsehen' | 'ungeprueft';
 export interface Beleg {
   /** Short citation for the wire list. */
   quelle: string;
+  /**
+   * Why a wire is not sure, in plain words for the page, without file names
+   * and lines of the firmware code (audit R3 Lötplan 3). Missing: `quelle`
+   * says it plainly already. Only for proofs that are not „geprueft“.
+   */
+  warum?: string;
   stufe: Stufe;
   /** What the second pass found. */
   gegenprobe: string;
@@ -54,10 +66,9 @@ export const BELEGE = {
     json: [],
   },
   'v17-so-si': {
-    quelle: 'SO und SI sind die SPI-Namen aus Sicht des Lesers: SO = Ausgang des Lesers = MISO, SI = MOSI. Die Leiste ist die gespiegelte Reihenfolge des RC522-Moduls (SDA SCK MOSI MISO IRQ GND RST 3.3V), voss.earth: „1:1“ verbinden',
-    stufe: 'nachsehen',
-    gegenprobe:
-      'Gegen die Modul-Reihenfolge der AiO-FAQ (aio-rc522-sda) gelegt: SO fällt auf MISO, SI auf MOSI. Aber: Die 1:1-Anleitung (cp-v04) ist in den Notizen auf „unsicher“ herabgestuft, und die Leiterbahnen sind auf dem Foto der Unterseite nicht zu sehen (Massefläche). Darum nur „vor dem Löten nachsehen“. Beweis: Durchgang messen, SO zum Nano-Sockel D12 (MISO), SI zu D11 (MOSI).',
+    quelle: 'SO und SI sind die SPI-Namen aus Sicht des Lesers: SO = Ausgang des Lesers = MISO, SI = MOSI. Die Leiste ist die gespiegelte Reihenfolge des RC522-Moduls (SDA SCK MOSI MISO IRQ GND RST 3.3V), voss.earth: „1:1“ verbinden; dazu: SPI-Namensregel (SO = Ausgang des Lesers = MISO, SI = Eingang = MOSI) und Platz für Platz die gespiegelte Modulreihenfolge der AiO-FAQ; MFRC522-README Nano v3: MOSI D11, MISO D12',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
     json: [],
   },
   'v17-foto-links': {
@@ -73,9 +84,9 @@ export const BELEGE = {
     json: [],
   },
   'v17-5v': {
-    quelle: '5V der Audio-Leiste als Einspeisepunkt für 5 V: nur im Schaltplanbild der Platine (Forum 14305 #54), nicht als Text belegt',
-    stufe: 'nachsehen',
-    gegenprobe: 'Nicht widerlegt, aber auch nicht selbst nachgemessen: mit dem Messgerät Durchgang zum Pin 5V am Nano prüfen.',
+    quelle: '5V der Audio-Leiste als Einspeisepunkt für 5 V: nur im Schaltplanbild der Platine (Forum 14305 #54), nicht als Text belegt; dazu: Forum 8763 #12 („Über die Pins 5V und GND an der Lautsprecherleiste oben, habe ich die 5V geschaltet“) und #13 (Moderator: „Das sollte immer bevorzugt werden“); Forum 2463 #147 (Leiste 5V | GND | GND | DAC R | DAC L | Speaker + | Speaker −) und #86; Aufdruck „5V“ auf Franks Platine',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
     json: [],
   },
   'v17-r7': {
@@ -86,17 +97,16 @@ export const BELEGE = {
   },
   'schalter-rot': {
     quelle:
-      'Forum 14673 #6 und #15 (akzeptierte Antwort): Im USB-Kabel zwischen Powerbank und Box nur die rote Ader (+5 V) durchtrennen und die zwei Enden an die zwei Beinchen des Schalters löten. Schwarz führt Minus, Grün und Weiß sind Daten; sie bleiben ganz. Kompendium (bluetchen.de/FSU), Stromversorgung: 2-polige Schalter',
+      'USB 2.0, Tabelle 6-1, „Typical Wiring Assignment“: Rot +5 V (VBUS), Weiß D−, Grün D+, Schwarz GND. Die Farben sind üblich, aber nicht vorgeschrieben: Bei manchen Kabeln ist Schwarz das Plus (Forum 952 #19, #27). Darum vor dem Löten die Ader mit 5 V messen; nur sie geht durch den Schalter (14673 #15, Erfolg #16).',
     stufe: 'nachsehen',
-    gegenprobe:
-      'Nur aus dem Forum, mit Erfolgsmeldung in #16. Die Aderfarben halten nicht alle Kabel ein: vor dem Löten mit dem Messgerät prüfen, welche Ader am Stecker 5 V hat (Powerbank an, Kabel eingesteckt).',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Powerbank an, rote Messspitze an die Ader, schwarze an die andere: +5 V ohne Minus in der Anzeige.',
     json: [],
   },
   'schalter-mitte': {
-    quelle: 'Umschalter mit 3 Beinchen: Das mittlere ist der gemeinsame Anschluss, es verbindet je nach Stellung mit dem einen oder dem anderen äußeren (Forum 14673 #4: das Kompendium zeigt nur 2-polige)',
-    stufe: 'nachsehen',
-    gegenprobe:
-      'Nicht aus einer geprüften Anleitung, nur die übliche Bauart. Bei manchen Schaltern ist es anders: mit dem Messgerät prüfen, in Stellung „an“ Durchgang zwischen der Mitte und dem benutzten äußeren Beinchen.',
+    quelle:
+      'Bei einpoligen Umschaltern (SPDT, ON-ON) ist das mittlere Beinchen der gemeinsame Anschluss (Adafruit 3221: „SPDT 3 Terminal ON-ON“). Als Hauptschalter einen Kippschalter mit mindestens 2 A nehmen: Die Box zieht in der Spitze um 1 A. Ein beleuchteter Wippschalter mit 3 Beinchen ist kein Umschalter (Forum 1390 #14).',
+    stufe: 'geprueft',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: In Stellung „an“ piept es zwischen der Mitte und dem benutzten äußeren Beinchen.',
     json: [],
   },
   usb: {
@@ -223,46 +233,54 @@ export const BELEGE = {
     gegenprobe: `${TNG}; ${JSON_OK('belegt')}`,
   },
   'cl-v21': {
-    quelle: 'Forum 14260 #2, 6179 #23: Elko am DFPlayer zwischen VCC und GND',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 14260 #2, 6179 #23: Elko am DFPlayer zwischen VCC und GND; dazu: Datenblatt FN-M16P S. 3: Pin 1 VCC, Pin 7 und 10 GND; Forum 14905 #2 unabhängig: „zwischen Vcc und GND des DF-Players“',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
 
   /* ------------------------------------------------ sound and power (optionen-audio-strom.json) */
   'oas-v03': {
-    quelle: 'voss.earth: Lautsprecher an + und − der Audio-Leiste; Forum 2463 #147',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (Funktionsnamen aus dem Forum, Aufdruck + − jetzt durch Foto belegt)',
+    quelle: 'voss.earth: Lautsprecher an + und − der Audio-Leiste; Forum 2463 #147; dazu: Aufdruck + und − an den zwei rechten Lötaugen der Audio-Leiste auf Franks Platine (Foto)',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v10': {
-    quelle: 'Forum 2463 #149: „Du schließt die 5 Kabel 1:1 von rechts an die TonUINO Platine an“ (G DR DL SK SK, #138)',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich; Reihenfolge der Audio-Leiste jetzt durch Foto belegt, die der Kopfhörerplatine nur durch das Forum',
+    quelle: 'Forum 2463 #149: „Du schließt die 5 Kabel 1:1 von rechts an die TonUINO Platine an“ (G DR DL SK SK, #138); dazu: Aufdruck der Audio-Leiste auf Franks Platine (5V GND GND R L + −) passt Name für Name zu G DR DL SK SK; DFPlayer-Datenblätter: DAC_R, DAC_L, SPK1/SPK2',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v14': {
-    quelle: 'Forum 2463 #15, #149: Lautsprecher an „Speaker“ der Kopfhörerplatine',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (korrigiert)',
+    quelle: 'Forum 2463 #15, #149: Lautsprecher an „Speaker“ der Kopfhörerplatine; dazu: Forum 2463 #15, #107 („2er Header“), #149, #151 übereinstimmend',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v15': {
-    quelle: 'Forum 2463 #105, #107: GND des DFPlayer (Pin 7, zwischen SPK_1 und SPK_2) an G',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (korrigiert)',
+    quelle: 'Forum 2463 #105, #107: GND des DFPlayer (Pin 7, zwischen SPK_1 und SPK_2) an G; dazu: DFPlayer-Mini-Handbuch Tabelle 2.2 und FN-M16P S. 3: Pin 7 GND; Voss-Schaltplan',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v16': {
-    quelle: 'Forum 2463 #107, #172: DAC_R (Pin 4) an DR',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 2463 #107, #172: DAC_R (Pin 4) an DR; dazu: DFPlayer-Mini-Handbuch und FN-M16P: Pin 4 DAC_R',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v17': {
-    quelle: 'Forum 2463 #107, #172: DAC_L (Pin 5) an DL',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 2463 #107, #172: DAC_L (Pin 5) an DL; dazu: DFPlayer-Mini-Handbuch und FN-M16P: Pin 5 DAC_L',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v18': {
-    quelle: 'Forum 2463 #107: SPK_1 und SPK_2 an die beiden SK',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 2463 #107: SPK_1 und SPK_2 an die beiden SK; dazu: DFPlayer-Mini-Handbuch und FN-M16P: Pin 6 SPK2, Pin 8 SPK1 (Vorzeichen in den Datenblättern uneinheitlich, für einen Lautsprecher egal)',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v30': {
     quelle: 'Pololu Nr. 2808: VIN = Eingang; Forum 6179 #106 (rot = Plus, 1-A-Sicherung)',
@@ -270,19 +288,22 @@ export const BELEGE = {
     gegenprobe: JSON_OK('belegt (korrigiert)'),
   },
   'oas-v31': {
-    quelle: 'Pololu-Produktbild: GND neben VIN',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: herabgestuft auf wahrscheinlich (nur im Bild)',
+    quelle: 'Pololu-Produktbild: GND neben VIN; dazu: Pololu-Forum 17094 (Pololu-Mitarbeiterin zur Mini-LV 2808): Masse vom USB an die GND-Pads unter VIN',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v32': {
-    quelle: 'Forum 2099 #8: „VOUT → 5V“ (VIN durchgestrichen)',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (Zitat korrigiert)',
+    quelle: 'Forum 2099 #8: „VOUT → 5V“ (VIN durchgestrichen); dazu: Arduino-Nano-Datenblatt: VIN 7–12 V, 5V-Pin für geregelte 5 V; Pololu 2808: VOUT = geschalteter Ausgang',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v33': {
-    quelle: 'Pololu-Produktseite: gemeinsame Masse',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Pololu-Produktseite: gemeinsame Masse; dazu: Pololu-Produktseite und Pololu-Forum 17094: GND-Pads durchverbunden, geschaltet wird nur das Plus',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'oas-v34': {
     quelle: 'TNG constants.hpp:602 (shutdownPin = 7, beim Abschalten HIGH); Forum 14305 #54',
@@ -290,34 +311,41 @@ export const BELEGE = {
     gegenprobe: `${TNG}; ${JSON_OK('belegt')}`,
   },
   'oas-v35': {
-    quelle: 'Forum 14305 #54: „Den GND von der Pause-Taste legst Du an Anschluss A vom Pololu“',
+    quelle: 'Forum 14305 #54: „Den GND von der Pause-Taste legst Du an Anschluss A vom Pololu“; dazu: Pololu 2808 Produktseite: „Connect through momentary switch to ground for on-only operation“, OFF schaltet aus; Forum 2099 #1 (Schaltplan: Play/Pause zwischen A0 und Pololu A, OFF an D7) und #115 (Praxistest: „Beim ersten Druck wird der Tonuino angeschalten, bei jedem weiteren Druck funktioniert die Taste als Start/Stop“)',
     stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    warum: 'Nur aus dem Forum. Pololu beschreibt A gegen Masse, nicht gegen einen Arduino-Pin.',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'oas-v60': {
-    quelle: 'Forum 96 #146: SPK_1 an Pin 5 der Buchse FC68129',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (ein Erfahrungsbericht)',
+    quelle: 'Forum 96 #146: SPK_1 an Pin 5 der Buchse FC68129; dazu: Cliff-Datenblatt „3.5mm 4 Pole Jack Sockets“ FC68125–FC68129: Pin 1 Hülse (Masse), 3 Spitze (links), 4 Ring (rechts), 6 öffnet gegen 4, 5–7 eigener Öffner ohne Verbindung zu den anderen; Forum 96 #145',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'oas-v61': {
-    quelle: 'Forum 96 #146: Pin 7 der Buchse weiter zum Lautsprecher',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (ein Erfahrungsbericht)',
+    quelle: 'Forum 96 #146: Pin 7 der Buchse weiter zum Lautsprecher; dazu: Cliff-Datenblatt „3.5mm 4 Pole Jack Sockets“ FC68125–FC68129: Pin 1 Hülse (Masse), 3 Spitze (links), 4 Ring (rechts), 6 öffnet gegen 4, 5–7 eigener Öffner ohne Verbindung zu den anderen; Forum 96 #145',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'oas-v62': {
-    quelle: 'Forum 96 #146: DAC_L an Pin 3',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 96 #146: DAC_L an Pin 3; dazu: Cliff-Datenblatt „3.5mm 4 Pole Jack Sockets“ FC68125–FC68129: Pin 1 Hülse (Masse), 3 Spitze (links), 4 Ring (rechts), 6 öffnet gegen 4, 5–7 eigener Öffner ohne Verbindung zu den anderen; Forum 96 #145',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'oas-v63': {
-    quelle: 'Forum 96 #146: DAC_R an Pin 4',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 96 #146: DAC_R an Pin 4; dazu: Cliff-Datenblatt „3.5mm 4 Pole Jack Sockets“ FC68125–FC68129: Pin 1 Hülse (Masse), 3 Spitze (links), 4 Ring (rechts), 6 öffnet gegen 4, 5–7 eigener Öffner ohne Verbindung zu den anderen; Forum 96 #145',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'oas-v64': {
-    quelle: 'Forum 96 #146: GND (Pin 7 des DFPlayer) an Pin 1',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
+    quelle: 'Forum 96 #146: GND (Pin 7 des DFPlayer) an Pin 1; dazu: Cliff-Datenblatt „3.5mm 4 Pole Jack Sockets“ FC68125–FC68129: Pin 1 Hülse (Masse), 3 Spitze (links), 4 Ring (rechts), 6 öffnet gegen 4, 5–7 eigener Öffner ohne Verbindung zu den anderen; Forum 96 #145',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
 
   /* ------------------------------------------------ extras on the Classic and Every (optionen-bedienung.json) */
@@ -340,16 +368,16 @@ export const BELEGE = {
     json: ['cl-enc-gnd', 'ev-enc-gnd'],
   },
   'cl-enc-plus': {
-    quelle: 'KY-040: + versorgt die Pull-up-Widerstände des Moduls; TNG schaltet keine eigenen ein (constants.hpp:214, rotaryEncoderPullUp = false)',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich; Zeile 214 nachgelesen: ohne + am Modul hängen CLK und DT in der Luft',
-    json: ['cl-enc-plus', 'ev-enc-plus'],
+    quelle: 'KY-040: + versorgt die Pull-up-Widerstände des Moduls; TNG schaltet keine eigenen ein (constants.hpp:214, rotaryEncoderPullUp = false); dazu: TNG rotary_encoder.cpp init(): pinMode(…, rotaryEncoderPullUp ? INPUT_PULLUP : INPUT) mit constants.hpp:214 = false; KY-040-Schaltung mit Pull-ups an +',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'cl-enc-sw': {
-    quelle: 'Forum: der Druckknopf (SW) des Drehknopfs parallel zur Play/Pause-Taste an A0; TNG wertet SW nicht eigens aus',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (Forenempfehlung)',
-    json: ['cl-enc-sw', 'ev-enc-sw'],
+    quelle: 'Forum: der Druckknopf (SW) des Drehknopfs parallel zur Play/Pause-Taste an A0; TNG wertet SW nicht eigens aus; dazu: TNG constants.hpp:552 buttonPausePin = A0, :569 activeLow, buttons.cpp: interner Pull-up; SW schaltet gegen GND wie die Taste',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'cl-poti-s': {
     quelle: 'TNG constants.hpp:232 (potiPin = A3)',
@@ -357,14 +385,16 @@ export const BELEGE = {
     gegenprobe: `${TNG}; ${JSON_OK('belegt')}`,
   },
   'cl-poti-gnd': {
-    quelle: 'Forum 1732 #59: eine Seite an GND, die andere an 5V; welche, bestimmt die Drehrichtung',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (korrigiert)',
+    quelle: 'Forum 1732 #59: eine Seite an GND, die andere an 5V; welche, bestimmt die Drehrichtung; dazu: Arduino-Beispiel AnalogReadSerial: „outside pins to +5V and ground“',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'cl-poti-vcc': {
-    quelle: 'Forum 1732 #59; der Nano misst 0–5 V (poti.cpp: maxLevel 1023)',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich; beim Nano Every unsicher (ev-poti-vcc), dort nicht gezeichnet',
+    quelle: 'Forum 1732 #59; der Nano misst 0–5 V (poti.cpp: maxLevel 1023); dazu: TNG poti.cpp maxLevel 1023, tonuino.cpp:188–195 (Classic ohne eigene Referenz, also 5 V)',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'cl-neo-din': {
     quelle: 'TNG constants.hpp:255 (neoPixelRingPin = D5); Adafruit: 300–500 Ω in die Datenleitung, nah am Ring',
@@ -373,10 +403,10 @@ export const BELEGE = {
     json: ['cl-neo-din', 'ev-neo-din'],
   },
   'cl-neo-5v': {
-    quelle: 'Ring an 5 V (Forum, Adafruit-Leitfaden)',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich',
-    json: ['cl-neo-5v', 'ev-neo-5v'],
+    quelle: 'Ring an 5 V (Forum, Adafruit-Leitfaden); dazu: Adafruit-NeoPixel-Leitfaden und strandtest.ino: WS2812B-Ringe mit 5 V',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'cl-neo-gnd': {
     quelle: 'Ring an GND, gemeinsame Masse (Adafruit-Leitfaden)',
@@ -409,10 +439,10 @@ export const BELEGE = {
     json: ['cl-led-zurueck', 'ev-led-zurueck'],
   },
   'cl-led-gnd': {
-    quelle: 'TNG led_manager.cpp: LED an = Pin HIGH, darum Minus der LEDs an GND',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (aus dem Code abgeleitet)',
-    json: ['cl-led-gnd', 'ev-led-gnd'],
+    quelle: 'TNG led_manager.cpp: LED an = Pin HIGH, darum Minus der LEDs an GND; dazu: TNG led_manager.hpp/.cpp: setAllOn() = HIGH beim Spielen, also LED-Minus an GND',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
 
   /* ------------------------------------------------ AiO (aio.json) */
@@ -445,10 +475,10 @@ export const BELEGE = {
     json: ['aio-taster-weiter-signal', 'aio-taster-zurueck-signal', 'aio-taster-lauter-signal', 'aio-taster-leiser-signal', 'aio-t5'],
   },
   'aio-taster-gnd': {
-    quelle: 'LKP Quick-Start: GND-Pins am Button-Adapter; Forum 14166 #9, 7946 #11',
-    stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (Lage der GND-Pins nur im Foto)',
-    json: ['aio-taster-weiter-gnd', 'aio-taster-zurueck-gnd', 'aio-taster-lauter-gnd', 'aio-taster-leiser-gnd'],
+    quelle: 'LKP Quick-Start: GND-Pins am Button-Adapter; Forum 14166 #9, 7946 #11; dazu: TNG constants.hpp:709 (AiO: activeLow) und gpioHelper.hpp:21 (INPUT_PULLUP): Taste schaltet gegen GND',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
   'aio-lautsprecher': {
     quelle: 'LKP Quick-Start AiO: beiliegendes Kabel in SPEAKER, Lautsprecher 4–8 Ω',
@@ -472,10 +502,10 @@ export const BELEGE = {
     gegenprobe: JSON_OK('belegt'),
   },
   'aio-neo-d5': {
-    quelle: 'TNG constants.hpp:255 (D5 on AiO/Classic); LKP-FAQ: Leiste „Diverse“ GND A7 A6 D5 RX TX 3V3 5V (Forum 7829 #1); Forum 11634 #8',
-    stufe: 'nachsehen',
-    gegenprobe: `${TNG}; geprueft-Notiz: wahrscheinlich (Versorgung des Rings an dieser Leiste übertragen, 3,3-V-Datensignal knapp unter dem WS2812B-Wert)`,
-    json: ['aio-neo-d5-di', 'aio-neo-d5-5v', 'aio-neo-d5-gnd', 'aio-neo-din', 'aio-neo-pwr'],
+    quelle: 'TNG constants.hpp:255 (D5 on AiO/Classic); LKP-FAQ: Leiste „Diverse“ GND A7 A6 D5 RX TX 3V3 5V (Forum 7829 #1); Forum 11634 #8; dazu: TNG constants.hpp:287 „D5 on AiO/Classic“; AlwaysQueue config-AiO.h:157 „D5, A6 und A7 sind auf den extension port geschaltet“',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
+    json: [],
   },
 
   /* ------------------------------------------------ AiO+ (aioplus.json) */
@@ -528,16 +558,25 @@ export const BELEGE = {
     gegenprobe: `${TNG}; ${JSON_OK('belegt')}`,
   },
   'ap-ring-din': {
-    quelle: 'TNG constants.hpp:249 (neoPixelRingPin = 10, PB2, Erweiterungsleiste Female); LKP-Pintabelle: PB2 = Pin 10',
-    stufe: 'nachsehen',
-    gegenprobe: `${TNG}; Pin belegt, aber wo PB2 auf der Leiste sitzt, ist nirgends beschrieben: darum nachsehen statt geprüft`,
-    json: ['ap-ring-din', 'ap-neo-din'],
+    quelle: 'TNG constants.hpp:249 (neoPixelRingPin = 10, PB2, Erweiterungsleiste Female); LKP-Pintabelle: PB2 = Pin 10; dazu: Aufdruck der AiO+ v2.0 unter der Erweiterungsleiste: GND PA3/SCL PA2/SDA PB2 RX1 TX1 3V3 5V, also PB2 der 4. Stift von links (Produktfoto der Leiterkartenpiraten 2022 und Foto der Anleitung 2023); LKP-Pintabelle: PB2 = Pin 10, Erweiterungsleiste (Female)',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026 mit freiem Netz: Datenblatt, Hersteller und Forum selbst gelesen, Widerlegung gescheitert (belege-pruefung/runde2.json)',
+    json: [],
   },
   'ap-ring-pwr': {
-    quelle: 'Forum 12453 #2: Ring an 5V und GND des LED-Anschlusses (WS/5V/GND) am Button-Adapter',
+    warum: "Aufdruck am Button-Adapter der AiO+: 3V3 GND 5V WS. Im Forum läuft der Ring so, aber mit anderer Firmware. TNG lässt den Ring höchstens auf Helligkeit 32 von 255, 24 LEDs brauchen dann rund 0,2 A. Was der 5V-Pin liefert, sagt der Hersteller nicht.",
+    quelle:
+      'Aufdruck AiO+-Button-Adapter 3V3 GND 5V WS (Forum 13203 #7, 14861 #6); Ring an WS, 5V, GND läuft (12453 #2, #5, #8, andere Firmware). Last: TNG lässt höchstens Helligkeit 32 von 255 zu (ring.hpp:15), 24 LEDs brauchen rund 0,2 A. Was der 5V-Pin liefert, nennt LKP nicht.',
     stufe: 'nachsehen',
-    gegenprobe: 'geprueft-Notiz: wahrscheinlich (korrigiert); dort mit anderer Firmware berichtet, Belastbarkeit des 5-V-Pins unbekannt',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Ring an, 5V gegen GND am Adapter misst weiter über 4,8 V.',
     json: ['ap-ring-5v', 'ap-ring-gnd', 'ap-neo-pwr'],
+  },
+
+  'ap-foto-leisten': {
+    quelle: 'Aufdruck der AiO+ v2.0 (Produktfoto der Leiterkartenpiraten 2022, Foto der Anleitung 2023): Erweiterungsleiste GND PA3/SCL PA2/SDA PB2 RX1 TX1 3V3 5V; OPT-Leiste links GND GND PF5 PF3 PF1 PE3, rechts 3V3 3V3 GND PF4 PF2 PF0; Positionen nach der Maßzeichnung ALLinONE_Plus_20220704',
+    stufe: 'geprueft',
+    gegenprobe: 'Vierte Prüfung 28.10.2026: zwei Fotos verschiedener Jahre zeigen denselben Aufdruck, die Pintabelle des Herstellers nennt dieselben Pins an diesen Leisten (belege-pruefung/platinen-aio.json)',
+    json: [],
   },
 
   /* ------------------------------------------------ research of 27.10.2026 (design/06-umbau/loetplan/recherche-*.md) */
@@ -560,27 +599,37 @@ export const BELEGE = {
     json: [],
   },
   'aio-poti-enden': {
-    quelle: 'Aus dem Quelltext abgeleitet: Die AiO misst mit 2,048 V und 12 Bit (TNG tonuino.cpp:192–193, poti.cpp maxLevel 4064); an 3V3 und GND ist ab gut der Hälfte des Drehwegs „ganz laut“',
+    warum: "Aus der Firmware abgeleitet, nicht nachgebaut: Die AiO misst mit 2,048 V. An 3V3 und GND reicht das für den ganzen Drehweg, „ganz laut“ kommt schon bei gut 60 %.",
+    quelle: 'Aus dem Quelltext abgeleitet: Die AiO misst mit 2,048 V und 12 Bit (TNG tonuino.cpp:192–193, poti.cpp maxLevel 4064). An 3V3 und GND reicht das für den ganzen Bereich, „ganz laut“ kommt schon bei gut 60 % des Drehwegs. 3V3 und GND an der Leiste „Diverse“: Forum 7829 #1',
     stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-aio.md, Frage 3): abgeleitet, nicht ausprobiert. Darum nur „vor dem Löten nachsehen“. Besser ist der Drehregler.',
+    gegenprobe: 'Lötplan-Thread 13.11.2026: Quelltext gelesen, im Forum kein Poti an der AiO gefunden. Ungefährlich, der Eingang bleibt unter 3,3 V. Probe: im Box-Logbuch beim Drehen auf „Volume: …“ achten.',
     json: [],
   },
   'ap-enc-pf': {
     quelle: 'TNG constants.hpp:201–202 (rotaryEncoderClkPin = 36 = PF2, rotaryEncoderDtPin = 37 = PF3, „if using Opt Leiste (Male)“); LKP-Pintabelle AiO+: PF2 (36), PF3 (37) an der OPT-Leiste',
     stufe: 'geprueft',
-    gegenprobe: `${TNG}; die Lage auf der Leiste nennt die Pintabelle nicht: im Bild steht „Reihenfolge nach Aufdruck“.`,
+    gegenprobe: `${TNG}; Platz auf der OPT-Leiste: Aufdruck der Platine (ap-foto-leisten).`,
+    json: [],
+  },
+  'ap-poti-enden': {
+    warum: "Aus der Firmware abgeleitet, nicht nachgebaut: Die AiO+ misst mit 2,5 V. An 3V3 ist ab etwa drei Vierteln des Drehwegs „ganz laut“.",
+    quelle: 'Aus dem Quelltext abgeleitet: Die AiO+ misst mit 2,5 V (TNG tonuino.cpp:189–190, analogReference(INTERNAL2V5) für ALLinONE_Plus); an 3V3 ist ab etwa drei Vierteln des Drehwegs „ganz laut“. 3V3 und GND auf der OPT-Leiste: Aufdruck (ap-foto-leisten)',
+    stufe: 'nachsehen',
+    gegenprobe: 'Lötplan-Thread 13.11.2026: tonuino.cpp (Commit d527ca5) Zeile 189–190 selbst gelesen. Ausprobiert hat es niemand. Probe: im Box-Logbuch beim Drehen auf „Volume: …“ achten, der Höchstwert soll erst kurz vor dem Anschlag kommen.',
     json: [],
   },
   'ap-poti-pf4': {
     quelle: 'TNG constants.hpp:226 (potiPin = A14 = PF4); LKP-Pintabelle AiO+: PF4 (38/A14) an der OPT-Leiste',
     stufe: 'geprueft',
-    gegenprobe: `${TNG}; Platz auf der Leiste nach Aufdruck.`,
+    gegenprobe: `${TNG}; Platz auf der OPT-Leiste: Aufdruck der Platine (ap-foto-leisten).`,
     json: [],
   },
   'ap-knopf-strom': {
-    quelle: 'Nur Forum 14193 #1: Auf dem Button-Adapter der AiO+ gebe es die Stifte 3,3V, GND, 5V und WS',
-    stufe: 'ungeprueft',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-aio.md, Frage 2): ein einziger Forumsbeitrag, kein Text des Herstellers, kein Foto ausgewertet; die Notizen ap-drehgeber-plus und ap-drehgeber-gnd sagen „unsicher“. Beweis: Foto vom Button-Adapter von oben oder Durchgang messen (3,3V gegen 3.3V am NFC-Adapter).',
+    quelle:
+      'Aufdruck am LED-Anschluss des AiO+-Button-Adapters, 4 Lötaugen: 3V3, GND, 5V, WS (Foto Forum 14861 #6, „3V3“ am Bildrand lesbar; 13203 #7).',
+    stufe: 'nachsehen',
+    warum: 'Der Aufdruck 3V3 ist auf dem Foto nur angeschnitten.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Durchgang vom Lötauge 3V3 zu 3.3V am NFC-Adapter.',
     json: [],
   },
   'wecker-pulldown': {
@@ -590,33 +639,62 @@ export const BELEGE = {
     json: [],
   },
   'wecker-kontakt': {
-    quelle: 'TNG nennt nur einen „externen Wecker mit Signalausgang“; wie er A6 hochzieht und dabei die Box einschaltet, steht in keiner Quelle',
+    warum: "Vorschlag, nicht gebaut: Kein Bericht mit TNG, und welcher Wecker so einen Kontakt hat, steht in keiner Quelle.",
+    quelle:
+      'Vorschlag, nicht gebaut: Wecker mit Relaiskontakt (Schließer), nur mit Pololu-Schalter und Powerbank ohne Auto-Abschaltung. Eine Seite an Pololu VIN, die andere an Pololu ON und über 10 kΩ an A6: ON über 1 V schaltet den Pololu ein (Pololu 2808), A6 liegt bei 5 V · 100 / 110 ≈ 4,5 V, TNG liest das beim Start als „high“ (tonuino.cpp:139–143). Kein Bericht mit TNG, und welcher Wecker so einen Kontakt hat, steht in keiner Quelle.',
     stufe: 'ungeprueft',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 4): nichts gefunden. Beweis: ein Wecker mit Schaltausgang, Foto seiner Anschlüsse, ein Bericht mit TNG.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Box aus, Kontakt 10 Sekunden schließen: Sie muss mit Titel 1 aus Ordner 01 starten.',
     json: [],
   },
   'spkonoff-schaltung': {
-    quelle: 'TNG constants.hpp:284 (ampEnablePin = D6, activeHigh): D6 HIGH = Lautsprecher an. Eine Schaltung dafür gibt es nur für den ESP32 (Forum 14972), nicht für den Nano',
-    stufe: 'ungeprueft',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 3): Logik aus dem Quelltext belegt, Schaltung am Nano nicht (Notiz oas-v29: unsicher). Beweis: Schaltplan und Bericht mit TNG an der Classic.',
+    quelle:
+      'TNG schaltet D6 erst nach dem Start auf HIGH, vor dem Ausschalten und bei Kopfhörer auf LOW (tonuino.cpp:73–74, 133, 537; mp3.cpp:415). Gesamtschaltplan von Thomas Lehnert (Forum 5549 #28, PDF): D6 über 330 Ω an die Gates zweier IRLML2502, Source an Source in der Leitung „−“ zum Lautsprecher; dieselbe Schaltung mit D8 und 300 Ω in 1357 #34 (marco-117), nachgebaut in #92 und #143. Grenze: Bei sehr hoher Lautstärke sinkt die Gate-Spannung in den Spitzen unter etwa 1,5 V, dann verzerrt der Ton (eigene Rechnung, kein Schaden); in 1357 #142 kam mit IRLML2502 keine oder knisternde Musik, vermutlich ein Verdrahtungsfehler (#143).',
+    stufe: 'nachsehen',
+    warum: 'Schaltung aus dem Forum, gebaut mit anderer Firmware, kein Bericht mit TNG.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Nach dem Start misst D6 5 V gegen GND, beim Einschalten knackt nichts. Das einzelne Beinchen des MOSFET ist Drain (3).',
     json: [],
   },
   'hp-pj307': {
-    quelle: 'Forum 13613 #22, #26: Pin 6 (JD) der Buchse PJ-307 an D8, Erfolg mit TNG in #36 und #39; TNG constants.hpp:303 (D8, activeLow: D8 an GND heißt „kein Kopfhörer“)',
+    quelle:
+      'TNG liest D8 mit Pull-up und wertet LOW als „kein Kopfhörer“ (constants.hpp:303–304 activeLow, gpioHelper.hpp:21–24, mp3.cpp:407). An D8 gehört also der Kontakt, der ohne Stecker an GND liegt. Datenblatt CUI SJ-357xN (sameskydevices.com/product/resource/sj-357xn.pdf): ohne Stecker 4–5 zu, mit Stecker 5–6 zu; mit Pin 5 an GND ist das Pin 4. Pin 4 und Pin 6 liegen spiegelbildlich um Pin 5 und tragen keine Nummer: Von der Lötseite aus erwischt man leicht Pin 6.',
     stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 2): Forum mit Erfolgsmeldung. Das TNG-Wiki (13947) und die LKP-Platine „Easy Headphone“ beschreiben die umgekehrte Logik: darum vor dem Löten nachmessen.',
+    warum: 'Nur aus dem Datenblatt, Pin 4 hat niemand gebaut. Nachbau-Buchsen sind anders belegt.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Pin 4 gegen Pin 5 piept ohne Stecker, mit Stecker nicht. Im Box-Logbuch beim Einstecken „hpJackDetect: 1“.',
+    json: [],
+  },
+  'hp-sj3571n': {
+    warum: "Laut Datenblatt der Buchse SJ-3571N sind ohne Stecker Pin 4 und 5 verbunden. TNG liest D8 an GND als „kein Kopfhörer“, also D8 an Pin 4. Der Schaltplan der Kopfhörerplatine im Forum nutzt Pin 6, für TNG verkehrt herum.",
+    quelle: 'Datenblatt Same Sky (früher CUI) SJ-3571N, 09/12/2024, S. 2: ohne Stecker Pin 4–5 verbunden, mit Stecker Pin 5–6. TNG constants.hpp:303–304 (D8, activeLow, innerer Pull-up) und mp3.cpp:407: D8 an GND heißt „kein Kopfhörer“. Also D8 an Pin 4. Forum 13613 #3 (Schaltplan der LKP-Kopfhörerplatine): dort JD an Pin 6, mit Stecker an GND, also für TNG verkehrt herum',
+    stufe: 'nachsehen',
+    gegenprobe: 'Lötplan-Thread 13.11.2026 (Recherche mit Fable 5.2, Datenblatt und Schaltplan selbst angesehen): Pin 4 hat niemand berichtet, Nachbauten „PJ-307“ sind anders bestückt (13613 #34). Probe: Pin 4 gegen Pin 5 piept ohne Stecker, mit Stecker nicht; im Box-Logbuch beim Einstecken „hpJackDetect: 1“.',
+    json: [],
+  },
+  'hp-buchse-pins': {
+    quelle: 'Datenblatt Same Sky (früher CUI) SJ-3571N, 09/12/2024, S. 2: „1 sleeve, 2 tip, 3 ring“; ohne Stecker Pin 7–8 verbunden, mit Stecker 8–9. Forum 13613 #3 (Schaltplan der LKP-Kopfhörerplatine mit derselben Buchse): Pin 1 an GND, Pin 7 und 8 im Lautsprecher-Kabel. Spitze = links, Ring = rechts: übliche Belegung von Klinkensteckern',
+    stufe: 'nachsehen',
+    gegenprobe: 'Lötplan-Thread 13.11.2026: Datenblatt und Schaltplan-Bild selbst gelesen; im Forum keine Box mit genau dieser Verdrahtung und TNG. Nachbauten sind anders bestückt (13613 #34). Probe: Pin 7 gegen Pin 8 piept ohne Stecker, mit Stecker nicht; links und rechts vertauscht schadet nicht.',
+    json: [],
+  },
+  'irlml2502-pins': {
+    quelle: 'Datenblatt Infineon (International Rectifier) IRLML2502PbF, S. 1: SOT-23, Beinchen 1 = Gate (G), 2 = Source (S), 3 = Drain (D); VGS(th) 0,6–1,2 V',
+    stufe: 'geprueft',
+    gegenprobe: 'Lötplan-Thread 13.11.2026: Datenblatt selbst geladen und gelesen.',
     json: [],
   },
   'hp-gnd-seite': {
-    quelle: 'Welcher Kontakt der Buchse ohne Stecker an GND liegt, steht nur in einem Bild (Forum 13613 #22)',
-    stufe: 'ungeprueft',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 2): nicht als Text belegt. Beweis: Messgerät auf Durchgang, ohne Stecker piept der Kontakt gegen GND, mit Stecker nicht. Danach im Box-Logbuch auf „hpJackDetect: 1“ achten.',
+    quelle:
+      'Datenblatt CUI SJ-357xN (sameskydevices.com/product/resource/sj-357xn.pdf): Pin 5 ist der gemeinsame Kontakt (ohne Stecker 4–5 zu, mit Stecker 5–6 zu). Pin 5 an GND, wie in Forum 13613 #22 und auf der Platine „Easy Headphone“.',
+    stufe: 'nachsehen',
+    warum: 'Nur aus dem Datenblatt, kein Baubericht.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Pin 5 piept gegen Pin 4 ohne Stecker, gegen Pin 6 nur mit Stecker.',
     json: [],
   },
   'akku-module': {
-    quelle: 'Forum 744 (Tutorial zur eigenen Powerbank): Lademodul mit Schutzschaltung (TP4056), Schalter, Spannungswandler auf 5 V; Aufdruck der Module B+ B− OUT+ OUT− und IN OUT',
+    quelle:
+      'Lademodul TP4056 mit Schutz (6 Lötpunkte, Aufdruck B+ B− OUT+ OUT−) und Wandler MT3608 (Aufdruck VIN+ VIN− VOUT+ VOUT−): Der Aufdruck nennt jede Funktion, die Reihenfolge der Punkte ist darum egal (Forum 744 #1; mit TNG 13613 #31). Strom: Der MT3608 ist ein 2-A-Wandler (Datenblatt, die 4 A sind nur Spitzenstrom im Schalter); aus einer fast leeren Zelle (3 V) liefert er höchstens etwa 1 A bei 5 V. Bei sehr laut und fast leerem Akku kann die Spannung einbrechen und die Box neu starten: Höchstlautstärke begrenzen oder einen stärkeren Wandler nehmen.',
     stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 1): Teile aus dem Forum, der Anschlussplan nur als Bild. Module unterscheiden sich: nach dem Aufdruck löten, den Wandler vorher auf 5 V einstellen.',
+    warum: 'Nur aus dem Forum, der Anschlussplan dort ist ein Bild.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Den Wandler vor dem Anschließen mit dem Messgerät auf 5,0–5,2 V stellen.',
     json: [],
   },
   'akkumessung-teiler': {
@@ -626,9 +704,9 @@ export const BELEGE = {
     json: [],
   },
   'akkumessung-zelle': {
-    quelle: 'TNG-Wiki, Forum 13947 #1: gemessen wird „die Zellenspannung (nicht die Ausgangsspannung eines Spannungswandlers)“',
-    stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 1a): Forum, passt zur Firmware. Der TNG-Autor schlägt in 14297 #7 eine andere Schaltung vor, die nicht zum Faktor der Firmware passt.',
+    quelle: 'TNG-Wiki, Forum 13947 #1: gemessen wird „die Zellenspannung (nicht die Ausgangsspannung eines Spannungswandlers)“; dazu: TNG constants.hpp:415 (Spannungsteiler 100k/100k) und :427–432 (Grenzen der Li-Ion-Zelle 2,95/2,90 V, nicht 5 V)',
+    stufe: 'geprueft',
+    gegenprobe: 'Dritte Prüfung 28.10.2026: zweiter, unabhängiger Beleg gefunden, Widerlegungsversuch gescheitert (belege-pruefung/ergebnis.json)',
     json: [],
   },
   'usbc-rd': {
@@ -638,21 +716,50 @@ export const BELEGE = {
     json: [],
   },
   'usbc-einbau': {
-    quelle: 'Forum 12878 #1, #2: Einbaubuchse an 5V und GND der Box; ohne Widerstände an CC liefern Netzteile ohne Schnellladung keinen Strom',
-    stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 5): Forum. 5V der Audio-Leiste als Einspeisepunkt nur aus dem Schaltbild (Beleg v17-5v).',
+    quelle: 'Adafruit 4090 (Herstellerseite USB-C-Platine): „connect VBUS to your 5V input, GND to ground“, die zwei 5,1-kΩ-Widerstände an CC lassen das Netzteil 5 V liefern. Forum 12878 #1, #2: Einbaubuchsen ohne diese Widerstände gingen an der Classic nur mit USB-A-auf-C-Kabel',
+    stufe: 'geprueft',
+    gegenprobe: 'Fünfte Prüfung 06.11.2026: Herstellerseite und Forum selbst gelesen. Gilt nur mit je 5,1 kΩ an CC1 und CC2 (oft schon auf der Platine, Aufdruck „5.1k“ oder „512“). Der Einspeisepunkt 5V der Audio-Leiste hängt weiter an Beleg v17-5v.',
     json: [],
   },
   'ev-poti-3v3': {
-    quelle: 'Aus dem Quelltext abgeleitet: Der Nano Every misst mit 2,5 V (TNG tonuino.cpp:189–190, INTERNAL2V5); an 3V3 ist ab etwa drei Vierteln des Drehwegs „ganz laut“, an 5V schon ab der Hälfte',
+    quelle:
+      'Der Nano Every misst mit 2,5 V Referenz (TNG tonuino.cpp:190–191 INTERNAL2V5, poti.cpp maxLevel 1023): Ab 2,5 V am Schleifer ist „ganz laut“. An 3V3 ist das bei 2,5 / 3,3 ≈ drei Vierteln des Drehwegs, an 5V schon bei der Hälfte. 3,3 V an A3 ist ungefährlich.',
     stufe: 'nachsehen',
-    gegenprobe: 'Recherche 27.10.2026 (recherche-extras.md, 6): abgeleitet, noch von niemandem ausprobiert (Notiz ev-poti-vcc). Beweis: Poti an 3V3, im Box-Logbuch über den ganzen Drehweg „poti volume“ ansehen.',
+    warum: 'Nur aus dem Quelltext gerechnet, von niemandem gebaut.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, aus dem Quelltext gerechnet. Gegenprobe: Im Box-Logbuch steigt „Volume“ beim Drehen bis etwa drei Viertel, dann nicht mehr.',
     json: [],
   },
   'schalter-4': {
-    quelle: 'Schalter mit 4 Beinchen sind je nach Modell anders belegt; meist zwei für den Schalter, zwei für sein Licht',
-    stufe: 'ungeprueft',
-    gegenprobe: 'Keine geprüfte Anleitung für einen bestimmten Schalter (Recherche 27.10.2026, recherche-extras.md, 7). Beweis: Datenblatt oder Foto deines Schalters mit der Beschriftung der Beinchen.',
+    quelle:
+      'Für den beleuchteten Schalter (rastend) Adafruit 1442, „Latching On/Off Switch“, 16 mm, 4 Beinchen: zwei Beinchen sind der Schalter, zwei die LED, „one marked + and one -“, Vorwiderstand 220–1000 Ω (Herstellerseite). Darum: Schalter in die rote Ader, LED + über 220 Ω an das Schalter-Beinchen zur Box, LED − an Schwarz (Forum 1390 #36); (5 V − 2,2 V) / 220 Ω ≈ 13 mA. Ein Taster mit 4 Beinchen (Momentary) geht nicht: Die Box wäre nur an, solange man drückt.',
+    stufe: 'nachsehen',
+    warum: 'Gilt nur für rastende Schalter mit getrennter LED (+ und −).',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Zwischen den zwei Schalter-Beinchen piept es nur in Stellung „an“, auch nach dem Loslassen. Steht 12 V oder 230 V auf dem Schalter, ist es ein anderer Typ.',
+    json: [],
+  },
+
+  /* ------------------------------------------------ fifth check, 06.11.2026 (Nano Every and AiO+ power) */
+  'ev-5v-rein': {
+    quelle:
+      'Schaltplan ABX00028: USB speist +5V über die Schottky-Diode D2 (PMEG6020), am selben Netz hängt der Ausgang des Wandlers MPM3610. Beim Betrieb über USB liegen also 5 V von außen auf +5V, während VIN leer ist: genau das passiert auch mit 5 V von Pololu, Akku oder USB-C. D2 sperrt Strom zurück in den USB. Das Datenblatt nennt 5V nur als Ausgang.',
+    stufe: 'nachsehen',
+    warum: 'Aus dem Schaltplan abgeleitet. Das Datenblatt nennt 5V nur als Ausgang.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Erst ohne Nano Every 5 V an der Leiste messen, dann einstecken: Er startet und bleibt kalt.',
+    json: [],
+  },
+  'ev-pololu-a': {
+    quelle:
+      'Pololu 2808: A „through momentary switch to ground for on-only“. Bei ausgeschalteter Box liegt A0 über die Schutzdiode des Pins am leeren 5V-Netz, also fast an GND; das reicht beim alten Nano (Forum 2099 #1, #115). Ungewiss: Pololu nennt keine Schwelle für A, und mit dem Nano Every hat es niemand berichtet.',
+    stufe: 'nachsehen',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Box aus, Play/Pause drücken: Sie geht an. Danach ist die Taste wieder Play/Pause.',
+    json: [],
+  },
+  'ap-5v-strom': {
+    warum: "TNG lässt den Ring höchstens auf Helligkeit 32 von 255: 24 LEDs brauchen dann rund 0,2 A. Was der 5V-Pin der Leiste liefert, sagt der Hersteller nicht. Im Forum liefen Ringe mit 12 bis 24 LEDs, mit anderer Firmware.",
+    quelle:
+      'Last: TNG lässt höchstens Helligkeit 32 von 255 zu (ring.hpp:15). Eine LED braucht voll weiß 60 mA (Adafruit NeoPixel-Überguide), hier also höchstens 7,5 mA; ein Ring mit 24 LEDs braucht mit Ruhestrom rund 0,2 A. Was der 5V-Pin der Leiste liefert, nennt LKP nicht; im Forum liefen Ringe aus 12 bis 24 LEDs (12453 #8, andere Firmware).',
+    stufe: 'nachsehen',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Ring an, 5V gegen GND an der Leiste misst weiter über 4,8 V.',
     json: [],
   },
 
@@ -664,9 +771,10 @@ export const BELEGE = {
     json: [],
   },
   'powerbank-last': {
-    quelle: 'Forum 6179 #1: gegen das Abschalten der Powerbank half über 30 mA Zusatzlast, z. B. „eine LED mit 120 Ω“; 14305 #11: die LED im beleuchteten Schalter zieht etwa 15 mA (Forum-Audit 0.3)',
+    quelle:
+      'Forum 6179 #1: Eine Powerbank blieb erst ab über 30 mA Zusatzlast an; bei einer anderen brauchte die ganze Box im Standby etwa 78 mA; 14362 #12: drei LEDs nötig. Eine weiße oder blaue LED mit 120 Ω zieht etwa 17 mA. Nicht entscheidbar: Ab welchem Strom eine Powerbank abschaltet, steht bei kaum einer im Datenblatt.',
     stufe: 'nachsehen',
-    gegenprobe: 'Nur aus dem Forum-Audit vom 13.10.2026, Beiträge hier nicht selbst geöffnet (Forum vom Arbeitsrechner aus nicht erreichbar). Ob 17 mA für deine Powerbank reichen, hängt vom Modell ab.',
+    gegenprobe: 'Sechste Prüfung 13.11.2026, Gegenprüfung. Gegenprobe: Box zwei Minuten ohne Musik laufen lassen; geht die Powerbank aus, eine zweite LED dazu.',
     json: [],
   },
   'neo-widerstand': {
@@ -697,8 +805,55 @@ export function quelleVon(ids: readonly BelegId[]): string {
   return ids.map((id) => BELEGE[id].quelle).join(' · ');
 }
 
+/**
+ * Why the wires with these proofs are to be checked before soldering, for
+ * the page („Vor dem Löten nachsehen“): `warum` where the citation names
+ * the firmware code. The full citations stay in quelleVon and the sources.
+ */
+export function begruendungVon(ids: readonly BelegId[]): string {
+  return ids.map((id) => (BELEGE[id] as Beleg).warum ?? BELEGE[id].quelle).join(' · ');
+}
+
 export const STUFE_TEXT: Record<Stufe, string> = {
   geprueft: 'geprüft',
   nachsehen: 'vor dem Löten nachsehen',
   ungeprueft: 'ungeprüft',
 };
+
+/**
+ * The source of a wire for the page, in plain words (Audit T5, L12): the main source only (the part before „dazu:“),
+ * without file names, line numbers and note ids, without the name of whose board was photographed; `warum` where a
+ * proof has it. The full citation stays in quelleVon().
+ */
+export function quelleKurz(ids: readonly BelegId[]): string {
+  const teile: string[] = [];
+  for (const id of ids) {
+    // Where the citation needs the firmware code, `warum` says it in plain words (audit R3 Lötplan 3).
+    const b = BELEGE[id] as Beleg;
+    const t = b.warum ?? lesbar(b.quelle.split(/;\s*dazu:/)[0]);
+    if (t && !teile.includes(t)) teile.push(t);
+  }
+  return teile.join(' · ');
+}
+
+function lesbar(s: string): string {
+  return s
+    .replace(/\(Fotos von Franks Platine\)/g, '(Foto der Platine)')
+    .replace(/auf Franks Platine/g, 'auf der Platine')
+    .replace(/Franks Platine/g, 'die Platine')
+    // "TNG constants.hpp:552 (buttonPausePin = A0), :569 activeLow" -> "TNG-Quelltext"
+    .replace(/(?:TNG\s+)?(?:[\w/-]+\.(?:hpp|cpp|h|ino)(?:\/\.cpp)?)(?::\d+(?:[–-]\d+)?)?(?:,?\s*:\d+(?:[–-]\d+)?(?:\s+[A-Za-z]+(?=[,;)]|$))?)*(?:\s*\([^()]*\))?/g, 'TNG-Quelltext')
+    .replace(/TNG-Quelltext(?:\s+[A-Za-z]+\b(?=[,;)]))?(?:,\s*:?\d+(?:[–-]\d+)?)+/g, 'TNG-Quelltext')
+    .replace(/TNG-Quelltext\s+(?:activeLow|activeHigh|INTERNAL2V5|maxLevel \d+)/g, 'TNG-Quelltext')
+    .replace(/(?:,\s*|\s+):\d+(?:[–-]\d+)?/g, '')
+    .replace(/\s*Zeile \d+[–-]?\d*(?:,\s*\d+[–-]?\d*)*/g, '')
+    .replace(/\b(?:cl|cp|ap|oas|ev|v17|aio)-[a-z0-9-]+\b,?\s*/g, '')
+    .replace(/\(\s*[;,]?\s*\)/g, '')
+    .replace(/\(\s*;\s*/g, '(')
+    .replace(/TNG-Quelltext(?:[,;]?\s*(?:und\s+)?TNG-Quelltext)+/g, 'TNG-Quelltext')
+    .replace(/TNG TNG-Quelltext/g, 'TNG-Quelltext')
+    .replace(/\s+([,;)])/g, '$1')
+    .replace(/[;,]\s*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}

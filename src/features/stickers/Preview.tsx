@@ -76,12 +76,29 @@ export function StickerThumb({ item, setup, size, label, fluid }: { item: Sticke
  * A page built ahead stays hidden behind the shelf (App.tsx): its stickers
  * are drawn one by one in quiet moments, not while the shelf scrolls. A page
  * just come to the front is painted first, its stickers follow (quiet.ts).
+ * So do the stickers it still waited for while hidden: they leave the quiet
+ * turns of the hidden pages when it comes to the front.
  */
 function useRender(): <T>(run: () => Promise<T>) => Promise<T> {
+  const isShown = usePageShown();
   const shown = useRef(true);
-  shown.current = usePageShown();
+  shown.current = isShown;
+  // Resolved when the page comes to the front, for what it asked for while hidden.
+  const front = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
+  useLayoutEffect(() => {
+    if (!isShown || !front.current) return;
+    front.current.resolve();
+    front.current = null;
+  }, [isShown]);
   return (run) => {
-    if (!shown.current) return inQuietTurn(run);
+    if (!shown.current) {
+      if (!front.current) {
+        let resolve = () => {};
+        const promise = new Promise<void>((r) => (resolve = r));
+        front.current = { promise, resolve };
+      }
+      return inQuietTurn(run, front.current.promise.then(() => pageSettled() ?? undefined));
+    }
     const settled = pageSettled();
     return settled ? settled.then(run) : run();
   };
@@ -106,10 +123,12 @@ export function SheetPreview({
   onEdit,
   onRemove,
   onToggleUsed,
+  emptyActions,
   onPlace,
   onSheet,
   onCarry,
   maxHeight = Infinity,
+  zoom = 1,
 }: {
   template: LabelTemplate;
   /** All sheets; `sheet` is the one shown. */
@@ -122,22 +141,44 @@ export function SheetPreview({
   /** The × at a sticker's corner: takes it off the sheet. */
   onRemove?: (item: StickerItem) => void;
   onToggleUsed?: (slot: number) => void;
+  /**
+   * 0.7 (07-entwuerfe 05-sticker-leeres-feld): a click on an empty field offers these in the field,
+   * with „Schon benutzt“ last when `onToggleUsed` is given. Without them the click marks it used.
+   */
+  emptyActions?: { label: string; onClick: () => void }[];
   onPlace?: (from: Spot, to: Spot) => boolean;
   onSheet?: (sheet: number) => void;
   onCarry?: (via: CarryVia | null) => void;
   /** Without it the sheet takes the whole width of its box (the page scrolls). */
   maxHeight?: number;
+  /** How far in (ZoomBox): the sheet draws itself that much larger and stays sharp. */
+  zoom?: number;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const { widthMm: pw, heightMm: ph } = template.page;
-  const cssW = Math.max(0, Math.min(width, maxHeight * (pw / ph)));
+  const cssW = Math.max(0, Math.min(width, maxHeight * (pw / ph))) * zoom;
   const rects = slotRects(template);
   const render = useRender();
   const page = pages[sheet] ?? rects.map(() => null);
   const usedHere = sheet === 0 ? used : [];
   const move = useSheetMove({ template, pages, sheet, used, onSheet, onPlace, onCarry });
   const canvas = move.canvas;
+  // The empty field whose choices are open; closes with a click elsewhere or Escape.
+  const [openSlot, setOpenSlot] = useState<number | null>(null);
+  useEffect(() => {
+    if (openSlot === null) return undefined;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as Element | null)?.closest?.('.feld-wahl')) setOpenSlot(null);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [openSlot]);
+  useEffect(() => setOpenSlot(null), [sheet]);
 
   useEffect(() => {
     const el = wrap.current;
@@ -148,7 +189,8 @@ export function SheetPreview({
   }, []);
 
   const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-  const s = (cssW * dpr) / pw;
+  // Zoomed in far, at most about 16 million pixels on the canvas (64 MB): sharper would only cost memory.
+  const s = Math.min((cssW * dpr) / pw, Math.sqrt(16e6 / (pw * ph)));
   const k = quantize(s);
   const keys = page.map((it) => (it ? renderKey(it, setup, k) : '')).join('\n');
   const usedKey = usedHere.join(',');
@@ -200,7 +242,7 @@ export function SheetPreview({
     <div class="sheet-preview-wrap" ref={wrap}>
       <div
         class={`sheet-preview ${move.movable ? 'movable' : ''} ${lifted ? 'is-moving' : ''}`}
-        style={{ width: cssW, aspectRatio: `${pw} / ${ph}` }}
+        style={{ width: cssW, aspectRatio: `${pw} / ${ph}`, maxWidth: zoom > 1 ? 'none' : undefined }}
         ref={move.box}
         tabIndex={-1}
         onKeyDown={move.onSheetKey}
@@ -246,8 +288,38 @@ export function SheetPreview({
               ) : null,
             ];
           }
-          if (!onToggleUsed) return null;
+          if (!onToggleUsed && !emptyActions?.length) return null;
           const isUsed = usedHere.includes(i);
+          if (emptyActions?.length && openSlot === i && !isUsed)
+            return (
+              <div class="sheet-hit empty feld-wahl" style={style} key={i} data-slot={i} role="group" aria-label={`Etikett ${i + 1}`}>
+                {emptyActions.map((a) => (
+                  <button
+                    type="button"
+                    class="btn sm"
+                    key={a.label}
+                    onClick={() => {
+                      setOpenSlot(null);
+                      a.onClick();
+                    }}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+                {onToggleUsed ? (
+                  <button
+                    type="button"
+                    class="link-button"
+                    onClick={() => {
+                      setOpenSlot(null);
+                      onToggleUsed(i);
+                    }}
+                  >
+                    Schon benutzt
+                  </button>
+                ) : null}
+              </div>
+            );
           return (
             <button
               type="button"
@@ -255,9 +327,13 @@ export function SheetPreview({
               style={style}
               key={i}
               data-slot={i}
-              title={lifted ? undefined : isUsed ? 'Doch frei' : 'Etikett fehlt schon'}
-              aria-label={`Etikett ${i + 1}: ${isUsed ? 'fehlt schon. Wieder als frei markieren' : 'frei. Als fehlend markieren'}`}
-              onClick={() => move.isClick() && onToggleUsed(i)}
+              title={lifted ? undefined : isUsed ? 'Doch frei' : emptyActions?.length ? 'Was soll hierhin?' : 'Etikett fehlt schon'}
+              aria-label={`Etikett ${i + 1}: ${isUsed ? 'fehlt schon. Wieder als frei markieren' : emptyActions?.length ? 'frei. Auswählen, was hierhin soll' : 'frei. Als fehlend markieren'}`}
+              onClick={() => {
+                if (!move.isClick()) return;
+                if (emptyActions?.length && !isUsed) setOpenSlot(i);
+                else onToggleUsed?.(i);
+              }}
             />
           );
         })}

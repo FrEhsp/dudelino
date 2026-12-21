@@ -113,7 +113,8 @@ function tracksProblems(card: FullCard): string[] {
  */
 export function pastedLabel(title: string, folder: number, folderTitle?: string): string {
   const t = title.replace(/\s+/g, ' ').trim();
-  for (const name of [folderTitle?.trim(), `Ordner ${folderName(folder)}`]) {
+  // „Ordner 48“ in lists written before the cards said „Nr. 48“ (audit 1b K5).
+  for (const name of [folderTitle?.trim(), `Nr. ${folderName(folder)}`, `Ordner ${folderName(folder)}`]) {
     if (name && t.startsWith(`${name} · `) && t.length > name.length + 3) return t.slice(name.length + 3).trim();
   }
   return t;

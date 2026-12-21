@@ -16,33 +16,34 @@ import { toastError, toastSaved } from '../../ui/components/Toast';
 import { useMedia } from '../../ui/useMedia';
 import { plural } from '../../app/format';
 import { routeToHash } from '../../app/router';
-import { card, catalog, coverUrlFor, plat, shownMemory } from '../../app/state';
+import { card, catalog, coverUrlFor, plat, settings, shownMemory } from '../../app/state';
 import { usePageShown } from '../../app/pageAlive';
-import { cardItems, isSelected, selectAll } from '../cards/items';
+import { cardItems, isSelected, selectAll, type CardItem } from '../cards/items';
 import { SpecialCardDialog } from '../cards/SpecialCardDialog';
 import { WordCardDialog } from './WordCardDialog';
 import type { BulkTarget } from '../../core/stickers/bulkcover';
 import { BulkCoverDialog, useCoverless } from './BulkCoverDialog';
-import { autoCovers, openProposals, type AutoCoverProposal } from '../covers/autoCoverState';
+import { autoCovers, openProposals } from '../covers/autoCoverState';
 import { ProposalsDialog } from '../covers/CoverOffer';
 import { CalibrationDialog } from './CalibrationDialog';
-import { FitCheckDialog, fitQuestion, fitQuestionAfterPrint, type FitQuestion } from './FitCheckDialog';
+import { PrinterSetupDialog, printerLine } from './PrinterSetupDialog';
 import { CustomSizeDialog } from './CustomSizeDialog';
-import { isWordSticker, looseStickers, measurePictures, removeFromSheet, stickerItems, type StickerItem } from './content';
+import { isWordSticker, looseStickers, measurePictures, removeFromSheet, setLooseSelected, stickerItems, type StickerItem } from './content';
 import { restoreLooseStickers } from './looseStore';
 import { loadPrinted, markPrinted, neverPrinted, printedRecord } from './printedStore';
 import { calibration, design, loadLogoImage, logoImage, printOptions, template, toggleUsedSlot, updateDesign, usedSlots } from './design';
 import { loadAllTitleFaces } from './fonts';
 import { buildPdf, buildPhotoSheets, buildZip, type Progress as JobProgress, type RenderSetup, type SheetSetup } from './pipeline';
-import { canPrint, printDocument, printWay } from './print';
-import { printedOnce, TrialDialog } from './PrintNotes';
+import { canPrint, printDocument } from './print';
 import { SheetPreview } from './Preview';
+import { ZoomBox } from '../../ui/components/ZoomBox';
 import { StickerEditDialog } from './StickerEditDialog';
 import { StickerBild } from './StickerBild';
 import { backMode } from './backside';
-import { placeSticker, placement, printPins } from './placement';
-import { cardSample, fileBase, LooseCoverDialog, PaperMore, PickDialog, pickImages, RemoveLooseDialog, SAMPLE } from './StickerPage';
-import { chosenLine, firstField, paperName, sheetLine } from './summary';
+import { placeSticker, placement, printPins, resetPlacement } from './placement';
+import { keyHint, type CarryVia } from './sheetMove';
+import { BackChoice, cardSample, fileBase, LookMore, LooseCoverDialog, MarginField, PaperMore, PickDialog, pickImages, RemoveLooseDialog, SAMPLE, TextChecks } from './StickerPage';
+import { chosenLine, paperName, sheetLine } from './summary';
 import '../../ui/styles/stickers.css';
 
 /** The four looks as small real stickers, „Kassette“ first (Frank, 27.10.2026). */
@@ -62,11 +63,10 @@ const LOW_QUERY = '(min-width: 901px) and (max-height: 940px)';
 const NARROW_QUERY = '(max-width: 999px)';
 
 /*
- * One column as on a phone (the sheet, the folded line, the questions in a dialog) up to 900 px, where
- * schlank.css stacks the screen: between 561 and 900 px the open questions squeezed the sheet to
- * nothing and it lay over them (Prüfrunde 3, M1).
+ * One column on a phone (the questions, then the sheet, the button fixed at the foot) up to 700 px; from
+ * 701 px the questions stand left of the sheet as on a computer (prototype; prototyp.css lays out 701–900 px).
  */
-const ONE_COLUMN_QUERY = '(max-width: 900px)';
+const ONE_COLUMN_QUERY = '(max-width: 700px)';
 
 export function StickerScreen() {
   const items = stickerItems.value;
@@ -89,8 +89,8 @@ export function StickerScreen() {
   const [paper, setPaper] = useState(false);
   const [folded, setFolded] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
-  // „Sitzt es?“ (#128): asked once per printer and paper, right after the first print.
-  const [fit, setFit] = useState<FitQuestion | null>(null);
+  // „Drucker einrichten“ (0.7): the white strip per printer and paper, entered directly.
+  const [printerSetup, setPrinterSetup] = useState(false);
   const [ownSize, setOwnSize] = useState(false);
   const [addSpecial, setAddSpecial] = useState(false);
   const [addWord, setAddWord] = useState(false);
@@ -100,7 +100,6 @@ export function StickerScreen() {
   const [askCovers, setAskCovers] = useState<{ targets: readonly BulkTarget[]; save: () => void; printing: boolean } | null>(null);
   const [coverAsked, setCoverAsked] = useState(false);
   const [proposals, setProposals] = useState<{ folders: readonly number[]; rest: readonly BulkTarget[] } | null>(null);
-  const [trialDone, setTrialDone] = useState(false);
   const [job, setJob] = useState<(JobProgress & { label: string }) | null>(null);
   const coverless = useCoverless();
   const photo = t.output === 'jpeg';
@@ -159,7 +158,7 @@ export function StickerScreen() {
       } else if (photo) {
         const sheets = await buildPhotoSheets(items, sheetSetup(), progress);
         let saved = 0;
-        for (const [i, blob] of sheets.entries()) if (await plat().files.save(sheets.length > 1 ? `${base} Bogen ${i + 1}.jpg` : `${base}.jpg`, blob)) saved++;
+        for (const [i, blob] of sheets.entries()) if (await plat().files.save(sheets.length > 1 ? `${base} Blatt ${i + 1}.jpg` : `${base}.jpg`, blob)) saved++;
         if (saved) {
           printedNow();
           toastSaved(saved > 1 ? `${saved} Bilder gespeichert` : 'Bild gespeichert', 'Bestelle es als Abzug in 13 × 18 cm, ohne Rand.');
@@ -178,16 +177,6 @@ export function StickerScreen() {
       async (progress) => {
         if (!(await sendToPrinter(sheetSetup(), progress))) return;
         printedNow();
-        printedOnce();
-        setFit(fitQuestionAfterPrint(template.value));
-      },
-      'Drucken hat nicht geklappt',
-    );
-  const printTrial = () =>
-    run(
-      'Probedruck wird gezeichnet',
-      async (progress) => {
-        if (await sendToPrinter({ ...sheetSetup(), outlines: true, back: 'none', title: 'Probedruck auf Normalpapier' }, progress)) setTrialDone(true);
       },
       'Drucken hat nicht geklappt',
     );
@@ -208,9 +197,10 @@ export function StickerScreen() {
 
   const printsHere = !images && !photo && canPrint(plat());
   const none = !items.length || !!job;
-  const trial = printsHere && t.kind === 'die-cut';
-  const look = LOOKS.find((l) => l.id === d.style)?.name ?? 'Kassette';
-  const sample = items[0] ?? cardSample() ?? SAMPLE;
+  // A folder's sticker shows a style best; a word card or a loose picture only if there is nothing else.
+  // A sticker in hand: the line under the print buttons says how to put it down (sheetMove.ts).
+  const [carrying, setCarrying] = useState<CarryVia | null>(null);
+  const sample = items.find((i) => i.folder !== undefined) ?? items[0] ?? cardSample() ?? SAMPLE;
 
   const big = (
     <SheetArea
@@ -221,7 +211,12 @@ export function StickerScreen() {
       perSheet={perSheet}
       images={images}
       onSheet={setSheet}
+      onCarry={setCarrying}
       onEdit={setEditing}
+      emptyActions={[
+        { label: card.value || cardItems.value.length ? 'Ordner wählen' : 'Bilder wählen', onClick: () => (card.value || cardItems.value.length ? setPicking(true) : void pickImages()) },
+        { label: 'Cover suchen', onClick: () => setSearchCover(true) },
+      ]}
     />
   );
 
@@ -242,85 +237,102 @@ export function StickerScreen() {
     </>
   );
 
-  const allSettings = (
-    <a class="link-button mehr-link" href={routeToHash({ page: 'stickers' })}>
-      Alle Einstellungen …
-    </a>
-  );
-
+  const carryNote = carrying === 'keys' ? keyHint(pages.length) : carrying && pages.length > 1 ? 'Zu einem anderen Blatt? Halte den Sticker kurz über ‹ oder › über dem Blatt.' : null;
   const foot = phone ? (
     <>
       <Button variant="primary" class={`xl wide ${job ? 'laeuft' : ''}`} disabled={!items.length} aria-disabled={job ? 'true' : undefined} onClick={job ? undefined : askingCovers(printsHere ? printNow : savePrint, printsHere)}>
-        {busy ?? (printsHere ? 'Drucken' : saveLabel)}
+        {busy ?? (printsHere ? (items.length ? `${plural(items.length, 'Sticker', 'Sticker')} drucken` : 'Drucken') : saveLabel)}
       </Button>
-      <div class="unter">
-        <span class="soft">Drucken mit 100 %</span>
-        {trial ? (
-          <button type="button" class="link-button" disabled={none} onClick={printTrial}>
-            Erst auf Normalpapier
-          </button>
-        ) : null}
-      </div>
     </>
   ) : (
     <>
-      <div class="druck">
+      {/* The prototype: „N Sticker drucken“ and beside it „Als PDF speichern“ as words, right under the looks. */}
+      <div class="druck druck-knoepfe">
         {printsHere ? (
-          <Button variant="primary" class={`xl ${job ? 'laeuft' : ''}`} disabled={!items.length} aria-disabled={job ? 'true' : undefined} onClick={job ? undefined : askingCovers(printNow, true)}>
-            {job ? filling('Drucken') : 'Drucken'}
+          <>
+            <Button variant="primary" class={job ? 'laeuft' : ''} disabled={!items.length} aria-disabled={job ? 'true' : undefined} onClick={job ? undefined : askingCovers(printNow, true)}>
+              {job ? filling('Drucken') : items.length ? `${plural(items.length, 'Sticker', 'Sticker')} drucken` : 'Drucken'}
+            </Button>
+            <button type="button" class="link-button" disabled={none || !!job} onClick={askingCovers(savePrint)}>
+              Als {saveLabel.replace(/ speichern$/, '')} speichern
+            </button>
+          </>
+        ) : (
+          <Button variant="primary" class={job ? 'laeuft' : ''} disabled={none && !job} onClick={job ? undefined : askingCovers(savePrint)}>
+            {job ? filling(saveLabel) : saveLabel}
           </Button>
-        ) : null}
-        <Button variant={printsHere ? 'default' : 'primary'} class={`xl ${!printsHere && job ? 'laeuft' : ''}`} disabled={none && !(job && !printsHere)} onClick={job ? undefined : askingCovers(savePrint)}>
-          {!printsHere && job ? filling(saveLabel) : saveLabel}
-        </Button>
+        )}
       </div>
       {job ? (
         <p class="hinweis" aria-live="polite">
           {jobLine}
         </p>
-      ) : images || printWay(plat()) === 'system' ? null : (
-        // The desktop app's own print dialog always prints at 100 %: the hint is for the browser's dialog only (Prüfrunde 2, bastler 16).
-        <p class="hinweis">Druckgröße 100 %, nicht „Anpassen“.</p>
-      )}
-      {/* „Alle Einstellungen …“ in the part that never scrolls: at the end of the questions a low window hid it under „Drucken“ (Prüfrunde 2, eltern 2). */}
-      <div class="unten-links">
-        {trial ? (
-          <button type="button" class="link-button probe" disabled={none} onClick={printTrial}>
-            Erst auf Normalpapier probieren
-          </button>
-        ) : null}
-        {allSettings}
-      </div>
+      ) : carryNote ? (
+        <p class="hinweis carry-note">{carryNote}</p>
+      ) : null}
     </>
   );
-
   const questions = (
     <>
-      <WhichQuestion used={used} perSheet={perSheet} images={images} onPick={() => setPicking(true)} onFindCovers={setFindCovers} onProposals={setProposals} onSearchCover={() => setSearchCover(true)} onAddSpecial={() => setAddSpecial(true)} onAddWord={() => setAddWord(true)} />
+      <WhichQuestion onPick={() => setPicking(true)} onSearchCover={() => setSearchCover(true)} onAddSpecial={() => setAddSpecial(true)} onAddWord={() => setAddWord(true)} />
       <div class="frage">
         <h2>Wie sollen sie aussehen?</h2>
         <div class="stile" role="radiogroup" aria-label="Wie sollen sie aussehen?">
           {LOOKS.map((l) => (
             <button type="button" key={l.id} class="stil-wahl" role="radio" aria-checked={d.style === l.id} onClick={() => updateDesign({ style: l.id })}>
               <span class="mini">
-                <StickerBild item={sample} widthPx={phone ? 140 : low ? (narrow ? 76 : 88) : 128} style={l.id} />
+                <StickerBild item={sample} fallback={SAMPLE} widthPx={phone ? 140 : low ? (narrow ? 76 : 88) : 128} style={l.id} />
               </span>
               <span class="stil-name">{l.name}</span>
             </button>
           ))}
         </div>
       </div>
+      {phone ? (
+        printsHere ? (
+          <p class="druck-link">
+            <button type="button" class="link-button" disabled={none || !!job} onClick={askingCovers(savePrint)}>
+              Als {saveLabel.replace(/ speichern$/, '')} speichern
+            </button>
+          </p>
+        ) : null
+      ) : (
+        foot
+      )}
       <div class="frage">
-        <h2>Welches Papier?</h2>
+        <h2>Papier</h2>
         <p class="wert-zeile">
-          <b>{paperName(t)}</b>
+          <span>
+            {paperName(t)} · {sheetLine(t, perSheet, images)}
+          </span>
           <button type="button" class="link-button" onClick={() => setPaper(true)}>
             ändern
           </button>
         </p>
-        <p class="soft">{sheetLine(t, perSheet, images)}</p>
       </div>
-      {phone ? allSettings : null}
+      {/* Everything set once and then rarely touched, folded (07-entwuerfe 05-sticker-mehr-offen): no second page. */}
+      <details class="frage mehr-auf">
+        <summary>
+          Mehr (Drucker einstellen, Rand, Schrift, Logo{settings.value.stickerBacks ? ', Rückseite' : ''})
+        </summary>
+        <div class="mehr-inhalt">
+          <MarginField />
+          {images || photo ? null : (
+            <div class="field">
+              <span class="field-label">Drucker</span>
+              <p class="wert-zeile">
+                <span>{printerLine()}</span>
+                <button type="button" class="link-button" onClick={() => setPrinterSetup(true)}>
+                  einrichten
+                </button>
+              </p>
+            </div>
+          )}
+          <TextChecks />
+          <LookMore />
+          {settings.value.stickerBacks ? <BackChoice template={t} /> : null}
+        </div>
+      </details>
     </>
   );
 
@@ -329,7 +341,7 @@ export function StickerScreen() {
 
   return (
     <>
-      <Screen name="sticker" title="Sticker drucken" big={big} bigClass="bogen-platz" foot={foot} phoneBigFirst help={routeToHash({ page: 'help', topic: 'sticker' })}>
+      <Screen name="sticker" title="Sticker drucken" big={big} bigClass="bogen-platz" foot={phone ? foot : undefined} help={routeToHash({ page: 'help', topic: 'sticker' })}>
         {phone && nothing ? (
           // Nothing to print yet: the first step as a button, the other ways one tap away (Prüfrunde 1 B8).
           <div class="gefaltet-leer">
@@ -343,23 +355,8 @@ export function StickerScreen() {
               </button>
             </div>
           </div>
-        ) : phone ? (
-          <div class="gefaltet">
-            {items.length ? (
-              <span>
-                <b>{plural(items.length, 'Sticker', 'Sticker')}</b> · {look} · {paperName(t)}
-              </span>
-            ) : (
-              <span>
-                <b>Noch keine Sticker.</b>
-              </span>
-            )}
-            <button type="button" class="link-button" onClick={() => setFolded(true)}>
-              {items.length ? 'ändern' : 'auswählen …'}
-            </button>
-          </div>
-        ) : null}
-        {phone ? null : (
+        ) : (
+          // On a phone too the questions come first, the sheet under them (prototype, V1.6).
           questions
         )}
       </Screen>
@@ -402,17 +399,9 @@ export function StickerScreen() {
         >
           <div class="stack">
             <PaperMore
-              onCalibrate={() => {
-                setPaper(false);
-                setCalibrating(true);
-              }}
               onOwnSize={() => {
                 setPaper(false);
                 setOwnSize(true);
-              }}
-              onFitCheck={() => {
-                setPaper(false);
-                setFit(fitQuestion(template.value));
               }}
             />
           </div>
@@ -463,16 +452,15 @@ export function StickerScreen() {
           onClose={() => setProposals(null)}
         />
       ) : null}
-      {trialDone ? (
-        <TrialDialog
-          onClose={() => setTrialDone(false)}
-          onPrint={() => {
-            setTrialDone(false);
-            askingCovers(printNow, true)();
+      {printerSetup ? (
+        <PrinterSetupDialog
+          onClose={() => setPrinterSetup(false)}
+          onTestPage={() => {
+            setPrinterSetup(false);
+            setCalibrating(true);
           }}
         />
       ) : null}
-      {fit ? <FitCheckDialog question={fit} onClose={() => setFit(null)} onAlign={() => setCalibrating(true)} /> : null}
       {calibrating ? <CalibrationDialog onClose={() => setCalibrating(false)} /> : null}
       {ownSize ? <CustomSizeDialog onClose={() => setOwnSize(false)} /> : null}
       {addSpecial ? <SpecialCardDialog onClose={() => setAddSpecial(false)} /> : null}
@@ -506,22 +494,12 @@ function usePreselect() {
 
 /** „Welche Sticker?“ in two lines, „ändern“ for the whole list. */
 function WhichQuestion({
-  used,
-  perSheet,
-  images,
   onPick,
-  onFindCovers,
-  onProposals,
   onSearchCover,
   onAddSpecial,
   onAddWord,
 }: {
-  used: number[];
-  perSheet: number;
-  images: boolean;
   onPick: () => void;
-  onFindCovers: (t: readonly BulkTarget[]) => void;
-  onProposals: (p: { folders: readonly number[]; rest: readonly BulkTarget[] }) => void;
   onSearchCover: () => void;
   onAddSpecial: () => void;
   onAddWord: () => void;
@@ -535,16 +513,30 @@ function WhichQuestion({
   const onlyFresh = !!fresh && fresh.length < folders.length && chosenFolders.length === fresh.length && chosenFolders.every((c) => fresh.includes(c));
   const words = loose.filter((l) => !l.off && isWordSticker(l)).length;
   const pictures = loose.filter((l) => !l.off).length - words;
-  const coverless = useCoverless();
-  const bare = coverless.filter((c) => chosenFolders.some((f) => f.folder === c.folder));
-  // Of those, the ones the background search found pictures for to choose from; the rest to search for by hand.
-  const offered: readonly AutoCoverProposal[] = openProposals(autoCovers.value, (n) => !!coverUrlFor(n)).filter((p) => bare.some((b) => b.folder === p.folder));
-  const toFind = bare.filter((b) => !offered.some((p) => p.folder === b.folder));
   const offer = items.length + loose.length;
+  // Two chips when the box has folders; else the line with „ändern“.
+  const chips = folders.length > 0;
+  const base = fresh && fresh.length < folders.length ? fresh : folders;
+  const setChosen = chosen.length === base.length && pictures + words === 0 && base.every((b) => chosen.includes(b));
+  const selectSet = (set: CardItem[]) => {
+    selectAll(items, false);
+    selectAll(set, true);
+    setLooseSelected(false);
+  };
   return (
     <div class="frage">
-      <h2>Welche Sticker?</h2>
-      {offer ? (
+      <h2>Welche?</h2>
+      {offer && chips ? (
+        // Two chips (prototype): the new ones (or all) at one click, else „Aussuchen …“ in the list.
+        <div class="wahl" role="radiogroup" aria-label="Welche?">
+          <button type="button" role="radio" aria-checked={setChosen} onClick={() => selectSet(base)}>
+            {fresh && fresh.length < folders.length ? `Die ${fresh.length} neuen` : `Alle ${folders.length}`}
+          </button>
+          <button type="button" role="radio" aria-checked={!setChosen} onClick={onPick}>
+            {setChosen || !(chosen.length + pictures + words) ? 'Aussuchen …' : `${chosenLine({ folders: chosenFolders.length, allFolders: folders.length, fresh: false, specials: chosen.length - chosenFolders.length, pictures, words })} …`}
+          </button>
+        </div>
+      ) : offer ? (
         <p class="wert-zeile">
           <b>{chosenLine({ folders: chosenFolders.length, allFolders: folders.length, fresh: onlyFresh, specials: chosen.length - chosenFolders.length, pictures, words })}</b>
           <button type="button" class="link-button" onClick={onPick}>
@@ -574,22 +566,6 @@ function WhichQuestion({
           </p>
         </>
       )}
-      {offer && !images && perSheet > 1 ? <p class="start">Fängt bei Feld {firstField(used, perSheet)} an. Zum Ändern ein Feld anklicken.</p> : null}
-      {bare.length ? (
-        <p class="start ohne-cover">
-          {plural(bare.length, 'Ordner hat', 'Ordner haben')} noch kein Cover.{' '}
-          {/* One line, as without hits: the column beside the sheet has no room for a second (1440 × 900). */}
-          {offered.length ? (
-            <button type="button" class="link-button" onClick={() => onProposals({ folders: offered.map((p) => p.folder), rest: toFind })}>
-              Vorschläge …
-            </button>
-          ) : (
-            <button type="button" class="link-button" onClick={() => onFindCovers(bare)}>
-              Cover suchen …
-            </button>
-          )}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -604,6 +580,8 @@ function SheetArea({
   images,
   onSheet,
   onEdit,
+  emptyActions,
+  onCarry,
 }: {
   setup: RenderSetup;
   pages: (StickerItem | null)[][];
@@ -613,6 +591,8 @@ function SheetArea({
   images: boolean;
   onSheet: (n: number) => void;
   onEdit: (i: StickerItem) => void;
+  emptyActions?: { label: string; onClick: () => void }[];
+  onCarry?: (via: CarryVia | null) => void;
 }) {
   const place = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -644,26 +624,38 @@ function SheetArea({
   }, []);
   const t = setup.template;
   const count = Math.max(1, pages.length);
+  // Stickers moved by hand: one link puts them back in order (no pins on a photo sheet).
+  const reset = placement.value.moved && !images ? resetPlacement : undefined;
   // As high as the room allows, and never wider than it (a phone).
   const ratio = t.page.widthMm / t.page.heightMm;
-  const height = Math.min(box.h - (count > 1 ? 40 : 0), box.w / ratio);
+  const height = Math.min(box.h - (count > 1 || reset ? 40 : 0), box.w / ratio);
   return (
     <div class="bogen-ort" ref={place} style={height > 0 ? { '--bogen-w': `${Math.floor(height * ratio) + 8}px` } : undefined}>
-      {count > 1 ? (
+      {count > 1 || reset ? (
         <p class="bogen-wahl">
-          <button type="button" class="link-button" disabled={sheet === 0} onClick={() => onSheet(sheet - 1)} aria-label={images ? 'Vorheriger Sticker' : 'Vorheriger Bogen'}>
-            ‹
-          </button>
-          <span>
-            {images ? 'Sticker' : 'Bogen'} <b>{sheet + 1}</b> von {count}
-          </span>
-          <button type="button" class="link-button" disabled={sheet >= count - 1} onClick={() => onSheet(sheet + 1)} aria-label={images ? 'Nächster Sticker' : 'Nächster Bogen'}>
-            ›
-          </button>
+          {count > 1 ? (
+            <>
+              <button type="button" class="link-button" disabled={sheet === 0} data-flip="-1" onClick={() => onSheet(sheet - 1)} aria-label={images ? 'Vorheriger Sticker' : 'Vorheriges Blatt'}>
+                ‹
+              </button>
+              <span class="bogen-zahl">
+                {images ? 'Sticker' : 'Blatt'} <b>{sheet + 1}</b> von {count}
+              </span>
+              <button type="button" class="link-button" disabled={sheet >= count - 1} data-flip="1" onClick={() => onSheet(sheet + 1)} aria-label={images ? 'Nächster Sticker' : 'Nächstes Blatt'}>
+                ›
+              </button>
+            </>
+          ) : null}
+          {reset ? (
+            <button type="button" class="link-button bogen-reihenfolge" onClick={reset}>
+              Reihenfolge zurücksetzen
+            </button>
+          ) : null}
         </p>
       ) : null}
       {height > 0 ? (
-        <div class="bogen-blatt" style={{ width: `${Math.floor(height * ratio)}px` }}>
+        <ZoomBox cls="bogen-blatt" width={Math.floor(height * ratio)} height={Math.floor(height)} merken="sticker-blatt" label="Blatt">
+          {(zoom) => (
           <SheetPreview
             template={t}
             pages={pages}
@@ -674,11 +666,15 @@ function SheetArea({
             onRemove={touch ? undefined : removeFromSheet}
             // On an empty sheet a click on a field marked it as used without a word: only with stickers to place (Prüfrunde 1, eltern B11).
             onToggleUsed={sheet === 0 && perSheet > 1 && stickerItems.value.length ? toggleUsedSlot : undefined}
+            emptyActions={images ? undefined : emptyActions}
             onPlace={images ? undefined : placeSticker}
             onSheet={onSheet}
+            onCarry={onCarry}
             maxHeight={height}
+            zoom={zoom}
           />
-        </div>
+          )}
+        </ZoomBox>
       ) : null}
     </div>
   );

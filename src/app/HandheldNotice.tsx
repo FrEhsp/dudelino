@@ -85,7 +85,7 @@ export function HandheldNotice({ onLookAround }: { onLookAround: () => void }) {
  * announcements need no USB, so its board shows and only the tools that
  * talk to the box say „nur am Computer“ (audit 0.4 #28).
  */
-export type ComputerOnlyPage = Extract<Route['page'], 'musik' | 'box' | 'folder' | 'add' | 'sticker' | 'stickers'>;
+export type ComputerOnlyPage = Extract<Route['page'], 'musik' | 'box' | 'folder' | 'add' | 'sticker'>;
 
 const COMPUTER_ONLY: Record<ComputerOnlyPage, { title: string; text: string }> = {
   musik: { title: 'Im Browser am Handy geht die SD-Karte nicht', text: 'Musik und Hörspiele bringst du am Computer auf die SD-Karte, mit der Desktop-App oder im Browser. Am Android-Handy geht es mit der Android-App und einem SD-Kartenleser.' },
@@ -93,7 +93,6 @@ const COMPUTER_ONLY: Record<ComputerOnlyPage, { title: string; text: string }> =
   box: { title: 'Im Browser am Handy geht die SD-Karte nicht', text: 'Musik und Hörspiele bringst du am Computer auf die SD-Karte, mit der Desktop-App oder im Browser. Am Android-Handy geht es mit der Android-App und einem SD-Kartenleser.' },
   folder: { title: 'Im Browser am Handy geht die SD-Karte nicht', text: 'Musik und Hörspiele bringst du am Computer auf die SD-Karte, mit der Desktop-App oder im Browser. Am Android-Handy geht es mit der Android-App und einem SD-Kartenleser.' },
   add: { title: 'Hinzufügen geht nur am Computer', text: 'Neue Musik und Hörspiele kommen am Computer auf die SD-Karte, mit der Desktop-App oder im Browser.' },
-  stickers: { title: 'Sticker gehen nur am Computer', text: 'Sticker gestaltest und druckst du am Computer, mit der Desktop-App oder im Browser.' },
 };
 
 export function isComputerOnly(page: Route['page']): page is ComputerOnlyPage {
@@ -115,7 +114,6 @@ export function needsComputer(page: ComputerOnlyPage, p: Pick<Platform, 'mobile'
     case 'add':
       return !p.capabilities.sd;
     case 'sticker':
-    case 'stickers':
       return !p.printPdf;
   }
 }

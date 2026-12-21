@@ -154,9 +154,9 @@ describe('swapping the numbers of two folders', () => {
 
   it('refuses while files of an earlier change wait, for a folder that is gone, and for a write-protected one', async () => {
     const waiting = await scanSd(memDir(tree({ [tempDirName(3)]: { '002.mp3': 1 } })));
-    expect(planSwapFolders(waiting, 5, 12).leftovers[0]).toContain('Lege sie erst zurück');
+    expect(planSwapFolders(waiting, 5, 12).leftovers[0]).toContain('Zurücklegen unter „SD-Karte prüfen“.');
     const scan = await scanSd(memDir(tree()));
-    expect(planSwapFolders(scan, 5, 7).leftovers).toEqual(['Ordner 07 gibt es auf der Karte nicht mehr. Lies die Karte neu ein.']);
+    expect(planSwapFolders(scan, 5, 7).leftovers).toEqual(['Ordner 07 gibt es auf der Karte nicht mehr. Karte neu einlesen.']);
     expect(planSwapFolders({ ...scan, readOnly: ['12'] }, 5, 12).leftovers[0]).toContain('schreibgeschützt');
     // Giving a folder a free number stays a free number: a taken one is no target there.
     expect(planRenumberFolder(scan, 5, 12).steps).toEqual([]);

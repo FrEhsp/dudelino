@@ -47,19 +47,27 @@ describe('battery lines of TNG from 26.10.2026', () => {
   });
 
   it('offers the calibration only for a box that logs millivolts on new enough firmware', () => {
-    expect(calibrationOffered(analyzeBootLog(CALIBRATION_LOG).info)).toBe(true);
+    // On Arduino boards TNG 3.3.4 and 3.4.0 save a wrong factor (tngstands.ts calibrationMathBrokenOnAvr): no calibration there.
+    expect(calibrationOffered(analyzeBootLog(CALIBRATION_LOG).info)).toBe(false);
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, version: '3.4.0', versionDate: '2026-12-14', board: 'classic' })).toBe(false);
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, version: '3.4.0', versionDate: '2026-12-14', board: 'esp32nano' })).toBe(true);
     expect(calibrationOffered(analyzeBootLog(CALIBRATION_LOG.replace(/BatVoltage: (\d)(\d+)/g, 'BatVoltage: $1.$2')).info)).toBe(false);
     expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, version: '3.3.3', versionDate: '2026-09-17' })).toBe(false);
-    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true })).toBe(true);
+    // Unknown board and stand: could be an Arduino, where the factor would come out wrong (Prüfung 16.12.2026).
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true })).toBe(false);
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, board: 'esp32wroom' })).toBe(true);
+    // A later build of the same or a newer number is not fixed just because it is not listed.
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, version: '3.4.0', versionDate: '2027-01-05', board: 'classic' })).toBe(false);
+    expect(calibrationOffered({ settings: {}, folderTracks: {}, batteryCalibration: true, version: '3.4.1', versionDate: '2027-02-01', board: 'aio' })).toBe(false);
   });
 
   it('says why an Arduino board with TNG of 26.10.2026 reads the battery wrong', () => {
     const { info, issues } = analyzeBootLog(CALIBRATION_LOG);
     expect(readingProblem(33, info)).toContain('rechnet die Akku-Messung auf dieser Platine falsch');
     expect(readingProblem(3650, info)).toBeUndefined();
-    // As that box logs it: some 30 mV. The card still comes, with the reason.
+    // As that box logs it: some 30 mV. No calibration on that board (it would save a wrong factor too).
     const wrong = analyzeBootLog(CALIBRATION_LOG.replace(/BatVoltage: \d+/g, 'BatVoltage: 33')).info;
-    expect(calibrationOffered(wrong)).toBe(true);
+    expect(calibrationOffered(wrong)).toBe(false);
     const esp32 = analyzeBootLog(ESP32_LOG).info;
     expect(readingProblem(800, esp32)).toContain('Widerstände');
     expect(issues.map((i) => i.explanation.id)).not.toContain('battery-empty');
@@ -76,7 +84,7 @@ describe('Akku-Messung abgleichen', () => {
     expect(readMeter('3710')).toEqual({ ok: true, millivolts: 3710 });
     expect(readMeter('3710 mV')).toEqual({ ok: true, millivolts: 3710 });
     expect(readMeter('')).toMatchObject({ ok: false });
-    expect(readMeter('drei')).toMatchObject({ ok: false, problem: expect.stringContaining('keine Zahl') });
+    expect(readMeter('drei')).toMatchObject({ ok: false, problem: expect.stringContaining('Keine Zahl') });
     expect(readMeter('0,4')).toMatchObject({ ok: false });
     expect(readMeter('12')).toMatchObject({ ok: false });
     expect(voltsText(3710)).toBe('3,71 V');
@@ -111,7 +119,7 @@ describe('Akku-Messung abgleichen', () => {
     const silent = new BatCalibration();
     silent.send(3700, 0);
     expect(silent.tick(ANSWER_MS)).toBe(true);
-    expect(statusText(silent.status)).toMatchObject({ tone: 'warning', text: expect.stringContaining('Halte die Musik an') });
+    expect(statusText(silent.status)).toMatchObject({ tone: 'warning', text: expect.stringContaining('Während sie spielt, nimmt sie den Wert nicht an') });
     // A restart while waiting ends the wait.
     const restarted = new BatCalibration();
     restarted.send(3700, 0);

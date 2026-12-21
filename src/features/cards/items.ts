@@ -77,7 +77,7 @@ export function supportProblem(data: CardData, prof: FirmwareProfile, release: T
   if (!mode) return `${box} kennt diesen Modus nicht.`;
   if (!mode.profiles.includes(prof)) return `${box} kennt den Modus „${mode.name}“ nicht.`;
   if (prof === 'classic21' && data.mode === 5 && data.special2 > 0) return 'Einen zufälligen Ordner aus mehreren kennt TonUINO 2.1 nicht.';
-  if (prof === 'tng' && release === 'older' && randomFolder(data)) return `Deine Box ist älter als TNG ${TNG_SEPTEMBER_2026} und spielt mit dieser Karte nur Ordner ${folderName(data.folder)}.`;
+  if (prof === 'tng' && release === 'older' && randomFolder(data)) return `Die Box ist älter als TNG ${TNG_SEPTEMBER_2026} und spielt mit dieser Karte nur Ordner ${folderName(data.folder)}.`;
   return undefined;
 }
 
@@ -116,7 +116,7 @@ export function otherMeaning(x: ExtraCard, prof: FirmwareProfile): string | unde
  * which, so it can be found there.
  */
 export function alreadyListedNote(existing: ExtraCard, prof: FirmwareProfile): string {
-  const there = 'Du kannst sie dort beschreiben, auch mehrmals.';
+  const there = 'Dort lässt sie sich beschreiben, auch mehrmals.';
   const name = extraLabel(existing, prof);
   if (existing.label === name) return `Genau diese Karte ist schon in der Liste. ${there}`;
   const firmware = otherMeaning(existing, prof) ? ` Mit ${prof === 'tng' ? 'TonUINO TNG' : 'TonUINO 2.1'} ist das die Karte „${name}“.` : '';
@@ -260,7 +260,7 @@ export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, ex
       extra: x,
       // A further card for a folder names the folder too: on the phone and on paper it stands without the list's groups.
       // Taken from the folder at hand, so a new folder name comes along.
-      title: forFolder ? folderExtraTitle(cat?.folders[folderName(data.folder)]?.title || `Ordner ${folderName(data.folder)}`, x.label) : x.label,
+      title: forFolder ? folderExtraTitle(cat?.folders[folderName(data.folder)]?.title || `Nr. ${folderName(data.folder)}`, x.label) : x.label,
       description,
       // The title names the special card already.
       summary: (data.version === 1 ? `${FORMAT20_NOTE} · ` : '') + (forFolder ? folderExtraSummary(data, x.label, counts.get(data.folder)) : specialSummary(data, prof)),

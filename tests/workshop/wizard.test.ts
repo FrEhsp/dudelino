@@ -227,10 +227,10 @@ describe('wizard steps', () => {
   });
 
   it('says why „Weiter“ stays off while the shutdown question is open', () => {
-    expect(sourceBlocker(classic, 'download', undefined)).toBe('Sage zuerst oben, wie deine Box ausgeht.');
+    expect(sourceBlocker(classic, 'download', undefined)).toBe('Erst oben wählen, wie die Box ausgeht.');
     // Classic with a carrier board: the Firmware-Baukasten has a build for it.
     expect(sourceBlocker(classic, 'download', 'traeger')).toBeUndefined();
-    expect(sourceBlocker(getBoard('esp32nano'), 'download', 'traeger')).toBe('Nimm für deine Box „Eigene Datei“.');
+    expect(sourceBlocker(getBoard('esp32nano'), 'download', 'traeger')).toBe('Für diese Box: „Eigene Datei“.');
     expect(sourceBlocker(classic, 'download', 'pololu')).toBeUndefined();
     expect(sourceBlocker(classic, 'download', 'unknown')).toBeUndefined();
     expect(sourceBlocker(classic, 'file', undefined)).toBeUndefined();
@@ -248,7 +248,7 @@ describe('wizard steps', () => {
 
   it('asks in plain words and warns before a build that would switch the box off the wrong way', () => {
     expect(SHUTDOWN_CHOICES.map((c) => c.id)).toEqual(['switch', 'pololu', 'traeger', 'unknown']);
-    expect(SHUTDOWN_CHOICES.map((c) => c.label)).toEqual(['Mit Schalter oder Powerbank', 'Mit Pololu-Schalter', 'Mit CubieKid- oder Trägerplatine', 'Weiß ich nicht']);
+    expect(SHUTDOWN_CHOICES.map((c) => c.label)).toEqual(['Mit Schalter oder Powerbank', 'Mit Pololu-Schalter', 'Mit CubieKid- oder Trägerplatine', 'Unbekannt']);
 
     const wroom = getBoard('esp32wroom');
     expect(shutdownAdvice(classic, undefined)).toBeUndefined();
@@ -262,9 +262,9 @@ describe('wizard steps', () => {
     expect(baukasten.text).toContain('Abschaltung andersherum');
     const wrong = shutdownAdvice(getBoard('esp32nano'), 'traeger')!;
     expect(wrong.tone).toBe('warning');
-    expect(wrong.text).toMatch(/^Für deine Box gibt es keine fertige Firmware\./);
+    expect(wrong.text).toMatch(/^Für diese Box gibt es keine fertige Firmware\./);
     expect(wrong.text).toContain('gleich nach dem Einschalten wieder aus');
-    expect(wrong.text).toContain('nach der passenden Datei');
+    expect(wrong.text).toContain('Die passende Datei hat, wer die Box gebaut hat.');
     const esp = shutdownAdvice(wroom, 'pololu')!;
     expect(esp.tone).toBe('warning');
     // ESP32 boxes have no „Eigene Datei“ in the app.
@@ -276,7 +276,7 @@ describe('wizard steps', () => {
     // The wrong shutdown only shows once the USB cable is out: the cable keeps the box on.
     expect(unsure.text).toContain('ohne USB-Kabel');
     const unsureEsp = shutdownAdvice(wroom, 'unknown')!;
-    expect(unsureEsp.text).toContain('passt die Abschaltung nicht. Dann brauchst du eine passende Datei von dem, der die Box gebaut hat.');
+    expect(unsureEsp.text).toContain('passt die Abschaltung nicht. Die passende Datei hat, wer die Box gebaut hat.');
     expect(unsureEsp.text).not.toContain('Sicherung');
 
     // Nothing says Pololu boxes need a file of their own: the ready-made build switches a Pololu.
@@ -347,7 +347,7 @@ describe('Firmware-Baukasten', () => {
     if (fw.kind !== 'download') throw new Error('download expected');
     expect(fw.baukasten).toMatchObject({ id: 'classic-3-encoderSkip-traeger', needsNewBootloader: false });
     expect(fw.baukasten?.summary).toBe('Drehregler mit Vor und Zurück, Abschaltung für CubieKid- oder Trägerplatine');
-    expect(fw.baukasten?.source).toContain('-D ROTARY_ENCODER -D ROTARY_ENCODER_LONGPRESS -D USE_TRAEGER_PLATINE_SHUTDOWN');
+    expect(fw.baukasten?.source).toContain('#define ROTARY_ENCODER, #define ROTARY_ENCODER_LONGPRESS, #define USE_TRAEGER_PLATINE_SHUTDOWN');
     expect(fw.image.byteCount).toBe(fw.fileBytes);
     expect(canEnter(chooseFirmware(s, fw), 'flash')).toBe(true);
     expect(successFacts({ ok: true, baud: 57600, signature: [0x1e, 0x95, 0x0f], bootloaderVersion: '1.16', bytesWritten: fw.fileBytes, verified: true, durationMs: 20_000 }, classic, fw).find((f) => f.label === 'Extras')?.value).toBe(fw.baukasten?.summary);
@@ -411,7 +411,8 @@ describe('firmware sources', () => {
     const t = uncheckedText({ version: '3.3.4', date: '2026-10-26' });
     expect(t.text).toContain('TonUINO TNG 3.3.4 vom 26.10.2026');
     expect(t.text).toContain(standTitle(CHECKED_TNG));
-    expect(t.text).toContain('Einstellungen in neuer Form');
+    // 3.3.4 stores the settings as the checked 3.4.0 does (Version 3): nothing to say about that.
+    expect(t.text).not.toContain('Einstellungen in neuer Form');
     expect(uncheckedText({}).text).toContain('ohne Versionsangabe');
     expect(uncheckedText({}).text).not.toContain('neuer Form');
   });
@@ -441,10 +442,10 @@ describe('firmware sources', () => {
     const bad = await readOwnFirmware(source('kaputt.hex', lines.join('\n')), classic);
     expect(bad).toMatchObject({ problem: { code: 'bad-image', title: 'Die Firmware-Datei passt nicht' } });
     if (!('problem' in bad)) throw new Error('expected a problem');
-    expect(bad.problem.explanation).toBe('Mit „kaputt.hex“ stimmt etwas nicht. Zeile 2: Die Prüfsumme stimmt nicht. Die Datei ist beschädigt. Lade sie bitte neu herunter.');
+    expect(bad.problem.explanation).toBe('Mit „kaputt.hex“ stimmt etwas nicht. Zeile 2: Die Prüfsumme stimmt nicht. Die Datei ist beschädigt.');
 
     const bin = await readOwnFirmware(source('firmware.bin', firmwareBytes(500)), classic);
-    expect('problem' in bin && bin.problem.explanation).toBe('„firmware.bin“ ist eine .bin-Datei. Für „Classic“ brauchst du die Firmware als .hex-Datei.');
+    expect('problem' in bin && bin.problem.explanation).toBe('„firmware.bin“ ist eine .bin-Datei. „Classic“ braucht eine .hex-Datei.');
 
     // Named .hex, but no HEX inside: no „Endung .hex“ for a file that has it (Prüfrunde 1, bastler 4).
     const garbage = await readOwnFirmware(source('kaputt.hex', 'PK\u0003\u0004 kein HEX'), classic);
@@ -533,9 +534,9 @@ describe('after flashing', () => {
     for (const board of [classic, aioplus]) {
       const step = nextSteps(board, download(), 'tng').find((s) => s.id === 'einstellen');
       expect(step).toBeDefined();
-      expect(`${step!.title}: ${step!.text}`).toMatch(/^Box einstellen: Bei einer neuen Box ist der Ausschalt-Timer aus\./);
+      expect(`${step!.title}: ${step!.text}`).toMatch(/^Box einstellen: Bei einer neuen Box ist der Standby-Timer aus\./);
       // An update keeps the settings (keepsText): the step asks to check, it does not claim the timer is off now.
-      expect(step!.text).toContain('Ob er bei deiner Box an ist, siehst du im Box-Logbuch.');
+      expect(step!.text).toContain('Ob er an ist, steht im Box-Logbuch.');
       expect(step!.text).not.toMatch(/ist ab Werk aus\. Stelle ihn ein/);
       expect(step!.link).toEqual(SETTINGS_LINK);
     }
@@ -550,7 +551,7 @@ describe('after flashing', () => {
     expect(nextSteps(classic, download(), 'tng', { shutdown: 'pololu' })[0].id).toBe('power');
 
     for (const shutdown of [undefined, 'switch', 'pololu', 'traeger', 'unknown'] as const) {
-      expect(power(classic, download(), shutdown).text).toMatch(/^Schalte die Box einmal ganz aus und wieder ein/);
+      expect(power(classic, download(), shutdown).text).toMatch(/^Box einmal ganz aus- und wieder einschalten/);
       expect(power(classic, download(), shutdown).text).toContain('MP3-Player');
     }
     expect(power().note).toBeUndefined();
@@ -558,13 +559,13 @@ describe('after flashing', () => {
     for (const shutdown of ['pololu', 'traeger'] as const) {
       const note = power(classic, download(), shutdown).note!;
       expect(note).toContain('ohne USB-Kabel');
-      expect(note).toContain('Ausschalt-Timer');
+      expect(note).toContain('Standby-Timer');
     }
     // Without a shutdown board the long press only puts the box to sleep; that comes first.
     const sleeps = power(classic, download(), 'switch').note!;
-    expect(sleeps).toMatch(/^Ein langer Druck auf Play\/Pause in der Pause legt deine Box schlafen\./);
+    expect(sleeps).toMatch(/^Ein langer Druck auf Play\/Pause in der Pause legt die Box schlafen, ebenso der Standby-Timer\./);
     expect(sleeps).not.toContain('schaltet ein langer Druck');
-    expect(sleeps).toContain('Ausschalt-Timer');
+    expect(sleeps).toContain('Standby-Timer');
 
     // „Weiß ich nicht“: what to do when the box goes straight off without the cable.
     const unsureSaved = power(classic, download(), 'unknown', true).note!;
@@ -579,7 +580,7 @@ describe('after flashing', () => {
 
     // A file of your own may be any firmware: only the power cycle, no words about TNG's Play/Pause.
     const own: FirmwareChoice = { kind: 'file', board: 'classic', fileName: 'mine.hex', fileBytes: 10, image: parseIntelHex(toIntelHex(firmwareBytes(8))) };
-    expect(power(classic, own, 'switch').text).toMatch(/^Schalte die Box einmal ganz aus/);
+    expect(power(classic, own, 'switch').text).toMatch(/^Box einmal ganz aus- und wieder einschalten/);
     expect(power(classic, own, 'switch').note).toBeUndefined();
   });
 
@@ -638,8 +639,7 @@ describe('versions', () => {
   });
 
   it('says that cards and settings stay', () => {
-    expect(keepsText()).toContain('Deine Karten funktionieren weiter');
-    expect(keepsText()).toContain('Einstellungen aus dem Admin-Menü bleiben erhalten');
+    expect(keepsText()).toContain('Karten, Einstellungen aus dem Admin-Menü und SD-Karte bleiben, wie sie sind.');
     expect(keepsText('tng')).toBe(keepsText());
     expect(keepsText('classic21')).toContain('Kommt die Box von TonUINO 2.1');
   });
@@ -672,7 +672,7 @@ describe('what the box tells about itself', () => {
 
   it('helps to tell 5 buttons from 5 buttons with extras', () => {
     expect(variantAdvice(classic)).toBeUndefined();
-    expect(variantAdvice(aioplus)).toMatch(/^Hat deine Box einen LED-Ring/);
+    expect(variantAdvice(aioplus)).toMatch(/^Mit LED-Ring oder für Quiz und Memory/);
     expect(variantAdvice(aioplus)).toContain('„5 Tasten mit allen Extras“');
     expect(variantAdvice(aioplus, '5')).toMatch(/^Die Box meldet 5 Tasten, aber nicht, ob die Extras dabei sind\./);
   });
@@ -798,18 +798,18 @@ describe('ESP32 guide', () => {
 
   it('says why the browser calls the box page „Nicht sicher“', () => {
     for (const b of [nano, wroom]) {
-      expect(esp32Guide(b, 'x.bin').notes.map((n) => n.text).join(' ')).toContain('„Nicht sicher“, weil die Box kein HTTPS kann. Das ist hier in Ordnung.');
+      expect(esp32Guide(b, 'x.bin').notes.map((n) => n.text).join(' ')).toContain('„Nicht sicher“ im Browser kommt vom fehlenden HTTPS der Box und ist hier in Ordnung.');
     }
   });
 
   it('speaks of the file from whoever built the box when the ready-made build does not fit', () => {
     const own = esp32Guide(wroom, null);
-    expect(own.steps[0].text).toBe('Hole dir die passende Firmware-Datei von dem, der die Box gebaut hat.');
-    expect(own.steps.at(-1)!.text).toMatch(/^Wähle die Datei aus, die du bekommen hast/);
+    expect(own.steps[0].text).toBe('Passende Firmware-Datei besorgen, von dem, der die Box gebaut hat.');
+    expect(own.steps.at(-1)!.text).toMatch(/^Datei wählen und Update starten\./);
     expect(own.steps.some((s) => s.text.includes('.bin'))).toBe(false);
     const dfu = esp32Guide(nano, null).notes.at(-1)!;
-    expect(dfu.command).toBe('dfu-util --device 2341:0070 -D deine-datei.bin');
-    expect(dfu.text).toContain('Setze statt „deine-datei.bin“ den Namen deiner Datei ein');
+    expect(dfu.command).toBe('dfu-util --device 2341:0070 -D datei.bin');
+    expect(dfu.text).toContain('statt „datei.bin“ den echten Dateinamen');
   });
 
   it('offers USB (DFU) only for the Nano ESP32', () => {

@@ -97,8 +97,10 @@ export function ListNotes({ ready }: { ready: ReadyState }) {
     </Button>
   );
   const kept = ready.from !== 'network';
-  if (!canUpdateList.value) {
-    // No address for a newer list: the one that came with the app is all there is, and that is fine.
+  // The list that came with the app, and no newer one to be had: no address for one, or a web app on its
+  // own server without a published list (Frank's own hosting, 0.7.1: the yellow note stood there for good,
+  // „Erneut laden“ could not change it). Then the one that came with the app is all there is, and that is fine.
+  if (!canUpdateList.value || (ready.from === 'snapshot' && !loading)) {
     return (
       <>
         {!online.value ? (

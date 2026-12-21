@@ -224,9 +224,9 @@ export function kindOfAlbum(found: Pick<LookupAlbum, 'album' | 'artist' | 'genre
  * into the pause nearby. Gaps between songs are often short, shorter than
  * the speech pauses the cutting of audiobooks looks for.
  */
-export function cutsForStarts(starts: readonly number[], audio: MeasuredAudio, searchSec: number): TrackCut[] {
+export function cutsForStarts(starts: readonly number[], audio: MeasuredAudio, searchSec: number, carry = true): TrackCut[] {
   const pauses = findPauses(audio.power, audio.windowSec, { minPauseSec: 0.3 });
-  return snapCutsToPauses(starts.slice(1), pauses, { durationSec: audio.durationSec, searchSec, minGapSec: 2, power: audio.power, windowSec: audio.windowSec });
+  return snapCutsToPauses(starts.slice(1), pauses, { durationSec: audio.durationSec, searchSec, minGapSec: 2, power: audio.power, windowSec: audio.windowSec, carry });
 }
 
 /* ------------------------------------------------------------ which tracks the file holds (#129) */
@@ -399,6 +399,21 @@ export function planShopCuts(tracks: readonly LookupTrack[], audio: MeasuredAudi
 }
 
 /**
+ * The cuts by the list's lengths alone, for when planShopCuts is not sure
+ * (a Hörspiel whose tracks run on in speech): the best fitting part of the
+ * list (the one the add page names, without an intro the file lacks),
+ * stretched evenly to the file, each cut then moved to the best speech
+ * pause close by (cutsForStarts with carry false: a pause in speech says
+ * nothing about where the next track begins). Null only when no part of the list fits the file.
+ */
+export function guessShopCuts(tracks: readonly LookupTrack[], totalSec: number): ShopCutPlan | null {
+  const part = wholeAlbumParts(totalSec, tracks, true)[0];
+  if (!part) return null;
+  const slice = tracks.slice(part.from, part.to);
+  return { from: part.from, to: part.to, starts: startsFromLengths(slice, totalSec), searchSec: shopSearchSec(slice, totalSec), hits: 0, byLength: true };
+}
+
+/**
  * The sentence that says which pieces of the list the file lacks, or
  * undefined when it holds them all: "„Intro“ fehlt in deiner Datei,
  * deshalb beginnt Titel 1 mit „Der Zoo“."
@@ -406,9 +421,9 @@ export function planShopCuts(tracks: readonly LookupTrack[], audio: MeasuredAudi
 export function missingPiecesNote(tracks: readonly LookupTrack[], plan: Pick<ShopCutPlan, 'from' | 'to'>): string | undefined {
   const first = plan.from > 0 ? `„${tracks[0].title.trim() || 'Titel 1'}“` : '';
   const last = plan.to < tracks.length ? `„${tracks[tracks.length - 1].title.trim() || `Titel ${tracks.length}`}“` : '';
-  if (first && last) return `${first} am Anfang und ${last} am Ende fehlen in deiner Datei. Deshalb habe ich beide weggelassen.`;
-  if (first) return `${first} fehlt in deiner Datei. Deshalb beginnt Titel 1 mit „${tracks[plan.from].title.trim() || `Titel ${plan.from + 1}`}“.`;
-  if (last) return `${last} am Ende fehlt in deiner Datei. Deshalb habe ich es weggelassen.`;
+  if (first && last) return `${first} am Anfang und ${last} am Ende fehlen in der Datei. Darum sind beide weggelassen.`;
+  if (first) return `${first} fehlt in der Datei. Deshalb beginnt Titel 1 mit „${tracks[plan.from].title.trim() || `Titel ${plan.from + 1}`}“.`;
+  if (last) return `${last} am Ende fehlt in der Datei. Darum ist es weggelassen.`;
   return undefined;
 }
 

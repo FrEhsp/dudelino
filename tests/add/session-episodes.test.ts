@@ -123,6 +123,6 @@ describe('episodes onto the end of a folder', { timeout: 30_000 }, () => {
     await useCard({ '09': full });
     session.value = { phase: 'review', rejected: [], albums: [album('a', 'A', 1, 1), album('b', 'B', 1, 2)] };
     gatherInto(9);
-    expect(problems(session.value, card.value!.scan!).map((p) => [p.album, p.text])).toEqual([['b', 'In Ordner 09 passen nur 255 Titel. Es wären 256. Nimm ein paar Dateien heraus.']]);
+    expect(problems(session.value, card.value!.scan!).map((p) => [p.album, p.text])).toEqual([['b', 'In Ordner 09 passen nur 255 Titel. Es wären 256. Zu viele Dateien.']]);
   });
 });

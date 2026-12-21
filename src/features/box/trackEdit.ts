@@ -46,7 +46,7 @@ export function planJoin(rows: readonly { file: string }[], picked: ReadonlySet<
   const gone = new Set(removed);
   const order = rows.map((r) => r.file).filter((f) => !gone.has(f));
   const problem =
-    files.length < 2 ? 'Wähle mindestens zwei Titel.' : !isMp3(first) ? `Der erste Titel „${first}“ ist keine MP3-Datei. Der neue Titel wird eine MP3 an seiner Stelle, wähle zuerst eine MP3.` : undefined;
+    files.length < 2 ? 'Mindestens zwei Titel wählen.' : !isMp3(first) ? `Der erste Titel „${first}“ ist keine MP3-Datei. Der neue Titel wird eine MP3 an seiner Stelle, also zuerst eine MP3 wählen.` : undefined;
   return { files, first, removed, order, problem };
 }
 
@@ -118,7 +118,7 @@ export function noRoomFor(bytes: number): string | null {
   const s = card.value;
   const free = s?.info.freeBytes;
   if (!s || s.volume.access === 'snapshot' || free === undefined || bytes <= free) return null;
-  return 'Auf der SD-Karte ist nicht genug Platz für den neuen Titel. Lösche zuerst etwas, zum Beispiel unter „Meine Box“.';
+  return 'Auf der SD-Karte ist nicht genug Platz für den neuen Titel. Zuerst etwas löschen, zum Beispiel unter „Meine Box“.';
 }
 
 /** Seconds as typed: "12", "2,5" or "1:30". NaN when it is none. */

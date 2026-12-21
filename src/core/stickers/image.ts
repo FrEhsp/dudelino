@@ -109,7 +109,7 @@ export function placePicture(srcW: number, srcH: number, boxW: number, boxH: num
 }
 
 /** Below this resolution a printed picture looks soft; stickers look best at 300 dpi. */
-export const LOW_PRINT_DPI = 150;
+export const LOW_PRINT_DPI = 200;
 
 /**
  * Print resolution of a picture placed into a box given in millimetres, the
@@ -412,7 +412,7 @@ export function setJpegDpi(bytes: Uint8Array, dpi: number): Uint8Array {
 /** Decodes a data URL without fetch (works under strict CSP and in Node). */
 export function dataUrlToBytes(dataUrl: string): { mime: string; bytes: Uint8Array<ArrayBuffer> } {
   const m = /^data:([^,]*?),(.*)$/s.exec(dataUrl.trim());
-  if (!m) throw new Error('Das Bild ist beschädigt (ungültige Daten-URL). Wähle das Bild noch einmal aus.');
+  if (!m) throw new Error('Das Bild ist beschädigt (ungültige Daten-URL).');
   const params = m[1].split(';').map((s) => s.trim());
   const base64 = params.includes('base64');
   const mime = params[0] && params[0].includes('/') ? params[0].toLowerCase() : 'application/octet-stream';
@@ -582,17 +582,17 @@ async function blobFromUrl(url: string, options: { fetchFn?: FetchLike; signal?:
     res = await fetchFn(url, { signal: options.signal });
   } catch (err) {
     if (isAbortError(err)) throw err;
-    throw new Error('Das Bild konnte nicht geladen werden. Prüfe die Internetverbindung oder wähle ein anderes Bild.', { cause: err });
+    throw new Error('Das Bild konnte nicht geladen werden.', { cause: err });
   }
-  if (!res.ok) throw new Error(`Das Bild konnte nicht geladen werden (Fehler ${res.status}). Wähle ein anderes Bild.`);
+  if (!res.ok) throw new Error(`Das Bild konnte nicht geladen werden (Fehler ${res.status}).`);
   return res.blob();
 }
 
 function decodeErrorMessage(type: SniffedImageType | null): string {
   if (type === 'image/heic') {
-    return 'iPhone-Fotos im HEIC-Format kann der Browser nicht öffnen. Speichere das Foto als JPEG und versuche es noch einmal.';
+    return 'iPhone-Fotos im HEIC-Format kann der Browser nicht öffnen.';
   }
-  return 'Das Bild konnte nicht geöffnet werden. Nimm ein JPEG-, PNG- oder WebP-Bild.';
+  return 'Das Bild konnte nicht geöffnet werden. Passend: JPEG, PNG, WebP.';
 }
 
 async function decodeViaImageElement(blob: Blob): Promise<ImageBitmap> {
@@ -739,6 +739,23 @@ export function drawContain(
   return dest;
 }
 
+/** How to draw at print quality; see setPrintQuality. */
+let printQuality: <T>(draw: () => T) => T = (draw) => draw();
+
+/**
+ * For a platform whose canvas draws previews with a faster, coarser filter than print (the GTK app):
+ * `run` draws `draw()` as for print. Measurements that decide colours (the text colour of Klassisch)
+ * use it, so a colour near its limit is decided as in print, also in the preview.
+ */
+export function setPrintQuality(run: <T>(draw: () => T) => T): void {
+  printQuality = run;
+}
+
+/** Draws `draw()` at print quality (see setPrintQuality). */
+export function atPrintQuality<T>(draw: () => T): T {
+  return printQuality(draw);
+}
+
 let canvasFilterSupport: boolean | undefined;
 
 /**
@@ -783,6 +800,7 @@ export function blurredBackground(
   height: number,
   radiusPx: number,
   options: CoverOptions = {},
+  grade?: (data: Uint8ClampedArray) => void,
 ): CanvasLike {
   const W = Math.max(1, Math.round(width));
   const H = Math.max(1, Math.round(height));
@@ -822,6 +840,13 @@ export function blurredBackground(
     stackBlur(data.data, work.width, work.height, r);
     wctx.putImageData(data, 0, 0);
   }
+  // Colours changed on the small blurred copy: cheap, and as smooth as the blur itself.
+  if (grade) {
+    const gctx = get2d(blurred, { willReadFrequently: true });
+    const data = gctx.getImageData(0, 0, blurred.width, blurred.height);
+    grade(data.data);
+    gctx.putImageData(data, 0, 0);
+  }
   octx.imageSmoothingEnabled = true;
   octx.imageSmoothingQuality = 'high';
   octx.drawImage(blurred, pad, pad, ww, wh, 0, 0, W, H);
@@ -834,7 +859,7 @@ export async function canvasToBlob(canvas: CanvasLike, type = 'image/jpeg', qual
   const html = canvas;
   return new Promise<Blob>((resolve, reject) => {
     html.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Das Bild konnte nicht gespeichert werden. Versuche es noch einmal.'))),
+      (blob) => (blob ? resolve(blob) : reject(new Error('Das Bild konnte nicht gespeichert werden.'))),
       type,
       quality,
     );

@@ -1,25 +1,27 @@
 /**
- * 0.6 „Schlank neu“: the bar on top of a computer's window and the bar at
- * the bottom of a phone, instead of the sidebar of 0.5.
+ * 0.7 (design/07-entwuerfe): the bar on top of a computer's window and the
+ * bar at the bottom of a phone.
  *
- * On top: the mark, the three tasks as words on their caps (Musik yellow,
- * Karte blue, Sticker red), the SD card with its name, free space and
- * „Auswerfen“ (always in the same place), and „Werkstatt“ behind which all
- * else is. On a phone: Musik, Karte, Sticker and „Mehr“ at the bottom, the
- * open one underlined. The caps are always lit in their full colour.
+ * On top: the mark, the three tasks as words on their caps (Meine Box
+ * yellow, Sticker red, Karte blue), the SD card with its name, free space
+ * and „Auswerfen“ (always in the same place), then „Mehr“ (a short menu:
+ * Entdecken, Aufnehmen, Einstellungen, Hilfe) and „Werkstatt“ for those who
+ * build their box. On a phone: Box, Sticker, Karte and „Mehr“ at the
+ * bottom, the open one underlined. The caps are always lit in their full colour.
  */
 import { computed, effect, signal } from '@preact/signals';
 import { CircleAlert, TriangleAlert } from 'lucide-preact';
 import type { Icon } from '../ui/icons';
-import { ArcadeCap, CapDrucker, CapHoch, CapKarte, CapMehr, CapSchluessel, type CapColor } from '../ui/icons/caps';
-import { LogoMark } from '../ui/components/Logo';
+import { CapBox, CapDrucker, type CapColor } from '../ui/icons/caps';
+import { Kappe } from '../ui/icons/Kappe';
+import { LogoD } from '../ui/components/Logo';
 import { Button } from '../ui/components/controls';
 import { MenuButton, type MenuItem } from '../ui/components/Menu';
 import { toast, toastError } from '../ui/components/Toast';
 import { navigate, route, routeToHash, type Route } from './router';
-import { card, chooseOtherCard, ejectCard, needsPermission, openVolume, plat, platform, shownMemory, startingUp } from './state';
-import { writeGuard } from './writeguard';
+import { askSpecialCard, card, chooseOtherCard, ejectCard, needsPermission, openVolume, plat, platform, shownMemory, startingUp } from './state';
 import { formatBytes } from './format';
+import { writeGuard } from './writeguard';
 import { handheldWord } from './device';
 import { cardChangedElsewhere, cardReading, chooseCardFolder, packageState, plan, snapshotOfCard } from './pending';
 import { openPackageDialog } from '../features/box/PackageDialog';
@@ -38,35 +40,50 @@ export interface Task {
   cap: CapColor;
 }
 
-/** The three tasks in front, in this order everywhere (06-entwuerfe). */
+/** The three tasks in front, in this order everywhere (07-entwuerfe: Meine Box is the home, the old music page is „Musik dazu“ from it). */
 export const TASKS: readonly Task[] = [
-  { route: { page: 'musik' }, label: 'Musik auf die SD-Karte', short: 'Musik', icon: CapHoch, cap: 'gelb' },
-  { route: { page: 'karte' }, label: 'Karte beschreiben', short: 'Karte', icon: CapKarte, cap: 'blau' },
+  { route: { page: 'box' }, label: 'Meine Box', short: 'Meine Box', icon: CapBox, cap: 'gelb' },
   { route: { page: 'sticker' }, label: 'Sticker drucken', short: 'Sticker', icon: CapDrucker, cap: 'rot' },
 ];
 
-/** The task a page belongs to; every other page is behind „Werkstatt“ („Mehr“ on a phone). */
-export function taskOf(page: Route['page']): Route['page'] | 'workshop' {
-  return TASKS.some((t) => t.route.page === page) ? page : 'workshop';
+/** Where a page belongs in the bars: one of the three tasks, „Mehr“ or the Werkstatt. */
+export function taskOf(page: Route['page']): 'box' | 'sticker' | 'karte' | 'more' | 'workshop' {
+  switch (page) {
+    case 'box':
+    case 'folder':
+    case 'musik':
+    case 'add':
+      return 'box';
+    case 'sticker':
+      return 'sticker';
+    case 'karte':
+      return 'karte';
+    case 'workshop':
+    case 'cards':
+      return 'workshop';
+    default:
+      return 'more';
+  }
 }
 
-/** The start page: the music on a computer, the cards on the phone, where there is no SD card. */
-export function startPage(mobile: boolean): Route {
-  return mobile ? { page: 'karte' } : { page: 'musik' };
+/** The start page: Meine Box on a computer, the cards on the phone, where there is mostly no SD card. */
+export function startPage(_mobile: boolean): Route {
+  // Prototype of the 7 agents: Meine Box everywhere; a card is set up from its sticker („Karte einrichten“).
+  return { page: 'box' };
 }
+
 
 /** The SD card the music was opened with last (Volume.id), for the dot of the Android app below. */
 const musicSeenWith = signal<string | null>(null);
 effect(() => {
   const s = card.value;
   const page = route.value.page;
-  if (s && (page === 'musik' || page === 'box' || page === 'folder')) musicSeenWith.value = s.volume.id;
+  if (s && taskOf(page) === 'box') musicSeenWith.value = s.volume.id;
 });
 
 /**
  * The Android app opens at „Karte beschreiben“ even when a card reader with
- * the SD card is plugged in already. Then „Musik“ gets a dot, until it (or
- * Meine Box) is opened.
+ * the SD card is plugged in already. Then „Box“ gets a dot, until it is opened.
  */
 export const cardWaits = computed(() => {
   const s = card.value;
@@ -114,7 +131,7 @@ export async function pickSdCard() {
   }
 }
 
-async function eject() {
+export async function eject() {
   try {
     const note = await ejectCard();
     toast.success('Du kannst die SD-Karte jetzt herausnehmen.', note);
@@ -151,28 +168,6 @@ function sdLine(): SdLine {
   return searching ? { ...line, search: searching } : line;
 }
 
-/**
- * What follows the card's name in the bar on top: the free space, or while the covers are searched,
- * „Suche Cover …“ in its place. The search writes over the free space, in the room that takes, and
- * says how far it is in the name's tooltip: the bar keeps its width, nothing in it moves, and
- * nothing is drawn again for each folder. It changed its width with each step before, and the
- * card's name and mark moved along until the search was done (Prüfrunde 2, webkit W3).
- */
-function SdMore({ l }: { l: SdLine }) {
-  if (!l.more && !l.search) return null;
-  const problem = l.status === 'error' && l.problem?.short === l.more;
-  const waits = l.waits ? 'sd-wartet' : '';
-  if (!l.search || !l.more) return <span class={`sd-more ${problem && !l.search ? 'sd-problem' : ''} ${waits}`}> · {l.search ? 'Suche Cover …' : l.more}</span>;
-  return (
-    <span class={`sd-more sd-statt ${waits}`}>
-      <span class={problem ? 'sd-problem' : undefined} aria-hidden="true">
-        {' · '}
-        {l.more}
-      </span>
-      <span class="sd-suche"> · Suche Cover …</span>
-    </span>
-  );
-}
 
 function cardLine(): SdLine {
   const s = card.value;
@@ -214,23 +209,6 @@ function cardLine(): SdLine {
   return { name, more: s.status === 'ready' ? free : 'wird gelesen …', status, problem, title: s.volume.root.path ?? s.volume.label };
 }
 
-/** The menu at the card's name: the way to Meine Box and to another card. */
-function sdMenu(): MenuItem[] {
-  const busy = writeGuard.running.value.some((k) => k !== 'selection');
-  const items: MenuItem[] = [{ label: 'Meine Box öffnen', onSelect: () => navigate({ page: 'box' }) }];
-  // The announcements are what a new card lacks most: the way to them right here.
-  if (problemWords(card.value?.report)?.sounds) items.unshift({ label: 'Ansagen der Box aufspielen …', onSelect: () => navigate({ page: 'workshop', tool: 'ansagen' }) });
-  if (card.value && !snapshotOfCard.value)
-    items.push({
-      label: 'Andere SD-Karte wählen …',
-      disabled: busy,
-      onSelect: () => {
-        void chooseOtherCard();
-        navigate({ page: 'box' });
-      },
-    });
-  return items;
-}
 
 /** The button next to the card: eject it, bring the Paket, or get a card in. */
 function SdAction({ size = 'sm' }: { size?: 'sm' | 'md' }) {
@@ -290,7 +268,48 @@ function StatusMark({ status, text }: { status?: 'error' | 'warning'; text?: str
   );
 }
 
-/** The SD card in the bar on top: name · free space, „Auswerfen“. */
+/**
+ * What follows the card's name in the bar on top: the free space, or while the covers are searched,
+ * „Suche Cover …“ in its place. The search writes over the free space, in the room that takes, and
+ * says how far it is in the name's tooltip: the bar keeps its width, nothing in it moves, and
+ * nothing is drawn again for each folder. It changed its width with each step before, and the
+ * card's name and mark moved along until the search was done (Prüfrunde 2, webkit W3).
+ */
+function SdMore({ l }: { l: SdLine }) {
+  if (!l.more && !l.search) return null;
+  const problem = l.status === 'error' && l.problem?.short === l.more;
+  const waits = l.waits ? 'sd-wartet' : '';
+  if (!l.search || !l.more) return <span class={`sd-more ${problem && !l.search ? 'sd-problem' : ''} ${waits}`}> · {l.search ? 'Suche Cover …' : l.more}</span>;
+  return (
+    <span class={`sd-more sd-statt ${waits}`}>
+      <span class={problem ? 'sd-problem' : undefined} aria-hidden="true">
+        {' · '}
+        {l.more}
+      </span>
+      <span class="sd-suche"> · Suche Cover …</span>
+    </span>
+  );
+}
+
+/** The menu at the card's name: the announcements when they are missing, and another card. */
+function sdMenu(): MenuItem[] {
+  const busy = writeGuard.running.value.some((k) => k !== 'selection');
+  const items: MenuItem[] = [];
+  // The announcements are what a new card lacks most: the way to them right here.
+  if (problemWords(card.value?.report)?.sounds) items.unshift({ label: 'Ansagen der Box aufspielen …', onSelect: () => navigate({ page: 'workshop', tool: 'ansagen' }) });
+  if (card.value && !snapshotOfCard.value)
+    items.push({
+      label: 'Andere SD-Karte wählen …',
+      disabled: busy,
+      onSelect: () => {
+        void chooseOtherCard();
+        navigate({ page: 'box' });
+      },
+    });
+  return items;
+}
+
+/** The SD card in the bar on top, only for a card read in as a Paket (Firefox, Safari): when it was read, what waits for it, „Paket“. */
 function SdKopf() {
   const l = sdLine();
   const p = platform.value;
@@ -343,20 +362,53 @@ export function SdZeile() {
   );
 }
 
-/** The bar on top of a computer's window. Hidden on a phone, where the bar at the bottom takes over (schlank.css). */
+/** What „Mehr“ in the bar on top holds (prototype of the 7 agents, 5.11.2026): words only, no Einstellungen. */
+export function kopfMore(): MenuItem[] {
+  const name = card.value?.catalog?.name;
+  return [
+    { label: name ? `${name} einstellen` : 'Box einstellen', onSelect: () => navigate({ page: 'settings' }) },
+    {
+      label: 'Modifikationskarten',
+      onSelect: () => {
+        askSpecialCard.value = true;
+        navigate({ page: 'cards' });
+      },
+    },
+    { label: 'Karten nacheinander einrichten', onSelect: () => navigate({ page: 'cards' }) },
+    { label: 'Was die Box sagt', onSelect: () => navigate({ page: 'workshop', tool: 'ansagen' }) },
+    { label: 'Für Bastler', onSelect: () => navigate({ page: 'workshop' }), separatorBefore: true },
+    { label: 'Über TonUINO Studio', onSelect: () => navigate({ page: 'settings' }) },
+  ];
+}
+
+/**
+ * The bar on top of a computer's window (prototype of the 7 agents): the
+ * logo, the two pages on their caps (the open one with a lila line under
+ * it), and „Hilfe“ and „Mehr“ as plain words on the right. The SD card is
+ * not up here: Meine Box says what is on it and has „SD-Karte auswerfen“.
+ * Hidden on a phone, where the bar at the bottom takes over (schlank.css).
+ */
+/** „Mehr“ asked for by its address (#/mehr, „Mehr ›“ over Für Bastler): on a computer the menu on top opens over Meine Box. */
+export const kopfMehrAuf = signal(0);
+const openMehr: { current: (() => void) | null } = { current: null };
+effect(() => {
+  if (kopfMehrAuf.value) queueMicrotask(() => openMehr.current?.());
+});
+
 export function Kopf() {
-  const here = taskOf(route.value.page);
-  const home = routeToHash(startPage(!!platform.value?.mobile));
+  // „Karte einrichten“ is a window over Meine Box here (prototype): the box's tab stays lit.
+  const task = taskOf(route.value.page);
+  const here = task === 'karte' ? 'box' : task;
+  const page = route.value.page;
   return (
     <header class="kopf">
-      <a class="marke" href={home} aria-label="TonUINO Studio, Startseite">
-        <LogoMark size={38} />
-        <b>TonUINO Studio</b>
+      <a class="marke" href={routeToHash({ page: 'box' })} aria-label="TonUINO Studio, Meine Box">
+        <LogoD />
       </a>
       <nav class="aufgaben" aria-label="Hauptmenü">
         {TASKS.map((t) => (
           <a key={t.short} class="tab" href={routeToHash(t.route)} aria-current={here === t.route.page ? 'page' : undefined} title={t.label}>
-            <ArcadeCap icon={t.icon} color={t.cap} size={30} />
+            <Kappe color={t.cap} />
             <span class="tab-long">{t.label}</span>
             <span class="tab-short" aria-hidden="true">
               {t.short}
@@ -365,40 +417,49 @@ export function Kopf() {
         ))}
       </nav>
       <span class="rest" />
-      <SdKopf />
+      {snapshotOfCard.value || (platform.value && !platform.value.capabilities.sd && platform.value.capabilities.sdPackage) ? <SdKopf /> : null}
       <UpdateNotice />
-      <span class="trenn" aria-hidden="true" />
-      {/* From every screen one click to the help, not only from the Werkstatt (Prüfrunde 1 B6). */}
-      <a class="hilfe-kopf" href={routeToHash({ page: 'help' })} aria-current={route.value.page === 'help' ? 'page' : undefined}>
+      <a class={`wort ${page === 'help' ? 'an' : ''}`} href={routeToHash({ page: 'help' })} aria-current={page === 'help' ? 'page' : undefined}>
         Hilfe
       </a>
-      {/* On the help only „Hilfe“ is marked: one sign for „you are here“ (Prüfrunde 2, eltern 7 and WebKit W5). */}
-      <a class="werkstatt" href={routeToHash({ page: 'workshop' })} aria-current={here === 'workshop' && route.value.page !== 'help' ? 'page' : undefined}>
-        <ArcadeCap icon={CapSchluessel} color="weiss" size={30} />
-        Werkstatt
-      </a>
+      <MenuButton
+        trigger={(open, isOpen) => (
+          <button type="button" ref={(el) => {
+            openMehr.current = el ? open : null;
+          }} class={`wort mehr-kopf ${here === 'more' || here === 'workshop' ? (page === 'help' ? '' : 'an') : ''}`} aria-haspopup="menu" aria-expanded={isOpen} onClick={open}>
+            Mehr
+          </button>
+        )}
+        items={kopfMore()}
+        menuClass="mehr-auf"
+        dim
+      />
     </header>
   );
 }
 
-/** The bar at the bottom of a phone: the three tasks and „Mehr“ (the Werkstatt). */
+/** The bar at the bottom of a phone: Meine Box, Sticker and „Mehr“ (green cap). */
 export function Leiste() {
   const here = taskOf(route.value.page);
   const dot = cardWaits.value;
   return (
     <nav class="leiste" aria-label="Hauptmenü">
+      {/* Only on a phone turned across, where the bar is a rail on the left: the logo at its top. */}
+      <a class="leiste-logo" href={routeToHash({ page: 'box' })} aria-hidden="true" tabIndex={-1}>
+        <LogoD />
+      </a>
       {TASKS.map((t) => {
-        const badge = t.route.page === 'musik' && dot;
+        const badge = t.route.page === 'box' && dot;
         return (
           <a key={t.short} href={routeToHash(t.route)} aria-current={here === t.route.page ? 'page' : undefined} aria-label={badge ? `${t.label}, die SD-Karte ist da` : t.label}>
-            <ArcadeCap icon={t.icon} color={t.cap} size={32} />
+            <Kappe color={t.cap} />
             <span aria-hidden="true">{t.short}</span>
             {badge ? <b class="leiste-dot" aria-hidden="true" /> : null}
           </a>
         );
       })}
-      <a href={routeToHash({ page: 'workshop' })} aria-current={here === 'workshop' ? 'page' : undefined} aria-label="Mehr: Meine Box, Werkstatt, Einstellungen, Hilfe">
-        <ArcadeCap icon={CapMehr} color="weiss" size={32} />
+      <a href={routeToHash({ page: 'more' })} aria-current={here === 'more' || here === 'workshop' || here === 'karte' ? 'page' : undefined} aria-label="Mehr">
+        <Kappe color="gruen" />
         <span aria-hidden="true">Mehr</span>
       </a>
     </nav>

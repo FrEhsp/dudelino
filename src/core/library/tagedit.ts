@@ -135,8 +135,12 @@ export function suggestTags(sources: readonly TagSource[], folder: { title?: str
   const raw = (k: keyof BasicTags) => tagged.map((s) => trimmed(s.tags![k]) || undefined);
 
   // Artist: the one the folder page shows (album artist or most tracks, see checkedArtist).
-  const artistValue = tidyName(trimmed(folder.artist) || undefined) ?? '';
   const rawArtist = common(raw('artist'));
+  // Without one, the artist most tracks name, unless it is a track's own title (a downloader put it there): typing a
+  // folder artist then reaches every file instead of only the app's list (click test 17.11.2026).
+  const titles = sources.map((s) => trimmed(s.tags?.title) || trimmed(s.title));
+  const tracksArtist = rawArtist.value && rawArtist.count * 2 > rawArtist.present && !titles.some((t) => same(t, rawArtist.value)) ? rawArtist.value : undefined;
+  const artistValue = tidyName(trimmed(folder.artist) || undefined) ?? tidyName(tracksArtist) ?? '';
   const artist: TagField = { value: artistValue, ...(artistValue && artistValue !== rawArtist.value ? { auto: true } : {}) };
 
   // Album: what most tracks say, in the catalog's spelling when that is the same name; else the folder's name.

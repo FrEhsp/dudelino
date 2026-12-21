@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { calibrationKey, type CalibrationStore } from '../../src/core/stickers/calibration';
-import { correctionFor, describeShift, fitKey, movesPrint } from '../../src/core/stickers/fitcheck';
+import { correctionFor, describeShift, fitKey, lessMargin, movesPrint } from '../../src/core/stickers/fitcheck';
 import { getTemplate } from '../../src/core/stickers/templates';
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -47,8 +47,8 @@ describe('what the dialog says', () => {
     // Number and unit stay on one line (a no-break space between them).
     const say = (a: Parameters<typeof describeShift>[0]) => describeShift(a).replace(/\u00a0/g, ' ');
     expect(describeShift({ vertical: { side: 'top', mm: 1 } })).toContain('1\u00a0mm');
-    expect(say({ vertical: { side: 'top', mm: 1.5 }, horizontal: { side: 'left', mm: 0.5 } })).toBe('Ich rücke den Druck 1,5 mm nach oben und 0,5 mm nach links.');
-    expect(say({ horizontal: { side: 'right', mm: 2 } })).toBe('Ich rücke den Druck 2 mm nach rechts.');
+    expect(say({ vertical: { side: 'top', mm: 1.5 }, horizontal: { side: 'left', mm: 0.5 } })).toBe('Der Druck rückt 1,5 mm nach oben und 0,5 mm nach links.');
+    expect(say({ horizontal: { side: 'right', mm: 2 } })).toBe('Der Druck rückt 2 mm nach rechts.');
     expect(describeShift({})).toBe('');
     expect(movesPrint({})).toBe(false);
     expect(movesPrint({ vertical: { side: 'bottom', mm: 0.5 } })).toBe(true);
@@ -137,5 +137,39 @@ describe('when the question comes', () => {
     const photo = BUILTIN_TEMPLATES.find((t) => t.output !== 'pdf');
     expect(photo).toBeDefined();
     expect(fitQuestionAfterPrint(photo!)).toBeNull();
+  });
+});
+
+describe('white margin', () => {
+  // Frank, 29.10.2026: printed with 1 mm margin, white 1 mm at the top and 3 mm at the left.
+  it('takes the margin the sheet was printed with off the strip', () => {
+    const net = lessMargin({ vertical: { side: 'top', mm: 1 }, horizontal: { side: 'left', mm: 3 } }, 1);
+    expect(net).toEqual({ vertical: { side: 'top', mm: 0 }, horizontal: { side: 'left', mm: 2 } });
+    expect(correctionFor(null, net)).toEqual({ offsetXMm: -2, offsetYMm: 0 });
+    expect(describeShift(net).replace(/\s/g, ' ')).toBe('Der Druck rückt 2 mm nach links.');
+  });
+
+  it('moves nothing where the strip is only the margin', () => {
+    expect(movesPrint(lessMargin({ vertical: { side: 'bottom', mm: 1 } }, 1))).toBe(false);
+    expect(lessMargin({ horizontal: { side: 'right', mm: 1.5 } }, 0)).toEqual({ horizontal: { side: 'right', mm: 1.5 } });
+  });
+});
+
+describe('Drucker einrichten (0.7)', () => {
+  it('shows the kept correction as the strip one measures, margin included', async () => {
+    const { stripFromCalibration } = await import('../../src/core/stickers/fitcheck');
+    expect(stripFromCalibration({ offsetXMm: -2, offsetYMm: 0 }, 1)).toEqual({ horizontal: { side: 'left', mm: 3 } });
+    expect(stripFromCalibration({ offsetXMm: 0.5, offsetYMm: 1 }, 0)).toEqual({ vertical: { side: 'bottom', mm: 1 }, horizontal: { side: 'right', mm: 0.5 } });
+    expect(stripFromCalibration(null, 2)).toEqual({});
+  });
+
+  it('replaces the kept correction instead of adding to it, and keeps a scale', async () => {
+    const { calibrationFromStrip, stripFromCalibration } = await import('../../src/core/stickers/fitcheck');
+    const kept = { offsetXMm: -2, offsetYMm: 0, scaleX: 1.01 };
+    // Frank, 29.10.: 1 mm white at the top, 3 mm on the left, 1 mm margin → only 2 mm to the left.
+    expect(calibrationFromStrip(kept, { vertical: { side: 'top', mm: 1 }, horizontal: { side: 'left', mm: 3 } }, 1)).toEqual({ offsetXMm: -2, offsetYMm: 0, scaleX: 1.01 });
+    // Round trip: opening and saving changes nothing.
+    expect(calibrationFromStrip(kept, stripFromCalibration(kept, 1), 1)).toEqual(kept);
+    expect(calibrationFromStrip(kept, {}, 1)).toEqual({ offsetXMm: 0, offsetYMm: 0, scaleX: 1.01 });
   });
 });

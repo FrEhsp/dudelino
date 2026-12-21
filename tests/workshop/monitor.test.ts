@@ -195,7 +195,7 @@ describe('live Box-Logbuch', () => {
     expect(serial.last.signals).toHaveLength(3);
     expect(s.book.entries.at(-1)?.text).toBe('Neustart angestoßen …');
     await until(() => s.book.entries.at(-1)?.tone === 'warn');
-    expect(s.book.entries.at(-1)?.text).toBe('Die Box hat nicht neu gestartet. Schalte sie aus und wieder ein, dann siehst du ihren Start.');
+    expect(s.book.entries.at(-1)?.text).toBe('Die Box hat nicht neu gestartet.');
 
     await s.restartBox();
     serial.last.send(CLASSIC_LOG);

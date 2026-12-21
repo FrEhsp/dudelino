@@ -9,7 +9,7 @@ export async function normalizeCover(input: Blob | Uint8Array, mimeType = 'image
   try {
     bitmap = await createImageBitmap(blob);
   } catch {
-    throw new Error('Das Bild lässt sich nicht öffnen. Nimm ein JPG- oder PNG-Bild.');
+    throw new Error('Das Bild lässt sich nicht öffnen. Ein JPG- oder PNG-Bild nehmen.');
   }
   const scale = Math.min(1, maxPx / Math.max(bitmap.width, bitmap.height));
   const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -49,10 +49,10 @@ async function drawJpeg(bitmap: ImageBitmap, w: number, h: number): Promise<Blob
     canvas.width = w;
     canvas.height = h;
     const pageCtx = canvas.getContext('2d');
-    if (!pageCtx) throw new Error('Das Bild lässt sich nicht umrechnen. Lade die Seite neu und versuche es noch einmal.');
+    if (!pageCtx) throw new Error('Das Bild lässt sich nicht umrechnen. Seite neu laden und noch einmal versuchen.');
     draw(pageCtx);
     return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Das Bild lässt sich nicht umrechnen. Nimm ein kleineres JPG- oder PNG-Bild.'))), 'image/jpeg', 0.9),
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Das Bild lässt sich nicht umrechnen. Ein kleineres JPG- oder PNG-Bild nehmen.'))), 'image/jpeg', 0.9),
     );
   } finally {
     bitmap.close();

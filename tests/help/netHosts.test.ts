@@ -65,7 +65,7 @@ describe('what a web filter must let through', () => {
     const texts = findSection('datenschutz')!.section.blocks.flatMap(blockTexts).join('\n');
     expect(texts).toContain('Internetfilter und Firewall: was die App erreichen muss');
     for (const line of filterHostLines({ sources: false })) expect(texts).toContain(line.split(':** ')[1]);
-    expect(texts).toContain('WebKitNetworkProcess');
+    expect(texts).toContain('Fragt die Firewall nach Programmen, zum Beispiel OpenSnitch: „gjs“ erlauben');
     // Each address stays on one line: is1-ssl.mzstatic.com must not break at its hyphen on a phone.
     const [cover] = filterHostLines({ sources: false });
     const parts = parseInline(cover);

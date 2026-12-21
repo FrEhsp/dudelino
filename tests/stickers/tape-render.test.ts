@@ -7,14 +7,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Music } from 'lucide-preact';
-import { WHITE, contrast, fromHex, luminance, mix, toCss, type Palette, type RGB } from '../../src/core/stickers/color';
+import { WHITE, colorDistance, contrast, fromHex, luminance, toCss, type Palette, type RGB } from '../../src/core/stickers/color';
 import { stickerLayout, type StickerGeometry } from '../../src/core/stickers/layout';
 import { workColorsByTitle } from '../../src/core/stickers/works';
 import type { StickerItem } from '../../src/features/stickers/content';
 import { DEFAULT_DESIGN } from '../../src/features/stickers/design';
 import { stickerFont } from '../../src/features/stickers/fonts';
 import { backInk, renderSticker } from '../../src/features/stickers/render';
-import { tapeColors } from '../../src/features/stickers/tape';
+import { PAPER, tapeColors } from '../../src/features/stickers/tape';
 import { loadBackQr, renderBack, WHITE_BACK } from '../../src/features/stickers/backside';
 import { fontFor } from '../../src/features/stickers/pipeline';
 
@@ -123,10 +123,10 @@ const GREY: RGB = { r: 120, g: 140, b: 160 };
 const palette: Palette = { dominant: GREY, vibrant: { r: 40, g: 120, b: 200 }, muted: GREY, dark: { r: 20, g: 30, b: 40 }, light: { r: 230, g: 235, b: 240 }, swatches: [] };
 
 /** The cover is in the colour `base`, as its only swatch. */
-function draw(item: Partial<StickerItem>, base: RGB, geometry = CARD, whole = false) {
+function draw(item: Partial<StickerItem>, base: RGB, geometry = CARD, whole = false, share = 0.03) {
   const full: StickerItem = { key: 'f5', title: 'Folge 1', number: '05', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' }, ...item };
   const image = new FakeCanvas(600, 600) as unknown as OffscreenCanvas;
-  const canvas = renderSticker({ item: full, picture: { image, palette: { ...palette, swatches: [{ color: base, population: 1 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape', wholePicture: whole }, geometry, pxPerMm: K, font: stickerFont('round') });
+  const canvas = renderSticker({ item: full, picture: { image, palette: { ...palette, swatches: [{ color: base, population: share }, { color: { r: 128, g: 128, b: 128 }, population: 1 - share }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape', wholePicture: whole }, geometry, pxPerMm: K, font: stickerFont('round') });
   return (canvas as unknown as FakeCanvas).ctx;
 }
 
@@ -140,17 +140,24 @@ const closeBox = (a: Fill['box'], b: Fill['box']) => {
   for (const key of ['x', 'y', 'w', 'h'] as const) expect(a[key]).toBeCloseTo(b[key], 6);
 };
 
+/** "rgb(1 2 3)" back to a colour. */
+const rgbOf = (css: string): RGB => {
+  const [r, g, b] = css.match(/\d+/g)!.map(Number);
+  return { r, g, b };
+};
+
+// With a cover the plate is always white, the digits in the spine's colour (Fable 17.11.2026: „im Laden“).
 describe('the number plate of "Kassette"', () => {
   it('draws a known work in its own colours: band, light plate in its place, digits', () => {
     const work = workColorsByTitle('Die drei ???')!;
-    const ctx = draw({ title: 'Die drei ??? 1', work }, fromHex(work.band!));
+    const ctx = draw({ title: 'Die drei ??? 1', work }, fromHex(work.band!), CARD, false, 0.6);
     // The spine reaches from the bleed's edge, in the band's colour.
     expect(ctx.rects.some((r) => r.style === toCss(fromHex('#141414')) && r.box.x === 0 && r.box.y === 0)).toBe(true);
-    const plate = ctx.fills.find((f) => f.style === toCss(fromHex(work.plate)));
+    const plate = ctx.fills.find((f) => f.style === toCss(WHITE));
     expect(plate).toBeDefined();
     closeBox(plate!.box, platePx(CARD));
     const digits = ctx.texts.find((t) => t.text === '05')!;
-    expect(digits.style).toBe(toCss(fromHex(work.digits)));
+    expect(contrast(rgbOf(digits.style), WHITE)).toBeGreaterThanOrEqual(3.5);
     // In the middle of the plate.
     expect(digits.x).toBeCloseTo(plate!.box.x + plate!.box.w / 2, 0);
     expect(digits.y).toBeGreaterThan(plate!.box.y);
@@ -163,8 +170,8 @@ describe('the number plate of "Kassette"', () => {
     const portrait: StickerGeometry = { ...CARD, widthMm: CARD.heightMm, heightMm: CARD.widthMm };
     const work = workColorsByTitle('Pumuckl')!;
     const ctx = draw({ title: 'Pumuckl', work }, fromHex(work.band!), portrait);
-    closeBox(ctx.fills.find((f) => f.style === toCss(fromHex(work.plate)))!.box, platePx(portrait));
-    expect(ctx.texts.find((t) => t.text === '05')!.style).toBe(toCss(fromHex(work.digits)));
+    closeBox(ctx.fills.find((f) => f.style === toCss(WHITE))!.box, platePx(portrait));
+    expect(contrast(rgbOf(ctx.texts.find((t) => t.text === '05')!.style), WHITE)).toBeGreaterThanOrEqual(3.5);
   });
 
   it('takes the colours of an unknown work from its cover: a light plate, readable digits', () => {
@@ -173,8 +180,8 @@ describe('the number plate of "Kassette"', () => {
     const c = tapeColors(base);
     expect(luminance(c.plate)).toBeGreaterThan(0.85);
     expect(contrast(c.digits, c.plate)).toBeGreaterThanOrEqual(4.5);
-    closeBox(ctx.fills.find((f) => f.style === toCss(c.plate))!.box, platePx(CARD));
-    expect(ctx.texts.find((t) => t.text === '05')!.style).toBe(toCss(c.digits));
+    closeBox(ctx.fills.find((f) => f.style === toCss(WHITE))!.box, platePx(CARD));
+    expect(contrast(rgbOf(ctx.texts.find((t) => t.text === '05')!.style), WHITE)).toBeGreaterThanOrEqual(3.5);
   });
 
   it('follows a colour chosen for the sticker, not the work', () => {
@@ -185,22 +192,21 @@ describe('the number plate of "Kassette"', () => {
     // The spine in the chosen colour, a touch darker where white writing needs it.
     expect(ctx.rects.some((r) => r.style === toCss(own.band))).toBe(true);
     expect(contrast(own.band, chosen)).toBeLessThan(1.5);
-    expect(ctx.texts.find((t) => t.text === '05')!.style).toBe(toCss(own.digits));
-    expect(own.digits).not.toEqual(fromHex(work.digits));
+    // The digits in the chosen colour's family, not the work's black.
+    expect(colorDistance(rgbOf(ctx.texts.find((t) => t.text === '05')!.style), chosen)).toBeLessThan(colorDistance(rgbOf(ctx.texts.find((t) => t.text === '05')!.style), fromHex(work.digits)));
   });
 
   it('writes folder and tracks of an episode as large as a number alone, on a plate wide enough for them', () => {
     const px = (t: Text) => Number(/([\d.]+)px/.exec(t.font)![1]);
     for (const g of [CARD, { ...CARD, widthMm: CARD.heightMm, heightMm: CARD.widthMm }]) {
       const base = { r: 40, g: 120, b: 200 };
-      const c = tapeColors(base);
       const alone = draw({ title: 'Folge 1' }, base, g);
       const episode = draw({ title: 'Folge 1', part: '12–24' }, base, g);
       const number = alone.texts.find((t) => t.text === '05')!;
       const both = episode.texts.find((t) => t.text === '05 · 12–24')!;
       expect(both).toBeDefined();
       expect(px(both)).toBeCloseTo(px(number), 6);
-      const plate = episode.fills.find((f) => f.style === toCss(c.plate))!.box;
+      const plate = episode.fills.find((f) => f.style === toCss(WHITE) && f.box.w > 0)!.box;
       // Wider than the plate of a number, inside the sticker, and the text fits on it.
       expect(plate.w).toBeGreaterThan(platePx(g).w * 1.5);
       expect(plate.x + plate.w).toBeLessThan((g.widthMm + g.bleedMm) * K);
@@ -223,14 +229,17 @@ describe('the side next to the cover of "Kassette"', () => {
     }
   });
 
-  it('sets a light tint of the cover colour beside a busy edge, with a white line at the cover like the spine', () => {
+  it('sets paper beside a busy edge, with a white line at the cover like the spine', () => {
     Recorder.pixels = (i) => (i % 2 ? [250, 250, 250] : [10, 60, 200]);
     try {
       const orange = { r: 200, g: 90, b: 30 };
       const ctx = draw({ title: 'Spuckepack' }, orange, CARD, true);
       const field = flap(ctx);
       // A fifth of the cover's colour in white: light, and still clearly orange.
-      expect(field?.style).toBe(toCss(mix(orange, WHITE, 0.8)));
+      // (The band is a clear orange since Fable 17.11.2026, rust lifted: the tint follows it.)
+      const [r, g, b] = String(field?.style).match(/\d+/g)!.map(Number);
+      // Paper like a real tape's label, not a pastel tint of the spine (Frank 17.11.2026).
+      expect(colorDistance({ r, g, b }, PAPER)).toBeLessThan(0.01);
       // The line: narrow, white, full height, right at the cover.
       expect(ctx.rects.some((r) => r.box.x === field!.box.x && r.box.w <= 0.7 * K && r.box.h === field!.box.h && r.style === toCss(WHITE))).toBe(true);
     } finally {
@@ -238,12 +247,13 @@ describe('the side next to the cover of "Kassette"', () => {
     }
   });
 
-  it('takes the colour of the spine next to a busy edge when the sticker wants one colour', () => {
+  it('takes paper next to a busy edge when the sticker wants one colour', () => {
     Recorder.pixels = (i) => (i % 2 ? [250, 250, 250] : [10, 60, 200]);
     try {
       const work = workColorsByTitle('Die drei ???')!;
       const ctx = draw({ title: 'Die drei ??? 1', work }, fromHex(work.band!), CARD, true);
-      expect(flap(ctx)?.style).toBe(toCss(fromHex('#141414')));
+      // A white paper label beside the black band, as on the real tapes (Frank 17.11.2026).
+      expect(luminance(fromHex(String(flap(ctx)?.style).match(/\d+/g)!.map((n) => Number(n).toString(16).padStart(2, '0')).join('').replace(/^/, '#')))).toBeGreaterThan(0.85);
     } finally {
       Recorder.pixels = () => [0, 0, 0];
     }
@@ -268,7 +278,7 @@ describe('one number and the flap line (audit 20.10.2026, TODO #91)', () => {
     for (const g of [CARD, { ...CARD, widthMm: CARD.heightMm, heightMm: CARD.widthMm }]) {
       const ctx = draw({ title: 'Das Kürbisfest', ...story }, { r: 226, g: 0, b: 122 }, g);
       const texts = ctx.texts.map((t) => plain(t.text));
-      expect(texts).toContain('Bibi & Tina');
+      expect(texts.map((t) => t.toLowerCase())).toContain('bibi & tina');
       expect(texts.some((t) => /Folge 50,|· 50$/.test(t))).toBe(false);
       // Under the title, maybe over two lines on a narrow flap.
       expect(texts.join(' ')).toContain('Kürbisfest Folge 50 · 44 Min.');
@@ -286,14 +296,14 @@ describe('one number and the flap line (audit 20.10.2026, TODO #91)', () => {
     const full: StickerItem = { key: 'f5', title: 'Das Kürbisfest', number: '05', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' }, ...story };
     const image = new FakeCanvas(600, 600) as unknown as OffscreenCanvas;
     const base = { r: 226, g: 0, b: 122 };
-    const canvas = renderSticker({ item: full, picture: { image, palette: { ...palette, swatches: [{ color: base, population: 1 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape', showTitle: false }, geometry: CARD, pxPerMm: K, font: stickerFont('round') });
+    const canvas = renderSticker({ item: full, picture: { image, palette: { ...palette, swatches: [{ color: base, population: 0.03 }, { color: { r: 128, g: 128, b: 128 }, population: 0.97 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape', showTitle: false }, geometry: CARD, pxPerMm: K, font: stickerFont('round') });
     const texts = (canvas as unknown as FakeCanvas).ctx.texts.map((t) => t.text);
     expect(texts.some((t) => t.includes('50'))).toBe(true);
   });
 });
 
 describe('the back of "Kassette" in the colours of its front (Frank 17.10.2026, audit 20.10.2026)', () => {
-  const picture = (base: RGB) => ({ image: new FakeCanvas(600, 600) as unknown as OffscreenCanvas, palette: { ...palette, swatches: [{ color: base, population: 1 }] }, base, generated: false });
+  const picture = (base: RGB) => ({ image: new FakeCanvas(600, 600) as unknown as OffscreenCanvas, palette: { ...palette, swatches: [{ color: base, population: 0.03 }, { color: { r: 128, g: 128, b: 128 }, population: 0.97 }] }, base, generated: false });
   const item: StickerItem = { key: 'f5', title: 'Spuckepack', number: '05', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' } };
 
   it('takes a light flap as its paper, the spine for the number, and stays easy to read', () => {
@@ -350,16 +360,15 @@ describe('the back of "Kassette" in the colours of its front (Frank 17.10.2026, 
   });
 });
 
-describe('a series in its own type', () => {
+describe('one type for every card', () => {
   const work = workColorsByTitle('Die drei ???')!;
 
-  it('writes a detective series of EUROPA narrow and black on "Kassette", "Klassisch" and "Vollbild", unless another font was chosen', () => {
+  it('writes a known series in the chosen type on every card type (Frank 26.11.2026: „einheitlich“)', () => {
     expect(work.font).toBe('detective');
-    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'tape' })).toBe('detective');
+    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'tape' })).toBe(DEFAULT_DESIGN.font);
     expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'tape', font: 'comic' })).toBe('comic');
-    // Better there too in the blind audit of 20.10.2026; "Bildkarte" keeps the chosen font for its word.
-    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'full' })).toBe('detective');
-    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'blur' })).toBe('detective');
+    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'full' })).toBe(DEFAULT_DESIGN.font);
+    expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'blur' })).toBe(DEFAULT_DESIGN.font);
     expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'blur', font: 'book' })).toBe('book');
     expect(fontFor({ work }, { ...DEFAULT_DESIGN, style: 'bild' })).toBe(DEFAULT_DESIGN.font);
     expect(fontFor({ work: workColorsByTitle('Bibi & Tina') }, { ...DEFAULT_DESIGN, style: 'tape' })).toBe(DEFAULT_DESIGN.font);
@@ -379,7 +388,7 @@ describe('the flap line upright', () => {
     const item: StickerItem = { key: 'f4', title: 'Zehn kleine Zappelmänner', series: 'Schnabi Schnabel', number: '04', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' }, length: { tracks: 22, durationSec: 48 * 60, story: false } };
     const base = { r: 200, g: 40, b: 120 };
     const logo = new FakeCanvas(2379, 425) as unknown as OffscreenCanvas;
-    const canvas = renderSticker({ item, picture: { image: new FakeCanvas(600, 600) as unknown as OffscreenCanvas, palette: { ...palette, swatches: [{ color: base, population: 1 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape' }, geometry: portrait, pxPerMm: K, font: stickerFont('round'), logo });
+    const canvas = renderSticker({ item, picture: { image: new FakeCanvas(600, 600) as unknown as OffscreenCanvas, palette: { ...palette, swatches: [{ color: base, population: 0.03 }, { color: { r: 128, g: 128, b: 128 }, population: 0.97 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape' }, geometry: portrait, pxPerMm: K, font: stickerFont('round'), logo });
     const ctx = (canvas as unknown as FakeCanvas).ctx;
     const line = ctx.texts.find((t) => t.text.replace(/ /g, ' ') === '22 Titel · 48 Min.')!;
     expect(line).toBeDefined();

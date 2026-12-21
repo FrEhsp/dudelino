@@ -10,24 +10,22 @@ import { folderName } from '../../core/tonuino/sd';
 import { cardSummary, firmwareNeeds, supportProblem, type CardItem } from './items';
 
 /**
- * The four ways a card plays that most cards need, each with one short
- * sentence (TonUINO NFC Tools: one sentence per mode). Everything else is
- * behind „Andere Arten …“. Mode 1 is the „Hörspiel“ of the box's own menu.
+ * The four ways a card plays that most cards need, in the firmware's own
+ * names, the ones the box says in its menu and the forum uses (Frank
+ * 2026-11-05: „einheitlich mit Begriffen der Firmware und Community“), in
+ * the box's order. The sentence follows the box's own announcement.
+ * Everything else is behind „Mehr Arten“. `box`: the name in the box's menu.
  */
-export const FRONT_MODES: readonly { mode: number; name: string; text: string }[] = [
-  { mode: 1, name: 'Hörspiel', text: 'ein Titel per Zufall' },
-  { mode: 2, name: 'Album', text: 'alles der Reihe nach' },
-  { mode: 3, name: 'Party', text: 'alles durcheinander' },
-  { mode: 5, name: 'Hörbuch', text: 'merkt sich, wo ihr wart' },
+export const FRONT_MODES: readonly { mode: number; name: string; text: string; box: string }[] = [
+  { mode: 1, name: 'Hörspiel', text: 'Ein zufälliger Titel aus dem Ordner.', box: 'Hörspiel' },
+  { mode: 2, name: 'Album', text: 'Der ganze Ordner der Reihe nach.', box: 'Album' },
+  { mode: 3, name: 'Party', text: 'Der ganze Ordner gemischt.', box: 'Party' },
+  { mode: 5, name: 'Hörbuch', text: 'Der ganze Ordner, die Box merkt sich den Titel.', box: 'Hörbuch' },
 ];
 
-/** The name of how a card plays, as the screen calls it. */
+/** The name of how a card plays, as the box calls it. */
 export function modeName(mode: number): string {
-  const front = FRONT_MODES.find((m) => m.mode === mode)?.name;
-  if (front) return front;
-  const name = modeByCode(mode)?.name;
-  // Mode 7 is mode 1 for a part of the folder, so it carries the same name here (Prüfrunde 1, bastler 19).
-  return name?.replace(/^Zufällige Folge/, 'Hörspiel') ?? `Modus ${mode}`;
+  return modeByCode(mode)?.name ?? `Modus ${mode}`;
 }
 
 /** Whether a card is one of the four in front: one whole folder, nothing more to set. */
@@ -35,9 +33,9 @@ export function isFrontCard(d: Pick<CardData, 'mode' | 'special' | 'special2'>):
   return FRONT_MODES.some((m) => m.mode === d.mode) && d.special === 0 && d.special2 === 0;
 }
 
-/** What is on the card, in one line: „Ordner 14 · Hörbuch“, „Ordner 03 · Einzeltitel · Titel 4“. */
+/** What is on the card, in one line: „Nr. 14 · Hörbuch“, „Nr. 03 · Einzel · Titel 4“. */
 export function cardLine(d: CardData): string {
-  const head = `Ordner ${folderName(d.folder)} · ${modeName(d.mode)}`;
+  const head = `Nr. ${folderName(d.folder)} · ${modeName(d.mode)}`;
   if (isFrontCard(d)) return head;
   const rest = cardSummary(d)
     .split(' · ')
@@ -74,7 +72,7 @@ export function singleItem(data: CardData, ctx: SingleContext): CardItem {
   return {
     key: `k${data.folder}-${data.mode}-${data.special}-${data.special2}#${ctx.copy ?? 0}`,
     folder: data.folder,
-    title: ctx.title || `Ordner ${folderName(data.folder)}`,
+    title: ctx.title || `Nr. ${folderName(data.folder)}`,
     description: describeCard(data, ctx.profile),
     summary: cardSummary(data, tracks),
     data,
@@ -86,8 +84,8 @@ export function singleItem(data: CardData, ctx: SingleContext): CardItem {
 
 /** „Bei dir: …“ after „Spielt Ordner 3.“: its name, else what the card holds in it (Prüfrunde 1, bastler 16). */
 export function folderWords(title: string | undefined, tracks: number | undefined): string {
-  if (title) return `Bei dir: ${title}`;
+  if (title) return `Darin: ${title}`;
   if (tracks === undefined) return '';
-  if (!tracks) return 'Bei dir ist der Ordner noch leer.';
-  return `Bei dir: ${tracks === 1 ? '1 Titel' : `${tracks} Titel`}, noch ohne Namen.`;
+  if (!tracks) return 'Der Ordner ist noch leer.';
+  return `Darin: ${tracks === 1 ? '1 Titel' : `${tracks} Titel`}, noch ohne Namen.`;
 }

@@ -43,7 +43,7 @@ describe('the notice on "Meine Box"', () => {
     expect(writeNoticeText('fix', true)).toMatch(/„Schreibrechte holen“/);
     expect(writeNoticeText('fix', true)).toMatch(/anderen Konto/);
     expect(writeNoticeText('fix', false)).not.toMatch(/anderen Konto/);
-    expect(writeNoticeText('denied', false)).toMatch(/auswerfen|Wirf die Karte/);
+    expect(writeNoticeText('denied', false)).toBe('Keine Schreibrechte für die SD-Karte. Deshalb klappen Löschen, Hinzufügen und neue Ordner nicht.');
   });
 
   it('a card the system made read-only after a broken write is not blamed on the slider', () => {
@@ -65,11 +65,13 @@ describe('the error text when writing is not allowed', () => {
     expect(messageFor('read-only', 'fs')).toMatch(/Schalter/);
   });
 
-  it('tells the next step when mounting again fails', () => {
+  it('says why mounting again failed', () => {
     for (const code of ['permission', 'unsupported', 'other', 'unchanged']) {
-      expect(messageFor(code, 'remount'), code).toMatch(/im Dateimanager aus, ziehe sie heraus und stecke sie neu ein/);
+      expect(messageFor(code, 'remount'), code).not.toMatch(/Schalter/);
     }
-    expect(messageFor('busy', 'remount')).toMatch(/Dateimanager/);
+    expect(messageFor('permission', 'remount')).toBe('Das System hat es nicht erlaubt.');
+    expect(messageFor('unchanged', 'remount')).toMatch(/immer noch ohne Schreibrechte/);
+    expect(messageFor('busy', 'remount')).toBe('Die Karte wird gerade benutzt.');
     expect(messageFor('read-only', 'remount')).toMatch(/Schalter/);
   });
 });
@@ -154,7 +156,7 @@ describe('"Schreibrechte holen"', () => {
     const action = writeErrorAction(text)!;
     expect(action.label).toBe('Schreibrechte holen');
     expect(action.tidy!(text)).not.toMatch(/Meine Box/);
-    expect(action.tidy!(text)).toMatch(/^Der Ordner „mp3“ ließ sich nicht anlegen\. Ich darf hier nichts ändern/);
+    expect(action.tidy!(text)).toBe('Der Ordner „mp3“ ließ sich nicht anlegen. Keine Schreibrechte für die SD-Karte oder den Ordner.');
     expect(writeErrorAction('Auf der SD-Karte ist kein Platz mehr frei.')).toBeUndefined();
   });
 
@@ -205,7 +207,7 @@ describe('a write refused for lack of rights', () => {
   it('keeps the pointer to "Meine Box" in step with the desktop message, and drops it next to the button', () => {
     expect(denied.endsWith(WRITE_DENIED_HINT)).toBe(true);
     expect(withoutBoxHint(denied)).not.toMatch(/Meine Box/);
-    expect(withoutBoxHint(denied)).toMatch(/fehlen die Schreibrechte/);
+    expect(withoutBoxHint(denied)).toBe('Keine Schreibrechte für die SD-Karte oder den Ordner.');
     expect(withoutBoxHint('Etwas anderes.')).toBe('Etwas anderes.');
   });
 
@@ -213,9 +215,10 @@ describe('a write refused for lack of rights', () => {
     const e = new CopyError(`Der Ordner „mp3“ ließ sich nicht anlegen. ${denied}`, 'mp3', 'write');
     const fix = restoreErrorText(e, { canFix: true });
     expect(fix[0]).not.toMatch(/Meine Box/);
-    expect(fix[1]).toMatch(/„Schreibrechte holen“ und danach noch einmal auf „Zurückspielen“/);
+    expect(fix[1]).toBe('Die Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
     const manual = restoreErrorText(e, { canFix: false });
-    expect(manual[1]).toMatch(/Wirf sie im Dateimanager aus/);
+    expect(manual[0]).toMatch(/Wie sie zu bekommen sind, steht unter „Meine Box“\.$/);
+    expect(manual[1]).toBe('Die Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
   });
 });
 

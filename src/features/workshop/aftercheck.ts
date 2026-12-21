@@ -106,7 +106,7 @@ export function judgeSettings(read: StartRead, board: BoardId): SettingsVerdict 
   const v = s.speakerVolume;
   if (v) facts.push({ label: 'Lautstärke', value: `${v.min} bis ${v.max}, beim Einschalten ${v.init}` });
   if (s.headphoneVolume) facts.push({ label: 'Kopfhörer', value: `${s.headphoneVolume.min} bis ${s.headphoneVolume.max}, beim Einschalten ${s.headphoneVolume.init}` });
-  if (s.standbyTimerMinutes !== undefined) facts.push({ label: 'Ausschalt-Timer', value: s.standbyTimerMinutes ? `${s.standbyTimerMinutes} Minuten` : 'aus' });
+  if (s.standbyTimerMinutes !== undefined) facts.push({ label: 'Standby-Timer', value: s.standbyTimerMinutes ? `${s.standbyTimerMinutes} Minuten` : 'aus' });
   // What „Tasten umdrehen“ does depends on the buttons and, with 5, on the firmware (tngstands.ts invertKind).
   const invert = invertKind({ buttons: read.info.buttons ?? '3', version: read.info.version, date: read.info.versionDate });
   if (s.invertVolumeButtons !== undefined && invert === 'three') facts.push({ label: 'Kurz drücken', value: s.invertVolumeButtons ? 'lauter und leiser' : 'nächster Titel' });
@@ -118,17 +118,17 @@ export function judgeSettings(read: StartRead, board: BoardId): SettingsVerdict 
   if (silent) {
     findings.push({
       tone: 'info',
-      text: read.heard ? 'Die Box hat beim Start keine Einstellungen gemeldet. Das ist bei manchen Firmwares so.' : 'Die Box hat nichts gemeldet. Läuft sie? Im Box-Logbuch kannst du ihren Start ansehen.',
+      text: read.heard ? 'Die Box hat beim Start keine Einstellungen gemeldet. Das ist bei manchen Firmwares so.' : 'Die Box hat nichts gemeldet. Läuft sie? Ihr Start steht im Box-Logbuch.',
     });
     return { facts, findings, silent };
   }
 
-  if (read.invalid.length) findings.push({ tone: 'warning', text: `Die Box meldet Werte, die sie nicht nutzen kann (${read.invalid.join(', ')}). Stelle sie unter „Box einstellen“ neu ein.` });
+  if (read.invalid.length) findings.push({ tone: 'warning', text: `Die Box meldet Werte, die sie nicht nutzen kann (${read.invalid.join(', ')}). Unter „Box einstellen“ neu einstellen.` });
   const vp = v ? volumeProblem(v) : undefined;
   if (vp) findings.push({ tone: 'warning', text: `Die Lautstärke passt nicht: ${vp}` });
   if (pinUntypable(read.info)) findings.push({ tone: 'warning', text: 'Die PIN der Admin-Sperre lässt sich an der Box nicht eingeben. Das Admin-Menü öffnet dann nur die Admin-Karte.' });
   if (s.standbyTimerMinutes === 0 && BATTERY_BOARDS.includes(board)) {
-    findings.push({ tone: 'warning', text: 'Der Ausschalt-Timer ist aus. Mit Akku läuft die Box dann, bis er leer ist.' });
+    findings.push({ tone: 'warning', text: 'Der Standby-Timer ist aus. Mit Akku läuft die Box dann, bis er leer ist.' });
   }
   const factory =
     v?.max === FACTORY_SETTINGS.volume.max &&
@@ -138,7 +138,7 @@ export function judgeSettings(read: StartRead, board: BoardId): SettingsVerdict 
     (s.invertVolumeButtons ?? factoryInvert(invert)) === factoryInvert(invert) &&
     (s.adminLock?.kind ?? 'none') === 'none' &&
     !s.pauseWhenCardRemoved;
-  if (factory) findings.push({ tone: 'info', text: 'Die Box hat die Einstellungen ab Werk. Hattest du vorher eigene, zum Beispiel eine Lautstärke-Grenze? Dann stelle sie neu ein.' });
+  if (factory) findings.push({ tone: 'info', text: 'Die Box hat die Einstellungen ab Werk. Gab es vorher eigene, zum Beispiel eine Lautstärke-Grenze? Dann neu einstellen.' });
   if (!findings.length) findings.push({ tone: 'ok', text: 'Die Einstellungen sind da und passen.' });
   return { facts, findings, silent };
 }

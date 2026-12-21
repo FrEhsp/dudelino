@@ -21,13 +21,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     id: 'firmware',
     term: 'Firmware',
-    text: 'Das Programm auf der Box. Es steckt im kleinen Rechner der Box und sagt ihr, was sie bei Karten und Tasten tut. In der [Werkstatt](#/werkstatt/firmware) spielst du es auf.',
+    text: 'Das Programm auf der Box. Es steckt im kleinen Rechner der Box und sagt ihr, was sie bei Karten und Tasten tut. Aufspielen in der [Werkstatt](#/werkstatt/firmware).',
   },
   {
     id: 'tng',
     term: 'TonUINO TNG und TonUINO 2.1',
     aka: ['TNG', 'TonUINO TNG', '2.1', 'TonUINO 2.1'],
-    text: 'Die zwei verbreiteten Firmwares. TNG (die Versionen 3.x) wird weiterentwickelt, ältere Boxen laufen oft noch mit 2.1. Woran du sie unterscheidest, steht unter [TonUINO TNG oder 2.1?](#/hilfe/tng-oder-2-1).',
+    text: 'Die zwei verbreiteten Firmwares. TNG (die Versionen 3.x) wird weiterentwickelt, ältere Boxen laufen oft noch mit 2.1. Wie sie sich unterscheiden, steht unter [TonUINO TNG oder 2.1?](#/hilfe/tng-oder-2-1).',
   },
   {
     id: 'mp3-player',
@@ -51,7 +51,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     id: 'admin-menue',
     term: 'Admin-Menü',
     aka: ['Admin-Menüs', 'Admin'],
-    text: 'Die Einstellungen der Box, bedient mit ihren Tasten: Halte Play/Pause, Vor und Zurück gleichzeitig gedrückt oder lege die Admin-Karte auf. Die Box sagt an, wo du bist. Jeden Tastendruck zeig ich dir unter [Box einstellen](#/werkstatt/einstellen).',
+    text: 'Die Einstellungen der Box, bedient mit ihren Tasten: Play/Pause, Vor und Zurück gleichzeitig gedrückt halten oder die Admin-Karte auflegen. Die Box sagt an, wo man ist. Jeder Tastendruck steht unter [Box einstellen](#/werkstatt/einstellen).',
   },
   {
     id: 'spezialkarte',
@@ -75,13 +75,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     id: 'nfc-leser',
     term: 'NFC-Leser (z. B. ACR122U)',
     aka: ['NFC-Leser', 'ACR122U'],
-    text: 'Ein kleines Gerät am USB des Computers, mit dem du Karten beschreibst, meist ein ACR122U. Das geht in der Desktop-App für Windows und Linux. Mit der SD-Karte hat er nichts zu tun.',
+    text: 'Ein kleines Gerät am USB des Computers, zum Beschreiben von Karten, meist ein ACR122U: [Karte einrichten](#/hilfe/kartenleser). Mit der SD-Karte hat er nichts zu tun.',
   },
   {
     id: 'sd-kartenleser',
     term: 'SD-Kartenleser',
     aka: ['Kartenschlitz'],
-    text: 'Der Schlitz am Computer oder ein kleines Gerät am USB, in das du die SD-Karte der Box steckst. Am Handy ist es meist ein Stecker mit USB-C. Karten beschreiben kann er nicht, dafür gibt es den NFC-Leser.',
+    text: 'Der Schlitz am Computer oder ein kleines Gerät am USB, für die SD-Karte der Box. Karten beschreiben kann er nicht, dafür gibt es den NFC-Leser.',
   },
   {
     id: 'kartensorten',
@@ -91,27 +91,27 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: 'ausschalt-timer',
-    term: 'Ausschalt-Timer (Standby-Timer)',
-    aka: ['Ausschalt-Timer', 'Standby-Timer', 'Standby'],
+    term: 'Standby-Timer (Standby-Timer)',
+    aka: ['Standby-Timer', 'Standby-Timer', 'Standby'],
     text: 'Eine Einstellung im Admin-Menü: Spielt die Box 5, 15, 30 oder 60 Minuten nichts, schaltet sie sich ab. Ab Werk ist er aus. Im Forum heißt er Standby-Timer.',
   },
   {
     id: 'abschalt-technik',
     term: 'Pololu-Schalter und Abschalt-Platine',
     aka: ['Pololu-Schalter', 'Pololu', 'Abschalt-Platine', 'Abschalt-Technik'],
-    text: 'Ein kleiner Schalter oder eine Platine in der Box, die den Strom ganz trennt, wenn der Ausschalt-Timer abläuft. Ohne sie schläft eine Classic-Box nur. AiO und AiO+ können das selbst.',
+    text: 'Ein kleiner Schalter oder eine Platine in der Box, die den Strom ganz trennt, wenn der Standby-Timer abläuft. Ohne sie schläft eine Classic-Box nur. AiO und AiO+ können das selbst.',
   },
   {
     id: 'fat32',
     term: 'FAT32',
     aka: ['exFAT'],
-    text: 'Ein Format für SD-Karten. Der MP3-Player liest nur Karten mit FAT32, nicht mit exFAT oder NTFS. Neue Karten bis 32 GB haben es meist schon.',
+    text: 'Ein Format für SD-Karten. Der MP3-Player liest nur SD-Karten mit FAT32, nicht mit exFAT oder NTFS. Neue SD-Karten bis 32 GB haben es meist schon.',
   },
   {
     id: 'logbuch',
     term: 'Box-Logbuch und Steckbrief',
     aka: ['Box-Logbuch', 'Logbuch', 'Steckbrief'],
-    text: 'Über USB meldet die Box, was sie tut. Das [Box-Logbuch](#/werkstatt/logbuch) liest mit und erklärt es. Der Steckbrief fasst zusammen, was ich dabei über deine Box erfahre: Firmware, Platine und Einstellungen.',
+    text: 'Über USB meldet die Box, was sie tut. Das [Box-Logbuch](#/werkstatt/logbuch) liest mit und erklärt es. Der Steckbrief fasst zusammen, was dabei über die Box bekannt wird: Firmware, Platine und Einstellungen.',
   },
   {
     id: 'loetstelle',

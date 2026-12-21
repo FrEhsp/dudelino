@@ -3,9 +3,9 @@
  * version line a box logs at its start ("V3.3.4 26.10.26", src/version.hpp),
  * and the one the app puts on boxes.
  *
- * TNG has few releases: the tag V3.3.3_2026.02.25 is the last one, while
- * main moved on with the same number ("V3.3.3 17.09.26") and then to
- * "V3.3.4 26.10.26", whose README already says 3.4.0. tonuino.github.io (the
+ * TNG has few releases: V3.3.3_2026.02.25, then main moved on with the
+ * same number ("V3.3.3 17.09.26") and to "V3.3.4 26.10.26", and the release
+ * V3.4.0_2026.12.14 followed (the app puts it on boxes since Dudelino 0.5.8). tonuino.github.io (the
  * official web uploader) always has the newest main. So the app neither
  * trusts version numbers nor the server: it ships its own builds of one
  * checked state (the Firmware-Baukasten, scripts/firmware/build_baukasten.py
@@ -55,6 +55,13 @@ export interface TngStand {
    * real firmware (docs/FIRMWARE-BAUKASTEN.md, „Akku-Messung ab 26.10.2026“).
    */
   batteryMathBrokenOnAvr?: boolean;
+  /**
+   * The calibration ("BAT <mV>") computes the new factor with 16 bits on the
+   * Arduino boards (batVoltage.cpp setVoltageMeasurementCorrection:
+   * `voltMeasCorrection * voltageMeasurement`, both uint16_t) and saves a
+   * wrong one. TNG 3.4.0 fixed the measurement itself (int32_t), not this.
+   */
+  calibrationMathBrokenOnAvr?: boolean;
 }
 
 const NOV = { configHpp: false, invertFiveButtons: false, batCalibration: false, settingsLayout: 2 } as const;
@@ -101,6 +108,21 @@ export const TNG_STANDS: readonly TngStand[] = [
     invertFiveButtons: true,
     batCalibration: true,
     batteryMathBrokenOnAvr: true,
+    calibrationMathBrokenOnAvr: true,
+  },
+  {
+    versionString: 'V3.4.0 14.12.26',
+    version: '3.4.0',
+    date: '2026-12-14',
+    commit: '138831f84bae4ac77b73731e73de9a8e01c9a880',
+    kind: 'release',
+    label: 'Release vom 14.12.2026',
+    note: 'Das erste Release seit 3.3.3. Ein schneller Kartenwechsel beim Start spielt jetzt die neue Karte. Bekannter Fehler mit dem MP3-Chip MH2024K-24SS: Ein langer Druck auf Vor startet manchmal keinen Titel.',
+    settingsLayout: 3,
+    configHpp: true,
+    invertFiveButtons: true,
+    batCalibration: true,
+    calibrationMathBrokenOnAvr: true,
   },
 ];
 
@@ -110,7 +132,7 @@ export const TNG_STANDS: readonly TngStand[] = [
  * tests/firmware/baukasten.test.ts), and the box simulator passed with it.
  * Change it only together with a new Baukasten (docs/FIRMWARE-BAUKASTEN.md).
  */
-export const CHECKED_TNG: TngStand = TNG_STANDS.find((s) => s.versionString === 'V3.3.3 17.09.26')!;
+export const CHECKED_TNG: TngStand = TNG_STANDS.find((s) => s.versionString === 'V3.4.0 14.12.26')!;
 
 function germanDate(iso: string): string {
   const [y, m, d] = iso.split('-');

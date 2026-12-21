@@ -60,9 +60,9 @@ describe('menuPresses', () => {
   });
 
   it('reads like a sentence', () => {
-    expect(describePresses(menuPresses(0, 23, 99))).toBe('die Vor-Taste zweimal lang und dann dreimal kurz');
-    expect(describePresses(menuPresses(0, 19, 99))).toBe('die Vor-Taste zweimal lang und dann die Zurück-Taste einmal kurz');
-    expect(describePresses(menuPresses(0, 12, 99))).toBe('die Vor-Taste einmal lang und dann zweimal kurz');
+    expect(describePresses(menuPresses(0, 23, 99))).toBe('Vor-Taste zweimal lang und dann dreimal kurz');
+    expect(describePresses(menuPresses(0, 19, 99))).toBe('Vor-Taste zweimal lang und dann Zurück-Taste einmal kurz');
+    expect(describePresses(menuPresses(0, 12, 99))).toBe('Vor-Taste einmal lang und dann zweimal kurz');
   });
 });
 
@@ -87,14 +87,14 @@ describe('TNG', () => {
 
   it('several folders mean a random folder, and only newer boxes ask for it', () => {
     const range = guide(boxGuide({ folder: 5, mode: 5, special: 0, special2: 2 }, 'tng', { start: 'blank' }));
-    expect(range.steps[3].text).toContain('zufällig einen der Ordner 5 bis 7');
+    expect(range.steps[3].text).toContain('Letzter Ordner (zufällig aus 5 bis 7)');
     expect(range.steps[3].text).not.toMatch(/geht bis|Hörbuch geht/);
     expect(range.notes.join(' ')).toContain(TNG_SEPTEMBER_2026);
     expect(range.notes.join(' ')).toContain('nur Ordner 5');
 
     // One folder: the question only comes on boxes since 17.09.2026, older ones go on directly.
     const blank = guide(boxGuide({ folder: 5, mode: 5, special: 0, special2: 0 }, 'tng', { start: 'blank' }));
-    expect(blank.steps[3].text).toContain('Neuere Boxen');
+    expect(blank.steps[3].text).toContain('(fragen nur Boxen ab TNG');
     expect(blank.steps[3].text).toContain('sagen gleich „OK“');
     expect(blank.notes.join(' ')).not.toContain(TNG_SEPTEMBER_2026);
     const reuse = guide(boxGuide({ folder: 5, mode: 5, special: 0, special2: 0 }, 'tng', { start: 'reuse' }));
@@ -204,7 +204,7 @@ describe('TNG', () => {
     expect(notes(11)).toContain(TNG_SEPTEMBER_2026);
     expect(notes(11)).toContain('Endlos Ein- und Ausschaltkarte');
     // "Disable standby timer" came with TNG 3.3.2 (15.11.2025, issue 284).
-    expect(notes(10)).toContain('erst ab TNG 3.3.2');
+    expect(notes(10)).toContain('Erst ab TNG 3.3.2');
     expect(notes(5)).toBe('');
     expect(guide(boxGuide(modifierCard(1, 15), 'tng', { start: 'blank' })).notes).toEqual([]);
   });
@@ -218,7 +218,7 @@ describe('TNG', () => {
     expect(guide(boxGuide(endless, 'tng', { start: 'blank', release: 'newer' })).notes).toEqual([]);
     // "Older" may still be 3.3.2, which knows the card that keeps the box on.
     const standby = guide(boxGuide(modifierCard(10), 'tng', { start: 'blank', release: 'older' }));
-    expect(standby.notes.join(' ')).toContain('erst ab TNG 3.3.2');
+    expect(standby.notes.join(' ')).toContain('Erst ab TNG 3.3.2');
     expect(guide(boxGuide(modifierCard(10), 'tng', { start: 'blank', release: 'newer' })).notes).toEqual([]);
   });
 
@@ -263,7 +263,7 @@ describe('TonUINO 2.1', () => {
     const g = guide(boxGuide({ folder: 1, mode: 1, special: 0, special2: 0 }, 'classic21', { start: 'reuse' }));
     expect(g.steps.map((s) => s.kind)).toEqual(['admin', 'menu', 'card', 'menu', 'menu', 'done']);
     // 2.1 opens the menu only once all three buttons are let go.
-    expect(g.steps[0].text).toContain('sobald du loslässt');
+    expect(g.steps[0].text).toContain('Die Box spricht nach dem Loslassen.');
   });
 
   it('a sum to solve before the admin menu', () => {

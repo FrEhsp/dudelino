@@ -9,7 +9,7 @@ import { MenuButton } from '../../ui/components/Menu';
 import { Button, Callout, IconButton, Segmented } from '../../ui/components/controls';
 import { arrowKeyHandler } from '../../ui/arrowKeys';
 import { toastError } from '../../ui/components/Toast';
-import { boxProfile, card, catalog, chooseCardMethod, coverUrlFor, coverUrlForCard, openVolume, plat, profile, profileDecision, revealPicked, setProfile, settings, shownMemory, type CardMethod } from '../../app/state';
+import { boxProfile, card, catalog, chooseCardMethod, coverUrlFor, coverUrlForCard, openVolume, plat, profile, profileDecision, revealPicked, askSpecialCard, setProfile, settings, shownMemory, type CardMethod } from '../../app/state';
 import { PROFILE_NAMES, boxDisagrees, sourceText } from '../../core/tonuino/firmwaredetect';
 import { route, routeToHash } from '../../app/router';
 import { cardIntoDevice, handheldWord } from '../../app/device';
@@ -99,7 +99,11 @@ export function CardsPage() {
   const stored = methods.find((m) => m.id === settings.value.cardMethod) ?? methods[0];
   const method = available(stored) ? stored : methods[0];
   const usableMethods = methods.filter(available);
-  const [addSpecial, setAddSpecial] = useState(false);
+  const [addSpecial, setAddSpecial] = useState(() => {
+    const asked = askSpecialCard.peek();
+    askSpecialCard.value = false;
+    return asked;
+  });
   const [addFolderCards, setAddFolderCards] = useState(false);
   const [modeOf, setModeOf] = useState<number | null>(null);
   const [free, setFree] = useState<{ bytes: boolean } | null>(null);
@@ -235,7 +239,7 @@ export function CardsPage() {
               <Button variant="ghost" icon={Plus} onClick={() => setAddSpecial(true)}>
                 Spezialkarte hinzufügen
               </Button>
-              <span class="soft small">Schlummerkarte, Stopptanz, Kita-Modus, Admin-Karte …</span>
+              <span class="soft small">Schlummerkarte, Stopptanz, KiTa-Modus, Admin-Karte …</span>
               {folders.length ? (
                 <>
                   <div class="spacer" />

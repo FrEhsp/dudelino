@@ -46,7 +46,7 @@ export async function workshopPackage(browser) {
   truncateSync(half, Math.floor(readFileSync(zip).length / 2));
 
   const { page, errors } = await openApp(browser, { hash: '#/werkstatt' });
-  await page.getByRole('heading', { name: 'Werkstatt' }).waitFor();
+  await page.getByRole('heading', { name: 'Für Bastler' }).waitFor();
   check(await page.getByText('Per USB nur in Chrome, Edge, Firefox ab 151 oder der Desktop-App').isVisible(), 'overview: USB note names Firefox 151');
   // 0.6: the overview says it in one note per row; the whole sentence waits on the tool's own page.
   check(await page.getByText('Live nicht in diesem Browser, Dateien schon').isVisible(), 'overview: the Box-Logbuch row says what works here');
@@ -54,10 +54,11 @@ export async function workshopPackage(browser) {
   await page.getByText('Das geht mit Firefox ab Version 151, Google Chrome oder Microsoft Edge auf einem Computer, oder mit der Desktop-App für Windows und Linux.').waitFor();
   check(true, 'firmware: NoSerial text');
   await page.goto(page.url().replace(/#.*$/, '#/werkstatt'));
-  await page.getByRole('heading', { name: 'Werkstatt' }).waitFor();
+  await page.getByRole('heading', { name: 'Für Bastler' }).waitFor();
   check((await page.getByText('Braucht Chrome, Edge oder die Desktop-App').filter({ visible: true }).count()) === 0, 'overview: no "Braucht Chrome" note for the announcements');
   await shot(page, 'werkstatt-01-overview');
-  await page.getByRole('link', { name: /Systemansagen/ }).click();
+  // 0.7.3: „Was die Box sagt“ lives in the Mehr menu, as in the prototype.
+  await page.goto(page.url().replace(/#.*$/, '#/werkstatt/ansagen'));
   await page.getByRole('button', { name: 'SD-Karte einlesen' }).waitFor();
   check((await page.getByText('Dieser Browser kann keine Ordner von der SD-Karte lesen.').filter({ visible: true }).count()) === 0, 'Systemansagen: the card can be read in');
   await shot(page, 'werkstatt-01b-sounds');
@@ -126,7 +127,7 @@ export async function workshopPackage(browser) {
   await direct.page.getByText('Hier schreibe ich direkt auf die SD-Karte. Ein Paket brauchst du nur in Firefox und Safari.').waitFor();
   check(true, 'direct mode: the tool says no Paket is needed');
   await direct.page.goto(direct.page.url().replace(/#.*$/, '#/werkstatt'));
-  await direct.page.getByRole('heading', { name: 'Werkstatt' }).waitFor();
+  await direct.page.getByRole('heading', { name: 'Für Bastler' }).waitFor();
   check((await direct.page.getByRole('link', { name: /Paket auf die Karte bringen/ }).count()) === 0, 'direct mode: no Paket tool card');
   noErrors(direct.errors);
   await direct.context.close();

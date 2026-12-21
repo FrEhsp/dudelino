@@ -55,7 +55,7 @@ export type BoxRequestResult = { ok: true; request: BoxRequest } | { ok: false; 
 /** The form post that makes the box write `card` onto the next card placed on it. */
 export function esp32WriteRequest(card: CardData): BoxRequestResult {
   if (card.folder === 0) {
-    if (card.mode === ADMIN_MODE) return { ok: false, reason: 'Die Admin-Karte geht über WLAN nicht. Nimm dafür die Anleitung an der Box.' };
+    if (card.mode === ADMIN_MODE) return { ok: false, reason: 'Die Admin-Karte geht über WLAN nicht. Dafür die Anleitung an der Box nehmen.' };
     const name = ESP32_MODIFIER_NAMES[card.mode];
     if (!name) return { ok: false, reason: 'Diese Spezialkarte kennt die Web-Oberfläche der Box nicht.' };
     let special = card.special;
@@ -127,13 +127,13 @@ export function esp32CardProblem(card: CardData, box: Esp32Box): string | undefi
   if (card.folder !== 0) return undefined;
   const lacks = (list: string[] | undefined, name: string) => !!list?.length && !list.includes(name);
   if (card.mode === 8 && lacks(box.options, 'Jukebox')) {
-    return 'Deine Box meldet keine Jukebox-Funktion. Ohne sie schreibt sie eine Karte, die nichts tut. Die Funktion hat nur die Firmware „5 Tasten mit allen Extras“.';
+    return 'Die Box meldet keine Jukebox-Funktion. Ohne sie schreibt sie eine Karte, die nichts tut. Die Funktion hat nur die Firmware „5 Tasten mit allen Extras“.';
   }
   if (card.mode === 9 && lacks(box.options, 'Pause nach jedem Track')) {
-    return 'Deine Box meldet keine Funktion „Pause nach jedem Track“. Ohne sie schreibt sie eine Karte, die nichts tut.';
+    return 'Die Box meldet keine Funktion „Pause nach jedem Track“. Ohne sie schreibt sie eine Karte, die nichts tut.';
   }
   if (card.mode === 11 && lacks(box.modifiers, ESP32_MODIFIER_NAMES[11])) {
-    return `Deine Box kennt die Endlos-Karte noch nicht. Die gibt es erst ab TNG ${TNG_SEPTEMBER_2026}: Bringe zuerst die Firmware auf den neuesten Stand.`;
+    return `Die Box kennt die Endlos-Karte noch nicht. Die gibt es erst ab TNG ${TNG_SEPTEMBER_2026}: zuerst die Firmware auf den neuesten Stand bringen.`;
   }
   return undefined;
 }

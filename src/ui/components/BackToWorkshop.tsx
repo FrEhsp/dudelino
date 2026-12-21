@@ -8,7 +8,7 @@ import { ArrowLeft } from 'lucide-preact';
 export function BackToWorkshop() {
   return (
     <a class="back-link" href="#/werkstatt">
-      <ArrowLeft size={16} /> Werkstatt
+      <ArrowLeft size={16} /> Für Bastler
     </a>
   );
 }

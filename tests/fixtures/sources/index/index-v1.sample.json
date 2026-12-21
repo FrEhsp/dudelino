@@ -27,7 +27,7 @@
    "delivery": "browser",
    "editPolicy": "unchanged",
    "pageUrl": "https://www.kakadu.de/",
-   "note": "Du lädst die Folgen auf der Seite von Deutschlandfunk Kultur selbst herunter. Die Dateien kommen unverändert auf die Karte.",
+   "note": "Speichern geht auf der Seite von Deutschlandfunk Kultur. Die Dateien kommen unverändert auf die SD-Karte.",
    "items": [
     {
      "key": "kakadu-kinderhoerspiel/83531235-b48a-551a-9400-33f0e43e9f77",
@@ -120,7 +120,7 @@
    "delivery": "browser",
    "editPolicy": "unchanged",
    "pageUrl": "https://www.srf.ch/kids/eltern/srf-kids-hoerspiele-kinderhoerspiele-einfach-gratis-herunterladen",
-   "note": "Auf Schweizerdeutsch. SRF erlaubt, die Hörspiele für eine Hörspiel-Box herunterzuladen. Die Dateien kommen unverändert auf die Karte: keine Lautstärke-Anpassung, kein Teilen.",
+   "note": "Auf Schweizerdeutsch. SRF erlaubt, die Hörspiele für eine Hörspiel-Box herunterzuladen. Die Dateien kommen unverändert auf die SD-Karte: keine Lautstärke-Anpassung, kein Teilen.",
    "items": [
     {
      "key": "srf-kids-hoerspiele/19e9cd98-1074-351c-9c37-966472f653d4",

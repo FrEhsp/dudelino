@@ -33,12 +33,12 @@ async function note(mutate: (c: Catalog) => void): Promise<void> {
     mutate(c);
     ran = true;
   });
-  if (!ran) throw new Error('Inzwischen ist eine andere Karte geöffnet. Deshalb hab ich hier aufgehört.');
+  if (!ran) throw new Error('Inzwischen ist eine andere SD-Karte geöffnet. Abgebrochen.');
 }
 
 export async function packOnCard(plan: PackPlan, opts: { signal?: AbortSignal; onProgress?: (p: PackProgress) => void; onOrder?: () => void } = {}): Promise<PackOutcome> {
   const s = card.value;
-  if (!s?.scan) throw new Error('Es ist keine Karte geöffnet.');
+  if (!s?.scan) throw new Error('Es ist keine SD-Karte geöffnet.');
   const members = plan.groups.flatMap((g) => g.members);
   // The episodes' covers under names of their own first: a card never points at a picture that is not there yet.
   const coverReady = await changeCovers((covers) => {
@@ -82,7 +82,7 @@ export async function packOnCard(plan: PackPlan, opts: { signal?: AbortSignal; o
     const list = folder && reorderList(group, folder);
     if (!folder || !list) continue;
     opts.onOrder?.();
-    const why = 'Die Folgen stehen noch nicht in der richtigen Reihenfolge. Das kannst du auf der Seite des Ordners nachholen.';
+    const why = 'Die Folgen stehen noch nicht in der richtigen Reihenfolge. Das lässt sich auf der Seite des Ordners nachholen.';
     const reorder = planReorder(folder, list, { pureNumbers: settings.value.pureNumbers, tempDirs: scan?.tempDirs });
     if (reorder.leftovers.length) {
       result.error ??= `${why} ${reorder.leftovers[0]}`;

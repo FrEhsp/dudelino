@@ -48,8 +48,8 @@ describe('parsing the fields', () => {
 
 describe('templateFromForm', () => {
   it('asks for the size first, without a warning', () => {
-    expect(templateFromForm(EMPTY_FORM)).toEqual({ problem: 'Gib Breite und Höhe eines Etiketts in Millimetern ein.', empty: true });
-    expect(templateFromForm(form({ shape: 'round' }))).toEqual({ problem: 'Gib den Durchmesser in Millimetern ein.', empty: true });
+    expect(templateFromForm(EMPTY_FORM)).toEqual({ problem: 'Breite und Höhe eines Etiketts in Millimetern eingeben.', empty: true });
+    expect(templateFromForm(form({ shape: 'round' }))).toEqual({ problem: 'Den Durchmesser in Millimetern eingeben.', empty: true });
   });
 
   it('makes single pictures for a photo service', () => {
@@ -98,7 +98,7 @@ describe('templateFromForm', () => {
   });
 
   it('says in German what is wrong', () => {
-    expect(problem(form({ width: 'abc', height: '30' }))).toBe('„Breite“ ist keine Zahl. Gib Millimeter ein, zum Beispiel 4,5.');
+    expect(problem(form({ width: 'abc', height: '30' }))).toBe('„Breite“ ist keine Zahl. Millimeter eingeben, zum Beispiel 4,5.');
     expect(problem(form({ width: '50', height: '3 0' }))).toContain('„Höhe“ ist keine Zahl');
     expect(problem(form({ width: '10', height: '30' }))).toContain('mindestens 15 mm');
     expect(problem(form({ paper: 'photo', width: '500', height: '30' }))).toContain('höchstens 300 mm');

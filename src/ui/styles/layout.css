@@ -1861,7 +1861,7 @@
 .special-list {
   display: flex;
   flex-direction: column;
-  /* Tight enough that all thirteen TNG cards fit at 800 px window height, Admin- and Nochmal-Karte included. */
+  /* Tight enough that all thirteen TNG cards fit at 800 px window height, Admin- and Wiederhole Karte included. */
   gap: 0;
   max-height: min(68vh, 700px);
   overflow: auto;
@@ -2696,7 +2696,8 @@
  * so the pages get the width. The SD card shows as its label only.
  */
 @media (min-width: 901px) and (max-width: 1366px) {
-  :root[data-handheld] .app {
+  /* Not the app of 0.6: it has no rail, so the rail's column squeezed every page to 100 px. */
+  :root[data-handheld] .app:not(.schlank) {
     grid-template-columns: 100px minmax(0, 1fr);
   }
 

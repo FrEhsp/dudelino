@@ -125,7 +125,7 @@ describe('createOverlay', () => {
     one.children.push({ kind: 'file', name: '003.mp3', blob: new GoneBlob(10) });
     const ov = createOverlay(base, memoryScratch(), 'TONUINO');
     const dir = await ov.root.dir('01');
-    const message = 'Die Datei „01/003.mp3“ ließ sich nicht lesen. Steckt die SD-Karte noch? Sonst lies die Karte neu ein.';
+    const message = 'Die Datei „01/003.mp3“ ließ sich nicht lesen. Steckt die SD-Karte noch? Sonst die Karte neu einlesen.';
     await expect(dir.read('003.mp3')).rejects.toThrow(message);
     await expect(dir.readRange('003.mp3', 0, 4)).rejects.toThrow(message);
     await expect((await dir.source('003.mp3')).read(0, 4)).rejects.toThrow(message);

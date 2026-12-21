@@ -1,0 +1,754 @@
+/*
+ * Bootstrap 5.3 in den Farben und Maßen von GNOME Adwaita (libadwaita 1.5), wie die GTK-App.
+ * Nur Bootstrap-Variablen und Bootstrap-Klassen; dazu ein paar Namen für das, was Adwaita
+ * als Baustein hat und Bootstrap nicht (Kopfleiste, Liste in einer Karte, Statusseite).
+ * Keine eigenen Bauteile, keine Verläufe, keine Schatten außer denen von Adwaita.
+ */
+
+:root,
+[data-bs-theme='light'] {
+  --adw-accent: #7b3fa0;
+  --adw-accent-fg: #ffffff;
+  --adw-accent-text: #7b3fa0;
+  --adw-window: #fafafa;
+  --adw-view: #ffffff;
+  --adw-header: #ebebeb;
+  --adw-sidebar: #ebebeb;
+  --adw-card: #ffffff;
+  --adw-fg: rgba(0, 0, 6, 0.8);
+  --adw-dim: rgba(0, 0, 6, 0.55);
+  --adw-border: rgba(0, 0, 6, 0.15);
+  --adw-row-hover: rgba(0, 0, 6, 0.04);
+  --adw-btn: rgba(0, 0, 6, 0.08);
+  --adw-btn-hover: rgba(0, 0, 6, 0.12);
+  --adw-btn-active: rgba(0, 0, 6, 0.22);
+  --adw-shade: rgba(0, 0, 6, 0.07);
+  --adw-card-shadow: 0 0 0 1px rgba(0, 0, 6, 0.03), 0 1px 3px 1px rgba(0, 0, 6, 0.07), 0 2px 6px 2px rgba(0, 0, 6, 0.03);
+  --adw-dialog-shadow: 0 1px 3px 1px rgba(0, 0, 6, 0.09), 0 2px 14px 5px rgba(0, 0, 6, 0.15), 0 0 0 1px rgba(0, 0, 6, 0.05);
+  --adw-destructive: #e01b24;
+  --adw-destructive-bg: #e01b24;
+  --adw-warning: #9c6e03;
+  --adw-success: #1b8553;
+  --adw-selected: rgba(123, 63, 160, 0.14);
+
+  --bs-body-font-family: system-ui, Cantarell, 'Ubuntu', 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --bs-body-font-size: 0.9375rem;
+  --bs-body-line-height: 1.4;
+  --bs-body-color: var(--adw-fg);
+  --bs-body-color-rgb: 0, 0, 6;
+  --bs-body-bg: var(--adw-window);
+  --bs-emphasis-color: #000;
+  --bs-secondary-color: var(--adw-dim);
+  --bs-secondary-bg: var(--adw-header);
+  --bs-tertiary-bg: var(--adw-btn);
+  --bs-border-color: var(--adw-border);
+  --bs-border-color-translucent: var(--adw-border);
+  --bs-border-radius: 6px;
+  --bs-border-radius-sm: 6px;
+  --bs-border-radius-lg: 12px;
+  --bs-border-radius-xl: 18px;
+  --bs-primary: var(--adw-accent);
+  --bs-primary-rgb: 123, 63, 160;
+  --bs-primary-text-emphasis: var(--adw-accent-text);
+  --bs-primary-bg-subtle: rgba(123, 63, 160, 0.1);
+  --bs-primary-border-subtle: rgba(123, 63, 160, 0.3);
+  --bs-link-color: var(--adw-accent-text);
+  --bs-link-color-rgb: 123, 63, 160;
+  --bs-link-hover-color: var(--adw-accent-text);
+  --bs-link-hover-color-rgb: 123, 63, 160;
+  --bs-danger: var(--adw-destructive);
+  --bs-danger-rgb: 224, 27, 36;
+  --bs-warning-rgb: 229, 165, 10;
+  --bs-success-rgb: 38, 162, 105;
+  /* Eine Fokusfarbe überall (Knöpfe, Felder, Kästchen, Schalter, Zeilen); dunkel heller, damit sie zu sehen ist. */
+  --adw-focus: rgba(123, 63, 160, 0.6);
+  --bs-focus-ring-color: var(--adw-focus);
+  --bs-focus-ring-width: 2px;
+  --bs-heading-color: inherit;
+  --bs-highlight-bg: rgba(123, 63, 160, 0.2);
+  color-scheme: light;
+}
+
+[data-bs-theme='dark'] {
+  --adw-accent: #7b3fa0;
+  --adw-accent-text: #c79bea;
+  --adw-window: #242424;
+  --adw-view: #1e1e1e;
+  --adw-header: #303030;
+  --adw-sidebar: #303030;
+  --adw-card: #363636;
+  --adw-fg: #ffffff;
+  --adw-dim: rgba(255, 255, 255, 0.55);
+  --adw-border: rgba(255, 255, 255, 0.15);
+  --adw-row-hover: rgba(255, 255, 255, 0.04);
+  --adw-btn: rgba(255, 255, 255, 0.1);
+  --adw-btn-hover: rgba(255, 255, 255, 0.15);
+  --adw-btn-active: rgba(255, 255, 255, 0.3);
+  --adw-shade: rgba(0, 0, 6, 0.25);
+  --adw-card-shadow: 0 0 0 1px rgba(0, 0, 6, 0.09), 0 1px 3px 1px rgba(0, 0, 6, 0.25), 0 2px 6px 2px rgba(0, 0, 6, 0.1);
+  --adw-dialog-shadow: 0 1px 3px 1px rgba(0, 0, 6, 0.36), 0 2px 14px 5px rgba(0, 0, 6, 0.6), 0 0 0 1px rgba(0, 0, 6, 0.75);
+  --adw-destructive: #ff7b63;
+  --adw-destructive-bg: #c01c28;
+  --adw-warning: #f8e45c;
+  --adw-success: #8ff0a4;
+  --adw-selected: rgba(199, 155, 234, 0.18);
+  --adw-focus: rgba(199, 155, 234, 0.85);
+  --bs-focus-ring-color: var(--adw-focus);
+
+  --bs-body-color: var(--adw-fg);
+  --bs-body-color-rgb: 255, 255, 255;
+  --bs-body-bg: var(--adw-window);
+  --bs-emphasis-color: #fff;
+  --bs-secondary-color: var(--adw-dim);
+  --bs-secondary-bg: var(--adw-header);
+  --bs-tertiary-bg: var(--adw-btn);
+  --bs-border-color: var(--adw-border);
+  --bs-border-color-translucent: var(--adw-border);
+  --bs-primary-text-emphasis: var(--adw-accent-text);
+  --bs-link-color: var(--adw-accent-text);
+  --bs-link-color-rgb: 199, 155, 234;
+  --bs-link-hover-color: var(--adw-accent-text);
+  --bs-danger: var(--adw-destructive);
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+#app {
+  height: 100%;
+}
+
+/* ---------- Schrift wie Adwaita (title-1 … caption) ---------- */
+.title-1 { font-size: 1.75rem; font-weight: 800; line-height: 1.2; margin: 0; }
+.title-2 { font-size: 1.35rem; font-weight: 800; line-height: 1.2; margin: 0; }
+.title-3 { font-size: 1.25rem; font-weight: 700; line-height: 1.25; margin: 0; }
+.title-4 { font-size: 1.1rem; font-weight: 700; margin: 0; }
+.heading { font-weight: 700; }
+.caption { font-size: 0.8rem; }
+.caption-heading { font-size: 0.8rem; font-weight: 700; }
+.dim-label { color: var(--adw-dim) !important; }
+/* Entdecken, Seite einer Quelle: graue Zeilen größer und kräftiger (Frank 15.11., wie GTK 0.4.52). */
+.lesbar { --adw-dim: color-mix(in srgb, var(--adw-fg) 78%, transparent); }
+.lesbar .row-sub, .lesbar .row-item .row-sub, .lesbar .pref-group-desc { font-size: 1rem; }
+.lesbar .caption { font-size: 0.9rem; }
+.numeric { font-variant-numeric: tabular-nums; }
+.text-accent { color: var(--adw-accent-text) !important; }
+.text-warning-adw { color: var(--adw-warning) !important; }
+.text-success-adw { color: var(--adw-success) !important; }
+.text-danger-adw { color: var(--adw-destructive) !important; }
+
+/* ---------- Knöpfe wie GTK: grau, flach, pill, suggested, destructive ---------- */
+.btn {
+  --bs-btn-font-weight: 700;
+  --bs-btn-padding-x: 0.85rem;
+  --bs-btn-padding-y: 0.36rem;
+  --bs-btn-font-size: 0.9375rem;
+  --bs-btn-border-width: 0;
+  --bs-btn-border-radius: 6px;
+  --bs-btn-focus-box-shadow: 0 0 0 2px var(--bs-focus-ring-color);
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+.btn-secondary,
+.btn-light {
+  --bs-btn-color: var(--adw-fg);
+  --bs-btn-bg: var(--adw-btn);
+  --bs-btn-hover-color: var(--adw-fg);
+  --bs-btn-hover-bg: var(--adw-btn-hover);
+  --bs-btn-active-color: var(--adw-fg);
+  --bs-btn-active-bg: var(--adw-btn-active);
+  --bs-btn-disabled-color: var(--adw-fg);
+  --bs-btn-disabled-bg: var(--adw-btn);
+}
+.btn-primary {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: var(--adw-accent);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #8a4cb0;
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: #6a3290;
+  --bs-btn-disabled-color: #fff;
+  --bs-btn-disabled-bg: var(--adw-accent);
+}
+.btn-danger {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: var(--adw-destructive-bg);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #e8333b;
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: #a51d2d;
+  --bs-btn-disabled-bg: var(--adw-destructive-bg);
+}
+/* „flat“: nur Text oder Symbol, grau erst beim Drüberfahren. */
+.btn-flat {
+  --bs-btn-color: var(--adw-fg);
+  --bs-btn-bg: transparent;
+  --bs-btn-hover-color: var(--adw-fg);
+  --bs-btn-hover-bg: var(--adw-btn);
+  --bs-btn-active-color: var(--adw-fg);
+  --bs-btn-active-bg: var(--adw-btn-active);
+  --bs-btn-disabled-color: var(--adw-fg);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-font-weight: 400;
+}
+.btn-flat.text-danger-adw { --bs-btn-color: var(--adw-destructive); --bs-btn-hover-color: var(--adw-destructive); }
+.btn.rounded-pill { --bs-btn-padding-x: 1.6rem; min-height: 40px; }
+.btn-icon {
+  --bs-btn-padding-x: 0;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+}
+.btn-icon.circular { border-radius: 50%; }
+.btn .bi { font-size: 1rem; line-height: 1; }
+.btn.disabled,
+.btn:disabled { opacity: 0.5; }
+
+/* ---------- Kopfleiste (AdwHeaderBar) ---------- */
+.headerbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 47px;
+  padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left));
+  background: var(--adw-header);
+  color: var(--adw-fg);
+  box-shadow: inset 0 -1px var(--adw-shade);
+  flex: none;
+  z-index: 10;
+}
+.headerbar.flat { background: transparent; box-shadow: none; }
+/* Ein offenes Menü in einer Kopfleiste liegt über der Seitenleiste (z-index 15) daneben, aber unter Unterseiten (20). */
+.headerbar:has(.dropdown-menu.show) { z-index: 19; }
+.headerbar .hb-start,
+.headerbar .hb-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.headerbar .hb-end { justify-content: flex-end; }
+.headerbar .headerbar-title { min-width: 0; display: flex; justify-content: center; padding-inline: 6px; }
+.headerbar .window-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headerbar .spacer { flex: 1; }
+
+/* Umschalter oben (AdwViewSwitcher, breit): Symbol und Wort nebeneinander. */
+.view-switcher { display: flex; gap: 4px; }
+.view-switcher .btn { --bs-btn-font-weight: 700; padding: 0.3rem 0.9rem; }
+.view-switcher .btn.active { --bs-btn-bg: var(--adw-btn-hover); --bs-btn-hover-bg: var(--adw-btn-hover); --bs-btn-active-bg: var(--adw-btn-hover); background: var(--adw-btn-hover); }
+
+/* Leiste unten auf dem Handy (AdwViewSwitcherBar). */
+.view-switcher-bar {
+  display: flex;
+  background: var(--adw-header);
+  box-shadow: inset 0 1px var(--adw-shade);
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  flex: none;
+}
+.view-switcher-bar .btn {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  --bs-btn-font-size: 0.8rem;
+  --bs-btn-padding-y: 0.3rem;
+  min-height: 48px;
+}
+.view-switcher-bar .btn .bi { font-size: 1.15rem; }
+.view-switcher-bar .btn.active { color: var(--adw-accent-text); }
+
+/* ---------- Gerüst ---------- */
+.app-window { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--adw-window); }
+.app-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.scroller { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; -webkit-overflow-scrolling: touch; }
+.clamp { max-width: 600px; margin-inline: auto; padding: 24px 12px 32px; }
+.clamp.wide { max-width: 860px; }
+.clamp.full { max-width: none; }
+
+/* Unterseite (AdwNavigationPage): deckt das Fenster ab. */
+.nav-page { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--adw-window); z-index: 20; }
+.nav-page.anim { animation: nav-in 0.2s ease-out; }
+@keyframes nav-in { from { transform: translateX(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+/* Seitenleiste rechts (AdwOverlaySplitView). */
+.split { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow-x: clip; }
+.split > .split-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.split > .split-sidebar {
+  width: clamp(320px, 26%, 400px);
+  flex: none;
+  background: var(--adw-sidebar);
+  box-shadow: inset 1px 0 var(--adw-shade);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.split.collapsed > .split-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  box-shadow: -1px 0 var(--adw-shade), -4px 0 18px rgba(0, 0, 6, 0.18);
+  animation: side-in 0.2s ease-out;
+}
+/* Weich ein und aus (Frank 14.11.): breit erst über dem Regal, dann daneben (regal.tsx useGleiten); hinaus gleitet der letzte Inhalt. */
+.split.gleitet-ein > .split-sidebar,
+.split > .split-sidebar.gleitet-aus {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  box-shadow: -1px 0 var(--adw-shade), -4px 0 18px rgba(0, 0, 6, 0.18);
+}
+.split.gleitet-ein > .split-sidebar { animation: side-in 0.2s ease-out; }
+.split > .split-sidebar.gleitet-aus { animation: side-out 0.2s ease-in forwards; pointer-events: none; }
+.split.collapsed.full-sidebar > .split-sidebar { width: 100%; box-shadow: none; }
+.split.collapsed > .split-dim { position: absolute; inset: 0; background: rgba(0, 0, 6, 0.2); z-index: 14; }
+@keyframes side-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes side-out { from { transform: none; } to { transform: translateX(100%); } }
+.split.side-start > .split-sidebar { order: -1; box-shadow: inset -1px 0 var(--adw-shade); }
+
+/* ---------- Gruppe mit Liste (AdwPreferencesGroup + boxed-list) ---------- */
+.pref-group { margin-bottom: 24px; }
+.pref-group-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 8px; padding-inline: 2px; }
+.pref-group-head .head-text { flex: 1; min-width: 0; }
+.pref-group-title { font-weight: 700; font-size: 0.9375rem; margin: 0; }
+.pref-group-desc { color: var(--adw-dim); font-size: 0.875rem; margin: 2px 0 0; }
+
+.list-group.boxed {
+  --bs-list-group-bg: var(--adw-card);
+  --bs-list-group-color: var(--adw-fg);
+  --bs-list-group-border-color: var(--adw-shade);
+  --bs-list-group-border-radius: 12px;
+  --bs-list-group-item-padding-x: 12px;
+  --bs-list-group-item-padding-y: 8px;
+  --bs-list-group-action-color: var(--adw-fg);
+  --bs-list-group-action-hover-bg: var(--adw-row-hover);
+  --bs-list-group-action-hover-color: var(--adw-fg);
+  --bs-list-group-action-active-bg: var(--adw-btn);
+  --bs-list-group-action-active-color: var(--adw-fg);
+  --bs-list-group-active-bg: var(--adw-selected);
+  --bs-list-group-active-color: var(--adw-fg);
+  --bs-list-group-active-border-color: var(--adw-shade);
+  --bs-list-group-disabled-color: var(--adw-dim);
+  --bs-list-group-disabled-bg: var(--adw-card);
+  box-shadow: var(--adw-card-shadow);
+  border: 0;
+}
+.list-group.boxed > .list-group-item { border-left: 0; border-right: 0; border-top: 0; }
+.list-group.boxed > .list-group-item:last-child { border-bottom: 0; }
+.row-item {
+  display: flex !important;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  text-align: left;
+}
+.row-item .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row-item .row-title { overflow-wrap: anywhere; }
+.row-item .row-sub { color: var(--adw-dim); font-size: 0.875rem; overflow-wrap: anywhere; }
+.row-item .row-prefix,
+.row-item .row-suffix { flex: none; display: flex; align-items: center; gap: 6px; }
+.row-item .row-prefix .bi { font-size: 1.1rem; }
+.row-item .row-suffix > .bi-chevron-right { color: var(--adw-dim); }
+.row-item .form-select,
+.row-item .form-control { width: auto; max-width: 60%; }
+.row-item.property .row-title { color: var(--adw-dim); font-size: 0.875rem; }
+.row-item.property .row-sub { color: var(--adw-fg); font-size: 0.9375rem; }
+.row-item.disabled-row { opacity: 0.5; pointer-events: none; }
+.row-item.entry-row { padding-top: 4px; padding-bottom: 4px; }
+.row-item.entry-row .entry-wrap { flex: 1; display: flex; flex-direction: column; }
+.row-item.entry-row .entry-wrap label { font-size: 0.8rem; color: var(--adw-dim); line-height: 1.1; margin-top: 4px; }
+.row-item.entry-row input,
+.row-item.entry-row textarea {
+  border: 0;
+  background: transparent;
+  color: var(--adw-fg);
+  padding: 2px 0 4px;
+  outline: none;
+  width: 100%;
+  font: inherit;
+}
+.row-item.entry-row:focus-within { box-shadow: inset 0 0 0 2px var(--bs-focus-ring-color); border-radius: inherit; }
+.row-item .form-check-input { margin: 0; }
+
+/* Liste ohne Rahmen („navigation-sidebar“). */
+.list-group.flush-adw { --bs-list-group-bg: transparent; --bs-list-group-border-color: transparent; }
+
+/* Aufklappzeile (AdwExpanderRow). */
+.expander-body { background: var(--adw-shade); }
+.expander-body > .list-group-item { background: transparent; }
+
+/* ---------- Karten (Adwaita „card“) ---------- */
+.card {
+  --bs-card-bg: var(--adw-card);
+  --bs-card-border-width: 0;
+  --bs-card-border-radius: 12px;
+  --bs-card-inner-border-radius: 12px;
+  --bs-card-color: var(--adw-fg);
+  box-shadow: var(--adw-card-shadow);
+  overflow: hidden;
+}
+button.card,
+a.card { text-align: left; color: inherit; text-decoration: none; padding: 0; border: 0; }
+button.card:hover,
+a.card:hover { background: color-mix(in srgb, var(--adw-card) 96%, var(--adw-fg)); }
+button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0 0 0 2px var(--bs-focus-ring-color); }
+.card.selected { box-shadow: var(--adw-card-shadow), 0 0 0 2px var(--adw-accent); }
+
+/* ---------- Statusseite (AdwStatusPage) ---------- */
+.status-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 12px;
+  gap: 12px;
+  min-height: 100%;
+}
+.status-page .status-icon { font-size: 128px; line-height: 1; color: var(--adw-dim); opacity: 0.6; margin-bottom: 24px; }
+.status-page .status-img { width: 160px; height: auto; margin-bottom: 24px; }
+.status-page .title-1 { max-width: 560px; }
+.status-page .status-desc { max-width: 520px; margin: 0; }
+.status-page .status-child { margin-top: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 360px; }
+.status-page.compact .status-icon { font-size: 64px; margin-bottom: 8px; }
+
+/* ---------- Dialoge (AdwDialog / AdwAlertDialog) mit Bootstrap-Modal ---------- */
+.modal { --bs-modal-bg: var(--adw-window); --bs-modal-border-width: 0; --bs-modal-border-radius: 12px; --bs-modal-box-shadow: var(--adw-dialog-shadow); --bs-modal-header-border-width: 0; --bs-modal-footer-border-width: 0; --bs-modal-padding: 0; --bs-modal-color: var(--adw-fg); }
+.modal.d-block { background: rgba(0, 0, 6, 0.32); overflow-y: auto; }
+.modal-content { box-shadow: var(--adw-dialog-shadow); overflow: hidden; max-height: calc(100dvh - 3.5rem); }
+.modal-dialog-scrollable .modal-content { max-height: calc(100dvh - 3.5rem); }
+.modal-header.headerbar { border-radius: 0; padding: 6px; }
+.nav-page:focus,
+.split-sidebar:focus,
+.modal-content:focus { outline: none; }
+.modal-header.headerbar.flat { background: var(--adw-window); }
+.modal-body { padding: 12px 24px 24px; }
+.modal-body.flush { padding: 0; }
+.modal-footer { padding: 0 24px 24px; gap: 12px; }
+.modal-footer > * { margin: 0; }
+.modal-sm2 { --bs-modal-width: 420px; }
+.modal-md2 { --bs-modal-width: 560px; }
+.modal-lg2 { --bs-modal-width: 760px; }
+.modal-xl2 { --bs-modal-width: 1080px; }
+.modal-dialog { animation: dlg-in 0.16s ease-out; }
+@keyframes dlg-in { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Frage (AdwAlertDialog): schmal, Text mittig, Knöpfe nebeneinander. */
+.alert-dialog .modal-content { border-radius: 18px; }
+.alert-dialog .modal-body { padding: 32px 24px 12px; text-align: center; }
+.alert-dialog .alert-heading { font-size: 1.35rem; font-weight: 800; margin-bottom: 10px; }
+.alert-dialog .alert-extra { text-align: left; margin-top: 16px; }
+.alert-dialog .modal-footer { padding: 12px 24px 24px; display: flex; flex-wrap: wrap; }
+.alert-dialog .modal-footer .btn { flex: 1 1 140px; min-height: 40px; }
+/* Auf dem Handy: Dialoge unten als Blatt (wie AdwDialog als „bottom sheet“). */
+@media (max-width: 575.98px) {
+  .modal-dialog.sheet { margin: 0; position: fixed; left: 0; right: 0; bottom: 0; max-width: none; min-height: 0; height: auto; animation: sheet-in 0.2s ease-out; }
+  .modal-dialog.sheet .modal-content { border-radius: 12px 12px 0 0; max-height: calc(100dvh - 2rem); }
+  .modal-body { padding: 12px 16px 20px; }
+  .modal-footer { padding: 0 16px 16px; }
+}
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+/* ---------- Menü (GtkPopoverMenu) mit Bootstrap-Dropdown ---------- */
+.dropdown-menu {
+  --bs-dropdown-bg: var(--adw-view);
+  --bs-dropdown-border-width: 0;
+  --bs-dropdown-border-radius: 12px;
+  --bs-dropdown-link-color: var(--adw-fg);
+  --bs-dropdown-link-hover-color: var(--adw-fg);
+  --bs-dropdown-link-hover-bg: var(--adw-btn);
+  --bs-dropdown-link-active-color: var(--adw-fg);
+  --bs-dropdown-link-active-bg: var(--adw-btn-active);
+  --bs-dropdown-divider-bg: var(--adw-border);
+  --bs-dropdown-item-padding-x: 10px;
+  --bs-dropdown-item-padding-y: 7px;
+  --bs-dropdown-padding-x: 6px;
+  --bs-dropdown-padding-y: 6px;
+  --bs-dropdown-item-border-radius: 6px;
+  --bs-dropdown-min-width: 13rem;
+  box-shadow: var(--adw-dialog-shadow);
+  max-height: 80vh;
+  overflow-y: auto;
+}
+[data-bs-theme='dark'] .dropdown-menu { --bs-dropdown-bg: #383838; }
+.dropdown-item { border-radius: 6px; }
+.dropdown-item.text-danger-adw:hover { color: var(--adw-destructive); }
+.dropdown-divider { margin: 6px 4px; }
+
+/* ---------- Meldung unten (AdwToast) ---------- */
+.toast-stack { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: max-content; max-width: calc(100vw - 24px); }
+.toast-adw {
+  pointer-events: auto;
+  background: #353535;
+  color: #fff;
+  border-radius: 21px;
+  padding: 6px 6px 6px 20px;
+  min-height: 42px;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 2px 8px 2px rgba(0, 0, 6, 0.24);
+  animation: dlg-in 0.16s ease-out;
+}
+[data-bs-theme='dark'] .toast-adw { background: #4a4a4a; }
+.toast-adw .btn { --bs-btn-color: #fff; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: rgba(255, 255, 255, 0.15); }
+/* Über der Leiste unten und dem Knopf „Titel hinzufügen“ darüber, damit die Meldung ihn nicht verdeckt. */
+.has-bottom-bar .toast-stack { bottom: calc(124px + env(safe-area-inset-bottom)); }
+/* With a dialog open, app.tsx sets the height (above its footer or below it); the tab bar then lies under the dialog. */
+.has-bottom-bar .toast-stack.im-dialog { bottom: calc(24px + env(safe-area-inset-bottom)); }
+.toast-adw .toast-text { min-width: 0; overflow-wrap: anywhere; }
+.toast-adw .btn { flex: none; }
+
+/* ---------- Formularfelder ---------- */
+.form-control,
+.form-select {
+  --bs-border-width: 0;
+  background-color: var(--adw-btn);
+  color: var(--adw-fg);
+  border-radius: 6px;
+  min-height: 34px;
+}
+.form-select { --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23777' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
+.form-control:focus,
+.form-select:focus { background-color: var(--adw-btn); color: var(--adw-fg); box-shadow: 0 0 0 2px var(--bs-focus-ring-color); }
+.form-control::placeholder { color: var(--adw-dim); }
+.form-check-input { --bs-form-check-bg: var(--adw-btn-hover); border: 0; }
+.form-check-input:checked { background-color: var(--adw-accent); }
+.form-switch .form-check-input { width: 48px; height: 26px; border-radius: 13px; }
+.form-range::-webkit-slider-thumb { background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 6, 0.2), 0 2px 4px rgba(0, 0, 6, 0.2); }
+.form-range::-webkit-slider-runnable-track { background: var(--adw-btn-hover); height: 6px; }
+.form-range::-webkit-slider-thumb { margin-top: -6px; }
+.form-range::-moz-range-thumb { background: #fff; }
+.search-entry { position: relative; }
+.search-entry .bi { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--adw-dim); pointer-events: none; }
+.search-entry .form-control { padding-left: 32px; }
+
+/* Fortschritt (GtkProgressBar) und Kreisel (GtkSpinner) */
+.progress { --bs-progress-bg: var(--adw-btn-hover); --bs-progress-bar-bg: var(--adw-accent); --bs-progress-height: 6px; --bs-progress-border-radius: 3px; }
+.spinner-border { --bs-spinner-border-width: 0.18em; color: var(--adw-dim); }
+
+/* Hinweis oben (AdwBanner) */
+.banner-adw { background: var(--adw-selected); padding: 8px 12px; display: flex; align-items: center; gap: 12px; justify-content: center; text-align: center; flex-wrap: wrap; }
+/* Kleines Etikett (Adwaita „pill“-Label) */
+.badge.adw { background: var(--adw-btn); color: var(--adw-fg); font-weight: 700; border-radius: 9999px; }
+.badge.adw.accent { background: var(--adw-selected); color: var(--adw-accent-text); }
+
+/* Hinweis in einer Karte (Callout): Bootstrap-Alert, leise eingefärbt. */
+.alert { --bs-alert-border-width: 0; --bs-alert-border-radius: 12px; --bs-alert-padding-y: 10px; --bs-alert-padding-x: 14px; }
+.alert-warning { --bs-alert-bg: rgba(229, 165, 10, 0.16); --bs-alert-color: var(--adw-fg); }
+.alert-danger { --bs-alert-bg: rgba(224, 27, 36, 0.12); --bs-alert-color: var(--adw-fg); }
+.alert-info,
+.alert-secondary { --bs-alert-bg: var(--adw-btn); --bs-alert-color: var(--adw-fg); }
+.alert-success { --bs-alert-bg: rgba(38, 162, 105, 0.15); --bs-alert-color: var(--adw-fg); }
+
+/* Fokus wie GTK, nur mit Tastatur sichtbar */
+:focus:not(:focus-visible) { box-shadow: none !important; outline: none; }
+/* Eine Fokusfarbe überall: Bootstrap färbt Kästchen und Schalter sonst blau, Zeilen und Links schwarz. */
+:focus-visible { outline: 2px solid var(--adw-focus); outline-offset: 1px; }
+.btn:focus-visible,
+.form-control:focus-visible,
+.form-select:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--adw-focus); }
+.form-check-input:focus { border-color: transparent; outline: none; box-shadow: 0 0 0 2px var(--adw-focus); }
+.form-switch .form-check-input:focus:not(:checked) { --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e"); }
+.list-group-item-action:focus-visible,
+.row-item:focus-within:has(> .row-text input:focus-visible) { outline: none; box-shadow: inset 0 0 0 2px var(--adw-focus); position: relative; z-index: 1; }
+.list-group.boxed > .list-group-item-action:focus-visible:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.list-group.boxed > .list-group-item-action:focus-visible:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.dropdown-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--adw-focus); }
+
+/* ---------- Regal (Meine Box) ---------- */
+/* Kachel wie das Fach der GTK-App: Kante mit Nummer, Cover 120 × 120 (ohne Cover ein graues Feld mit Symbol: .cover.leer
+   mit <Icon> darin), daneben Name (fett, höchstens 3 Zeilen, mit Interpret 2), Interpret, Dauer. Mindesthöhe statt
+   fester Höhe: ein langer Name macht die Kachel höher, statt abgeschnitten an die Zeile darunter zu stoßen. */
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.shelf-card { display: flex; flex-direction: row; align-items: stretch; min-height: 120px; width: 100%; }
+.shelf-card .edge { width: 34px; flex: none; color: #fff; display: flex; justify-content: center; padding-top: 8px; }
+.shelf-card .cover { width: 120px; height: 120px; flex: none; align-self: flex-start; object-fit: cover; background: var(--adw-btn); }
+.shelf-card .cover.leer { display: flex; align-items: center; justify-content: center; color: var(--adw-dim); }
+.shelf-card .cover.leer .bi { font-size: 40px; opacity: 0.7; }
+.shelf-card .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; }
+.shelf-card .name { font-weight: 700; font-size: 0.9375rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.shelf-card .name.zwei,
+.shelf-card .text:has(.artist) .name { -webkit-line-clamp: 2; }
+.shelf-card .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-card .meta { margin-top: auto; }
+@media (max-width: 640px) {
+  .shelf { grid-template-columns: 1fr; gap: 10px; }
+  .shelf-card { min-height: 96px; }
+  .shelf-card .cover { width: 96px; height: 96px; }
+  .shelf-card .cover.leer .bi { font-size: 32px; }
+}
+
+/* Helfer */
+.min-w-0 { min-width: 0; }
+.gap-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.text-pre { white-space: pre-wrap; }
+.cover-big { width: 200px; height: 200px; object-fit: cover; border-radius: 12px; box-shadow: var(--adw-card-shadow); }
+
+/* ---------- Nachträge nach der Prüfrunde ---------- */
+.expander-body .list-group,
+.list-group-item-action { --bs-list-group-action-color: var(--adw-fg); }
+.list-group-item-action { color: var(--adw-fg); }
+.row-item .row-text { flex: 1 1 8em; }
+.row-item .row-title,
+.row-item .row-sub { overflow-wrap: break-word; hyphens: auto; }
+.row-item .form-select { max-width: 55%; }
+.view-switcher-bar .btn.active { color: var(--adw-fg); font-weight: 700; background: var(--adw-btn-hover); }
+.split.collapsed:not(.full-sidebar) > .split-sidebar { width: min(420px, 60%); }
+/* hidden schlägt d-flex */
+[hidden] { display: none !important; }
+/* Letzter Hinweis im Dialog ohne Lücke darunter */
+.modal-body > :last-child,
+.modal-body > .alert:last-child { margin-bottom: 0; }
+/* Handy quer und andere niedrige Fenster: Statusseiten ohne großes Bild, damit der Hauptknopf im Bild bleibt. */
+@media (max-height: 500px) {
+  .status-page { padding: 16px 12px; gap: 8px; }
+  .status-page .status-icon,
+  .status-page .status-img,
+  .status-page .startkarte { display: none; }
+  .status-page .title-1 { font-size: 1.4rem; }
+  .status-page .status-child { margin-top: 8px; }
+}
+
+/* ---------- Nachträge Audit 1 (Gerüst) ---------- */
+.d-contents { display: contents; }
+/* Auswahlfelder: so breit wie der gewählte Wert (ComboRow misst); passt er nicht neben die Beschriftung, kommt er in
+   voller Breite darunter (Audit 1, Nr. 60; Audit 2, Nr. 48). */
+.row-item.combo-row { flex-wrap: nowrap; row-gap: 6px; }
+.row-item.combo-row .form-select { max-width: 100%; flex: 0 0 auto; margin-left: auto; text-overflow: ellipsis; }
+.row-item.combo-row.umgebrochen { flex-wrap: wrap; }
+.row-item.combo-row.umgebrochen .form-select { flex: 1 1 100%; width: 100% !important; margin-left: 0; }
+@media (max-width: 640px) {
+  .row-item.combo-row { padding-top: 8px; padding-bottom: 8px; }
+}
+/* Tippziele mindestens 44 px mit dem Finger: die Fläche wächst unsichtbar über den Knopf hinaus (Nr. 62). */
+@media (pointer: coarse) {
+  /* Knöpfe und Felder am Finger 44 px hoch wie Symbolknöpfe und Menüzeilen (Audit 2, Nr. 47). */
+  .btn:not(.btn-sm):not(.btn-icon):not(.btn-link):not(.list-group-item) { min-height: 44px; }
+  .form-control:not(textarea),
+  .form-select { min-height: 44px; }
+  .btn-icon { position: relative; }
+  .btn-icon::after { content: ''; position: absolute; inset: -5px; }
+  .dropdown-item { min-height: 44px; }
+  .btn-link { padding-block: 12px; margin-block: -12px; }
+}
+/* Gestenleiste unten (Handy mit Home-Strich): Blatt-Dialoge und feste Fußzeilen halten Abstand (Nr. 71). */
+@media (max-width: 575.98px) {
+  .modal-dialog.sheet .modal-content { padding-bottom: env(safe-area-inset-bottom); }
+}
+.alert-dialog .modal-content { margin-bottom: env(safe-area-inset-bottom); }
+/* Eine feste Fußzeile am unteren Rand (ohne Reiterleiste darunter) bekommt die Klasse .fuss-sicher. */
+.fuss-sicher { padding-bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important; }
+.has-bottom-bar .fuss-sicher { padding-bottom: 0.5rem !important; }
+
+/* Tastenkürzel */
+.kbd-adw { background: var(--adw-btn); color: var(--adw-fg); border-radius: 6px; padding: 2px 8px; font-size: 0.85rem; font-weight: 700; font-family: inherit; box-shadow: inset 0 -1px var(--adw-border); }
+
+/* Werkstatt (baueWerkstatt der GTK-App): höchstens 1100 px, Rand 18 px seitlich, 24 px oben und unten; zwei gleich
+   breite Spalten ab je 340 px, Abstand 24 px; schmaler untereinander. */
+.werkstatt { max-width: 1100px; margin-inline: auto; padding: 24px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; align-items: start; }
+.werkstatt-spalte { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.werkstatt-spalte > .pref-group { margin-bottom: 0; }
+@media (max-width: 640px) { .werkstatt { padding: 18px 12px; } }
+
+/* Bild mit Zoom (ZoomBild): Fläche rollt, Leiste mit Prozent und Knöpfen darunter wie im GTK-Lötplan. */
+/* Zwei Finger zoomen das Bild (ZoomBild), nicht die Seite; ein Finger rollt weiter. Ein kleines Bild steht in der Mitte
+   (margin: auto im Flex-Kasten schneidet beim Rollen nichts ab). */
+.zoom-flaeche { overflow: auto; min-height: 0; position: relative; cursor: zoom-in; touch-action: pan-x pan-y; display: flex; flex-direction: column; }
+.zoom-flaeche.gross { cursor: grab; }
+.zoom-flaeche.zieht { cursor: grabbing; }
+.zoom-flaeche:focus-visible { outline-offset: -2px; }
+.zoom-flaeche:has(> img) { padding: 12px; }
+.zoom-flaeche > img { display: block; margin: auto; flex: none; user-select: none; }
+.zoom-flaeche > .status-page { min-height: 100%; }
+.zoom-flaeche.blatt { background: #fff; border-radius: 12px; box-shadow: var(--adw-card-shadow); }
+.zoom-leiste { display: flex; align-items: center; gap: 12px; padding: 6px 12px 10px; flex: none; }
+
+/* Ein Teil der App lädt (nachladen() in fenster.tsx, nach 300 ms): eine dünne Leiste ganz oben (Audit 2, Nr. 26). */
+.lade-leiste { position: fixed; top: 0; left: 0; right: 0; z-index: 2100; pointer-events: none; }
+.lade-leiste .progress { height: 3px; border-radius: 0; background: transparent; }
+
+/* ---------- Audit-Schleife Runde 1: Geräte und Bedienung ---------- */
+/* Eine feste Fußleiste unter der rollenden Seite (Page unten): der Hauptknopf auch bei wenig Höhe ohne Rollen (G2). */
+.seiten-fuss { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 8px 12px; background: var(--adw-window); box-shadow: 0 -1px var(--adw-shade); }
+.seiten-fuss:empty { display: none; }
+/* Firmware aufspielen: was den Fokus bekommt, rollt ganz über die feste Leiste mit Zurück und Weiter (G5). */
+.scroller:has(.fw-nav) { scroll-padding-bottom: 84px; }
+/* Vier Reiter auch bei 320 px (G13). */
+.view-switcher-bar .btn { min-width: 0; padding-inline: 2px; }
+@media (max-width: 359.98px) { .view-switcher-bar .btn { --bs-btn-font-size: 0.75rem; } }
+/* Leere Auswahlpunkte und Kästchen als deutlicher Ring wie in Adwaita, nicht als blasse Fläche (G16). Schalter nicht.
+   Ein Radio ohne gewählten Nachbarn ist :indeterminate, darum zählt das nur bei Kästchen. */
+:root { --adw-check-ring: rgba(0, 0, 6, 0.45); }
+[data-bs-theme='dark'] { --adw-check-ring: rgba(255, 255, 255, 0.45); }
+.form-check-input:not(:checked):not([type='checkbox']:indeterminate):not([role='switch']) { background-color: transparent; box-shadow: inset 0 0 0 2px var(--adw-check-ring); }
+.form-check-input:not(:checked):not([type='checkbox']:indeterminate):not([role='switch']):focus-visible { box-shadow: inset 0 0 0 2px var(--adw-check-ring), 0 0 0 2px var(--adw-focus); }
+/* Mit der Maus abgewählt (Fokus ohne Rahmen): der Ring bleibt (die Regel „:focus:not(:focus-visible)“ oben nähme ihn). */
+.form-check-input:not(:checked):not([type='checkbox']:indeterminate):not([role='switch']):focus:not(:focus-visible) { box-shadow: inset 0 0 0 2px var(--adw-check-ring) !important; }
+.form-check-input:disabled:not(:checked) { opacity: 0.5; }
+/* Mit „Bewegung reduzieren“ des Geräts erscheinen Seiten, Dialoge, Seitenleiste und Meldungen ohne Bewegung (GG4). */
+@media (prefers-reduced-motion: reduce) {
+  .nav-page.anim,
+  .modal-dialog,
+  .modal-dialog.sheet,
+  .split.collapsed > .split-sidebar,
+  .split.gleitet-ein > .split-sidebar,
+  .split > .split-sidebar.gleitet-aus,
+  .toast-adw { animation: none; }
+  html { scroll-behavior: auto; }
+}
+@media (pointer: coarse) {
+  /* Text-Links als Knopf (auch .p-0), kleine Knöpfe und Links im Text: unsichtbar 44 px hoch (G8). */
+  .btn-link,
+  .btn-sm { position: relative; }
+  /* Steht ein Text-Link knapp über einer Zeile, gewinnt der Link die gemeinsame Fläche (sonst öffnete ein Tipp knapp darunter die Zeile). */
+  .btn-link { z-index: 1; }
+  .btn-link::after,
+  .btn-sm::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
+  a:not(.btn):not(.card):not(.list-group-item):not(.dropdown-item) { padding-block: 14px; margin-block: -14px; }
+  /* Schieberegler am Finger höher: die Fläche, nicht die Schiene (G8). */
+  .form-range { height: 44px; }
+  /* Felder in Zeilen mit 16 px Schrift: darunter vergrößert Safari am iPhone die Seite beim Antippen (GG5). */
+  .row-item.entry-row input,
+  .row-item.entry-row textarea,
+  .form-control,
+  .form-select { font-size: 16px; }
+}
+
+/* Dudelino-Logo: hell oder dunkel je nach Thema (Frank 14.11.). */
+.dudelo-logo { display: inline-block; flex: none; }
+.dudelo-logo img { display: block; width: 100%; height: 100%; }
+.dudelo-logo .logo-dunkel { display: none; }
+[data-bs-theme='dark'] .dudelo-logo .logo-hell { display: none; }
+[data-bs-theme='dark'] .dudelo-logo .logo-dunkel { display: block; }
+/* Logo-Karte mit echtem Cover (startcover.tsx) */
+.dudelo-coverlogo { display: block; flex: none; }
+.dudelo-coverlogo .schrift { fill: #23262c; }
+[data-bs-theme='dark'] .dudelo-coverlogo .schrift { fill: #fffef9; }
+.startcover-platz { fill: transparent; }
+.startkarte { display: flex; flex-direction: column; align-items: center; margin-bottom: 1.5rem; }
+/* Schatten um die ganze Karte, nicht je Teil: sonst sah man ihn durch die Lücken zwischen Rücken, Cover und Klappe entstehen (Frank 14.11.). */
+.startkarte-bild { display: block; max-width: 100%; height: auto; border-radius: 9px; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
+.startkarte-knopf { padding: 0; border: 0; border-radius: 6px; }
+.startkarte-titel { margin: .5rem 0 0; max-width: 250px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* „Drucker einrichten“: Skizze des gedruckten Stickers, der Druck so verrutscht wie eingetragen (GTK 0.4.56). */
+.streifen-skizze { position: relative; width: 150px; height: 96px; flex: none; background: #fff; border: 1px solid rgb(0 0 0 / .35); border-radius: 6px; }
+/* Der Druck in einer Ordnerfarbe, nicht Lila: Lila bleibt dem Hauptknopf. */
+.streifen-druck { position: absolute; display: flex; align-items: center; justify-content: center; background: #2e86c1; color: #fff; border-radius: 2px; font-size: 2rem; transition: inset .15s ease; }
+@media (max-width: 420px) { .streifen-skizze-zeile { flex-direction: column; align-items: flex-start !important; } }
+/* Cover-Dialog, Reiter „Eigenes“: ein Bild hineinziehen (GTK 0.4.56). */
+.cover-eigenes { border: 2px dashed transparent; border-radius: 12px; }
+.cover-eigenes.drueber { border-color: var(--adw-accent); background: color-mix(in srgb, var(--adw-accent) 8%, transparent); }
+/* Logo oben links als Knopf zu „Meine Box“ (Frank 01.12.2026). */
+.kopf-logo { padding: 2px 6px; margin-left: -6px; min-height: 0; }

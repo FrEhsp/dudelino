@@ -260,7 +260,8 @@ describe('where the offset shows and lasts', () => {
   it('shows it on the shelf list and tooltip, not on the sticker card', () => {
     const src = read('src/features/box/ShelfViews.tsx');
     expect(src).toMatch(/level \? levelNote\(levelOffsetOf\(item\.entry\)\) : null/);
-    expect(src).toMatch(/folderFacts\(item, true, false\)/);
+    // 0.8: the sticker card carries no facts at all, the tooltip says them with the level.
+    expect(src).toMatch(/const facts = folderFacts\(item, false\)/);
   });
 
   it('gives tracks added to such a folder its level, and a new album the level of the others', () => {

@@ -79,8 +79,8 @@ function watchDevice(player: PlayerAccess) {
     if (e.kind !== 'device') return;
     const text =
       e.code === 'no-device'
-        ? 'Am Computer ist gerade kein Lautsprecher und kein Kopfhörer zu finden. Schließe einen an und klicke noch einmal auf Abspielen.'
-        : 'Der Kopfhörer oder Lautsprecher ist weg, darum hab ich angehalten. Klicke wieder auf Abspielen, dann geht es an derselben Stelle weiter.';
+        ? 'Am Computer ist gerade kein Lautsprecher und kein Kopfhörer zu finden. Einen anschließen und noch einmal auf Abspielen klicken.'
+        : 'Der Kopfhörer oder Lautsprecher ist weg, darum angehalten. Wieder auf Abspielen klicken, dann geht es an derselben Stelle weiter.';
     toast.error('Ton angehalten', text);
   });
 }
@@ -419,14 +419,14 @@ export class NativeAudio extends EventTarget implements MediaLike {
 function errorText(code: string): string {
   switch (code) {
     case 'unsupported-format':
-      return 'Dieses Format kann der Computer nicht abspielen. Wandle die Datei zum Beispiel in MP3 um.';
+      return 'Dieses Format kann der Computer nicht abspielen. Abhilfe: die Datei zum Beispiel in MP3 umwandeln.';
     case 'drm-protected':
       return 'Diese Datei ist kopiergeschützt. Solche Dateien lassen sich hier nicht abspielen.';
     case 'io':
     case 'not-found':
-      return 'Die Datei ließ sich nicht zu Ende lesen. Steckt die SD-Karte noch? Versuche es noch einmal.';
+      return 'Die Datei ließ sich nicht zu Ende lesen. Steckt die SD-Karte noch?';
     default:
-      return 'Die Datei ist beschädigt oder in einem Format, das dieser Computer nicht abspielen kann. Probiere einen anderen Titel.';
+      return 'Die Datei ist beschädigt oder in einem Format, das dieser Computer nicht abspielen kann.';
   }
 }
 

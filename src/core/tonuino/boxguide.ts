@@ -162,7 +162,7 @@ const PLACE = '„Bitte lege nun die Karte auf!“';
  * While TonUINO 2.1 waits for a card (resetCard(), modifier and batch loops in
  * Tonuino.ino) it only checks Vor and Zurück; a long Pause does nothing there.
  */
-const CLASSIC_CARD_ABORT = 'Abbrechen geht hier nur mit einem kurzen Druck auf Vor oder Zurück, nicht mit der Play/Pause-Taste.';
+const CLASSIC_CARD_ABORT = 'Abbrechen: kurz Vor oder Zurück. Play/Pause bricht hier nicht ab.';
 
 /** Menu sizes: TNG 3.3 has 16 modes, 14 admin entries, 11 modifier cards. */
 const MENU = {
@@ -210,7 +210,7 @@ export function describePresses(presses: KeyPress[]): string {
   let lastKey: BoxKey | undefined;
   for (const p of presses) {
     const how = `${timesWord(p.times)} ${p.long ? 'lang' : 'kurz'}`;
-    parts.push(p.key === lastKey ? how : `die ${KEY_NAMES[p.key]} ${how}`);
+    parts.push(p.key === lastKey ? how : `${KEY_NAMES[p.key]} ${how}`);
     lastKey = p.key;
   }
   return parts.join(' und dann ');
@@ -220,8 +220,8 @@ export function menuStep(what: string, from: number, to: number, max: number, sa
   const presses = menuPresses(from, to, max);
   const hear = `„${says}“`;
   const text = presses.length
-    ? `${what}: Drücke ${describePresses(presses)}, bis die Box ${hear} sagt. Dann kurz die Play/Pause-Taste.`
-    : `${what}: Das Richtige ist schon eingestellt. Drücke nur kurz die Play/Pause-Taste.`;
+    ? `${what}: ${describePresses(presses)} drücken, bis die Box ${hear} sagt. Dann kurz Play/Pause.`
+    : `${what}: Ist schon eingestellt. Nur kurz Play/Pause.`;
   return { kind: 'menu', text, presses: [...presses, { key: 'pause', times: 1 }], hear };
 }
 
@@ -235,8 +235,8 @@ export function adminEntry(profile: FirmwareProfile, chosen: AdminAccess, button
         kind: 'admin',
         text:
           profile === 'tng'
-            ? 'Öffne das Admin-Menü: Lege die Admin-Karte auf und nimm sie gleich wieder ab, bevor du eine Taste drückst.'
-            : 'Öffne das Admin-Menü: Lege die Admin-Karte auf und nimm sie wieder ab, sobald die Box spricht.',
+            ? 'Admin-Menü öffnen: Admin-Karte auflegen und gleich wieder abnehmen, vor jedem Tastendruck.'
+            : 'Admin-Menü öffnen: Admin-Karte auflegen und abnehmen, sobald die Box spricht.',
         hear: WELCOME,
       },
     ];
@@ -244,14 +244,14 @@ export function adminEntry(profile: FirmwareProfile, chosen: AdminAccess, button
   const open: BoxStep = {
     kind: 'admin',
     // TNG answers while the keys are still held; 2.1 waits until they are let go (adminkeys.ts).
-    text: `Öffne das Admin-Menü: ${adminOpenText(profile, buttons)}`,
+    text: `Admin-Menü öffnen: ${adminOpenText(profile, buttons)}`,
     presses: [{ key: 'all', long: true, times: 1 }],
     hear: access === 'pin' ? '„Bitte gebe die Pin ein.“' : access === 'calc' ? '„Wieviel ist …“' : WELCOME,
   };
   if (access === 'pin') {
     // Commands::getButtonCode (TNG) and adminMenu() (2.1) count Play/Pause, Vor and Zurück only.
     const only = buttons === 5 ? ' Lauter und Leiser zählen nicht.' : '';
-    return [open, { kind: 'admin', text: `Gib deine PIN ein: die vier Tasten nacheinander, jeweils kurz.${only}`, hear: WELCOME }];
+    return [open, { kind: 'admin', text: `PIN eingeben: die vier Tasten nacheinander, jeweils kurz.${only}`, hear: WELCOME }];
   }
   if (access === 'calc') {
     // Tonuino.ino adminMenu(): "Wieviel ist 12 plus 5", then a voice menu from
@@ -260,7 +260,7 @@ export function adminEntry(profile: FirmwareProfile, chosen: AdminAccess, button
       open,
       {
         kind: 'admin',
-        text: 'Die Box stellt eine Rechenaufgabe, zum Beispiel „Wieviel ist 12 plus 5“. Gib das Ergebnis mit der Vor-Taste ein: Ein kurzer Druck zählt 1 weiter, ein langer 10, und die Box sagt jede Zahl an. Dann kurz die Play/Pause-Taste. Bleibt die Box danach still, war das Ergebnis falsch: Fange dann noch einmal mit dem Öffnen an.',
+        text: 'Die Box stellt eine Rechenaufgabe, zum Beispiel „Wieviel ist 12 plus 5“. Ergebnis mit der Vor-Taste eingeben: kurz zählt 1 weiter, lang 10. Dann kurz Play/Pause. Bleibt die Box still, war das Ergebnis falsch: noch einmal öffnen.',
         hear: WELCOME,
       },
     ];
@@ -273,20 +273,20 @@ function blankCardStep(profile: FirmwareProfile): BoxStep {
     kind: 'card',
     text:
       profile === 'tng'
-        ? 'Lege die neue, leere Karte auf die Box und lasse sie bis zum Schluss liegen.'
-        : 'Lege die neue Karte auf die Box und lasse sie bis zum Schluss liegen.',
+        ? 'Neue, leere Karte auflegen und bis zum Schluss liegen lassen.'
+        : 'Neue Karte auflegen und bis zum Schluss liegen lassen.',
     hear: '„Oh, eine neue Karte!“',
   };
 }
 
 function folderStep(folder: number): BoxStep {
-  const step = menuStep('Wähle den Ordner', 0, folder, 99, String(folder));
+  const step = menuStep('Ordner wählen', 0, folder, 99, String(folder));
   step.text = step.text.replace('. Dann kurz', ' und kurz in den Ordner hineinspielt. Dann kurz');
   return step;
 }
 
 /**
- * Hörbuch and Hörbuch Stück für Stück on TNG: the release of 17.09.2026 asks
+ * Hörbuch and Hörbuch einzeln on TNG: the release of 17.09.2026 asks
  * for a last folder after the folder (ChLastFolder starts one below the
  * folder, so one press selects the folder itself). Older releases skip that
  * question: Hörbuch writes the card at once, Stück für Stück goes on with the
@@ -296,17 +296,17 @@ function folderStep(folder: number): BoxStep {
 function lastFolderStep(card: CardData, start: GuideStart, release: TngRelease): BoxStep | null {
   const last = card.folder + card.special2;
   if (card.special2 > 0) {
-    return menuStep(`Die Box fragt nach dem letzten Ordner. Damit sie zufällig einen der Ordner ${card.folder} bis ${last} spielt`, card.folder - 1, last, 99, String(last));
+    return menuStep(`Letzter Ordner (zufällig aus ${card.folder} bis ${last})`, card.folder - 1, last, 99, String(last));
   }
   if (release === 'older') return null;
-  if (release === 'newer') return menuStep(`Die Box fragt nach dem letzten Ordner. Damit sie nur Ordner ${card.folder} spielt`, card.folder - 1, last, 99, String(last));
-  const step = menuStep(`Neuere Boxen (ab TNG ${TNG_SEPTEMBER_2026}) fragen jetzt nach dem letzten Ordner`, card.folder - 1, last, 99, String(last));
+  if (release === 'newer') return menuStep(`Letzter Ordner (nur Ordner ${card.folder})`, card.folder - 1, last, 99, String(last));
+  const step = menuStep(`Letzter Ordner (fragen nur Boxen ab TNG ${TNG_SEPTEMBER_2026})`, card.folder - 1, last, 99, String(last));
   const older =
     card.mode === 10
-      ? 'Ältere Boxen fragen das nicht, sondern gleich nach der Zahl der Titel pro Auflegen. Dann geht es mit dem nächsten Schritt weiter.'
+      ? 'Ältere Boxen fragen gleich nach der Zahl der Titel: weiter mit dem nächsten Schritt.'
       : start === 'blank'
-        ? 'Ältere Boxen fragen das nicht und sagen gleich „OK“. Dann ist die Karte schon fertig.'
-        : `Ältere Boxen fragen das nicht und sagen gleich ${PLACE} Dann geht es mit dem nächsten Schritt weiter.`;
+        ? 'Ältere Boxen sagen gleich „OK“: Karte fertig.'
+        : `Ältere Boxen sagen gleich ${PLACE}: weiter mit dem nächsten Schritt.`;
   step.text = `${step.text} ${older}`;
   return { ...step, optional: true };
 }
@@ -316,12 +316,12 @@ function trackLimit(opts: GuideOptions, folder: number): number {
 }
 
 function finishOnBox(): BoxStep {
-  return { kind: 'done', text: 'Fertig, sobald die Box „OK“ sagt. Jetzt kannst du die Karte abnehmen.', hear: OK };
+  return { kind: 'done', text: 'Wenn die Box „OK“ sagt: Karte abnehmen. Fertig.', hear: OK };
 }
 
 function placeCardStep(profile: FirmwareProfile): BoxStep {
   const abort = profile === 'classic21' ? ` ${CLASSIC_CARD_ABORT}` : '';
-  return { kind: 'card', text: `Die Box sagt ${PLACE} Lege jetzt die Karte, die du beschreiben willst, auf und lasse sie liegen, bis die Box „OK“ sagt.${abort}`, hear: OK };
+  return { kind: 'card', text: `Karte auflegen, wenn die Box ${PLACE} sagt. Liegen lassen bis „OK“.${abort}`, hear: OK };
 }
 
 /**
@@ -332,10 +332,10 @@ function placeCardStep(profile: FirmwareProfile): BoxStep {
  * count on from the old position and could change box settings.
  */
 function leaveAdminStep(batch = false): BoxStep {
-  const lead = batch ? 'Nach der letzten Karte' : 'Nimm die Karte ab. Dann';
+  const lead = batch ? 'Nach der letzten Karte' : 'Karte abnehmen. Dann';
   return {
     kind: 'done',
-    text: `${lead} sagt die Box „Und weiter im Admin Menü …“. Verlass das Admin-Menü jetzt: Halte die Play/Pause-Taste lang, bis die Box „OK, ich habe den Vorgang abgebrochen.“ sagt. ${batch ? 'Die Karten bleiben' : 'Die Karte bleibt'} trotzdem beschrieben.`,
+    text: `${lead} sagt die Box „Und weiter im Admin Menü …“. Admin-Menü verlassen: Play/Pause lang drücken, bis „OK, ich habe den Vorgang abgebrochen.“ kommt. ${batch ? 'Die Karten bleiben' : 'Die Karte bleibt'} beschrieben.`,
     presses: [{ key: 'pause', long: true, times: 1 }],
     hear: '„OK, ich habe den Vorgang abgebrochen.“',
   };
@@ -365,27 +365,27 @@ function tngGuide(card: CardData, opts: GuideOptions): GuideResult {
     const tooNew = modifierUnsupportedFor(mod, release);
     if (tooNew) return unsupported(tooNew);
     steps.push(...adminEntry('tng', access, opts.buttons));
-    steps.push(menuStep('Wähle im Admin-Menü die Spezialkarten', 0, 6, MENU.tng.admin, ADMIN_SAYS[6]));
-    steps.push(menuStep('Wähle die Karte', 0, mod.code, MENU.tng.modifiers, TNG_MODIFIER_SAYS[mod.code]));
+    steps.push(menuStep('Spezialkarten wählen', 0, 6, MENU.tng.admin, ADMIN_SAYS[6]));
+    steps.push(menuStep('Karte wählen', 0, mod.code, MENU.tng.modifiers, TNG_MODIFIER_SAYS[mod.code]));
     if (mod.params === 'sleep') {
       const minutes = card.special & 0x7f;
       const index = (SLEEP_MINUTES as readonly number[]).indexOf(minutes);
       if (index < 0) return unsupported(`An der Box gibt es nur ${SLEEP_MINUTES.join(', ')} Minuten.`);
-      steps.push(menuStep('Wähle die Zeit', 0, index + 1, SLEEP_MINUTES.length, `${minutes} Minuten.`));
+      steps.push(menuStep('Zeit wählen', 0, index + 1, SLEEP_MINUTES.length, `${minutes} Minuten.`));
       const atEnd = (card.special & 0x80) !== 0;
-      steps.push(menuStep('Die Box fragt, ob sie erst am Ende des Titels ausschalten soll', 0, atEnd ? 2 : 1, 2, atEnd ? 'Ja.' : 'Nein.'));
+      steps.push(menuStep('Erst am Ende des Titels ausschalten?', 0, atEnd ? 2 : 1, 2, atEnd ? 'Ja.' : 'Nein.'));
     }
     if (mod.params === 'dancePause') {
       if (card.special > 2) return unsupported('Diese Pausenlänge gibt es an der Box nicht.');
-      steps.push(menuStep('Wähle, wie lange die Musik zwischen den Pausen spielt', 0, card.special + 1, 3, DANCE_PAUSES[card.special]));
+      steps.push(menuStep('Musik zwischen den Pausen', 0, card.special + 1, 3, DANCE_PAUSES[card.special]));
     }
     steps.push(placeCardStep('tng'), leaveAdminStep());
-    if (mod.requires === 'bluetooth') notes.push('Die Box braucht dafür ein Bluetooth-Modul und eine passende Firmware.');
+    if (mod.requires === 'bluetooth') notes.push('Braucht ein Bluetooth-Modul und passende Firmware.');
     // The modifier menu always lists all cards (Admin_ModCard: numberOfOptions = 11).
     if (mod.requires === 'jukebox' || mod.requires === 'pauseAfterTrack') notes.push(`${modifierNeeds(mod)} Das Menü der Box bietet die Karte trotzdem an.`);
     if (mod.since && release !== 'newer') {
       notes.push(
-        `Diese Karte gibt es erst ab TNG ${mod.since}. Sagt die Box bei der Wahl der Karte nicht „${TNG_MODIFIER_SAYS[mod.code]}“, ist ihre Firmware älter: Halte dann die Play/Pause-Taste lang, um abzubrechen.`,
+        `Erst ab TNG ${mod.since}. Sagt die Box nicht „${TNG_MODIFIER_SAYS[mod.code]}“, ist die Firmware älter: Play/Pause lang bricht ab.`,
       );
     }
     return { ok: true, guide: { steps, notes } };
@@ -393,20 +393,20 @@ function tngGuide(card: CardData, opts: GuideOptions): GuideResult {
 
   const mode = isAdminCard ? undefined : modeByCode(card.mode);
   if (!isAdminCard && (!mode || !mode.profiles.includes('tng'))) return unsupported('Diesen Modus kennt die Box nicht.');
-  if (card.mode === 13) return unsupported('Memory-Karten legt die Box über ihren eigenen Admin-Punkt an. Nimm dafür besser das Handy oder den NFC-Leser.');
+  if (card.mode === 13) return unsupported('Memory-Karten gehen an der Box nur über einen eigenen Admin-Punkt. Besser mit Handy oder NFC-Leser.');
 
   if (opts.start === 'blank') {
     steps.push(blankCardStep('tng'));
-    notes.push('Die Box fragt nur bei ganz leeren Karten von selbst. Bei einer schon benutzten Karte nimm den Weg über das Admin-Menü.');
+    notes.push('Die Box fragt nur bei leeren Karten von selbst. Benutzte Karten über das Admin-Menü.');
   } else {
     steps.push(...adminEntry('tng', access, opts.buttons));
-    steps.push(menuStep('Wähle im Admin-Menü', 0, 1, MENU.tng.admin, ADMIN_SAYS[1]));
+    steps.push(menuStep('Im Admin-Menü wählen', 0, 1, MENU.tng.admin, ADMIN_SAYS[1]));
   }
 
   const modeCode = isAdminCard ? 6 : card.mode;
-  steps.push(menuStep('Wähle, wie die Karte abspielt', 0, modeCode, MENU.tng.modes, MODE_SAYS[modeCode]));
-  if (mode?.since) notes.push(`Diesen Modus gibt es erst ab TNG ${mode.since}. Sagt die Box etwas anderes, ist ihre Firmware älter.`);
-  if (mode?.requires && mode.requires !== 'bluetooth') notes.push('Funktioniert nur mit einer Firmware, die dieses Spiel enthält. Sonst bricht die Box hier ab.');
+  steps.push(menuStep('Art wählen', 0, modeCode, MENU.tng.modes, MODE_SAYS[modeCode]));
+  if (mode?.since) notes.push(`Erst ab TNG ${mode.since}. Sagt die Box etwas anderes, ist die Firmware älter.`);
+  if (mode?.requires && mode.requires !== 'bluetooth') notes.push('Nur mit einer Firmware, die dieses Spiel hat. Sonst bricht die Box hier ab.');
 
   if (!isAdminCard && card.mode !== 11 && card.mode !== 14) {
     steps.push(folderStep(card.folder));
@@ -414,7 +414,7 @@ function tngGuide(card: CardData, opts: GuideOptions): GuideResult {
       case 4: {
         const max = trackLimit(opts, card.folder);
         if (card.special < 1 || card.special > max) return unsupported(`Titel ${card.special} gibt es in diesem Ordner nicht.`);
-        steps.push(menuStep('Wähle den Titel', 0, card.special, max, String(card.special)));
+        steps.push(menuStep('Titel wählen', 0, card.special, max, String(card.special)));
         break;
       }
       case 5:
@@ -429,12 +429,12 @@ function tngGuide(card: CardData, opts: GuideOptions): GuideResult {
         if (lastStep) steps.push(lastStep);
         if (card.special2 > 0 && release === 'unknown') {
           notes.push(
-            `Einen zufälligen Ordner gibt es erst ab TNG ${TNG_SEPTEMBER_2026}. Fragt die Box nicht nach dem letzten Ordner, ist ihre Firmware älter und die Karte spielt nur Ordner ${card.folder}. Brich dann mit der Play/Pause-Taste (lang) ab.`,
+            `Zufälliger Ordner erst ab TNG ${TNG_SEPTEMBER_2026}. Fragt die Box nicht nach dem letzten Ordner, spielt die Karte nur Ordner ${card.folder}. Dann mit Play/Pause (lang) abbrechen.`,
           );
         }
         if (card.mode === 10) {
           if (card.special > 29) return unsupported('An der Box gehen höchstens 30 Titel pro Auflegen.');
-          steps.push(menuStep('Wähle, wie viele Titel pro Auflegen spielen', 0, card.special + 1, 30, String(card.special + 1)));
+          steps.push(menuStep('Titel pro Auflegen', 0, card.special + 1, 30, String(card.special + 1)));
         }
         break;
       }
@@ -444,14 +444,14 @@ function tngGuide(card: CardData, opts: GuideOptions): GuideResult {
       case 16: {
         const max = trackLimit(opts, card.folder);
         if (card.special < 1 || card.special2 < card.special || card.special2 > max) return unsupported('Der Bereich von … bis … passt nicht zum Ordner.');
-        steps.push(menuStep('Wähle den ersten Titel', 0, card.special, max, String(card.special)));
-        steps.push(menuStep('Wähle den letzten Titel', card.special, card.special2, max, String(card.special2)));
+        steps.push(menuStep('Erster Titel', 0, card.special, max, String(card.special)));
+        steps.push(menuStep('Letzter Titel', card.special, card.special2, max, String(card.special2)));
         break;
       }
       case 12: {
         const index = QUIZ_VARIANTS.findIndex((q) => q.special === card.special && q.special2 === card.special2);
         if (index < 0) return unsupported('Diese Quiz-Einstellung gibt es an der Box nicht.');
-        steps.push(menuStep('Wähle die Art des Quiz', 0, index + 1, QUIZ_VARIANTS.length, QUIZ_SAYS[index]));
+        steps.push(menuStep('Art des Quiz', 0, index + 1, QUIZ_VARIANTS.length, QUIZ_SAYS[index]));
         break;
       }
     }
@@ -472,13 +472,13 @@ function classicGuide(card: CardData, opts: GuideOptions): GuideResult {
     const mod = modifiersFor('classic21').find((m) => m.code === card.mode);
     if (!mod) return unsupported('Diese Spezialkarte kennt TonUINO 2.1 nicht.');
     steps.push(...adminEntry('classic21', access, opts.buttons));
-    steps.push(menuStep('Wähle im Admin-Menü die Spezialkarten', 0, 6, MENU.classic21.admin, ADMIN_SAYS[6]));
-    steps.push(menuStep('Wähle die Karte', 0, mod.code, MENU.classic21.modifiers, CLASSIC_MODIFIER_SAYS[mod.code]));
+    steps.push(menuStep('Spezialkarten wählen', 0, 6, MENU.classic21.admin, ADMIN_SAYS[6]));
+    steps.push(menuStep('Karte wählen', 0, mod.code, MENU.classic21.modifiers, CLASSIC_MODIFIER_SAYS[mod.code]));
     if (mod.params === 'sleep') {
       if (card.special & 0x80) return unsupported('Ausschalten am Ende des Titels kennt TonUINO 2.1 nicht.');
       const index = (SLEEP_MINUTES as readonly number[]).indexOf(card.special);
       if (index < 0) return unsupported(`An der Box gibt es nur ${SLEEP_MINUTES.join(', ')} Minuten.`);
-      steps.push(menuStep('Wähle die Zeit', 0, index + 1, SLEEP_MINUTES.length, `${card.special} Minuten.`));
+      steps.push(menuStep('Zeit wählen', 0, index + 1, SLEEP_MINUTES.length, `${card.special} Minuten.`));
     }
     steps.push(placeCardStep('classic21'));
     return { ok: true, guide: { steps, notes } };
@@ -492,30 +492,30 @@ function classicGuide(card: CardData, opts: GuideOptions): GuideResult {
     steps.push(blankCardStep('classic21'));
   } else {
     steps.push(...adminEntry('classic21', access, opts.buttons));
-    steps.push(menuStep('Wähle im Admin-Menü', 0, 1, MENU.classic21.admin, ADMIN_SAYS[1]));
+    steps.push(menuStep('Im Admin-Menü wählen', 0, 1, MENU.classic21.admin, ADMIN_SAYS[1]));
     steps.push({
       kind: 'card',
-      text: `Die Box sagt ${PLACE} Lege jetzt die Karte auf, die du neu beschreiben willst, und lasse sie bis zum Schluss liegen. ${CLASSIC_CARD_ABORT}`,
+      text: `Karte auflegen, wenn die Box ${PLACE} sagt. Bis zum Schluss liegen lassen. ${CLASSIC_CARD_ABORT}`,
     });
   }
 
   if (isAdminCard) {
-    steps.push(menuStep('Wähle einen Ordner, für die Admin-Karte ist es egal welcher', 0, 1, 99, '1'));
+    steps.push(menuStep('Ordner wählen (egal welcher)', 0, 1, 99, '1'));
   } else {
     steps.push(folderStep(card.folder));
   }
-  steps.push(menuStep('Wähle, wie die Karte abspielt', 0, modeCode, MENU.classic21.modes, MODE_SAYS[modeCode]));
+  steps.push(menuStep('Art wählen', 0, modeCode, MENU.classic21.modes, MODE_SAYS[modeCode]));
 
   if (modeCode === 4) {
     const max = trackLimit(opts, card.folder);
     if (card.special < 1 || card.special > max) return unsupported(`Titel ${card.special} gibt es in diesem Ordner nicht.`);
-    steps.push(menuStep('Wähle den Titel', 0, card.special, max, String(card.special)));
+    steps.push(menuStep('Titel wählen', 0, card.special, max, String(card.special)));
   }
   if (modeCode >= 7 && modeCode <= 9) {
     const max = trackLimit(opts, card.folder);
     if (card.special < 1 || card.special2 < card.special || card.special2 > max) return unsupported('Der Bereich von … bis … passt nicht zum Ordner.');
-    steps.push(menuStep('Wähle den ersten Titel', 0, card.special, max, String(card.special)));
-    steps.push(menuStep('Wähle den letzten Titel', card.special, card.special2, max, String(card.special2)));
+    steps.push(menuStep('Erster Titel', 0, card.special, max, String(card.special)));
+    steps.push(menuStep('Letzter Titel', card.special, card.special2, max, String(card.special2)));
   }
 
   steps.push(finishOnBox());
@@ -552,10 +552,10 @@ export function batchGuide(folder: number, first: number, last: number, profile:
   const menu = MENU[profile];
   const steps: BoxStep[] = [
     ...adminEntry(profile, opts.access ?? 'buttons', opts.buttons),
-    menuStep('Wähle im Admin-Menü', 0, 9, menu.admin, ADMIN_SAYS[9]),
+    menuStep('Im Admin-Menü wählen', 0, 9, menu.admin, ADMIN_SAYS[9]),
     folderStep(folder),
-    menuStep('Wähle den ersten Titel', 0, first, max, String(first)),
-    menuStep('Wähle den letzten Titel', first, last, max, String(last)),
+    menuStep('Erster Titel', 0, first, max, String(first)),
+    menuStep('Letzter Titel', first, last, max, String(last)),
     {
       kind: 'card',
       // TNG (state_machine.cpp, Admin_CardsForFolder start_writeCard) starts writing only once no
@@ -563,11 +563,11 @@ export function batchGuide(folder: number, first: number, last: number, profile:
       // silently until it is taken off. Found with the box simulator (TODO #66).
       text:
         profile === 'tng'
-          ? `Die Box sagt vor jeder Karte ihre Nummer und dann ${PLACE} Lege erst dann die nächste Karte auf, warte auf „OK“ und nimm sie wieder ab. Liegt die Karte schon früher auf, wartet die Box still, bis du sie abnimmst. Das geht so bis Titel ${last}. Abbrechen kannst du jederzeit, indem du die Play/Pause-Taste lang drückst.`
-          : `Die Box sagt vor jeder Karte ihre Nummer. Lege dann die nächste Karte auf, warte auf „OK“ und nimm sie wieder ab. Das geht so bis Titel ${last}. ${CLASSIC_CARD_ABORT}`,
+          ? `Die Box sagt vor jeder Karte ihre Nummer und ${PLACE} Erst dann die nächste Karte auflegen, „OK“ abwarten, abnehmen. Bis Titel ${last}. Abbrechen: Play/Pause lang.`
+          : `Die Box sagt vor jeder Karte ihre Nummer. Nächste Karte auflegen, „OK“ abwarten, abnehmen. Bis Titel ${last}. ${CLASSIC_CARD_ABORT}`,
       hear: '„OK, bitte lege nun nacheinander die Karten auf die Box …“',
     },
-    profile === 'tng' ? leaveAdminStep(true) : { kind: 'done', text: 'Fertig nach der letzten Karte.' },
+    profile === 'tng' ? leaveAdminStep(true) : { kind: 'done', text: 'Nach der letzten Karte: fertig.' },
   ];
-  return { ok: true, guide: { steps, notes: ['Jede Karte spielt genau einen Titel (Modus Einzeltitel).'] } };
+  return { ok: true, guide: { steps, notes: ['Jede Karte spielt genau einen Titel (Modus Einzel).'] } };
 }

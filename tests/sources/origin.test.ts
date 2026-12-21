@@ -155,7 +155,7 @@ describe('sourcesListText', () => {
       Date.parse('2026-10-06T12:00:00Z'),
     );
     const lines = text.split('\n');
-    expect(lines[0]).toBe('Quellen der Box „Emmas Box“, erstellt mit TonUINO Studio am 06.10.2026');
+    expect(lines[0]).toBe('Quellen der Box „Emmas Box“, erstellt mit Dudelino am 06.10.2026');
     expect(lines.filter((l) => l.startsWith('Ordner '))).toEqual(['Ordner 03 – Geschichten', 'Ordner 05 – Das Mammut in der Grube']);
     expect(text).toContain('  „Ein sehr großer Mann“. Global Storybooks');
     expect(text).toContain('    Nur für den privaten Gebrauch in der Familie.');

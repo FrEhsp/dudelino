@@ -95,8 +95,10 @@ export async function writeChunks(
 ): Promise<void> {
   const { onProgress, signal, area = 'fs' } = opts;
   const header = encodeHeader(path);
+  // An answer that never comes must not hold "Abbrechen" (Frank 14.11.: the transfer hung, and so did the button).
+  const call = <T,>(p: Promise<T>) => untilAborted(p, signal);
   const piece = async (start: number, end: number) => {
-    const bytes = await readChunk(start, end);
+    const bytes = await untilAborted(readChunk(start, end), signal);
     if (bytes.byteLength !== end - start) {
       throw platformError('source-changed', area, `expected ${end - start} bytes at ${start}, got ${bytes.byteLength}`);
     }
@@ -107,7 +109,7 @@ export async function writeChunks(
   if (size <= WRITE_CHUNK) {
     try {
       const bytes = await piece(0, size);
-      await bridge.call(area, 'fs_write', bytes, { headers: { 'x-path': header } });
+      await call(bridge.call(area, 'fs_write', bytes, { headers: { 'x-path': header } }));
     } catch (e) {
       if (signal?.aborted) throw abortReason(signal);
       throw toPlatformError(e, area);
@@ -120,18 +122,33 @@ export async function writeChunks(
     while (offset < size) {
       const end = Math.min(size, offset + WRITE_CHUNK);
       const chunk = await piece(offset, end);
-      await bridge.call(area, 'fs_write_chunk', chunk, { headers: { 'x-path': header, 'x-offset': String(offset) } });
+      await call(bridge.call(area, 'fs_write_chunk', chunk, { headers: { 'x-path': header, 'x-offset': String(offset) } }));
       offset = end;
       onProgress?.(offset);
     }
     if (signal?.aborted) throw abortReason(signal);
-    await bridge.call(area, 'fs_write_finish', { path });
+    await call(bridge.call(area, 'fs_write_finish', { path }));
   } catch (e) {
     // Never leave a half-written file behind.
-    await bridge.ipc.invoke('fs_write_abort', { path }).catch(() => undefined);
+    // Not longer than 3 s: a backend that hangs must not hold the cancel.
+    await Promise.race([bridge.ipc.invoke('fs_write_abort', { path }).catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
     if (signal?.aborted) throw abortReason(signal);
     throw toPlatformError(e, area);
   }
+}
+
+/** The promise, or its rejection with the abort reason as soon as `signal` aborts. */
+export function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((ok, fail) => {
+    const stop = () => fail(abortReason(signal));
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener('abort', stop); ok(v); },
+      (e) => { signal.removeEventListener('abort', stop); fail(e); },
+    );
+  });
 }
 
 /** Creates or replaces a file; resolves after the data is flushed to the device. */

@@ -134,8 +134,8 @@ export const WEITER_FOLGE = 'Auch nach dem Ausschalten. Dazu: Dieselbe Karte noc
 export function ortVon(satz: Part | 'weiter', k: Kontext): Ort {
   if (satz === 'weiter') {
     if (k.board && !isBaukastenBoard(k.board)) return { wo: 'nicht', text: 'Geht nur mit der Firmware aus dem Baukasten, die gibt es für Classic und AiO.' };
-    if (k.bau?.ownFile) return { wo: 'nicht', text: 'Du spielst eine eigene Datei auf. Was die kann, steht in ihr.' };
-    if (k.bau && !k.bau.fits({ ...k.bau.choice, preset: 'weiter' })) return { wo: 'nicht', text: 'Passt zusammen mit deinen Extras nicht mehr in den Speicher.' };
+    if (k.bau?.ownFile) return { wo: 'nicht', text: 'Eine eigene Datei wird aufgespielt. Was sie kann, steht in ihr.' };
+    if (k.bau && !k.bau.fits({ ...k.bau.choice, preset: 'weiter' })) return { wo: 'nicht', text: 'Passt zusammen mit den gewählten Extras nicht mehr in den Speicher.' };
     return { wo: 'firmware', text: `als „${PRESET_TEXTS.weiter.label}“` };
   }
   if (satz === 'cardRemoved') return k.prof === 'tng' ? { wo: 'box', text: 'im Admin-Menü, „Karte wegnehmen = Pause“' } : { wo: 'nicht', text: 'Das kann nur TonUINO TNG.' };
@@ -220,8 +220,53 @@ function saveDraft(d: Draft | undefined) {
 export const verhalten = signal<Draft | undefined>(loadDraft());
 verhalten.subscribe(saveDraft);
 
-/** What was set at the box with "Erledigt" in this session, on top of the Steckbrief it was based on. */
-export const applied = signal<Applied | undefined>(undefined);
+const APPLIED_KEY = 'tonuino-studio:verhalten-erledigt';
+
+/**
+ * "Erledigt" set without any box read: kept on this computer like the
+ * sentences (audit 1b K8), so a reload does not fall back to the factory
+ * values. Without the PIN. With a Steckbrief from a box it is not kept: a new
+ * reading of the box wins anyway.
+ */
+export function appliedToStored(a: Applied | undefined): string | undefined {
+  if (!a || a.basis.readings || a.basis.seen !== '{}') return undefined;
+  const { pin: _, ...values } = a.values;
+  return JSON.stringify({ values });
+}
+
+export function appliedFromStored(raw: string | null | undefined): Applied | undefined {
+  if (!raw) return undefined;
+  try {
+    const o = JSON.parse(raw) as { values?: unknown };
+    if (!o || typeof o.values !== 'object' || o.values === null || Array.isArray(o.values)) return undefined;
+    // No book: it matches any Steckbrief that has not read a box yet (currentValues).
+    return { values: o.values as BoxSettingValues, basis: { book: undefined, readings: 0, seen: '{}' } };
+  } catch {
+    return undefined;
+  }
+}
+
+function loadApplied(): Applied | undefined {
+  try {
+    return appliedFromStored(globalThis.localStorage?.getItem(APPLIED_KEY));
+  } catch {
+    return undefined;
+  }
+}
+
+function saveApplied(a: Applied | undefined) {
+  try {
+    const raw = appliedToStored(a);
+    if (raw) globalThis.localStorage?.setItem(APPLIED_KEY, raw);
+    else globalThis.localStorage?.removeItem(APPLIED_KEY);
+  } catch {
+    // Without storage it lasts for this session.
+  }
+}
+
+/** What was set at the box with "Erledigt", on top of the Steckbrief it was based on. */
+export const applied = signal<Applied | undefined>(loadApplied());
+applied.subscribe(saveApplied);
 export const doneNote = signal<string | undefined>(undefined);
 
 /* ------------------------------------------------------------------ what is known of the box */
@@ -253,7 +298,9 @@ export function basisOf(book: object | undefined, readings: number, fromLog: Box
  * new start of the box, a new connection or another box wins.
  */
 export function currentValues(fromLog: BoxSettingValues, basis: Basis, done?: Applied): BoxSettingValues {
-  const same = done && done.basis.book === basis.book && done.basis.readings === basis.readings && done.basis.seen === basis.seen;
+  // A kept "Erledigt" has no book (appliedFromStored): it holds until a box is read.
+  const sameBook = !!done && (done.basis.book === basis.book || done.basis.book === undefined);
+  const same = done && sameBook && done.basis.readings === basis.readings && done.basis.seen === basis.seen;
   return same ? { ...fromLog, ...done.values } : fromLog;
 }
 

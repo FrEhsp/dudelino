@@ -35,7 +35,7 @@ const FULL_TEXT: Record<ScratchFullError['reason'], string> = {
   private:
     'Im privaten Fenster hält der Browser alles im Arbeitsspeicher, und der reicht für so viel Musik nicht. Öffne die App in einem normalen Fenster oder nimm weniger Alben auf einmal.',
   budget:
-    'Dein Browser hält das Paket im Arbeitsspeicher, und der reicht für so viel Musik nicht. Nimm weniger Alben auf einmal oder einen neueren Browser.',
+    'Der Browser hält das Paket im Arbeitsspeicher, und der reicht für so viel Musik nicht. Abhilfe: weniger Alben auf einmal oder einen neueren Browser nehmen.',
 };
 
 export class ScratchFullError extends Error {
@@ -130,8 +130,8 @@ const APP_NAMES = new Set(APP_FILES.map((n) => n.toLowerCase()));
 function readFailed(path: string, file: BlobFile, e: unknown): unknown {
   if (!(e instanceof DOMException) || e.name === 'AbortError') return e;
   const text = file.staged
-    ? `Die vorbereitete Datei „${path}“ ließ sich nicht mehr lesen. Lies die Karte neu ein und versuche es noch einmal.`
-    : `Die Datei „${path}“ ließ sich nicht lesen. Steckt die SD-Karte noch? Sonst lies die Karte neu ein.`;
+    ? `Die vorbereitete Datei „${path}“ ließ sich nicht mehr lesen. Die Karte neu einlesen und noch einmal versuchen.`
+    : `Die Datei „${path}“ ließ sich nicht lesen. Steckt die SD-Karte noch? Sonst die Karte neu einlesen.`;
   return new Error(text, { cause: e });
 }
 

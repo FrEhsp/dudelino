@@ -222,7 +222,7 @@ export async function qrSheetPdf(groups: QrCard[][], opts: QrSheetOptions = {}):
       const cards = groups[i];
       pencilFrame(doc, x - 2.5, y - 2.5, CELL_W - 6, FRAME_END + 2.5, i + 1);
       const png = await QRCode.toDataURL(linesFor(cards).join('\n'), { margin: 1, errorCorrectionLevel: 'M', scale: 8 }).catch(() => {
-        throw new Error(`Code ${i + 1} ließ sich nicht erzeugen, die Titel sind zu lang. Wähle weniger Karten pro Code.`);
+        throw new Error(`Code ${i + 1} ließ sich nicht erzeugen, die Titel sind zu lang. Weniger Karten pro Code wählen.`);
       });
       doc.addImage(png, 'PNG', x, y, CODE, CODE);
 

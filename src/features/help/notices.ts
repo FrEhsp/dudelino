@@ -69,7 +69,7 @@ export const PACKAGE_NOTICES: readonly PackageNotice[] = [
     license: 'LGPL-3.0',
     copyright: 'Alex Zhukov',
     holders: ['Alex Zhukov'],
-    use: 'Wandelt Hörspiele und Musik in MP3 um.',
+    use: 'Wandelt Titel in MP3 um.',
     url: 'https://github.com/shijinyu/lamejs',
     kind: 'code',
     note: 'Beruht auf dem MP3-Encoder LAME (lame.sourceforge.net).',
@@ -302,7 +302,7 @@ export const FONT_NOTICES: readonly FontNotice[] = [
   },
   {
     family: 'Shantell Sans',
-    use: 'Überschriften auf gedruckten Blättern: Inhaltsliste, Bedienkarte, QR-Bogen',
+    use: 'Überschriften auf gedruckten Blättern: Inhaltsliste, Tastenzettel, QR-Blatt',
     copyright: 'Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)',
     license: 'OFL-1.1',
     packages: [],
@@ -425,7 +425,7 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     version: '2.7.0',
     license: 'Apache-2.0 OR MIT',
     copyright: 'Tauri Programme within The Commons Conservancy',
-    use: 'Öffnet Links in deinem Browser.',
+    use: 'Öffnet Links im Browser.',
     url: 'https://github.com/tauri-apps/plugins-workspace',
   },
   {
@@ -501,6 +501,14 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     url: 'https://github.com/dtolnay/thiserror',
   },
   {
+    name: 'base64',
+    version: '0.22.1',
+    license: 'MIT OR Apache-2.0',
+    copyright: 'Copyright (c) 2015 Alice Maz, Marshall Pierce',
+    use: 'Überträgt Dateien zwischen der GTK-Oberfläche und dem Programm.',
+    url: 'https://github.com/marshallpierce/rust-base64',
+  },
+  {
     name: 'libc',
     version: '0.2.190',
     license: 'MIT OR Apache-2.0',
@@ -524,7 +532,7 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
           version: '0.23.43',
           license: 'Apache-2.0 OR ISC OR MIT',
           copyright: 'Joseph Birr-Pixton and the rustls contributors',
-          use: 'Verschlüsselte Verbindung, mit der ich die Liste von „Entdecken“ zusammenstelle.',
+          use: 'Verschlüsselte Verbindung, mit der die Liste von „Entdecken“ entsteht.',
           url: 'https://github.com/rustls/rustls',
         },
         {
@@ -532,7 +540,7 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
           version: '1.0.9',
           license: 'CDLA-Permissive-2.0',
           copyright: 'The rustls contributors; die Zertifikate aus dem Programm der Mozilla Foundation',
-          use: 'Die Stammzertifikate, mit denen ich die Server der Quellen prüfe.',
+          use: 'Die Stammzertifikate, mit denen die Server der Quellen geprüft werden.',
           url: 'https://github.com/rustls/webpki-roots',
         },
       ]

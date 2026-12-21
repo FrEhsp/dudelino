@@ -73,6 +73,18 @@ describe('own pictures after a reload', () => {
     expect(again.looseStickers.value.map((l) => l.title)).toEqual(['Eins']);
     expect(again.looseStickers.value[0].blob.type).toBe('image/png');
   });
+
+  it('come back with their own look, also after "Anderes Bild"', async () => {
+    const first = await load();
+    first.addLooseStickers([{ name: 'Strand.png', blob: png() }]);
+    const id = first.looseStickers.value[0].id;
+    first.updateLooseSticker(id, { design: { style: 'blur', showLength: false } });
+    first.replaceLoosePicture(id, jpeg());
+    await first.looseStickersSaved();
+    const again = await load();
+    expect(again.looseStickers.value[0]).toMatchObject({ id, design: { style: 'blur', showLength: false } });
+    expect(again.stickerItems.value[0]).toMatchObject({ design: { style: 'blur', showLength: false } });
+  });
 });
 
 describe('a pictogram for an own picture (no SD card)', () => {

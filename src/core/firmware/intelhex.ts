@@ -54,7 +54,7 @@ export interface ParseHexOptions {
 }
 
 const DEFAULT_MAX_SPAN = 16 * 1024 * 1024;
-const DAMAGED = 'Die Datei ist beschädigt. Lade sie bitte neu herunter.';
+const DAMAGED = 'Die Datei ist beschädigt.';
 
 interface Chunk {
   address: number;
@@ -80,7 +80,7 @@ export function parseIntelHex(input: string | Uint8Array, opts: ParseHexOptions 
     low = Math.min(low, address);
     high = Math.max(high, address + bytes.length);
     if (high - low > maxSpan) {
-      throw new HexError('too-large', lineNo, 'Die Adressen liegen zu weit auseinander. Das ist keine passende Firmware-Datei. Wähle die Firmware für deine Platine.');
+      throw new HexError('too-large', lineNo, 'Die Adressen liegen zu weit auseinander. Das ist keine passende Firmware-Datei.');
     }
     chunks.push({ address, bytes });
   };
@@ -96,8 +96,8 @@ export function parseIntelHex(input: string | Uint8Array, opts: ParseHexOptions 
           'not-hex',
           lineNo,
           line[0] === '<'
-            ? 'Das ist eine Webseite und keine Firmware-Datei (.hex). Speichere die Datei firmware.hex selbst, nicht die Seite.'
-            : 'Das ist keine Firmware-Datei im HEX-Format. Wähle eine Datei mit der Endung .hex.',
+            ? 'Das ist eine Webseite und keine Firmware-Datei (.hex).'
+            : 'Das ist keine Firmware-Datei im HEX-Format (.hex).',
         );
       }
       throw new HexError('syntax', lineNo, `Die Zeile beginnt nicht mit einem Doppelpunkt. ${DAMAGED}`);
@@ -155,11 +155,11 @@ export function parseIntelHex(input: string | Uint8Array, opts: ParseHexOptions 
     }
   }
 
-  if (!sawRecord) throw new HexError('empty', 0, 'Die Datei ist leer. Lade sie bitte neu herunter.');
+  if (!sawRecord) throw new HexError('empty', 0, 'Die Datei ist leer.');
   if (!eof) {
-    throw new HexError('no-eof', lines.length, 'Die Datei ist unvollständig, das Ende fehlt. Lade sie bitte neu herunter.');
+    throw new HexError('no-eof', lines.length, 'Die Datei ist unvollständig, das Ende fehlt.');
   }
-  if (chunks.length === 0) throw new HexError('empty', 0, 'Die Datei enthält keine Firmware-Daten. Lade sie bitte neu herunter.');
+  if (chunks.length === 0) throw new HexError('empty', 0, 'Die Datei enthält keine Firmware-Daten.');
 
   const data = new Uint8Array(high - low).fill(0xff);
   const used = new Uint8Array(high - low);

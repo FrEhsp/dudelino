@@ -26,14 +26,14 @@ describe('help on damaged and joined MP3s', () => {
   it('promises only what the check finds', () => {
     const text = textOf('dateiformate');
     expect(text).not.toContain('jede MP3-Datei ganz an');
-    expect(text).toContain('prüfe ich, ob eine MP3-Datei kaputte Stellen hat oder aus mehreren Dateien zusammengesetzt ist');
-    expect(text).toContain('Nicht jeden Schaden finde ich so.');
+    expect(text).toContain('Beim Hinzufügen wird geprüft, ob eine MP3-Datei kaputte Stellen hat oder aus mehreren Dateien zusammengesetzt ist');
+    expect(text).toContain('Nicht jeder Schaden fällt so auf.');
   });
 
   it('keeps the closing words about "Gleiche Lautstärke" apart from the new switch', () => {
     const blocks = findSection('lautstaerke')!.section.blocks;
     const more = blocks.findIndex((b) => b.kind === 'mehr');
-    const closing = blocks.findIndex((b) => 'text' in b && b.text.includes('„Gleiche Lautstärke“ schaltest du unter'));
+    const closing = blocks.findIndex((b) => 'text' in b && b.text.includes('„Gleiche Lautstärke“ steht unter'));
     expect(closing).toBeGreaterThan(-1);
     expect(closing).toBeLessThan(more);
   });

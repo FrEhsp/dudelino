@@ -61,6 +61,8 @@ export interface LayoutInput {
   pictureAspect?: number;
   /** Vollbild: title in white on a darkened picture instead of on a colour band. */
   darken?: boolean;
+  /** Kassette: false leaves out the strip with series and number (head band, spine); the number goes on the flap. */
+  spine?: boolean;
 }
 
 export interface Box {
@@ -97,7 +99,8 @@ export interface StickerLayout {
   /** Title and subtitle; "up" writes them along the box from bottom to top (the spine of a cassette). */
   /** `maxSize`: largest font size, mm, where the default would shout (the narrow flap of "Kassette"). */
   /** `aside`: the subtitle is a small line that never makes the title smaller (the flap of "Kassette"). */
-  text?: Slot & { maxLines: number; up?: boolean; maxSize?: number; aside?: boolean };
+  /** `cap`: the largest title size in mm (5.4 unless said; bigger on a Kassette without a cover). */
+  text?: Slot & { maxLines: number; up?: boolean; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number };
   /**
    * "big": large digits on the background; "pill": small label with its own
    * background; "plate": on the number plate of the style "Kassette"
@@ -105,12 +108,6 @@ export interface StickerLayout {
    */
   badge?: Slot & { kind: 'big' | 'pill' | 'plate' };
   logo?: Slot;
-  /**
-   * Vollbild: room above a picture shown whole across a portrait sticker
-   * (instead of cutting a square cover to the sticker's shape): the top edge's
-   * colour runs on when it is one flat colour, else a flat panel colour.
-   */
-  extend?: Box;
   /** Darkening gradient behind text on the picture, transparent at its top edge; the most it may cover. */
   scrim?: Box;
   /** Vollbild: a band in the sticker's colour across the foot, with the title on it (instead of the scrim), as on real audio play covers. */
@@ -203,6 +200,10 @@ function compactLayout(g: StickerGeometry, input: LayoutInput): StickerLayout {
  * Without a title the number becomes larger and centred, but never fills
  * the panel: Frank found the big numbers far too big (13.10.2026).
  */
+// Klassisch: the title at most this big (mm cap height), so long names do not fill the panel in four fat lines
+// (Frank, 13.11.2026: „Das bei Klassisch mit dem Titel scheint mir nicht ästhetisch“ → „Ja änder das“).
+const PANEL_TITLE_CAP = 4.2;
+
 function panel(p: Box, input: LayoutInput, maxLines: number): Pick<StickerLayout, 'text' | 'badge' | 'logo'> {
   const kind = 'big';
   const out: Pick<StickerLayout, 'text' | 'badge' | 'logo'> = {};
@@ -219,7 +220,7 @@ function panel(p: Box, input: LayoutInput, maxLines: number): Pick<StickerLayout
     return out;
   }
   const gap = row ? Math.min(2, p.height * 0.05) : 0;
-  out.text = { x: p.x, y: p.y, width: p.width, height: p.height - row - gap, align: 'left', valign: 'top', maxLines };
+  out.text = { x: p.x, y: p.y, width: p.width, height: p.height - row - gap, align: 'left', valign: 'top', maxLines, cap: PANEL_TITLE_CAP };
   if (input.logo && input.badge) {
     out.logo = { x: p.x, y: bottom - row, width: p.width * 0.62, height: row, align: 'left', valign: 'bottom' };
     out.badge = { x: p.x + p.width * 0.5, y: bottom - row, width: p.width * 0.5, height: row, align: 'right', valign: 'bottom', kind };
@@ -265,7 +266,7 @@ function landscapeLayout(g: StickerGeometry, input: LayoutInput): StickerLayout 
       const picture = { x: S, y: S, width: side, height: side, radius: 1.5, shadow: true };
       const gap = Math.max(S, 2.5);
       const p = { x: S + side + gap, y: S, width: W - 2 * S - side - gap, height: side };
-      return { background, picture, surface, ...panel(p, input, 4) };
+      return { background, picture, surface, ...panel(p, input, 3) };
     }
   }
 }
@@ -338,10 +339,13 @@ function plateBadge(plate: Box, g: StickerGeometry): Slot & { kind: 'plate' } {
  * Largest title on the flap of "Kassette", per mm of its width: short titles stay as large as a
  * two-word one (Frank, 17.10.2026: „Schriftgröße bei Bibi find ich gut, danach wirds riesig“).
  */
-const FLAP_TITLE = 0.2;
+const FLAP_TITLE = 0.3;
 
 /** Lines a title may take on the flap of "Kassette"; the flap's height decides first (TODO #127). */
 const FLAP_LINES = 8;
+
+/** Kassette: the flap title at most this big (mm), so long titles do not fill the flap in fat lines (Frank, 14.11.2026: „Wieso ist die Schrift jetzt so riesig“; 26.11.2026: „ne Maximalgröße … relativ einheitlich“): every title this size, smaller only when it must be. */
+const FLAP_CAP = 4.2;
 
 /** Width of the thin white lines between the parts of a cassette inlay, mm. */
 function inlayLine(g: StickerGeometry): number {
@@ -367,12 +371,16 @@ function tapeLandscape(g: StickerGeometry, input: LayoutInput): StickerLayout {
   const B = g.bleedMm;
   const S = g.safeMm;
   const line = inlayLine(g);
-  const spine = clamp(W * 0.13, 2 * S + 4, 13);
-  const band = { x: -B, y: -B, width: spine + B, height: H + 2 * B };
-  const left = spine + line;
+  // Without the strip (Frank 18.11.2026) the cover begins at the edge and the number stands on the flap.
+  const strip = input.spine !== false;
+  const spine = strip ? clamp(W * 0.13, 2 * S + 4, 13) : 0;
+  const band = { x: -B, y: -B, width: strip ? spine + B : 0, height: H + 2 * B };
+  const left = strip ? spine + line : -B;
   // The flap wants room for a title in two lines; a square cover gives up a few per cent of its width for it.
   const flapMin = input.title ? clamp(W * 0.3, 14, 30) : input.logo ? clamp(W * 0.2, 12, 20) : 0;
-  let width = Math.min(H * inlayAspect(input), W - left - flapMin);
+  // A tall cover keeps the window of a square one, set in its middle: flap and logo stay the same on every
+  // card (Fable 17.11.2026: „Raster bricht“).
+  let width = Math.min(H * Math.max(1, inlayAspect(input)), W - left - flapMin);
   // No room for a flap worth having: the cover runs to the edge, the title goes on the spine.
   const flap = (input.title || input.logo) && width >= H * 0.6;
   if (!flap || W - left - width < 6) width = W + B - left;
@@ -381,9 +389,10 @@ function tapeLandscape(g: StickerGeometry, input: LayoutInput): StickerLayout {
     background: 'paper',
     picture,
     surface: 'light',
-    tape: { band, lines: [{ x: spine, y: -B, width: line, height: H + 2 * B }] },
+    tape: { band, lines: [{ x: spine, y: -B, width: strip ? line : 0, height: H + 2 * B }] },
   };
   const tape = layout.tape!;
+  if (!strip) return tapeFlapOnly(g, input, layout, flap, left + width + 1.6);
   // The plate across the spine at its top; its digits inside the safe area.
   if (input.badge) {
     const narrow = spine - 2 * PLATE_EDGE;
@@ -408,7 +417,7 @@ function tapeLandscape(g: StickerGeometry, input: LayoutInput): StickerLayout {
     if (input.title) {
       const top = S + 0.4;
       // As many lines as the flap holds: a long title is never cut short while there is room (TODO #127).
-      layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw };
+      layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP };
     }
     tape.head = { ...along, up: true };
   } else if (input.title) {
@@ -416,6 +425,55 @@ function tapeLandscape(g: StickerGeometry, input: LayoutInput): StickerLayout {
     layout.text = { ...along, maxLines: 2, up: true };
   } else {
     tape.head = { ...along, up: true };
+  }
+  return layout;
+}
+
+/** Kassette across without the strip: the plate at the top of the flap, the title under it, the logo at its foot. */
+function tapeFlapOnly(g: StickerGeometry, input: LayoutInput, layout: StickerLayout, flap: boolean, fx: number): StickerLayout {
+  const W = g.widthMm;
+  const H = g.heightMm;
+  const S = g.safeMm;
+  const tape = layout.tape!;
+  const fw = Math.max(1, W - S - fx);
+  const plateH = clamp(H * 0.13, 5, 7);
+  if (input.badge) {
+    const width = flap ? Math.min(plateH * (input.badgeWide ? 4.6 : 1.6), fw) : plateH * (input.badgeWide ? 4.6 : 1.6);
+    const y = Math.max(PLATE_EDGE, S - 0.3);
+    tape.plate = { x: flap ? fx : W - S - width, y, width, height: plateH };
+    layout.badge = plateBadge(tape.plate, g);
+  }
+  if (!flap) return layout;
+  const logoH = clamp(H * 0.12, 4, 6.5);
+  if (input.logo) layout.logo = { x: fx, y: H - S - logoH, width: fw, height: logoH, align: 'left', valign: 'bottom' };
+  if (input.title) {
+    const top = tape.plate ? tape.plate.y + tape.plate.height + 1.4 : S + 0.4;
+    layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP };
+  }
+  return layout;
+}
+
+/**
+ * Kassette upright without the strip: the cover from the top edge, under it the title field with the plate at its
+ * top right beside the title; running time and logo at its foot as with the strip.
+ */
+function tapeFootOnly(g: StickerGeometry, input: LayoutInput, layout: StickerLayout, footY: number, logoH: number, plateH: number): StickerLayout {
+  const W = g.widthMm;
+  const H = g.heightMm;
+  const S = g.safeMm;
+  const tape = layout.tape!;
+  const footRoom = H - S - footY;
+  const textTop = footY + clamp(footRoom * 0.08, 0.8, 1.3);
+  if (input.badge) {
+    const width = Math.min(plateH * (input.badgeWide ? 4.6 : 1.6), (W - 2 * S) * (input.badgeWide ? 0.62 : 0.4));
+    tape.plate = { x: W - S - width, y: textTop, width, height: plateH };
+    layout.badge = plateBadge(tape.plate, g);
+  }
+  const logo = input.logo && footRoom >= logoH + (input.title ? MIN_LINE_MM + 1.5 : 0.8);
+  if (logo) layout.logo = { x: S + (W - 2 * S) * 0.3, y: H - S - logoH, width: (W - 2 * S) * 0.7, height: logoH, align: 'right', valign: 'bottom' };
+  if (input.title) {
+    const right = tape.plate ? tape.plate.width + 1.5 : 0;
+    layout.text = { x: S, y: textTop, width: W - 2 * S - right, height: Math.max(1, H - S - textTop - (logo ? logoH + 1.2 : 0)), align: 'left', valign: 'top', maxLines: 3 };
   }
   return layout;
 }
@@ -433,13 +491,16 @@ function tapePortrait(g: StickerGeometry, input: LayoutInput): StickerLayout {
   const B = g.bleedMm;
   const S = g.safeMm;
   const line = inlayLine(g);
-  const headH = clamp(H * 0.14, 2 * S + 4, 14);
-  const band = { x: -B, y: -B, width: W + 2 * B, height: headH + B };
-  const top = headH + line;
+  // Without the strip (Frank 18.11.2026): the cover from the top edge, the number in the title field.
+  const strip = input.spine !== false;
+  const headH = strip ? clamp(H * 0.14, 2 * S + 4, 14) : 0;
+  const band = { x: -B, y: -B, width: W + 2 * B, height: strip ? headH + B : 0 };
+  const top = strip ? headH + line : -B;
   const logoH = clamp(H * 0.049, 3, 4.6);
-  const footMin = input.title ? clamp(H * 0.19, S + 6, 18) : input.logo ? S + logoH + 1 : clamp(H * 0.05, 2, 5);
+  const plateH = clamp(H * 0.075, 5, 6.5);
+  const footMin = input.title ? clamp(H * 0.19, S + 6, 18) : input.logo || (!strip && input.badge) ? S + Math.max(logoH, strip ? 0 : plateH + 1) + 1 : clamp(H * 0.05, 2, 5);
   const room = H - top - line - footMin;
-  const height = Math.max(Math.min(W / inlayAspect(input), room), Math.min(room, 8));
+  const height = Math.max(Math.min((strip ? W : W + 2 * B) / inlayAspect(input), room), Math.min(room, 8));
   const picture = { x: -B, y: top, width: W + 2 * B, height, radius: 0, shadow: false };
   const footY = top + height + line;
   const foot = { x: -B, y: footY, width: W + 2 * B, height: H - footY + B };
@@ -447,9 +508,10 @@ function tapePortrait(g: StickerGeometry, input: LayoutInput): StickerLayout {
     background: 'paper',
     picture,
     surface: 'panel',
-    tape: { band, foot, lines: [{ x: -B, y: headH, width: W + 2 * B, height: line }, { x: -B, y: top + height, width: W + 2 * B, height: line }] },
+    tape: { band, foot, lines: [{ x: -B, y: strip ? headH : -B, width: W + 2 * B, height: strip ? line : 0 }, { x: -B, y: top + height, width: W + 2 * B, height: line }] },
   };
   const tape = layout.tape!;
+  if (!strip) return tapeFootOnly(g, input, layout, footY, logoH, plateH);
   // The plate in the middle of the band, at the right, a little wider than high; its digits inside the safe area.
   if (input.badge) {
     const height = Math.min(headH - 2 * PLATE_EDGE, 7.5);
@@ -476,18 +538,16 @@ function tapePortrait(g: StickerGeometry, input: LayoutInput): StickerLayout {
 /** Height a title line needs at the smallest size, mm (fitTitle: 2.6 mm × 1.1). */
 const MIN_LINE_MM = 2.9;
 
-/** A portrait sticker shows a picture wider than this, relative to its own shape, whole instead of cutting it. */
-const STACK_RATIO = 1.3;
-
 /**
  * The picture covers the whole sticker. The title sits on a band in the
  * sticker's colour across the foot, as on real audio play covers, so the
  * picture stays as bright as it is; the picture then ends at the band, so the
  * band hides nothing of it. With "darken" the title is white on a dark
- * gradient over the picture instead. A square cover on a portrait sticker
- * would lose a third of its width: it is shown whole across the sticker
- * instead, with room above it (extend): a flat top edge runs on there, any
- * other gets a flat panel colour; never stretched or smeared.
+ * gradient over the picture instead. The picture always fills the area
+ * above the band, a square cover on a portrait sticker too (Frank 14.11.2026:
+ * „Ist das richtig so, dass bei Vollbild das oben nicht gefüllt wird?“; it
+ * used to sit whole on the band with a flat panel above it); the section is
+ * chosen by dragging it in the edit dialog.
  */
 function fullLayout(g: StickerGeometry, input: LayoutInput): StickerLayout {
   const W = g.widthMm;
@@ -540,26 +600,15 @@ function fullLayout(g: StickerGeometry, input: LayoutInput): StickerLayout {
     const markH = clamp(H * 0.08, 3.6, 5.5);
     const logo = input.logo && H - S - textTop - markH >= MIN_LINE_MM + 0.5;
     if (logo) layout.logo = { x: S, y: H - S - markH, width: W - 2 * S - right, height: markH, align: 'left', valign: 'bottom' };
-    layout.text = { x: S, y: textTop, width: W - 2 * S - right, height: H - S - textTop - (logo ? markH + 0.4 : 0), align: 'left', valign: 'bottom', maxLines: 2 };
+    layout.text = { x: S, y: textTop, width: W - 2 * S - right, height: H - S - textTop - (logo ? markH + 0.4 : 0), align: 'left', valign: 'bottom', maxLines: land ? 2 : 3, cap: 4.4 };
     if (input.badge) layout.badge = { x: W - S - badgeW, y: H - S - badgeH, width: badgeW, height: badgeH, align: 'right', valign: 'bottom', kind: 'big' };
   } else {
-    // No title: the number at the bottom right, the wordmark level with it at the bottom left.
-    const h = clamp(H * 0.15, 5.5, 8);
+    // No title: the number at the bottom right, the wordmark level with it at the bottom left; small, so they hide
+    // little of the cover (Frank 18.11.2026: „dass das Tonuino Logo und die Zahl nix Wichtiges verdeckt“).
+    const h = clamp(Math.min(W, H) * 0.12, 5, 6.5);
     const w = Math.min(24, W - 2 * S);
     if (input.badge) layout.badge = { x: W - S - w, y: H - S - h, width: w, height: h, align: 'right', valign: 'bottom', kind: 'pill' };
     if (input.logo) layout.logo = { x: S, y: H - S - h, width: Math.min(W * (land ? 0.42 : 0.55), W - 2 * S - (input.badge ? Math.min(w, W * 0.3) + 1 : 0)), height: h, align: 'left', valign: 'middle' };
-  }
-  // A picture much wider than a portrait sticker (a square cover) is not cut to its shape: it sits
-  // whole on the band (or the foot of the sticker); above it a flat top edge runs on, else a flat panel.
-  const a = input.pictureAspect;
-  if (!land && a && a > 0 && a > (W / H) * STACK_RATIO) {
-    const end = layout.band ? layout.band.y + 0.3 : H + B;
-    const picH = Math.min(W / a + (layout.band ? 0.3 : B), end + B);
-    if (end + B - picH > 0.5) {
-      delete layout.pictureFit;
-      layout.picture = { ...layout.picture, y: end - picH, height: picH };
-      layout.extend = { x: -B, y: -B, width: W + 2 * B, height: end - picH + B };
-    }
   }
   return layout;
 }

@@ -27,7 +27,7 @@ describe('settings after a firmware update', () => {
 
   it('says when the box is at the factory state', () => {
     const v = judgeSettings(read({ speakerVolume: { max: 25, min: 5, init: 15 }, standbyTimerMinutes: 0, invertVolumeButtons: true, adminLock: { kind: 'none', raw: 0 }, pauseWhenCardRemoved: false }), 'classic');
-    expect(v.facts.map((f) => f.label)).toEqual(['Lautstärke', 'Ausschalt-Timer', 'Kurz drücken', 'Sperre des Admin-Menüs', 'Karte abnehmen']);
+    expect(v.facts.map((f) => f.label)).toEqual(['Lautstärke', 'Standby-Timer', 'Kurz drücken', 'Sperre des Admin-Menüs', 'Karte abnehmen']);
     expect(v.findings).toEqual([{ tone: 'info', text: expect.stringContaining('ab Werk') }]);
   });
 
@@ -69,7 +69,7 @@ describe('settings after a firmware update', () => {
     await until(() => serial.connections.length === 1);
     serial.last.send(AIOPLUS_BROKEN_LOG);
     const v = judgeSettings(await reading, 'aioplus');
-    expect(v.facts.find((f) => f.label === 'Ausschalt-Timer')?.value).toBe('10 Minuten');
+    expect(v.facts.find((f) => f.label === 'Standby-Timer')?.value).toBe('10 Minuten');
     expect(v.facts.find((f) => f.label === 'Kopfhörer')?.value).toBe('2 bis 18, beim Einschalten 8');
     expect(v.findings).toEqual([{ tone: 'ok', text: 'Die Einstellungen sind da und passen.' }]);
   });

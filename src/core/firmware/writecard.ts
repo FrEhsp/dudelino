@@ -66,8 +66,8 @@ export function boxWrites(mode: number, params: readonly number[]): Required<Car
 
 export type CommandResult = { ok: true; line: string } | { ok: false; reason: string };
 
-export const MODIFIER_REASON = 'Spezialkarten wie die Schlummerkarte schreibt die Box über USB nicht. Nimm dafür das Handy, den NFC-Leser oder das Menü der Box.';
-export const NOT_EXACT_REASON = 'So kann die Box diese Karte über USB nicht schreiben. Nimm dafür das Handy, den NFC-Leser oder das Menü der Box.';
+export const MODIFIER_REASON = 'Spezialkarten wie die Schlummerkarte schreibt die Box über USB nicht. Dafür das Handy, den NFC-Leser oder das Menü der Box nehmen.';
+export const NOT_EXACT_REASON = 'So kann die Box diese Karte über USB nicht schreiben. Dafür das Handy, den NFC-Leser oder das Menü der Box nehmen.';
 
 /**
  * The line that makes the box write exactly this card, or why it cannot.

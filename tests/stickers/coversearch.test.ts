@@ -479,17 +479,17 @@ describe('searchCovers', () => {
     expect(result.candidates).toEqual([]);
     expect(result.failed).toEqual(['itunes', 'deezer', 'musicbrainz']);
     expect(result.warnings).toEqual([
-      'Die Suche bei iTunes hat nicht geklappt. Prüfe die Internetverbindung. Blockiert vielleicht ein Filter? Dann gib dort itunes.apple.com, is1-ssl.mzstatic.com, is2-ssl.mzstatic.com, is3-ssl.mzstatic.com, is4-ssl.mzstatic.com, is5-ssl.mzstatic.com frei.',
-      'Die Suche bei Deezer hat nicht geklappt. Prüfe die Internetverbindung. Blockiert vielleicht ein Filter? Dann gib dort api.deezer.com, cdn-images.dzcdn.net, e-cdns-images.dzcdn.net frei.',
-      'Die Suche bei MusicBrainz hat nicht geklappt. Prüfe die Internetverbindung. Blockiert vielleicht ein Filter? Dann gib dort musicbrainz.org frei.',
+      'Die Suche bei iTunes hat nicht geklappt. Vielleicht blockiert ein Filter itunes.apple.com, is1-ssl.mzstatic.com, is2-ssl.mzstatic.com, is3-ssl.mzstatic.com, is4-ssl.mzstatic.com, is5-ssl.mzstatic.com.',
+      'Die Suche bei Deezer hat nicht geklappt. Vielleicht blockiert ein Filter api.deezer.com, cdn-images.dzcdn.net, e-cdns-images.dzcdn.net.',
+      'Die Suche bei MusicBrainz hat nicht geklappt. Vielleicht blockiert ein Filter musicbrainz.org.',
     ]);
 
     const opts = { limiters: quick(), cache: false, retries: 0 };
     const busy = await searchCovers(DDF_12, { ...opts, fetchFn: mockFetch({ itunes: async () => new Response('', { status: 503 }), deezer: async () => new Response('', { status: 429 }), musicbrainz: async () => new Response('', { status: 500 }) }) });
     expect(busy.warnings).toEqual([
-      'iTunes ist gerade ausgelastet. Warte ein paar Minuten und suche noch einmal.',
-      'Deezer ist gerade ausgelastet. Warte ein paar Minuten und suche noch einmal.',
-      'MusicBrainz hat mit einem Fehler geantwortet (500). Versuche es später noch einmal.',
+      'iTunes ist gerade ausgelastet.',
+      'Deezer ist gerade ausgelastet.',
+      'MusicBrainz hat mit einem Fehler geantwortet (500).',
     ]);
 
     const odd = await searchCovers(DDF_12, {
@@ -498,8 +498,8 @@ describe('searchCovers', () => {
       fetchFn: mockFetch({ itunes: async () => new Response('<html>Wartung</html>', { status: 200 }), musicbrainz: async () => jsonResponse({ error: 'Invalid query' }) }),
     });
     expect(odd.warnings).toEqual([
-      'iTunes hat eine unerwartete Antwort geschickt. Versuche es später noch einmal.',
-      'MusicBrainz hat eine unerwartete Antwort geschickt. Versuche es später noch einmal.',
+      'iTunes hat eine unerwartete Antwort geschickt.',
+      'MusicBrainz hat eine unerwartete Antwort geschickt.',
     ]);
   });
 
@@ -514,7 +514,7 @@ describe('searchCovers', () => {
     expect(result.candidates.length).toBeGreaterThan(0);
 
     const alone = await searchCovers(DDF_12, { fetchFn: mockFetch({ musicbrainz: hang }), limiters: quick(), timeoutMs: 20, sources: ['musicbrainz'], cache: false });
-    expect(alone.warnings).toEqual(['MusicBrainz antwortet gerade nicht. Blockiert vielleicht ein Filter? Dann gib dort musicbrainz.org frei. Sonst versuche es später noch einmal.']);
+    expect(alone.warnings).toEqual(['MusicBrainz antwortet gerade nicht. Vielleicht blockiert ein Filter musicbrainz.org. Sonst später noch einmal versuchen.']);
   });
 
   it('stops when the caller aborts', async () => {
@@ -623,7 +623,7 @@ describe('searchCovers', () => {
     const fetchFn = mockFetch();
     expect(await searchCovers({ artist: '  ', query: '' }, { fetchFn })).toEqual({
       candidates: [],
-      warnings: ['Gib einen Namen ein, zum Beispiel „Die drei ??? Folge 12“.'],
+      warnings: ['Name fehlt, zum Beispiel „Die drei ??? Folge 12“.'],
     });
     expect(fetchFn).not.toHaveBeenCalled();
     const onlyItunes = await searchCovers(DDF_12, { fetchFn, sources: ['itunes'], limit: 2 });
@@ -732,10 +732,10 @@ describe('downloadCoverImage', () => {
 
   it('explains in German what to do when no size can be loaded', async () => {
     await expect(downloadCoverImage(candidate, { fetchFn: async () => new Response('', { status: 403 }) })).rejects.toThrow(
-      'Der Server gibt das Bild nicht heraus. Speichere es selbst auf deinem Computer und wähle es dann unter „Eigenes Bild“ aus.',
+      'Der Server gibt das Bild nicht heraus.',
     );
     await expect(downloadCoverImage(candidate, { fetchFn: hang, timeoutMs: 10 })).rejects.toThrow(
-      'Der Server antwortet gerade nicht. Blockiert vielleicht ein Filter? Versuche es gleich noch einmal oder nimm ein anderes Bild.',
+      'Der Server antwortet gerade nicht. Blockiert vielleicht ein Filter? Gleich noch einmal versuchen oder ein anderes Bild nehmen.',
     );
   });
 
@@ -955,6 +955,6 @@ describe('cassette covers', () => {
       kind: 'cassette',
     });
     expect(only.candidates).toEqual([]);
-    expect(only.warnings).toEqual(['MusicBrainz ist gerade ausgelastet. Warte ein paar Minuten und suche noch einmal.']);
+    expect(only.warnings).toEqual(['MusicBrainz ist gerade ausgelastet.']);
   });
 });

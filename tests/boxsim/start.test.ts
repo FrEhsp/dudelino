@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeBootLog, BootLogParser } from '../../src/core/firmware/bootlog';
-import { invertKind, invertText } from '../../src/core/firmware/tngstands';
+import { compareStand, invertKind, invertText } from '../../src/core/firmware/tngstands';
 import { boxFacts } from '../../src/features/workshop/boxfacts';
 import { BoxSim, SIM_TNG, canSimulate } from './boxsim';
 
@@ -39,7 +39,11 @@ describe.skipIf(!canSimulate)('Steckbrief from the real start', () => {
     ['classic-3-writeCard', 'classic', '3', 'Classic, 3 Tasten', '3.3.3', '08.10.2026'],
   ])('%s', async (build, board, buttons, boardText, version, date) => {
     const a = analyze(await boot(build));
-    expect(a.info).toMatchObject({ firmware: 'tng', version, board, buttons, volume: 15, mp3: { connected: true, trackCount: 708 } });
+    expect(a.info).toMatchObject({ firmware: 'tng', version, board, buttons });
+    // Since TNG 3.4.0 the AiO logs the MP3 player only at warning level (logger.hpp): no volume and track count at the start.
+    const aioQuiet = board === 'aio' && (compareStand({ version, date: SIM_TNG.date }, { version: '3.4.0', date: '2026-12-14' }) ?? -1) >= 0;
+    if (aioQuiet) expect(a.info.mp3?.trackCount).toBeUndefined();
+    else expect(a.info).toMatchObject({ volume: 15, mp3: { connected: true, trackCount: 708 } });
     expect(a.info.settings).toMatchObject({ speakerVolume: { min: 5, max: 25, init: 15 }, eq: 1, standbyTimerMinutes: 0, adminLock: { kind: 'none' } });
     expect(a.bootCount).toBe(1);
     expect(fact(a.facts, 'firmware')).toBe(`TonUINO TNG ${version} vom ${date}`);
@@ -48,7 +52,7 @@ describe.skipIf(!canSimulate)('Steckbrief from the real start', () => {
     if (board === 'aio') expect(a.info.rfid).toBeUndefined();
     else expect(fact(a.facts, 'rfid')).toBe('antwortet (MFRC522 v2.0)');
     // Only the timer hint on the AiO (it runs on a battery); nothing else to complain about.
-    expect(a.issueTitles).toEqual(board === 'aio' ? ['warn: Ausschalt-Timer ist aus'] : []);
+    expect(a.issueTitles).toEqual(board === 'aio' ? ['warn: Standby-Timer ist aus'] : []);
     // Short/long on 3 keys is a setting. With 5 keys it does nothing before TNG of 26.10.2026; since then it
     // swaps the keys and a new box has them as printed (IB:0).
     const kind = invertKind({ buttons: buttons as '3' | '5', version: SIM_TNG.version, date: SIM_TNG.date });

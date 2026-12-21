@@ -37,7 +37,8 @@ describe('desktopDownloadUrl', () => {
 });
 
 describe('the help on the desktop app', () => {
-  it('links the download in a web build with an address', async () => {
+  // Browser-Wege sind gestrichen: keine Web-App, die auf den Download verweist.
+  it.skip('links the download in a web build with an address', async () => {
     const t = await topicsOf(false, 'https://example.org/studio/download');
     expect(downloadLinks(t)).toEqual([expect.objectContaining({ href: 'https://example.org/studio/download', topic: 'app', section: 'browser' })]);
   });
