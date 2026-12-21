@@ -4,7 +4,7 @@
 #   gtk/deb-bauen.sh            # ganzes Paket: Kern, GJS-Oberfläche, Dienst (Rust)
 #
 # Braucht: Node.js 22 mit npm, Rust (stable) und die Entwicklerpakete für Tauri unter
-# Debian/Ubuntu (siehe gtk/LIESMICH.md). Das fertige Paket liegt danach in gtk/.
+# Debian/Ubuntu (siehe README.md im Hauptordner). Das fertige Paket liegt danach in gtk/.
 set -eu
 
 wurzel=$(cd "$(dirname "$0")/.." && pwd)

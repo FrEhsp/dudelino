@@ -71,6 +71,9 @@ gtk/deb-bauen.sh
 Das Paket liegt danach in `gtk/`. Welche Pakete Dudelino zum Laufen braucht, steht unter
 `Depends` in `gtk/paket/DEBIAN/control`.
 
+Ein Release mit fertigem Paket baut GitHub Actions: „Linux-Paket und Release“
+(`.github/workflows/linux-paket.yml`). Der Text zum Release steht in `gtk/NEU.md`.
+
 ### Web-Version
 
 ```sh
