@@ -40,15 +40,19 @@ NFC-Leser, Drucker und einer Box am USB-Kabel. Vor dem ersten Schreiben bitte di
 
 ## Bilder
 
-| Windows 11 | Mac |
-|---|---|
-| ![Dudelino unter Windows 11 mit allen Ordnern der SD-Karte](docs/bilder/windows-meine-box.webp) | ![Dudelino auf dem Mac mit einem offenen Ordner](docs/bilder/mac-meine-box.webp) |
+**Windows 11**
 
-**Sticker drucken**
+![Dudelino unter Windows 11 mit allen Ordnern der SD-Karte](docs/bilder/windows-meine-box.webp)
+
+**Mac**
+
+![Dudelino auf dem Mac mit einem offenen Ordner](docs/bilder/mac-meine-box.webp)
+
+**Sticker drucken** (Linux)
 
 ![Ein Blatt mit Stickern im Aussehen von Kassetten, links die Einstellungen dazu](docs/bilder/linux-sticker.webp)
 
-**Lötplan**
+**Lötplan** (Linux)
 
 ![Lötplan für die Classic-Platine mit drei Tasten, NFC-Leser und Lautsprecher](docs/bilder/linux-loetplan.webp)
 
