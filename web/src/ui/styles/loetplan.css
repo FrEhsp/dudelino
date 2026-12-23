@@ -1,0 +1,1998 @@
+/*
+ * "Lötplan" in the Werkstatt (src/features/workshop/LoetplanTool.tsx): the
+ * switches above the picture, the picture in its framed box, the folded
+ * steps and wire list, and a print of one page with the picture as big as
+ * it goes.
+ *
+ * The drawn frames, buttons and folds come from the style sheet of the
+ * Holzwerkstatt (.card, .segmented, .ws-later); this sheet only adds what
+ * the Lötplan has of its own.
+ */
+
+.lp-page,
+.bt-page {
+  /*
+   * The fonts of the pictures, in one place: --lp-schrift for the print on
+   * boards and parts (pin names), --lp-hand for names and notes on paper.
+   * They follow the fonts of the app (tokens.css: --font is Fira Sans,
+   * --font-hand Shantell Sans); set them here to give the Lötplan its own.
+   */
+  --lp-schrift: var(--font);
+  --lp-hand: var(--font-hand);
+}
+
+/* Only on screen: the print is always on white paper (see the end of this sheet). */
+@media screen {
+  :root[data-theme='dark'] .lp-page,
+  :root[data-theme='dark'] .bt-page {
+    /* Black wires (ground, speaker minus) get a mid grey edge, or they vanish on the dark sheet; a light one made them look hollow, like the white RST wire (Prüfrunde 1, bastler 9). */
+    --lp-rand-schwarz: #7d7468;
+    --lp-rand-schwarz-deckung: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ switches */
+
+.lp-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  /* The choices below lay out by the width of the page column, like the settings. */
+  container-type: inline-size;
+}
+
+.lp-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lp-switch-label {
+  font-weight: 700;
+}
+
+.lp-switch .segmented button {
+  height: 38px;
+  font-size: var(--text-base);
+}
+
+/*
+ * On a phone the choices do not fit in one row. Instead of one word alone on
+ * a second line ("AiO+", "keine"), the four boards become two even rows and
+ * the headphone choices move a little closer to fit in one; where that is
+ * still too narrow, they stand one under the other. Each width is where the
+ * row stops fitting, measured with the app font.
+ */
+@container (max-width: 400px) {
+  .lp-switch-platine .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .lp-switch-platine .segmented button {
+    justify-content: center;
+  }
+
+  .lp-switch-kh .segmented button {
+    padding: 0 var(--space-2);
+  }
+}
+
+@container (max-width: 340px) {
+  .lp-switch-platine .segmented,
+  .lp-switch-kh .segmented {
+    display: grid;
+    grid-template-columns: 1fr;
+    /* A column of choices under its label, not a narrow one beside it. */
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------ the picture */
+
+.lp-bild {
+  position: relative;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-4) var(--space-3) var(--space-3);
+}
+
+.lp-caption {
+  margin: 0 var(--space-3) var(--space-2);
+  font-family: var(--font-hand);
+  font-size: 1.15rem;
+  color: var(--text-soft);
+  text-align: center;
+}
+
+/* On a phone the picture keeps a readable size and scrolls on its own; the page does not. */
+.lp-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* While a step is shown, the note at the picture says why the rest is pale. */
+.lp-step-note {
+  margin: 0 var(--space-3) var(--space-2);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+
+.lp-step-note .link-button {
+  display: inline;
+}
+
+/* The whole picture for paper while the screen shows one step pale. */
+.lp-print-only {
+  display: none;
+}
+
+/* Only where the picture does not fit: a note that it moves sideways. */
+.lp-swipe {
+  display: none;
+  margin: 0 var(--space-3) var(--space-2);
+  font-family: var(--font-hand);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .lp-swipe {
+    display: block;
+  }
+}
+
+.lp-sketch {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+}
+
+.lp-compare {
+  margin: var(--space-2) var(--space-3) 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ steps, hints, wire list, extras */
+
+.lp-hints {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.lp-hints li + li {
+  margin-top: 4px;
+}
+
+.lp-check {
+  margin-left: 4px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--warning-text, #8a5a00);
+  white-space: nowrap;
+}
+
+.lp-extras {
+  margin-top: var(--space-3);
+}
+
+.lp-extra .lp-sketch {
+  min-width: 560px;
+}
+
+/* The chooser: one tick per extra, its one-line purpose under the name. */
+.lp-extra-wahl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-extra-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.lp-extra-chip:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lp-extra-chip.is-off {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.lp-extra-chip input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.lp-extra-chip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lp-extra-tag {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-soft);
+  background: var(--bg-sunken);
+  white-space: nowrap;
+}
+
+.lp-extra p {
+  margin: 0;
+}
+
+.lp-extra-kabel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lp-firmware {
+  font-weight: 600;
+}
+
+.lp-steps,
+.lp-wires {
+  margin-top: var(--space-3);
+}
+
+.lp-step-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg, 1.15rem);
+}
+
+.lp-table-wrap {
+  overflow-x: auto;
+}
+
+.lp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.lp-table th,
+.lp-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.lp-table td:nth-child(2) {
+  min-width: 12em;
+}
+
+.lp-table td:nth-child(3) {
+  min-width: 14em;
+}
+
+.lp-color {
+  white-space: nowrap;
+}
+
+.lp-swatch {
+  display: inline-block;
+  width: 28px;
+  height: 9px;
+  margin-right: 6px;
+  border: 1px solid rgb(0 0 0 / 0.3);
+  border-radius: 5px;
+  vertical-align: middle;
+}
+
+/* ------------------------------------------------------------------ next step */
+
+.lp-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.lp-next p {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ print: one page, picture big */
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html:has(.lp-page),
+  body:has(.lp-page),
+  body:has(.lp-page) #app {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  /* White paper also round the edges when the app is dark (tokens.css sets color-scheme). */
+  :root[data-theme]:has(.lp-page) {
+    color-scheme: light;
+  }
+
+  body:has(.lp-page) .app {
+    display: block;
+    height: auto;
+  }
+
+  body:has(.lp-page) :is(.sidebar, .phone-tabs, .toasts, .back-link) {
+    display: none !important;
+  }
+
+  body:has(.lp-page) .main {
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* The light look, also when the app is dark: lines, links and notes as on paper. */
+  .lp-page {
+    --surface: #fff;
+    --bg: #fff;
+    --text: #161412;
+    --text-soft: #3d3732;
+    --text-muted: #555;
+    --ink: #1f1a16;
+    --border: #e2d9c8;
+    --border-strong: #bdb3a0;
+    --primary: var(--brand-600);
+    --primary-text: #7e4479;
+    --accent: var(--accent-500);
+    --drop: rgb(31 26 22 / 0.15);
+    --lp-rand-schwarz: #000;
+    --lp-rand-schwarz-deckung: 0.55;
+    --warning: #d08a10;
+    --warning-soft: #fbefc8;
+    --warning-text: #75500a;
+
+    color-scheme: light;
+    max-width: none;
+    padding: 0;
+    gap: 4px;
+    color: #161412;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .lp-page .lp-noprint {
+    display: none !important;
+  }
+
+  .lp-page .lp-print-only {
+    display: block;
+  }
+
+  .lp-page .page-header h1 {
+    margin: 0;
+  }
+
+  .lp-bild {
+    break-inside: avoid;
+    box-shadow: none;
+    padding: 14px 4px 4px;
+  }
+
+  /*
+   * The pen line round the picture is measured on screen (src/ui/drawnFrames.ts)
+   * and runs off the narrower paper; the print gets the plain line all round.
+   */
+  :root .lp-bild[data-fc-before]::before {
+    inset: -1px !important;
+    border-color: var(--frame-color) !important;
+    border-radius: inherit !important;
+    background: none !important;
+    clip-path: none !important;
+  }
+
+  .lp-scroll {
+    overflow: visible;
+  }
+
+  .lp-caption {
+    font-size: 11pt;
+  }
+
+  /* As big as one A4 page allows next to the title and the warning. */
+  .lp-sketch {
+    min-width: 0;
+    max-height: 180mm;
+  }
+
+  /* The tall wiring pictures (Classic without board) leave room for their many hints. */
+  .lp-schema {
+    max-height: 152mm;
+  }
+
+  .lp-page .callout {
+    break-inside: avoid;
+    font-size: 10pt;
+  }
+
+  .lp-page .lp-hints {
+    columns: 2;
+    column-gap: 6mm;
+    font-size: 8.5pt;
+    line-height: 1.35;
+  }
+
+  .lp-page .lp-hints li {
+    break-inside: avoid;
+  }
+
+  .lp-page .lp-hints li + li {
+    margin-top: 2px;
+  }
+}
+
+/* ------------------------------------------------------------------ Box testen (guided) */
+
+.lp-mark {
+  animation: lp-mark-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes lp-mark-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-mark {
+    animation: none;
+  }
+}
+
+/* The drawing shows where the cable goes; on a laptop screen it leaves room for the step and its button below,
+   which sat far under the fold at 1366×768 and 1440×830 (Prüfrunde 0.5-1). The viewBox keeps its shape; its
+   labels stay readable down to this height. */
+.bt-sketch {
+  max-height: max(240px, 36vh);
+}
+
+@media (min-width: 1100px) {
+  /* Wider than the text above, so the drawing beside the step keeps readable labels; the box below lines up. */
+  .bt-page > .bt-stage.is-connect,
+  .bt-page > .bt-stage.is-connect ~ .bt-mehr {
+    max-width: 1040px;
+  }
+
+  .bt-stage.is-connect {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  .bt-stage.is-connect .bt-sketch {
+    max-height: none;
+  }
+}
+
+.bt-nav {
+  align-items: center;
+}
+
+.bt-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.bt-volume-bar {
+  flex: 1;
+  max-width: 320px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.bt-volume-bar span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.2s var(--ease);
+}
+
+.bt-wackel {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+.bt-wackel-log {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.bt-wackel-log li {
+  padding: 3px 0;
+  font-size: var(--text-sm);
+}
+
+.bt-wackel-log li.fehler {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.bt-wackel-log li.warn {
+  color: var(--danger-text);
+}
+
+.bt-wackel-log .bt-time {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.bt-problems {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.bt-teile {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-teile li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bt-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--control-off);
+}
+
+.bt-teile .ok .bt-dot {
+  background: var(--success);
+}
+
+.bt-teile .hinweis .bt-dot {
+  background: var(--warning);
+}
+
+.bt-teile .fehler .bt-dot {
+  background: var(--danger);
+}
+
+.bt-befunde {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-befund {
+  padding: var(--space-3);
+  border-left: 4px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+}
+
+.bt-befund.fehler {
+  border-left-color: var(--danger);
+}
+
+.bt-befund p {
+  margin: var(--space-1) 0 0;
+}
+
+.bt-befund.is-shown {
+  outline: 2px solid var(--danger);
+}
+
+.bt-stelle {
+  margin: 0;
+}
+
+.bt-mehr summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.bt-extra-wahl {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+}
+
+/* ================================================================== Lötplan 0.6 (design/06-umbau/loetplan) */
+
+/*
+ * One screen: the choice and the big sheet on the left, the steps on the
+ * right. The screen scrolls on its own; below the first screen come the
+ * wires with sources, the extras in detail and "Box testen".
+ */
+.schirm.lp-neu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lp-neu .lp-oben {
+  flex: none;
+  height: 100%;
+  min-height: 560px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 28px;
+  padding: 20px 28px 22px;
+}
+
+.lp-neu .lp-bildseite {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lp-neu .lp-rechts {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * A long list of steps scrolls with the screen, not in a hidden box of its
+ * own (Prüfrunde 1, bastler 6): the sheet stays where it is (sticky, one
+ * screen high), the open points come under the list and the buttons stay
+ * at the bottom edge.
+ */
+.schirm.lp-neu:not(.handy) {
+  container-type: size;
+}
+
+.lp-neu:not(.handy) .lp-oben {
+  --lp-pad-y: 20px;
+  height: auto;
+  min-height: max(560px, 100cqh);
+  align-items: start;
+}
+
+.lp-neu:not(.handy) .lp-bildseite {
+  position: sticky;
+  top: var(--lp-pad-y);
+  height: calc(max(560px, 100cqh) - 2 * var(--lp-pad-y));
+}
+
+.lp-neu:not(.handy) .lp-rechts {
+  min-height: calc(max(560px, 100cqh) - 2 * var(--lp-pad-y));
+}
+
+.lp-rechts-inhalt,
+.lp-neu:not(.handy) .lp-schritt-text {
+  flex: 1 0 auto;
+}
+
+.lp-neu:not(.handy) .lp-schritt {
+  flex: 1 0 auto;
+}
+
+.lp-neu:not(.handy) .lp-offen {
+  max-height: none;
+  overflow: visible;
+}
+
+.lp-neu:not(.handy) .lp-rechts .lp-knoepfe {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-bottom: var(--lp-pad-y);
+  margin-bottom: calc(-1 * var(--lp-pad-y));
+  background: var(--bg);
+}
+
+.lp-neu .lp-titel .back-link {
+  margin-bottom: 2px;
+  min-height: 28px;
+}
+
+.lp-neu .lp-titel h1 {
+  margin: 0 0 4px;
+  font-size: var(--titel-groesse, 32px);
+  line-height: 1.15;
+}
+
+.lp-neu .lp-unter {
+  margin: 0 0 14px;
+  color: var(--text-soft);
+  font-size: 15px;
+}
+
+/* ------------------------------------------------------------------ board and extras */
+
+.lp-wahl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+}
+
+.lp-reihe {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.lp-wofuer {
+  flex: none;
+  width: 58px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text-soft);
+  line-height: 36px;
+}
+
+.lp-reihe:first-child .lp-wofuer {
+  line-height: 48px;
+}
+
+/* The extras run on under their label, like the lines of a page. */
+.lp-reihe:has(> .lp-chips) {
+  flex-wrap: wrap;
+}
+
+.lp-reihe > .lp-chips {
+  display: contents;
+}
+
+.lp-platinen,
+.lp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lp-neu .choice.lp-platine {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px 0 8px;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.lp-platine svg,
+.lp-aufbau svg {
+  display: block;
+  flex: none;
+}
+
+.lp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 11px 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 1.5px 0 var(--ink),
+    inset 0 0 0 1.5px var(--border-strong);
+}
+
+.lp-chip:hover {
+  background: var(--surface-hover);
+}
+
+.lp-chip.an {
+  background: var(--primary-soft);
+  font-weight: 700;
+  box-shadow:
+    0 1.5px 0 var(--ink),
+    inset 0 0 0 2px var(--primary);
+}
+
+/* Not possible with this board or with what is chosen: pale, but it still says why. */
+.lp-chip.aus {
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border);
+  cursor: help;
+}
+
+.lp-chip:focus-visible,
+.lp-platine:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.lp-mini svg {
+  display: block;
+}
+
+/* The ink of the small drawings turns light on the dark page. */
+:root[data-theme='dark'] .lp-mini [stroke='#1f1a16'] {
+  stroke: var(--text);
+}
+
+:root[data-theme='dark'] .lp-mini [fill='#1f1a16'] {
+  fill: var(--text);
+}
+
+.lp-kasten-rand {
+  fill: var(--surface);
+  stroke: var(--ink);
+}
+
+.lp-kasten-haken {
+  stroke: var(--ink);
+}
+
+.lp-chip-frage {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.6px dashed var(--pencil);
+  font-size: 13px;
+  font-weight: 800;
+  margin-left: 2px;
+}
+
+.lp-notiz {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+  min-height: 20px;
+}
+
+.lp-frage-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lp-frage-zeile .segmented button {
+  height: 34px;
+  margin: 0;
+  font-size: 14.5px;
+}
+
+/* The rest of the build, folded like a menu. */
+.lp-aufbau {
+  position: relative;
+  align-self: center;
+  margin-left: 6px;
+}
+
+.lp-aufbau > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14.5px;
+  color: var(--text-soft);
+  border-radius: 4px;
+}
+
+.lp-aufbau > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-aufbau > summary:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.lp-aufbau[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+
+.lp-aufbau-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  min-width: 360px;
+  background: var(--surface) var(--paper-grain);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    5px 6px 0 rgb(31 26 22 / 0.16);
+}
+
+.lp-aufbau-zeile {
+  display: grid;
+  grid-template-columns: 82px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lp-aufbau-zeile .segmented button {
+  height: 36px;
+  margin: 0;
+  font-size: 14.5px;
+}
+
+/* ------------------------------------------------------------------ the sheet */
+
+.lp-neu .lp-blatt {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--lp-blatt, #fffdf8);
+  box-shadow: 6px 7px 0 rgb(31 26 22 / 0.14);
+}
+
+.lp-blatt-kopf {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 12px 18px 0;
+  flex: none;
+}
+
+.lp-blatt-kopf b {
+  font-size: 17px;
+}
+
+.lp-blatt-kopf span {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.lp-fit {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.lp-fit > .lp-svg {
+  position: absolute;
+  inset: 4px 10px 10px;
+  width: calc(100% - 20px);
+  height: calc(100% - 14px);
+  display: block;
+}
+
+.lp-svg text {
+  font-family: Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.lp-ti {
+  fill: var(--lp-tinte, #1f1a16);
+}
+
+.lp-hal {
+  stroke: var(--lp-blatt, #fffdf8);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.lp-zettel {
+  fill: var(--lp-zettel, #fffbea);
+}
+
+.lp-papier {
+  fill: var(--lp-blatt, #fffdf8);
+}
+
+.lp-draht.schwarz .rand {
+  stroke: var(--lp-rand-schwarz, #1f1a16);
+}
+
+/* While a step is shown, the other wires step back. */
+.lp-blass {
+  opacity: 0.22;
+}
+
+.lp-neu .lp-alt .lp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 12px;
+}
+
+/* ------------------------------------------------------------------ beside the sheet */
+
+.lp-legende {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+  font-size: 14.5px;
+}
+
+.lp-legende > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-legende-draht {
+  flex: none;
+}
+
+.lp-legende-draht .rand {
+  stroke: var(--ink);
+}
+
+.lp-schritte {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-schritte li + li {
+  border-top: 1.5px solid var(--border);
+}
+
+.lp-schritte button {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 4px 4px 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.lp-schritte button:hover {
+  background: var(--surface-hover);
+}
+
+.lp-nr {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.8px var(--ink);
+  transform: translateY(4px);
+}
+
+.lp-schritte li.extra .lp-nr {
+  background: var(--note-paper);
+}
+
+.lp-offen {
+  flex: none;
+  max-height: 40vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--note-paper);
+  border-radius: 3px;
+  padding: 10px 12px 10px 14px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  margin-bottom: 12px;
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    3px 4px 0 rgb(31 26 22 / 0.12);
+}
+
+.lp-offen h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.lp-offen p {
+  margin: 0;
+}
+
+.lp-offen p + p {
+  margin-top: 4px;
+}
+
+.lp-offen-zeichen,
+.lp-info-zeichen,
+.lp-zeile-zeichen {
+  display: inline-flex;
+  flex: none;
+}
+
+.lp-offen-zeichen svg,
+.lp-info-zeichen svg,
+.lp-zeile-zeichen svg,
+.lp-legende-draht {
+  overflow: visible;
+}
+
+.lp-bitte {
+  color: var(--text-soft);
+}
+
+.lp-offen details {
+  margin-top: 2px;
+}
+
+.lp-offen summary {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  color: var(--primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lp-offen ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lp-neu .lp-knoepfe {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.lp-neu .lp-knoepfe .btn {
+  flex: 1;
+  height: 48px;
+  font-size: 17px;
+}
+
+/* ------------------------------------------------------------------ one step */
+
+.lp-schritt {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-schritt-kopf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font-size: 18px;
+}
+
+.lp-zu,
+.lp-rund {
+  width: 44px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.lp-zu:hover,
+.lp-rund:hover {
+  background: var(--surface-hover);
+}
+
+.lp-ort {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.lp-schritt-text h2 {
+  margin: 2px 0 8px;
+  font-size: 22px;
+}
+
+.lp-draehte {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lp-draehte li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 15.5px;
+  line-height: 1.25;
+}
+
+.lp-farbe {
+  flex: none;
+  width: 30px;
+  height: 9px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.lp-farbe.blei {
+  box-shadow: none;
+  background: repeating-linear-gradient(90deg, var(--pencil) 0 8px, transparent 8px 13px);
+}
+
+.lp-farbe.leer {
+  box-shadow: none;
+}
+
+.lp-von {
+  flex: none;
+  min-width: 52px;
+}
+
+.lp-nach {
+  flex: 1;
+}
+
+.lp-hinweis {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--text-soft);
+}
+
+.lp-neu .lp-achtung {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 3px;
+  font-size: 15px;
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+.lp-mehr-schritt {
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.lp-mehr-schritt summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  color: var(--primary-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lp-mehr-schritt ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.lp-punkte {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  padding: 12px 0 0;
+}
+
+.lp-punkte i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.lp-punkte i.da {
+  background: var(--ink);
+}
+
+.lp-punkte i.jetzt {
+  width: 22px;
+  border-radius: 4px;
+  background: var(--primary);
+}
+
+.lp-klein {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------------ below the first screen */
+
+.lp-neu .lp-mehr {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 8px 28px 40px;
+  max-width: 1100px;
+}
+
+.lp-neu .lp-alt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  font-size: 15px;
+}
+
+/* ------------------------------------------------------------------ dark */
+
+@media screen {
+  :root[data-theme='dark'] .lp-neu {
+    --lp-blatt: #26231f;
+    --lp-tinte: #ece4d6;
+    --lp-zettel: #3a352c;
+  }
+
+  :root[data-theme='dark'] .lp-neu .lp-blatt {
+    box-shadow: 6px 7px 0 rgb(0 0 0 / 0.35);
+  }
+}
+
+/* ------------------------------------------------------------------ phone */
+
+.lp-neu.handy .lp-oben {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  min-height: 0;
+}
+
+.lp-neu.handy .lp-bildseite {
+  flex: 1;
+  gap: 0;
+}
+
+.lp-neu.handy .lp-rechts {
+  flex: none;
+  overflow: visible;
+}
+
+.lp-handy-kopf {
+  flex: none;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  background: var(--surface) var(--paper-grain);
+  box-shadow: inset 0 -1.5px 0 var(--ink);
+}
+
+.lp-handy-kopf h1 {
+  margin: 0;
+  flex: 1;
+  font-size: 21px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lp-rund {
+  width: 48px;
+  height: 48px;
+}
+
+.lp-neu.handy .lp-wahl {
+  gap: 6px;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.lp-wisch {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 16px 4px;
+  scrollbar-width: none;
+}
+
+.lp-wisch::-webkit-scrollbar {
+  display: none;
+}
+
+.lp-wisch .lp-chip {
+  height: 44px;
+  flex: none;
+}
+
+.lp-neu.handy .lp-notiz,
+.lp-neu.handy .lp-frage-zeile {
+  margin: 0 16px;
+}
+
+.lp-aufbau.als-platine {
+  margin: 0;
+  flex: none;
+  align-self: auto;
+}
+
+.lp-aufbau.als-platine > summary {
+  height: 44px;
+  padding: 0 10px 0 8px;
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 16px;
+  box-shadow:
+    0 1.5px 0 var(--ink),
+    inset 0 0 0 2px var(--primary);
+}
+
+.lp-aufbau.als-platine .lp-aufbau-panel {
+  position: fixed;
+  top: auto;
+  left: 8px;
+  right: 8px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.lp-aufbau.als-platine .lp-aufbau-zeile {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.lp-neu.handy .lp-blatt {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lp-neu.handy .lp-blatt[data-fc-before]::before {
+  display: none;
+}
+
+/*
+ * The picture and, under it, a strip with the hint and the zoom buttons:
+ * nothing lies on the picture (0.6.0 on an Android phone: the small map and
+ * the hint covered BUSY, USB and TX).
+ */
+.lp-zoombild {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow:
+    inset 0 1.5px 0 var(--border-strong),
+    inset 0 -1.5px 0 var(--border-strong);
+}
+
+.lp-zoom {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+}
+
+/* Smaller than its box (the whole picture), it stands in the middle; bigger, it scrolls from its edge (auto margins never go below 0). */
+.lp-zoom > .lp-svg {
+  flex: none;
+  display: block;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+}
+
+/* Zoomed in, a mouse drags the picture (LoetplanTool, ZoomBild). */
+.lp-zoom.gross {
+  cursor: grab;
+}
+
+.lp-zoom.zieht {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* On a computer the sheet keeps its edge: the strip only gets a thin line above it. */
+.lp-neu:not(.handy) .lp-zoombild {
+  box-shadow: none;
+  margin-top: 6px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe {
+  padding: 6px 14px 8px 18px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe .btn {
+  height: 38px;
+}
+
+.lp-neu:not(.handy) .lp-zoom-knoepfe .btn.icon {
+  width: 38px;
+}
+
+.lp-zoom-knoepfe {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 16px;
+  box-shadow: inset 0 1.5px 0 var(--border-strong);
+}
+
+.lp-zoom-knoepfe .btn {
+  flex: none;
+  height: 44px;
+  background: var(--surface);
+}
+
+.lp-zoom-knoepfe .btn.icon {
+  width: 44px;
+  padding: 0;
+}
+
+.lp-zoom-knoepfe .lp-ganz {
+  margin-right: auto;
+  padding: 0 12px;
+}
+
+.lp-wisch-hinweis {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
+.lp-fest {
+  padding: 10px 16px 12px;
+  background: var(--surface) var(--paper-grain);
+  box-shadow: inset 0 1.5px 0 var(--ink);
+}
+
+.lp-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  color: var(--text-soft);
+}
+
+.lp-info > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-neu.handy .lp-knoepfe {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.lp-neu.handy .lp-knoepfe .btn {
+  height: 52px;
+}
+
+.lp-neu.handy .lp-schritt {
+  max-height: 52vh;
+  background: var(--surface) var(--paper-grain);
+  box-shadow: inset 0 1.5px 0 var(--border-strong);
+}
+
+.lp-neu.handy .lp-schritt-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 8px;
+}
+
+.lp-neu.handy .lp-schritt .lp-knoepfe {
+  padding: 10px 16px 12px;
+  box-shadow: inset 0 1.5px 0 var(--ink);
+}
+
+.lp-neu.handy .lp-mehr {
+  padding: 16px;
+}
+
+.lp-neu.handy .lp-alt-text {
+  padding: 12px 16px;
+}
+
+/*
+ * A board without its own drawing (the sketch of 0.5 and its hints), held
+ * upright: the sketch keeps its height and the hints follow under it.
+ * Squeezed into the screen, the sketch had no height left and the hints lay
+ * over the choice (0.6.1 on an Android phone).
+ */
+.lp-neu.handy:not(.quer) .lp-oben:has(.lp-alt) {
+  height: auto;
+}
+
+.lp-neu.handy:not(.quer) .lp-bildseite:has(> .lp-alt),
+.lp-neu.handy:not(.quer) .lp-blatt.lp-alt,
+.lp-neu.handy:not(.quer) .lp-alt .lp-scroll {
+  flex: none;
+}
+
+/*
+ * A phone held sideways: the picture on the left at the full height of the
+ * screen, the bar on top, the choice and the buttons in a column on the
+ * right; the menu bars of the app step aside (the arrow on top leads back).
+ */
+.app.schlank:has(.lp-neu.quer) > :is(.kopf, .leiste) {
+  display: none;
+}
+
+/* A big phone (over 900 px wide) counts as a tablet held sideways, whose menu column the app then would keep free (layout.css). */
+:root .app.schlank:has(.lp-neu.quer) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lp-neu.handy.quer .lp-oben {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 30vw, 280px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.lp-neu.handy.quer .lp-bildseite {
+  display: contents;
+}
+
+.lp-neu.handy.quer .lp-blatt {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  box-shadow: inset -1.5px 0 0 var(--ink);
+}
+
+.lp-neu.handy.quer .lp-handy-kopf {
+  grid-column: 2;
+  grid-row: 1;
+  height: 48px;
+}
+
+.lp-neu.handy.quer .lp-handy-kopf h1 {
+  font-size: 19px;
+}
+
+.lp-neu.handy.quer .lp-wahl {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lp-neu.handy.quer .lp-wisch {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 2px 12px 4px;
+}
+
+.lp-neu.handy.quer .lp-notiz,
+.lp-neu.handy.quer .lp-frage-zeile {
+  margin: 0 12px;
+}
+
+.lp-neu.handy.quer .lp-aufbau-panel {
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+}
+
+.lp-neu.handy.quer .lp-rechts {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* A board without its own drawing: its long hints share the column with the choice, each scrolling on its own. */
+.lp-neu.handy.quer .lp-oben:has(.lp-alt) {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.lp-neu.handy.quer .lp-oben:has(.lp-alt) > .lp-rechts {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: inset 0 1.5px 0 var(--ink);
+}
+
+.lp-neu.handy.quer .lp-blatt.lp-alt {
+  overflow: hidden;
+}
+
+/* A step's wires need a little more width beside the picture. */
+.lp-neu.handy.quer.im-schritt .lp-oben {
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 36vw, 320px);
+}
+
+.lp-neu.handy.quer.im-schritt .lp-rechts {
+  grid-row: 2 / -1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-neu.handy.quer .lp-schritt {
+  max-height: none;
+}
+
+.lp-neu.handy.quer .lp-fest {
+  padding: 8px 12px 10px;
+}
+
+.lp-neu.handy.quer .lp-info {
+  margin-bottom: 8px;
+}
+
+.lp-neu.handy.quer .lp-fest .lp-knoepfe {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-neu.handy.quer .lp-knoepfe .btn {
+  height: 44px;
+}
+
+.lp-neu.handy.quer .lp-fest .lp-knoepfe .btn {
+  flex: none;
+}
+
+.lp-neu.handy.quer .lp-schritt-text {
+  padding: 10px 12px 8px;
+}
+
+.lp-neu.handy.quer .lp-schritt .lp-knoepfe {
+  padding: 8px 12px 10px;
+}
+
+/* Beside the picture, its buttons stand in a column at its right edge; the hint would only take height. */
+.lp-neu.quer .lp-zoombild {
+  flex-direction: row;
+  box-shadow: none;
+}
+
+.lp-neu.quer .lp-zoom-knoepfe {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 8px;
+  box-shadow: inset 1.5px 0 0 var(--border-strong);
+}
+
+.lp-neu.quer .lp-wisch-hinweis,
+.lp-neu.quer .lp-ganz > span {
+  display: none;
+}
+
+.lp-neu.quer .lp-zoom-knoepfe .lp-ganz {
+  width: 44px;
+  margin: 0;
+  padding: 0;
+}
+
+/* ------------------------------------------------------------------ medium screens */
+
+@media (max-width: 1200px) {
+  .lp-neu:not(.handy) .lp-oben {
+    --lp-pad-y: 16px;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 20px;
+    padding: 16px 20px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .lp-neu:not(.handy) .lp-oben {
+    --lp-pad-y: 28px;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    padding: 28px 40px;
+    gap: 36px;
+  }
+}
+
+/* ------------------------------------------------------------------ paper */
+
+@media print {
+  .schirm.lp-neu {
+    height: auto;
+    overflow: visible;
+    display: block;
+  }
+
+  .lp-neu .lp-oben {
+    display: block;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .lp-neu .lp-rechts,
+  .lp-neu .lp-mehr {
+    display: none !important;
+  }
+
+  body:has(.lp-neu) :is(.kopf, .leiste) {
+    display: none !important;
+  }
+
+  /* On screen the picture side is sticky with the height of the window; on paper that height let the sheet lie over the key and the first steps (Prüfrunde 2, bastler 1). */
+  .lp-neu .lp-bildseite,
+  .lp-neu:not(.handy) .lp-bildseite {
+    display: block;
+    position: static;
+    height: auto;
+    min-height: 0;
+  }
+
+  .lp-neu .lp-zoombild,
+  .lp-neu .lp-handy-kopf {
+    display: none !important;
+  }
+
+  .lp-neu .lp-druck-bild {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .lp-neu .lp-blatt {
+    flex: none;
+    /* With every extra of the Classic, the steps below still end on the same page. */
+    height: 140mm;
+    box-shadow: none;
+    background: #fff;
+    --lp-blatt: #fff;
+    --lp-tinte: #1f1a16;
+    --lp-zettel: #fffbea;
+  }
+
+  /* The Classic without board: its whole wiring picture and, below it, its hints and the warning, as in 0.5. */
+  .lp-neu .lp-blatt.lp-alt {
+    height: auto;
+  }
+
+  .lp-neu .lp-alt .lp-scroll {
+    overflow: visible;
+  }
+
+  .lp-neu .lp-oben:has(.lp-alt) > .lp-rechts {
+    display: block !important;
+    min-height: 0;
+    margin-top: 3mm;
+  }
+
+  :root .lp-neu .lp-blatt[data-fc-before]::before {
+    inset: -1px !important;
+    border-color: #1f1a16 !important;
+    border-radius: inherit !important;
+    background: none !important;
+    clip-path: none !important;
+  }
+
+  .lp-neu .lp-blass {
+    opacity: 1;
+  }
+
+  .lp-neu .lp-zoombild {
+    overflow: visible;
+  }
+
+  .lp-neu .lp-druck {
+    display: block;
+    margin-top: 3mm;
+    font-size: 7.5pt;
+    line-height: 1.25;
+  }
+
+  .lp-druck-kopf {
+    margin: 0 0 2mm;
+  }
+
+  .lp-druck-schritte {
+    columns: 3;
+    column-gap: 5mm;
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .lp-druck-schritte > li {
+    break-inside: avoid;
+    margin-bottom: 2mm;
+  }
+
+  .lp-druck .lp-draehte li {
+    break-inside: avoid;
+    min-height: 0;
+    font-size: 7.5pt;
+    gap: 1.5mm;
+  }
+
+  .lp-druck .lp-von {
+    min-width: 9mm;
+  }
+
+  .lp-druck .lp-farbe {
+    width: 5mm;
+    height: 2mm;
+    box-shadow: 0 0 0 1px #1f1a16;
+  }
+
+  .lp-druck-achtung {
+    font-weight: 700;
+  }
+
+  .lp-druck .lp-zeile-zeichen svg {
+    width: 12px;
+    height: 12px;
+  }
+}

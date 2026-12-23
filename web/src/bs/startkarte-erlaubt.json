@@ -1,0 +1,100 @@
+{
+ "regel": "Startkarte und Logo: NUR diese Bildadressen (Sendungs-Cover, auf denen man die Sendung klar erkennt). Keine Folgen-Cover. Neue Sendungen erst nach Freigabe in diese Liste.",
+ "erlaubt": [
+  {
+   "id": "kakadu-kinderhoerspiel",
+   "titel": "Kakadu – Das Kinderhörspiel",
+   "cover": "https://bilder.deutschlandfunk.de/FI/LE/_9/ac/FILE_9ac926df16c242d33aa4876fd8be2676/kakadu-kinderhoerspiel-104-1920x1920.jpg"
+  },
+  {
+   "id": "kakadu-kinderpodcast",
+   "titel": "Kakadu – Der Kinderpodcast",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:fb1d006f6eacdcf4?w=1280&ch=befc77926763882a"
+  },
+  {
+   "id": "br-checkpod",
+   "titel": "CheckPod – Der Podcast mit C",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e251b72cd0da27cb?w=1280&ch=ca53f149095ab98b"
+  },
+  {
+   "id": "br-anna-wilde-tiere",
+   "titel": "Anna und die wilden Tiere – ",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:b708d90da21503e8?w=1280&ch=265dc33153c36f3e"
+  },
+  {
+   "id": "srf-kids-hoerspiele",
+   "titel": "SRF Kids Hörspiele",
+   "cover": "https://download-media.srf.ch/world/image/audio/2023/04/987a01e371154a5d8f5e0afda6736d01.png"
+  },
+  {
+   "id": "wdr-maushoerspiel-kurz",
+   "titel": "MausHörspiel kurz",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:a602796f56259a99?w=448&ch=6bf4e697738fb966"
+  },
+  {
+   "id": "mdr-figarino",
+   "titel": "Figarinos Fahrradladen",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:e01778a463244828?w=448&ch=48e418307fe13565"
+  },
+  {
+   "id": "rbb-ohrenbaer",
+   "titel": "Ohrenbär",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:c6bcf067547cf5a6?w=448&ch=46f0d43f20af69bd"
+  },
+  {
+   "id": "hr-mucks-wuestenfuchs",
+   "titel": "Mucks Wüstenfuchs – Mini-Hör",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:f0d436543eefd1ca?w=448&ch=5335ba055770f1ba"
+  },
+  {
+   "id": "br-pumuckl-folgen",
+   "titel": "Meister Eder und sein Pumuck",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:d261632ba182ee4e?w=448&ch=8fd34c33b7d3a3d4"
+  },
+  {
+   "id": "br-betthupferl",
+   "titel": "Betthupferl – Gute-Nacht-Ges",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:61594682249e13dd?w=448&ch=5cd084bf7a6079d6"
+  },
+  {
+   "id": "wdr-mumins",
+   "titel": "Die Mumins – Hörspiel-Serie ",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:295214d25a8e6e2e?w=448&ch=820543fbeb7cf26f"
+  },
+  {
+   "id": "ndr-pfefferkoerner",
+   "titel": "Die Pfefferkörner – Die Fäll",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:29fe77b199441297?w=448&ch=8ad1bea8e95d7975"
+  },
+  {
+   "id": "rbb-unser-sandmaennchen",
+   "titel": "Unser Sandmännchen – Geschic",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:62ea0bd8779dbaec?w=448&ch=6d166ad7f7919bf9"
+  },
+  {
+   "id": "wdr-kleiner-prinz",
+   "titel": "Der kleine Prinz und seine F",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:373e469bf90d9b1b?w=448&ch=9cd22f161cd8448e"
+  },
+  {
+   "id": "rbb-dr-brumm",
+   "titel": "Dr. Brumm",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:da219692417122e3?w=448&ch=99a1d7d22439d5b2"
+  },
+  {
+   "id": "br-das-geheimnis",
+   "titel": "Das Geheimnis – Musikalische",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:d27f0672fc88304d?w=448&ch=e02fb34111123925"
+  },
+  {
+   "id": "rbb-mimi-sandmaedchen",
+   "titel": "Mimi Sandmädchen",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:95a86de67363c604?w=448&ch=142a01a209c80094"
+  },
+  {
+   "id": "mdr-kruemelgeschichten",
+   "titel": "Krümelgeschichten",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:7f0b292870f5b612?w=448&ch=5a37141083a98bc0"
+  }
+ ]
+}

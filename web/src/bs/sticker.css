@@ -1,0 +1,187 @@
+/* „Sticker drucken“ und die Druck-Dialoge: nur Anordnung, Farben aus Bootstrap- und --adw-Variablen. */
+
+/* Links die Fragen (Seitenleiste), rechts das Blatt; wie Adw.NavigationSplitView der GTK-App. */
+.sticker-split > .split-sidebar { width: clamp(340px, 32%, 420px); }
+/* Tablet (641–1100 px): die Fragen brauchen Platz für Titel und Auswahl, sonst brechen Wörter mitten durch. */
+@media (max-width: 1100px) { .sticker-split > .split-sidebar { width: min(420px, 55%); } }
+.sticker-leiste { min-height: 0; }
+.sticker-fragen-innen { padding: 18px 16px 8px; }
+.sticker-fuss { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 14px; }
+.sticker-handy { min-height: 0; background: var(--adw-window); }
+.sticker-handy .sticker-fuss { background: var(--adw-window); box-shadow: 0 -1px var(--adw-shade); }
+/* Tablet hochkant (bis 900 px): Fragen und Blatt untereinander, nicht breiter als eine gute Lesespalte. */
+.sticker-handy .sticker-fragen-innen { width: 100%; max-width: 680px; margin-inline: auto; }
+.sticker-handy .sticker-fuss > * { width: 100%; max-width: 648px; margin-inline: auto; }
+/* Phone held sideways (little height): the buttons side by side, so the questions and the sheet keep their room. */
+@media (max-height: 500px) {
+  .sticker-fuss { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  .sticker-fuss > .btn { flex: 1 1 0; min-width: 0; width: auto !important; max-width: 320px !important; margin-inline: 0 !important; }
+  .sticker-fuss > [aria-live] { flex-basis: 100%; }
+}
+
+/* Die vier Looks als echte kleine Sticker (Gtk.FlowBox mit Bildern). */
+.look-wahl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.look-wahl > .btn { flex-direction: column; gap: 6px; padding: 8px 4px 6px; min-height: 0; border-radius: 10px; --bs-btn-font-weight: 400; white-space: normal; }
+.look-wahl > .btn[aria-pressed='true'] { background: var(--adw-selected); color: var(--adw-accent-text); font-weight: 700; }
+.look-wahl .sticker-bild { display: block; max-width: 100%; height: auto; box-shadow: 0 0 0 1px rgba(0, 0, 6, 0.1), 0 1px 3px rgba(0, 0, 6, 0.15); }
+.look-wahl .look-bild { display: flex; align-items: center; justify-content: center; min-height: 64px; width: 100%; }
+
+/* Das Blatt: Kopfzeile mit Blättern und Zoom, darunter das Papier auf grauem Grund. */
+.blatt-bereich { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.blatt-leiste { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 50px; }
+.blatt-leiste .blatt-titel { flex: 1; min-width: 0; text-align: center; display: flex; flex-direction: column; line-height: 1.2; }
+.blatt-leiste .blatt-titel > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blatt-platz { padding: 4px 24px 12px; }
+.blatt-zeile { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+.blatt-handy { margin-top: 4px; }
+.blatt-handy .blatt-leiste { padding: 0 0 6px; }
+.blatt-handy .blatt-platz { padding: 0; overflow: auto; }
+.blatt-handy .blatt-zeile { padding: 8px 0 4px; }
+
+/* SheetPreview / BackSheetPreview aus features/stickers: das Papier bleibt auch dunkel weiß. */
+.sheet-preview-wrap { display: flex; justify-content: safe center; min-width: 0; }
+.sheet-preview { position: relative; flex: none; background: #fff; border-radius: 4px; box-shadow: var(--adw-card-shadow); }
+.sheet-preview canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
+.sheet-hit { position: absolute; padding: 0; border: 0; background: transparent; border-radius: 6px; cursor: pointer; }
+.sheet-hit:hover,
+.sheet-hit:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--adw-accent); outline: none; }
+.sheet-hit.empty:hover { box-shadow: none; outline: 2px dashed var(--adw-accent); outline-offset: -2px; }
+.sheet-hit-tag {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  padding: 3px 10px; border-radius: 9999px; background: rgba(0, 0, 6, 0.75); color: #fff;
+  font-size: 0.8rem; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity 0.15s; pointer-events: none;
+}
+.sheet-hit:hover .sheet-hit-tag,
+.sheet-hit:focus-visible .sheet-hit-tag { opacity: 1; }
+/* Das X oben rechts am Sticker nimmt ihn vom Blatt (rund, dunkel wie ein Adwaita-OSD-Knopf). Zeiger drauf: sichtbar.
+   Only-touch devices go without it: it would cover the sticker's corner; "Sticker anpassen" has both actions. */
+.sheet-remove {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 6, 0.75); color: #fff; cursor: pointer;
+  transform: translate(-70%, -30%); opacity: 0; transition: opacity 0.15s;
+}
+.sheet-remove svg { display: none; }
+/* Das Kreuz als Maske, nicht aus der Symbolschrift: sonst lädt der Reiter 131 kB Schrift für ein Zeichen (Audit 2, Nr. 65). */
+.sheet-remove::before {
+  content: ""; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.sheet-remove:hover { background: var(--adw-destructive, #c01c28); }
+.sheet-hit:hover + .sheet-remove, .sheet-remove:hover, .sheet-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .sheet-remove { display: none; } }
+/* Mit dem Finger: größer, dazu ein unsichtbarer Rand bis 44 px (Audit 2, Nr. 47). */
+@media (pointer: coarse) {
+  .sheet-remove { width: 34px; height: 34px; }
+  .sheet-remove::before { width: 16px; height: 16px; }
+  .sheet-remove::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+}
+.sheet-preview.is-moving .sheet-remove { opacity: 0; pointer-events: none; }
+/* A finger swipes the page and pinches to zoom; holding still picks a sticker up (sheetMove.ts). */
+.sheet-preview.movable .sheet-hit:not(.empty) { cursor: grab; touch-action: pan-x pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sheet-preview.is-moving .sheet-hit { cursor: grabbing; }
+.sheet-preview.is-moving .sheet-hit:hover { box-shadow: none; }
+.sheet-preview.is-moving .sheet-hit-tag { opacity: 0; }
+.sheet-hole { position: absolute; border: 2px dashed rgba(0, 0, 6, 0.3); border-radius: 6px; background: #fff; pointer-events: none; }
+.sheet-drop { position: absolute; display: none; border: 3px solid var(--adw-accent); border-radius: 8px; background: rgba(123, 63, 160, 0.18); pointer-events: none; }
+.sheet-drop[data-kind] { display: block; }
+.sheet-drop-tag { position: absolute; top: 0; left: 50%; transform: translate(-50%, -60%); padding: 2px 10px; border-radius: 9999px; background: var(--adw-accent); color: #fff; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.sheet-drop[data-kind='move'] .when-swap,
+.sheet-drop[data-kind='swap'] .when-move { display: none; }
+.sheet-ghost { position: fixed; top: 0; left: 0; z-index: 1000; opacity: 0.94; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 6, 0.35); pointer-events: none; will-change: transform; }
+.sheet-ghost.round { border-radius: 50%; }
+.sticker-thumb { display: block; max-width: 100%; height: auto; box-shadow: var(--adw-card-shadow); }
+
+/* Kleine Zeichnung eines Bogens (SheetDiagram). */
+.sheet-diagram { display: block; max-width: 100%; }
+.sheet-diagram .sheet-page { fill: #fff; stroke: rgba(0, 0, 6, 0.25); stroke-width: 0.6; }
+.sheet-diagram .sheet-slot > * { fill: rgba(123, 63, 160, 0.22); stroke: rgba(123, 63, 160, 0.7); stroke-width: 0.6; }
+
+/* Listen mit Bildchen (Auswahl, Cover für alle). */
+.zeilen-bild { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex: none; background: var(--adw-btn); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 0.85rem; }
+
+/* Treffer der Cover- und Piktogrammsuche. */
+.treffer { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+.treffer.klein { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.treffer > .btn { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; min-height: 0; white-space: normal; text-align: left; --bs-btn-font-weight: 400; position: relative; }
+.treffer > .btn.active { background: var(--adw-selected); box-shadow: 0 0 0 2px var(--adw-accent); }
+.treffer img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #fff; }
+.treffer.hoch img { aspect-ratio: 3 / 4; object-fit: contain; }
+.treffer.klein img { object-fit: contain; }
+.treffer .t-titel { font-size: 0.8rem; font-weight: 700; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.treffer .t-meta { font-size: 0.75rem; color: var(--adw-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.treffer .t-busy { position: absolute; inset: 6px 6px auto 6px; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.6); border-radius: 6px; }
+.alternativen { display: flex; flex-wrap: wrap; gap: 6px; }
+.alternativen > .btn { padding: 2px; min-height: 0; width: 52px; height: 52px; border-radius: 8px; }
+.alternativen > .btn.active { box-shadow: 0 0 0 2px var(--adw-accent); background: var(--adw-selected); }
+.alternativen img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+
+/* Sticker anpassen: links der Sticker, rechts die Zeilen. */
+.anpassen { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.anpassen-bild { display: flex; flex-direction: column; align-items: center; gap: 10px; position: sticky; top: 0; }
+@media (max-width: 700px) {
+  .anpassen { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  /* The sticker stays in view, small, while the sliders below it move the picture (SG1). */
+  .anpassen-bild { display: contents; }
+  .anpassen-bild > * { justify-self: center; }
+  .anpassen-vorschau { position: sticky; top: -12px; z-index: 3; justify-self: stretch !important; display: flex; justify-content: center; padding: 18px 0 6px; margin-top: -12px; background: var(--bs-modal-bg, var(--adw-view)); }
+  .anpassen-vorschau .sticker-thumb { height: 170px; width: auto !important; max-width: 100%; }
+}
+.farben { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.farbe { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 6, 0.2); }
+.farbe[aria-checked='true'] { box-shadow: 0 0 0 2px var(--adw-view), 0 0 0 4px var(--adw-accent); }
+.farbe-eigene { position: relative; overflow: hidden; background: var(--adw-btn); display: inline-flex; align-items: center; justify-content: center; color: var(--adw-fg); }
+.farbe-eigene input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.umschalter { flex-wrap: wrap; }
+.umschalter .btn { --bs-btn-font-weight: 400; }
+.umschalter .btn.active { --bs-btn-active-bg: var(--adw-btn-active); background: var(--adw-btn-active); font-weight: 700; }
+.mm-feld { width: 5.5em !important; }
+.schritt-nr { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--adw-selected); color: var(--adw-accent-text); display: flex; align-items: center; justify-content: center; }
+
+/* Tastenzettel und Tasten-Sticker: links die Fragen, rechts die Vorschau. */
+.zettel-seite { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 32px; align-items: start; max-width: 1180px; margin-inline: auto; padding: 24px 24px 32px; }
+.zettel-vorschau { position: sticky; top: 0; }
+@media (max-width: 900px) {
+  .zettel-seite { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px 12px 24px; max-width: 600px; }
+  .zettel-vorschau { position: static; }
+}
+.zettel-karte { background: #fff; color: #222; border-radius: 12px; box-shadow: var(--adw-card-shadow); padding: 20px 22px; }
+.zettel-karte h3 { font-size: 0.95rem; font-weight: 700; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; color: #7b3fa0; }
+.zettel-karte dl { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 0.9rem; }
+.zettel-karte dt { font-weight: 700; }
+.zettel-karte dd { margin: 0; }
+.tasten-satz { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+.tasten-satz figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tasten-satz img { width: 72px; height: 72px; border-radius: 50%; box-shadow: var(--adw-card-shadow); }
+.tasten-blatt { display: block; width: 100%; max-width: 520px; margin: 16px auto 0; background: #fff; border-radius: 4px; box-shadow: var(--adw-card-shadow); }
+.farb-punkt { width: 18px; height: 18px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0, 0, 6, 0.25); }
+
+/* Group head with a button (Alle entfernen, Zurücksetzen): button and heading on one line, the button adds no height. */
+.kopf-knopf > .pref-group-head { align-items: center; }
+.kopf-knopf > .pref-group-head > .btn { margin-block: -10px; }
+
+/* Notbehelf: app.tsx versteckt „Meine Box“ mit hidden, aber d-flex (display !important) gewinnt. */
+.app-body > [hidden] { display: none !important; }
+/* Notbehelf: Bootstrap färbt .list-group-item-action grau (--bs-secondary-color); Zeilen sind aber normaler Text. */
+.sticker-split .row-item.list-group-item-action,
+.sticker-handy .row-item.list-group-item-action,
+.row-item.auswahl-zeile { --bs-list-group-action-color: var(--adw-fg); }
+.auswahl-zeile { cursor: pointer; }
+.row-item.zeile-klar { --bs-list-group-action-color: var(--adw-fg); }
+/* Lange Papiernamen („Ganze Karten zum Ausschneiden“) ganz zeigen. */
+.sticker-split .row-item .form-select { max-width: 70%; }
+
+/* Audit-Schleife Runde 1 (Geräte): Farbfelder am Finger 44 px (G8); „Sticker anpassen“ bei wenig Höhe (Handy quer):
+   der Sticker so klein, dass er mit „Anderes Bild“ darunter in den Dialog passt (G15). */
+@media (pointer: coarse) { .farbe { width: 44px; height: 44px; } }
+@media (max-height: 560px) and (min-width: 701px) {
+  .anpassen-vorschau .sticker-thumb { max-width: max(120px, calc(100dvh - 250px)); }
+}
+
+/* Sticker anpassen (GTK 0.4.22): the picture moves with the pointer, Strg+Rad and −/+ change its size. */
+.anpassen-flaeche { border-radius: 8px; outline-offset: 3px; }
+.anpassen-flaeche.verschiebbar { cursor: grab; touch-action: none; user-select: none; }
+.anpassen-flaeche.zieht { cursor: grabbing; }
+.anpassen-flaeche:focus-visible { outline: 2px solid var(--adw-accent); }
+.anpassen-knoepfe { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; align-items: center; }
