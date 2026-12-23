@@ -1,5 +1,10 @@
 Sonderkarten haben jetzt auf allen Stickern ihr Symbol. Windows, Mac und Web bekommen dazu viele Behebungen.
 
+> [!WARNING]
+> **Windows und Mac sind noch nicht richtig getestet.** Dort liefen bisher nur automatische Prüfungen, noch nie mit einer echten
+> SD-Karte, einem NFC-Leser, einem Drucker oder einer Box am USB-Kabel. Vor dem ersten Schreiben bitte die SD-Karte sichern.
+> Fehler gern als [Issue](https://github.com/FrEhsp/dudelino/issues) melden.
+
 ## Welche Datei?
 
 | Rechner | Datei |
@@ -11,11 +16,6 @@ Sonderkarten haben jetzt auf allen Stickern ihr Symbol. Windows, Mac und Web bek
 
 Wie man die Dateien installiert und was Windows und macOS beim ersten Start fragen, steht in der
 [Anleitung](https://github.com/FrEhsp/dudelino#herunterladen).
-
-Die Fassungen für Windows und Mac wurden auf Rechnern mit Windows 11, Windows Server, macOS 15 und macOS 26
-installiert und durchgeklickt, aber noch nicht mit echtem Kartenleser, NFC-Leser, Drucker und einer Box am USB-Kabel.
-Vor dem ersten Schreiben bitte die SD-Karte sichern. Fehler gern als
-[Issue](https://github.com/FrEhsp/dudelino/issues) melden.
 
 ## Neu seit 0.6.1
 

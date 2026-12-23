@@ -7,11 +7,16 @@ Es läuft unter Linux, unter Windows und auf dem Mac. Dazu gibt es eine Web-Vers
 
 ## Herunterladen
 
+> [!WARNING]
+> **Windows und Mac sind noch nicht richtig getestet.** Dort liefen bisher nur automatische Prüfungen, noch nie mit einer echten
+> SD-Karte, einem NFC-Leser, einem Drucker oder einer Box am USB-Kabel. Vor dem ersten Schreiben bitte die SD-Karte sichern.
+> Fehler gern als [Issue](../../issues) melden.
+
 | Rechner | Datei | Größe |
 |---|---|---|
 | **Linux** (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [**Dudelino-Linux.deb**](../../releases/latest/download/Dudelino-Linux.deb) | 21 MB |
-| **Windows** 10 und 11 (64 Bit) | [**Dudelino-Windows.exe**](../../releases/latest/download/Dudelino-Windows.exe) | 26 MB |
-| **Mac** (Apple-Chip und Intel) | [**Dudelino-Mac.dmg**](../../releases/latest/download/Dudelino-Mac.dmg) | 77 MB |
+| **Windows** 10 und 11 (64 Bit), noch nicht getestet | [**Dudelino-Windows.exe**](../../releases/latest/download/Dudelino-Windows.exe) | 26 MB |
+| **Mac** (Apple-Chip und Intel), noch nicht getestet | [**Dudelino-Mac.dmg**](../../releases/latest/download/Dudelino-Mac.dmg) | 77 MB |
 | Web-Version für den Browser | [Dudelino-Web.zip](../../releases/latest/download/Dudelino-Web.zip) | 68 MB |
 
 Die Links führen immer zur neuesten Fassung. Was darin neu ist, steht beim [Release](../../releases/latest).
@@ -33,10 +38,6 @@ nicht prüfen konnte. Dann in den Systemeinstellungen unter „Datenschutz & Sic
 
 **Web-Version:** Entpacken und unter Linux `starten.sh` ausführen (braucht Python 3). Dudelino öffnet sich dann im Browser.
 Der Ordner läuft auch auf einem eigenen Webserver mit https, dann mit Chrome oder Edge.
-
-Windows und Mac sind neu dabei. Beide wurden auf echten Systemen installiert und durchgeklickt, aber noch nicht mit Kartenleser,
-NFC-Leser, Drucker und einer Box am USB-Kabel. Vor dem ersten Schreiben bitte die SD-Karte sichern. Fehler gern als
-[Issue](../../issues) melden.
 
 ## Bilder
 
