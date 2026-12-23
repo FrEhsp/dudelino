@@ -8,15 +8,16 @@ import { playCue } from '../ui/sound';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { createPortal } from 'preact/compat';
-import { boxScan, card, catalog, chooseCardMethod, firmwareIsKnown, plat, platform, profile, releaseDecision, settings, updateCatalog, updateSettings, selection, type CardMethod } from '../app/state';
-import { useKey } from './kartenwechsel';
+import { boxScan, card, cardCatalog, catalog, chooseCardMethod, firmwareIsKnown, plat, platform, profile, releaseDecision, settings, updateCatalog, updateSettings, selection, type CardMethod } from '../app/state';
+import type { CardKey } from '../app/cardkey';
+import { grundFuer, useKey } from './kartenwechsel';
 import { systemSoundsPending } from '../app/pending';
 import { ADMIN_MODE, cardToQrLine, decodeCard, qrGroups, type CardData } from '../core/tonuino/card';
 import { buildShelf, type CatalogFolder, type FolderCard } from '../core/tonuino/catalog';
 import { folderName, MAX_FOLDER } from '../core/tonuino/sd';
 import { DANCE_PAUSES, describeCard, describeReadCard, foldersInRowAfter, modeByCode, modesFor, modifiersFor, QUIZ_VARIANTS, sleepMaxMinutes, sleepMinutesOf, TNG_SEPTEMBER_2026 } from '../core/tonuino/modes';
 import { adminAccessFor, batchGuide, boxGuide, effectiveAccess, releaseMatters, type AdminAccess, type GuideStart, type TngRelease } from '../core/tonuino/boxguide';
-import { phoneAppSteps, readCrashNotice, splitForPhoneApp, unknownNotice } from '../core/tonuino/androidapp';
+import { phoneAppSteps, phoneAppStepsHere, readCrashNotice, splitForPhoneApp, unknownNotice } from '../core/tonuino/androidapp';
 import { esp32CardProblem, esp32WriteRequest, normalizeBoxAddress, parseEsp32InfoPage, parseEsp32MainPage, type Esp32Box } from '../core/tonuino/esp32';
 import { RAW_FIELDS, RAW_LABELS, cardBytesText, cardFromBytes, copyNote, emptyCardBytes, folderNumberOf, parseCardHex, rawCardProblems, rawValue, sleepMinutesProblem, storedCard, type FullCard } from '../core/tonuino/cardedit';
 import { parsePastedCards, pastedLabel } from '../core/tonuino/cardlist';
@@ -25,7 +26,7 @@ import {
   keepsFolderCard, newCards, partialDuplicateNote, removeExtraCard, sameCard, selectAll, setSelected, trackCounts, type CardItem,
 } from '../features/cards/items';
 import { cardLine, FRONT_MODES, modeName, nextFolder, singleItem, tracksPerCardText } from '../features/cards/single';
-import { folderOfReadCard } from '../features/cards/writtenStore';
+import { folderOfReadCard, loadWritten, withoutCard, writtenRecord } from '../features/cards/writtenStore';
 import { newRunMemory, readCardNow, writeCards, type ReaderPort, type RunMemory } from '../features/cards/readerRun';
 import { linesFor, qrSheetPdf } from '../features/cards/qrsheet';
 import { asFormat20, format20, setFormat20 } from '../features/cards/format20';
@@ -38,14 +39,15 @@ import { design, logoImage, template } from '../features/stickers/design';
 import { renderPreview } from '../features/stickers/pipeline';
 import { SETTING_TEXTS, TNG_RELEASES } from '../features/settings/options';
 import type { NfcAccess, NfcCardInfo } from '../platform/types';
-import { alleDialogeZu, brauchtKarte, dialog, fehlerText, klein, meldeFehler, meldung, minuten, mittel, nr2, push, schmal, zeigeHilfe, zeigeWerkzeug, linkOeffnen } from './fenster';
+import { abilitiesOf } from '../platform/web/abilities';
+import { alleDialogeZu, brauchtKarte, dialog, fehlerText, klein, meldeFehler, meldung, minuten, mittel, nr2, push, schmal, stickerFuer, zeigeHilfe, zeigeWerkzeug, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import { Callout, CheckRow, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Menu, Page, Row, Spinner, SpinRow, SwitchRow, type MenuItem } from './ui';
 import { regalVon } from './regal';
 import { karteGemerkt } from './kartenstand';
 import './karte.css';
 import { BoxVerbinden, anschlussFreigeben } from './leser';
-import { spezialkarteDialog, symbolVon } from './spezialkarten';
+import { behalteOhneKarte, spezialkarteDialog, symbolVon } from './spezialkarten';
 import { kopiereText } from './zwischenablage';
 
 const F_DROID = 'https://f-droid.org/packages/de.mw136.tonuino/';
@@ -67,7 +69,7 @@ const kopieren = (text: string, gut: string) => kopiereText(text).then(() => mel
  */
 const ausDialog = (f: () => void) => () => { alleDialogeZu(); f(); };
 const hilfe = (thema: string) => ausDialog(() => zeigeHilfe(thema));
-/** Gerade geht eine Karte per USB oder WLAN an die Box: so lange schließen Escape und Zurück „Karte einrichten“ nicht. */
+/** Gerade geht eine Karte per USB oder WLAN an die Box: so lange schließen Escape und Zurück „Karte einrichten“ und „Viele Karten“ nicht. */
 const schreibtGerade = signal(false);
 function useSchreibt(an: boolean) {
   useEffect(() => { schreibtGerade.value = an; return () => { schreibtGerade.value = false; }; }, [an]);
@@ -103,11 +105,41 @@ function WomitZeile({ ws, weg }: { ws: Weg[]; weg: Weg }) {
 }
 const gewaehlterWeg = (ws: Weg[]) => ws.find((w) => w.id === settings.value.cardMethod && w.geht) ?? ws[0];
 
-/** Wege, deren Hauptknopf unten fest steht: an der Box „Karte ist fertig“, der Leser, und USB, solange die Box noch nicht verbunden ist. */
-const mitFuss = (w: CardMethod, items: CardItem[]) => (w === 'box' && merkbar(items).length > 0) || w === 'reader' || (w === 'usb' && plat().capabilities.serial && logSession.link.value.kind !== 'connected');
+/** Wege, deren Hauptknopf unten fest steht: an der Box und mit dem Handy „Karte ist fertig“, der Leser, und USB, solange die Box noch nicht verbunden ist. */
+const mitFuss = (w: CardMethod, items: CardItem[]) => ((w === 'box' || w === 'qr') && merkbar(items).length > 0) || w === 'reader' || (w === 'usb' && plat().capabilities.serial && logSession.link.value.kind !== 'connected');
 
 /** Die Ordner dieser Karten, die sich merken lassen: nur mit SD-Karte, und nur die eigene Karte eines Ordners. */
-const merkbar = (items: CardItem[]) => (catalog.value ? items.filter((i) => i.folder && !i.unsupported).map((i) => i.folder!) : []);
+const merkbar = (items: CardItem[]) => (catalog.value ? items.filter((i) => i.folder && !i.unsupported) : []);
+/** Diese Nummer hat Titel auf der SD-Karte. */
+const hatTitel = (n: number) => !!boxScan.value?.folders.some((f) => f.number === n && f.tracks.length);
+
+/** Speichert zu den Ordnern der SD-Karte, wie ihre Karte spielt; was schon so gilt, bleibt unberührt. */
+async function speichereArten(arten: { nr: number; wert: Required<FolderCard> }[], key: CardKey | undefined) {
+  const neu = arten.filter(({ nr, wert }) => !keepsFolderCard(catalog.peek()?.folders[folderName(nr)], wert));
+  if (!neu.length) return;
+  await updateCatalog((c) => {
+    const now = Date.now();
+    for (const { nr, wert } of neu) {
+      const name = folderName(nr);
+      const x: CatalogFolder = c.folders[name] ?? (c.folders[name] = { title: `Ordner ${name}`, tracks: [], addedAt: now, updatedAt: now } as CatalogFolder);
+      applyFolderCard(x, wert);
+      x.updatedAt = now;
+    }
+  }, { touchFolders: neu.map((a) => a.nr).filter((nr) => !catalog.peek()?.folders[folderName(nr)]), key });
+}
+
+/**
+ * Diese Karten sind eingerichtet: merken, dass ihr Ordner eine hat, und wie sie spielt. Ordner ohne Titel auf der
+ * SD-Karte bekommen keinen Eintrag, und auf eine inzwischen andere SD-Karte kommt nichts.
+ */
+function kartenFertig(items: CardItem[], key: CardKey | undefined) {
+  if (grundFuer(key)) return;
+  const eigene = items.filter((i) => i.folder);
+  karteGemerkt(...eigene.map((i) => i.folder));
+  if (!cardCatalog.peek()) return;
+  void speichereArten(eigene.filter((i) => hatTitel(i.folder!)).map((i) => ({ nr: i.folder!, wert: { mode: i.data.mode, special: i.data.special ?? 0, special2: i.data.special2 ?? 0 } })), key)
+    .catch((e) => meldeFehler(`Nicht gespeichert, wie die Karte spielt: ${fehlerText(e)}`));
+}
 
 /**
  * "Nächste Karte" at the reader and at the box: `nr` says which number comes after the card just written (null: none), `item` makes
@@ -117,7 +149,7 @@ interface Naechste { nr: (folder: number) => number | null; item: (nr: number) =
 
 /** `fuss`: wo der Hauptknopf eines Wegs hinkommt (unten im Dialog, immer sichtbar); sonst unter dem Weg. */
 function WegPanel({ weg, items, naechste, fuss }: { weg: CardMethod; items: CardItem[]; naechste?: Naechste; fuss?: HTMLElement | null }) {
-  if (weg === 'qr') return <QrWeg items={items} />;
+  if (weg === 'qr') return <QrWeg items={items} naechste={naechste} fuss={fuss} />;
   if (weg === 'reader') return <LeserWeg items={items} naechste={naechste} fuss={fuss} />;
   if (weg === 'usb') return <UsbWeg items={items} fuss={fuss} />;
   if (weg === 'wifi') return <WlanWeg items={items} />;
@@ -227,19 +259,22 @@ function StickerVorschau({ nr, titel }: { nr: number; titel: string }) {
 // ====================================================================== an der Box
 
 /**
- * „An der Box“ sieht das Programm die Karte nicht: der Knopf unten merkt sie („Ohne Karte“ auf „Meine Box“) und bietet
- * die nächste an.
+ * „An der Box“ und mit dem Handy sieht das Programm die Karte nicht: der Knopf unten merkt sie („Ohne Karte“ auf
+ * „Meine Box“). Danach geht es weiter: Sticker drucken oder die nächste Karte (wie wennFertig() der GTK-App).
  */
 function BoxFertig({ items, naechste }: { items: CardItem[]; naechste?: Naechste }) {
   const [fertig, setFertig] = useState(false);
   const kasten = useRef<HTMLSpanElement>(null);
-  useEffect(() => { if (fertig) kasten.current?.querySelector('button')?.focus(); }, [fertig]);
+  useEffect(() => { if (fertig) kasten.current?.querySelector<HTMLElement>('.btn-primary')?.focus(); }, [fertig]);
+  const key = useKey();
   const text = items.length === 1 ? 'Karte ist fertig' : 'Alle Karten sind fertig';
-  if (!fertig) return <Knopf art="suggested" pill onClick={() => { karteGemerkt(...merkbar(items)); setFertig(true); }}>{text}</Knopf>;
+  if (!fertig) return <Knopf art="suggested" pill onClick={() => { kartenFertig(merkbar(items), key); setFertig(true); }}>{text}</Knopf>;
+  const sticker = merkbar(items).map((i) => i.folder!).filter(hatTitel);
   const n = items.length === 1 && naechste ? naechste.nr(items[0].data.folder) : null;
   return (
     <span ref={kasten} class="d-flex flex-wrap align-items-center justify-content-center gap-3">
       <span class="d-inline-flex align-items-center gap-2" role="status"><Icon name="check-lg" class="text-success-adw" />{text}</span>
+      {sticker.length ? <Knopf art={n ? 'default' : 'suggested'} pill onClick={ausDialog(() => stickerFuer(sticker))}>Sticker drucken</Knopf> : null}
       {n && naechste ? <Knopf art="suggested" pill onClick={() => naechste.item(n)}>Nächste Karte: Nr. {nr2(n)}</Knopf> : null}
     </span>
   );
@@ -314,6 +349,9 @@ function BoxWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Naech
 
 // ====================================================================== QR-Code fürs Handy
 
+/** Am Android-Handy selbst: den eigenen Bildschirm kann es nicht scannen, die Liste kommt über die Zwischenablage. */
+const amHandy = () => abilitiesOf(plat()).device === 'android';
+
 function QrBild({ text, titel }: { text: string; titel: string }) {
   const [svg, setSvg] = useState<string | null>('');
   useEffect(() => {
@@ -325,7 +363,8 @@ function QrBild({ text, titel }: { text: string; titel: string }) {
   return <img src={svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : undefined} alt={titel} width={220} height={220} style={{ background: '#fff', borderRadius: 8, display: 'block' }} />;
 }
 
-function QrWeg({ items }: { items: CardItem[] }) {
+function QrWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Naechste; fuss?: HTMLElement | null }) {
+  const hier = amHandy();
   const [proCode, setProCode] = useState(4);
   const { readCrash, unknown } = splitForPhoneApp(items, (i) => i.data);
   const gruppen = qrGroups(items, (i) => cardToQrLine(i.data, i.title), proCode >= 99 ? Infinity : proCode);
@@ -335,27 +374,35 @@ function QrWeg({ items }: { items: CardItem[] }) {
       if (await plat().files.save('TonUINO-Karten-QR.pdf', blob)) meldung('Gespeichert.');
     } catch (e) { meldeFehler(`PDF nicht erstellt: ${fehlerText(e)}`); }
   };
+  const liste = () => kopieren(linesFor(items).join('\n'), 'Liste kopiert.');
+  const schritt = (n: number, title: string, suffix?: any) => <Row key={n} prefix={<span class="title-3 text-accent numeric" style={{ width: '1.5em', textAlign: 'center' }}>{n}</span>} title={title} suffix={suffix} />;
+  const proCodeZeile = items.length > 1 ? <ComboRow title="Karten pro Code" value={proCode} options={[1, 4, 8, 99].map((n) => ({ value: n, label: n === 99 ? 'alle' : String(n) }))} onChange={setProCode} /> : null;
+  const codes = (
+    <div class="d-flex flex-wrap gap-4 justify-content-center mb-3">
+      {gruppen.map((g, i) => (
+        <figure key={`${proCode}-${i}`} class="m-0 d-flex flex-column align-items-center gap-2" style={{ maxWidth: 240 }}>
+          <QrBild text={linesFor(g).join('\n')} titel={`QR-Code mit ${g.length === 1 ? 'einer Karte' : `${g.length} Karten`}`} />
+          {gruppen.length > 1 || items.length > 1 ? <figcaption class="caption dim-label text-center">{gruppen.length > 1 ? <b class="d-block">Code {i + 1} von {gruppen.length}</b> : null}{g.map((x) => x.title).join(' · ')}</figcaption> : null}
+        </figure>
+      ))}
+    </div>
+  );
   return (
     <>
       <Group title="Mit dem Handy einrichten" desc="Android-Handy mit NFC und der App „TonUINO NFC Tools“.">
         {readCrash.length ? <Row icon="exclamation-triangle" iconTone="warning" title={readCrashNotice(readCrash.map((i) => i.title))} /> : null}
         {unknown.length ? <Row icon="info-circle" title={unknownNotice(unknown.map((i) => i.title))} /> : null}
-        {phoneAppSteps(gruppen.length > 1).map((st, i) => <Row key={i} prefix={<span class="title-3 text-accent numeric" style={{ width: '1.5em', textAlign: 'center' }}>{i + 1}</span>} title={st} />)}
-        {items.length > 1 ? <ComboRow title="Karten pro Code" value={proCode} options={[1, 4, 8, 99].map((n) => ({ value: n, label: n === 99 ? 'alle' : String(n) }))} onChange={setProCode} /> : null}
+        {hier ? <>{schritt(1, items.length > 1 ? 'Alle Karten als Liste' : 'Karte als Liste', <Knopf art="suggested" onClick={liste}>Liste kopieren</Knopf>)}{phoneAppStepsHere().map((st, i) => schritt(i + 2, st))}</>
+          : phoneAppSteps(gruppen.length > 1).map((st, i) => schritt(i + 1, st))}
+        {hier ? null : proCodeZeile}
         <Row icon="android2" title="App bei F-Droid" extern onClick={() => linkOeffnen(F_DROID)} />
       </Group>
-      <div class="d-flex flex-wrap gap-4 justify-content-center mb-3">
-        {gruppen.map((g, i) => (
-          <figure key={`${proCode}-${i}`} class="m-0 d-flex flex-column align-items-center gap-2" style={{ maxWidth: 240 }}>
-            <QrBild text={linesFor(g).join('\n')} titel={`QR-Code mit ${g.length === 1 ? 'einer Karte' : `${g.length} Karten`}`} />
-            {gruppen.length > 1 || items.length > 1 ? <figcaption class="caption dim-label text-center">{gruppen.length > 1 ? <b class="d-block">Code {i + 1} von {gruppen.length}</b> : null}{g.map((x) => x.title).join(' · ')}</figcaption> : null}
-          </figure>
-        ))}
-      </div>
+      {hier ? <Group><ExpanderRow icon="qr-code" title="Mit einem anderen Handy scannen">{proCodeZeile}<div class="list-group-item pt-3">{codes}</div></ExpanderRow></Group> : codes}
       <div class="d-flex flex-wrap gap-2 justify-content-center">
-        <Knopf pill icon="copy" onClick={() => kopieren(linesFor(items).join('\n'), 'Liste kopiert.')}>Liste kopieren</Knopf>
+        {hier ? null : <Knopf pill icon="copy" onClick={liste}>Liste kopieren</Knopf>}
         <Knopf pill icon="file-earmark-pdf" onClick={pdf}>Als PDF speichern</Knopf>
       </div>
+      {fuss && merkbar(items).length ? createPortal(<BoxFertig key={items.map((i) => i.key).join('|')} items={items} naechste={naechste} />, fuss) : null}
     </>
   );
 }
@@ -389,6 +436,7 @@ const leserPort = (nfc: NfcAccess, r: string): ReaderPort => ({
 /** Das Blatt beim Schreiben: auflegen, schreiben, fertig (oder belegt, schon beschrieben, Fehler). */
 function SchreibBlatt({ start, leser, memory, naechste, zu, onRev }: { start: CardItem[]; leser: string; memory: RunMemory; naechste?: Naechste; zu: () => void; onRev: () => void }) {
   const nfc = plat().nfc;
+  const karte = useKey();
   const [items, setItems] = useState(start);
   const [b, setB] = useState<Blatt>({ kind: 'hold', index: 0 });
   const strg = useRef<AbortController | null>(null);
@@ -406,7 +454,7 @@ function SchreibBlatt({ start, leser, memory, naechste, zu, onRev }: { start: Ca
         occupied: (uid, raw) => setB((x) => ({ kind: 'occupied', index: 'index' in x ? x.index : 0, uid, now: kartenText(raw) })),
         writing: () => setB((x) => ({ kind: 'writing', index: 'index' in x ? x.index : 0 })),
         verified: (_k, ok) => void (pruef = ok),
-        written: (key) => { if (pruef !== false) karteGemerkt(liste.find((i) => i.key === key)?.folder); setB({ kind: 'written', index: liste.findIndex((i) => i.key === key), checked: pruef }); pruef = null; onRev(); void playCue('cardWritten'); },
+        written: (key) => { if (pruef !== false) kartenFertig(liste.filter((i) => i.key === key), karte); setB({ kind: 'written', index: liste.findIndex((i) => i.key === key), checked: pruef }); pruef = null; onRev(); void playCue('cardWritten'); },
         remove: () => {},
       }, c.signal, ueber);
       if (c.signal.aborted) return;
@@ -704,7 +752,9 @@ function UsbWeg({ items, fuss }: { items: CardItem[]; fuss?: HTMLElement | null 
 }
 
 function UsbSchreiber({ items }: { items: CardItem[] }) {
-  const karten = useMemo(() => items.map((i) => ({ key: i.key, title: i.title, data: i.data })), [items]);
+  // Der Schreiber gehört zum Inhalt der Karten, nicht zum Feld: das entsteht bei jedem Zeichnen neu, und ein neuer
+  // Schreiber bräche den ab, der gerade an der Box ist.
+  const karten = useMemo(() => items.map((i) => ({ key: i.key, title: i.title, data: i.data })), [JSON.stringify(items.map((i) => [i.key, i.data]))]);
   const w = useMemo(() => new UsbCardWriter(karten, { send: (l) => logSession.send(l), onLine: (l) => logSession.onLine(l) }), [karten]);
   const [, setRev] = useState(0);
   useEffect(() => {
@@ -714,18 +764,20 @@ function UsbSchreiber({ items }: { items: CardItem[] }) {
   }, [w]);
   const st: UsbStep = w.step;
   useSchreibt(w.running);
+  const key = useKey();
   const gemerkt = useRef(new Set<string>());
   useEffect(() => {
     const neu = items.filter((i) => { const o = w.outcomes.get(i.key); return (o === 'written' || o === 'checked') && !gemerkt.current.has(i.key); });
     if (!neu.length) return;
     for (const i of neu) gemerkt.current.add(i.key);
-    karteGemerkt(...neu.map((i) => i.folder));
+    kartenFertig(neu, key);
   });
   const nichtMoeglich = items.map((i) => ({ i, why: UsbCardWriter.problemOf(i.data) })).filter((x) => x.why);
   const schreibbar = items.length - nichtMoeglich.length;
   const erste = w.firstOpen();
   const it = 'index' in st ? items[st.index] : undefined;
   const geschrieben = items.filter((i) => { const o = w.outcomes.get(i.key); return o === 'written' || o === 'checked'; }).length;
+  const sticker = merkbar(items).map((i) => i.folder!).filter(hatTitel);
   const zahl = items.length > 1 && 'index' in st ? <span class="caption-heading dim-label">Karte {st.index + 1} von {items.length}</span> : null;
   const was = it ? beschreibe(it.data) : '';
   const admin = it ? it.data.mode === ADMIN_MODE && it.data.folder === 0 : false;
@@ -745,11 +797,11 @@ function UsbSchreiber({ items }: { items: CardItem[] }) {
     } else if (o === 'checked' || o === 'wrong') {
       const ok = o === 'checked';
       buehne = <><Icon name={ok ? 'check-circle' : 'exclamation-triangle'} class={`fs-1 ${ok ? 'text-success-adw' : 'text-warning-adw'}`} /><p class="title-3 mb-0">{ok ? `Stimmt. Auf der Karte steht: ${was}` : 'Die Box spielt etwas anderes.'}</p><p class="dim-label mb-0">{pause}</p><div class="d-flex gap-2 flex-wrap justify-content-center">{ok ? null : <Knopf art="suggested" pill onClick={() => void w.start(st.index)}>Noch einmal schreiben</Knopf>}{weiter(ok)}</div></>;
-    } else buehne = <><Icon name="check-circle" class="text-success-adw fs-1" /><p class="title-3 mb-0">Geschrieben. Zum Prüfen Karte noch einmal auflegen.</p><p class="mb-0">Spielt die Box das Richtige? Erwartet: {was}</p><div class="d-flex gap-2"><Knopf art="suggested" pill onClick={() => w.confirmCheck(true)}>Ja, stimmt</Knopf><Knopf pill onClick={() => w.confirmCheck(false)}>Nein</Knopf></div><p class="dim-label mb-0">{pause}</p><Knopf art="flat" onClick={() => void w.next()}>Ohne Prüfen weiter</Knopf></>;
+    } else buehne = <><Icon name="check-circle" class="text-success-adw fs-1" /><p class="title-3 mb-0">Geschrieben. Zum Prüfen Karte noch einmal auflegen.</p><p class="mb-0">Spielt die Box das Richtige? Erwartet: {was}</p><div class="d-flex flex-wrap gap-2 justify-content-center"><Knopf art="suggested" pill onClick={() => w.confirmCheck(true)}>Ja, stimmt</Knopf><Knopf art="flat" onClick={() => w.confirmCheck(false)}>Nein</Knopf><Knopf art="flat" onClick={() => void w.next()}>Ohne Prüfen weiter</Knopf></div><p class="dim-label mb-0">{pause}</p></>;
   } else if (st.kind === 'problem') {
     const { title, text } = problemText(st.problem, st.detail);
     buehne = <><Icon name="exclamation-triangle" class="text-warning-adw fs-1" /><p class="title-3 mb-0">{title}</p><p class="mb-0">{text}</p><div class="d-flex gap-2 flex-wrap justify-content-center">{st.problem !== 'not-possible' ? <Knopf art="suggested" pill onClick={() => void w.start(st.index)}>Noch einmal versuchen</Knopf> : null}{st.index < w.cards.length - 1 ? <Knopf pill onClick={() => void w.next()}>Diese Karte überspringen</Knopf> : <Knopf pill onClick={() => w.reset()}>Zurück</Knopf>}</div></>;
-  } else if (st.kind === 'done') buehne = <><Icon name="check-circle" class="text-success-adw fs-1" /><p class="title-3 mb-0">{geschrieben === items.length ? (items.length === 1 ? 'Die Karte ist eingerichtet.' : 'Alle Karten sind eingerichtet.') : `${geschrieben} von ${items.length} Karten sind eingerichtet.`}</p>{erste >= 0 && schreibbar > geschrieben ? <Knopf art="suggested" pill onClick={() => void w.start(erste)}>Fehlende Karten einrichten</Knopf> : null}</>;
+  } else if (st.kind === 'done') buehne = <><Icon name="check-circle" class="text-success-adw fs-1" /><p class="title-3 mb-0">{geschrieben === items.length ? (items.length === 1 ? 'Die Karte ist eingerichtet.' : 'Alle Karten sind eingerichtet.') : `${geschrieben} von ${items.length} Karten sind eingerichtet.`}</p>{erste >= 0 && schreibbar > geschrieben ? <Knopf art="suggested" pill onClick={() => void w.start(erste)}>Fehlende Karten einrichten</Knopf> : sticker.length ? <Knopf art="suggested" pill onClick={ausDialog(() => stickerFuer(sticker))}>Sticker drucken</Knopf> : null}</>;
   return (
     <>
       <Group title="USB an die Box">
@@ -783,8 +835,9 @@ function WlanWeg({ items }: { items: CardItem[] }) {
   const [gesendet, setGesendet] = useState(false);
   const [busy, setBusy] = useState(false);
   useSchreibt(busy);
+  const key = useKey();
   if (!p.capabilities.wifiBox) {
-    return <Group title="WLAN an die Box"><Row icon="wifi-off" title="Im Browser nicht verfügbar" subtitle="Nur in der Desktop-App für Windows, Mac und Linux." /></Group>;
+    return <Group title="WLAN an die Box"><Row icon="wifi-off" title="Im Browser nicht verfügbar" subtitle="Nur in der Desktop-App." /></Group>;
   }
   const it = items[Math.min(index, items.length - 1)];
   const req = it ? esp32WriteRequest(it.data) : null;
@@ -821,7 +874,7 @@ function WlanWeg({ items }: { items: CardItem[] }) {
     setBusy(false);
   };
   const fertig = () => {
-    karteGemerkt(it?.folder);
+    if (it) kartenFertig([it], key);
     if (index < items.length - 1) { setIndex(index + 1); setGesendet(false); setZustand({ text: 'Nächste Karte.', ok: true }); }
     else { setZustand({ text: items.length > 1 ? 'Fertig. Alle Karten sind eingerichtet.' : 'Fertig. Die Karte ist eingerichtet.', ok: true }); setGesendet(false); }
   };
@@ -997,12 +1050,7 @@ function OrdnerArtDialog({ nr, zu }: { nr: number; zu: () => void }) {
     if (keepsFolderCard(e, wert)) return zu();
     setBusy(true);
     try {
-      await updateCatalog((c) => {
-        const now = Date.now();
-        const x: CatalogFolder = c.folders[name] ?? (c.folders[name] = { title: `Ordner ${name}`, tracks: [], addedAt: now, updatedAt: now } as CatalogFolder);
-        applyFolderCard(x, wert);
-        x.updatedAt = now;
-      }, { touchFolders: e ? [] : [nr], key });
+      await speichereArten([{ nr, wert }], key);
       zu();
     } catch (err) { meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`); setBusy(false); }
   };
@@ -1069,7 +1117,7 @@ function WeitereDialog({ zu }: { zu: () => void }) {
 // ====================================================================== eine Karte
 
 /** „Andere Karte“: eine Nummer eintippen, eine Spezialkarte oder eine Nummer aus der Box. */
-function AndereKarte({ zahlen, jetzt, titelVon, nimm, spezial, zu }: { zahlen: number[]; jetzt?: number; titelVon: (n: number) => string; nimm: (n: number) => void; spezial: () => void; zu: () => void }) {
+function AndereKarte({ zahlen, jetzt, fehlt, titelVon, nimm, spezial, zu }: { zahlen: number[]; jetzt?: number; /** steht nicht auf der offenen SD-Karte */ fehlt: (n: number) => boolean; titelVon: (n: number) => string; nimm: (n: number) => void; spezial: () => void; zu: () => void }) {
   const [text, setText] = useState(String(jetzt ?? 1));
   const n = folderNumberOf(text);
   const nehmen = () => { if (n !== undefined) { nimm(n); zu(); } };
@@ -1077,7 +1125,7 @@ function AndereKarte({ zahlen, jetzt, titelVon, nimm, spezial, zu }: { zahlen: n
     <Dialog titel="Andere Karte" zu={zu} groesse="sm"><div class="bs-karte">
       <Group>
         <label class="list-group-item row-item">
-          <span class="row-text"><span class="row-title">Nummer</span>{n === undefined ? <span class="row-sub text-warning-adw">Nur 1 bis {MAX_FOLDER}.</span> : null}</span>
+          <span class="row-text"><span class="row-title">Nummer</span>{n === undefined ? <span class="row-sub text-warning-adw">Nur 1 bis {MAX_FOLDER}.</span> : fehlt(n) ? <span class="row-sub text-warning-adw">Nr. {nr2(n)} gibt es auf der SD-Karte nicht.</span> : null}</span>
           <span class="row-suffix">
             <input class="form-control text-end numeric" style={{ width: '5em' }} type="number" min={1} max={MAX_FOLDER} value={text} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); nehmen(); } }} />
             <Knopf disabled={n === undefined} onClick={nehmen}>Übernehmen</Knopf>
@@ -1148,23 +1196,22 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
   const [fuss, setFuss] = useState<HTMLElement | null>(null);
   const nimm = (n: number) => { setFest(undefined); setOrdner(n); setSpiel(null); };
   // „Andere Karte“ wie ordnerWahl() der GTK-App: jede Nummer, eine Spezialkarte oder eine aus der Box.
-  const waehleOrdner = () => void dialog((z) => <AndereKarte zahlen={zahlen} jetzt={fest ? undefined : ordner} titelVon={titelVon} zu={z} nimm={nimm}
+  const waehleOrdner = () => void dialog((z) => <AndereKarte zahlen={zahlen} jetzt={fest ? undefined : ordner} fehlt={(n) => !!scan && !scan.folders.some((x) => x.number === n)} titelVon={titelVon} zu={z} nimm={nimm}
     spezial={() => void spezialkarteDialog((k) => setFest(k))} />);
   const frei = async (bytes: boolean) => { const r = await freieKarte(bytes); if (r) { setFest(r.data.folder === 0 || !modeByCode(r.data.mode) ? r : undefined); if (r.data.folder && modeByCode(r.data.mode)) { setFest(undefined); setOrdner(r.data.folder); setSpiel({ mode: r.data.mode, special: r.data.special, special2: r.data.special2 }); } } };
   // The way of playing just chosen holds in „Viele Karten“ too: it is noted for the folder, as „So spielt die Karte“
   // in the folder does (audit 1, E18).
   const key = useKey();
-  const merkeSpiel = async () => {
-    const name = folderName(ordner), e = cat?.folders[name];
-    if (fest || !spiel || keepsFolderCard(e, spiel)) return;
-    await updateCatalog((c) => {
-      const now = Date.now();
-      const x: CatalogFolder = c.folders[name] ?? (c.folders[name] = { title: `Ordner ${name}`, tracks: [], addedAt: now, updatedAt: now } as CatalogFolder);
-      applyFolderCard(x, spiel);
-      x.updatedAt = now;
-    }, { touchFolders: e ? [] : [ordner], key }).catch((err) => meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`));
+  const viele = () => {
+    const eigene = !fest && hatTitel(ordner) && (!!cardCatalog.value || !spiel);
+    if (eigene) {
+      if (!selection.value.has(ordner)) selection.value = new Set([...selection.value, ordner]);
+      if (spiel) void speichereArten([{ nr: ordner, wert: spiel }], key).catch((err) => meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`));
+    // Eine Nummer ohne Ordner auf der SD-Karte steht nicht in der Liste: ihre Karte kommt als weitere dazu.
+    } else if (!fest && (spiel || ordner !== (zahlen[0] ?? 1))) void schreibeListe({ version: format20.value ? 1 : 2, folder: d.folder, mode: d.mode, special: d.special ?? 0, special2: d.special2 ?? 0 }).catch((e) => meldeFehler(`Karte nicht hinzugefügt: ${fehlerText(e)}`));
+    zu();
+    vieleKarten();
   };
-  const viele = () => { if (!fest && !selection.value.has(ordner)) selection.value = new Set([...selection.value, ordner]); void merkeSpiel(); zu(); vieleKarten(); };
   const menue: MenuItem[] = [
     { label: 'Karte mit freier Nummer …', icon: '123', onClick: () => void frei(false) },
     { label: 'Zahlen und Bytes …', icon: 'braces', onClick: () => void frei(true) },
@@ -1179,7 +1226,7 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
       start={<Menu label="Mehr zur Karte" end={false} items={menue} />}
       end={<span class="d-flex align-items-center gap-1 me-1">
         {festStart ? null : schmal.value ? <Knopf art="flat" icon="collection" label="Viele Karten auf einmal" onClick={viele} /> : <Knopf art="flat" onClick={viele}>Viele Karten</Knopf>}
-        <Knopf art={weg.id === 'qr' || (weg.id === 'box' && !mitFuss('box', [sache])) ? 'suggested' : 'default'} onClick={zu}>Schließen</Knopf>
+        <Knopf art={((weg.id === 'qr' && !amHandy()) || weg.id === 'box') && !mitFuss(weg.id, [sache]) ? 'suggested' : 'default'} onClick={zu}>{__DESK__ ? 'Schließen' : 'Fertig'}</Knopf>
       </span>}><div class="bs-karte karte-haupt">
       {/* Like GTK: left what goes on the card, right how it gets there; one column below Bootstrap's md. */}
       {/* Am Desktop ist der Dialog auch im kleinsten Fenster breit genug für beide Spalten. */}
@@ -1220,6 +1267,7 @@ function Abzeichen({ it }: { it: CardItem }) {
 function VieleSeite() {
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
+  useEffect(() => { behalteOhneKarte(); void loadWritten(); }, []);
   const s = card.value;
   const items = cardItems.value;
   const gewaehlt = items.filter(isSelected);
@@ -1227,6 +1275,8 @@ function VieleSeite() {
   const weitere = items.filter((i) => i.extra && isFolderExtra(i.data));
   const spezial = items.filter((i) => i.extra && !isFolderExtra(i.data));
   const alle = items.length > 0 && gewaehlt.length === items.length;
+  // „Ohne Karte“ wie der Filter in „Meine Box“: die Ordner, für die noch keine Karte gemerkt ist.
+  const ohneKarte = withoutCard(writtenRecord.value, catalog.value?.id, ordner.map((i) => ({ folder: i.folder!, addedAt: catalog.value?.folders[folderName(i.folder!)]?.addedAt })));
   const ws = wege();
   const weg = gewaehlterWeg(ws);
   const alt = format20.value;
@@ -1257,8 +1307,10 @@ function VieleSeite() {
     <>
       {alt ? <Callout tone="info"><b>Kartenformat für TonUINO 2.0 ist an.</b> Nur für Boxen mit TonUINO 2.0. <button type="button" class="btn btn-link p-0 align-baseline" onClick={() => setFormat20(false)}>Ausschalten</button></Callout> : null}
       <Group title="Welche Karten?" desc={gewaehlt.length ? `${gewaehlt.length} ausgewählt` : 'Noch keine ausgewählt'}
-        suffix={<span class="d-flex gap-1">{items.length > 1 ? <Knopf art="flat" onClick={() => selectAll(items, !alle)}>{alle ? 'Keine' : 'Alle'}</Knopf> : null}<Menu label="Mehr Karten" items={menue} /></span>}>
+        suffix={<span class="d-flex gap-1">{ohneKarte?.length ? <Knopf art="flat" onClick={() => { selectAll(items, false); selection.value = new Set(ohneKarte.map((x) => x.folder)); }}>Ohne Karte</Knopf> : null}{items.length > 1 ? <Knopf art="flat" onClick={() => selectAll(items, !alle)}>{alle ? 'Keine' : 'Alle'}</Knopf> : null}<Menu label="Mehr Karten" items={menue} /></span>}>
         {!items.length ? <Row icon="info-circle" title={s ? 'Keine Nummern auf der SD-Karte.' : 'Keine Karten in der Liste.'} /> : null}
+        {/* Ohne SD-Karte ist die Liste erst leer: die zwei Wege hinein stehen da, statt nur im Menü. */}
+        {!items.length && !s ? <><Row icon="123" title="Karte mit freier Nummer …" chevron onClick={() => void freieKarte(false)} /><Row icon="star" title="Spezialkarte hinzufügen …" chevron onClick={() => void spezialkarteDialog()} /></> : null}
         {ordner.map(zeile)}
       </Group>
       {weitere.length ? <Group title="Weitere Karten für Nummern">{weitere.map(zeile)}</Group> : null}
@@ -1279,7 +1331,7 @@ function VieleSeite() {
   // Schmal steht „Karte einrichten mit“ über der langen Liste, nicht erst nach allen Karten (wie GTK, Audit 0.4.8 L19).
   const breit = !mittel.value;
   return (
-    <Page titel="Viele Karten auf einmal" voll={breit} breit={!breit} unten={mitFuss(weg.id, gewaehlt) && gewaehlt.length ? <div ref={setFuss} class="d-flex flex-wrap gap-2 justify-content-center p-2 border-top fuss-sicher" /> : undefined}><div class="bs-karte">
+    <Page titel="Viele Karten auf einmal" fest={schreibtGerade.value} voll={breit} breit={!breit} unten={mitFuss(weg.id, gewaehlt) && gewaehlt.length ? <div ref={setFuss} class="d-flex flex-wrap gap-2 justify-content-center p-2 border-top fuss-sicher" /> : undefined}><div class="bs-karte">
       {breit ? (
         <div class="row g-5 mx-auto" style={{ maxWidth: 1400 }}>
           <div class="col-6">{links}</div>

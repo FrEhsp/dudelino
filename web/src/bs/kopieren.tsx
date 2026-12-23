@@ -147,8 +147,9 @@ function KopierenDialog({ zu }: { zu: () => void }) {
       const zeilen = istAbbruch(e)
         ? ['Angehalten. Nur ein Teil ist auf der anderen SD-Karte.']
         : copyErrorText(e, ziel.kind);
-      // Die andere Karte neu lesen: was angekommen ist, zählt jetzt als belegt.
-      await lesen(ziel.picked ?? ziel.dir, ziel.picked ? (ziel.picked.path ?? ziel.picked.name) : ziel.label, { volume: ziel.volume, kind: ziel.kind });
+      // Die andere Karte neu lesen: was angekommen ist, zählt jetzt als belegt. Steckt inzwischen eine andere, kommt der Plan für diese.
+      const volume = volumes.peek().find((v) => v.id === ziel.volume?.id) ?? ziel.volume;
+      await lesen(ziel.picked ?? volume?.root ?? ziel.dir.anew?.() ?? ziel.dir, ziel.picked ? (ziel.picked.path ?? ziel.picked.name) : ziel.label, { volume, kind: ziel.kind });
       setFehler(zeilen);
     } finally { ctrl.current = null; }
   };
@@ -186,7 +187,7 @@ function KopierenDialog({ zu }: { zu: () => void }) {
         ) : null}
         <p class="caption dim-label mb-0">Zusammen {formatBytes(chosenBytes)}. Diese SD-Karte bleibt unverändert.</p>
       </>,
-      <><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!gewaehlt.size && !ansagen} onClick={() => { setFehler(null); setView('target'); }}>Weiter</Knopf></>,
+      <><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!gewaehlt.size && !(ansagen && hasSounds)} onClick={() => { setFehler(null); setView('target'); }}>Weiter</Knopf></>,
     );
   }
 
@@ -282,7 +283,7 @@ function KopierenDialog({ zu }: { zu: () => void }) {
       </>,
       <>
         <Knopf onClick={() => { setFehler(null); setView('target'); }}>Zurück</Knopf>
-        <Knopf art="suggested" icon={replacing.length ? undefined : 'copy'} disabled={!plan.files || tooSmall} onClick={weiter}>{replacing.length ? 'Weiter' : 'Kopieren'}</Knopf>
+        <Knopf class="mw-100 min-w-0" art="suggested" aria-label={!replacing.length && ziel.catalog?.name ? `Auf „${ziel.catalog.name}“ kopieren` : undefined} icon={replacing.length ? undefined : 'copy'} disabled={!plan.files || tooSmall} onClick={weiter}>{replacing.length ? 'Weiter' : ziel.catalog?.name ? <span class="d-flex min-w-0"><span class="text-truncate">Auf „{ziel.catalog.name}</span><span class="text-nowrap">“ kopieren</span></span> : 'Kopieren'}</Knopf>
       </>,
       false,
       plan.files && !tooSmall ? weiter : undefined,

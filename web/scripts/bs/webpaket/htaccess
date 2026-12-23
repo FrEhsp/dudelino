@@ -29,8 +29,8 @@
   Header set X-Content-Type-Options "nosniff"
   # In assets/ steht der Inhalt im Namen: eine neue Fassung heißt anders, die alte bleibt ein Jahr gültig.
   Header set Cache-Control "public, max-age=31536000, immutable" env=DAUERHAFT
-  # Die Seite, der Service Worker und das Manifest: jedes Mal nachfragen, sonst käme eine neue Version zu spät an.
-  <FilesMatch "^(bootstrap\.html|index\.html|sw\.js|manifest\.webmanifest)$">
+  # Die Seite, der Service Worker, das Manifest und die Listen: jedes Mal nachfragen, sonst käme eine neue Version zu spät an.
+  <FilesMatch "^(bootstrap\.html|index\.html|sw\.js|manifest\.webmanifest|.*\.json)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
   # Hilfsdateien für den eigenen Rechner: nirgends aufheben.

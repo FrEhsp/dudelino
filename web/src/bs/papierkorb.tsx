@@ -56,9 +56,9 @@ export const trotzdemLoeschen = (was: string, e: unknown): Promise<boolean> => f
 }, { karte: true });
 
 // ---------- Fortschritt ----------
-interface Lauf { text: string; wert?: number; /** fehlt: jetzt nicht mehr anzuhalten */ anhalten?: () => void }
+export interface Lauf { text: string; wert?: number; /** fehlt: jetzt nicht mehr anzuhalten */ anhalten?: () => void }
 /** Zeigt, wie weit es ist, sobald es länger dauert als einen Augenblick; `null` schließt. */
-function laufDialog(titel: string, stand: Signal<Lauf | null>): () => void {
+export function laufDialog(titel: string, stand: Signal<Lauf | null>): () => void {
   const uhr = setTimeout(() => void dialog((zu) => <LaufDialog titel={titel} stand={stand} zu={zu} />), 400);
   return () => { clearTimeout(uhr); stand.value = null; };
 }

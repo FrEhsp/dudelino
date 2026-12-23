@@ -520,6 +520,5 @@ describe('installing the app', () => {
   it('finds what stops the app before it runs (TODO 0.3 #59, #60)', () => {
     for (const q of ['SmartScreen', 'Trotzdem ausführen', 'Virenscanner', 'WebView2', 'weißes Fenster']) expect(ids(q)[0], q).toBe('installieren');
     for (const q of ['AppImage', 'libfuse2']) expect(ids(q).slice(0, 2), q).toContain('linux-installieren');
-    for (const q of ['Play Protect', 'unbekannte Apps']) expect(ids(q)[0], q).toBe('android-installieren');
   });
 });

@@ -29,6 +29,7 @@ import {
   albumLoudness,
   applyGain,
   AudioError,
+  bitrateFor,
   blobOfRange,
   buildSmallId3,
   checkMp3,
@@ -112,6 +113,8 @@ export interface PreparedAlbum {
   levelEach?: boolean;
   /** Files that were clipped before they came here (isClipped): they crackle anyway. */
   clipped?: DraftTrack[];
+  /** Files without a sound in them, start to end. */
+  silent?: DraftTrack[];
   /** Long files left out because they could not be read: cutting them needs a look at the whole file first. */
   skipped: FileError[];
   /** MP3 files that are converted anew because they are damaged or joined from several files. */
@@ -177,9 +180,17 @@ export function conversionFor(kind: ContentKind, bitrateKbps: number, monoSpeech
   return { bitrateKbps: Math.round(bitrateKbps / 2), mono: true };
 }
 
+/** The same for one file: a source that is mono already needs no more (see bitrateFor). */
+function conversionOf(conv: Conversion, channels: number | undefined): Conversion {
+  return conv.mono ? conv : { ...conv, bitrateKbps: bitrateFor(conv.bitrateKbps, channels) };
+}
+
+/** Channels as decoded, else as the file says. */
+const channelsOf = (it: Pick<Item, 'track' | 'analysis'>) => it.analysis?.channels ?? it.track.info?.channels;
+
 /** Size of the MP3 the converter makes. */
 function convertedBytes(durationSec: number, conv: Conversion, channels: number | undefined): number {
-  return Math.round((durationSec * effectiveBitrate(conv.bitrateKbps, channels === 1 || conv.mono ? 1 : 2) * 1000) / 8);
+  return Math.round((durationSec * effectiveBitrate(conversionOf(conv, channels).bitrateKbps, channels === 1 || conv.mono ? 1 : 2) * 1000) / 8);
 }
 
 /** Goes to the card as the MP3 it is (maybe with other tags or loudness): not damaged, not joined. */
@@ -202,6 +213,9 @@ export function estimateAlbumBytes(album: AlbumDraft, bitrateKbps: number, monoS
 export function albumWork(album: AlbumDraft): { convert: number; split: boolean } {
   return { convert: album.tracks.filter((t) => !copiedAsMp3(t, album)).length, split: album.tracks.some((t) => splitOf(album, t) !== 'none') };
 }
+
+/** Nothing to hear in the whole file (-60 dB at most): a broken rip or download. */
+const isSilent = (a: AudioAnalysis | undefined) => a?.peak !== undefined && a.durationSec > 0 && a.peak < 0.001;
 
 /* ------------------------------------------------------------------ plan */
 
@@ -292,6 +306,7 @@ export async function prepareAlbum(album: AlbumDraft, opts: ProcessOptions): Pro
       gain,
       ...(planned?.measured ? (gain.each ? { levelEach: true } : { levelDb: gain.convertDb }) : {}),
       clipped: items.flatMap((it) => (!it.failed && it.analysis && isClipped(it.analysis) ? [it.track] : [])),
+      silent: items.flatMap((it) => (!it.failed && isSilent(it.analysis) ? [it.track] : [])),
       skipped: items.flatMap((it) => (it.failed ? [it.failed] : [])),
       rebuilt: items.flatMap((it) => (it.rebuild && !it.failed ? [{ track: it.track, reason: it.rebuild }] : [])),
       close,
@@ -619,7 +634,7 @@ function singleJob(it: Item, ctx: Context, ahead: RunAhead): TrackJob {
   const converted = changesFor('convert', { tagsWritten: true, gainApplied: it.gain.convertDb !== 0 });
   const tags = smallTags(ctx, title, t, converted);
   const task = ahead.add((onProgress) =>
-    convertToMp3(ctx.opts.audio, src, { ...ctx.conv, gainDb: it.gain.convertDb, tags, signal: ctx.signal, onProgress }),
+    convertToMp3(ctx.opts.audio, src, { ...conversionOf(ctx.conv, channelsOf(it)), gainDb: it.gain.convertDb, tags, signal: ctx.signal, onProgress }),
   );
   return {
     track: t,
@@ -628,7 +643,7 @@ function singleJob(it: Item, ctx: Context, ahead: RunAhead): TrackJob {
     parts: 1,
     title,
     durationSec,
-    estimateBytes: durationSec ? convertedBytes(durationSec, ctx.conv, it.analysis?.channels ?? t.info?.channels) : src.size,
+    estimateBytes: durationSec ? convertedBytes(durationSec, ctx.conv, channelsOf(it)) : src.size,
     work: 'convert',
     ...originOf(t),
     changes: converted,
@@ -793,7 +808,7 @@ function convertedParts(it: Item, cuts: number[], bounds: number[], tagFor: (i: 
     if (started) return;
     started = true;
     convertToMp3Parts(ctx.opts.audio, it.track.source, cuts, {
-      ...ctx.conv,
+      ...conversionOf(ctx.conv, channelsOf(it)),
       gainDb: it.gain.convertDb,
       analysis: it.analysis,
       parallel: ctx.parallel,

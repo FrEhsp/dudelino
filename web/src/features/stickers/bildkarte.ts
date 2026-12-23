@@ -259,7 +259,8 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
   const land = W > H * 1.1;
   // A round label (word card on round stickers, audit R3 Sticker 9): motif and word inside the circle, no corner marks.
   const round = g.shape === 'round';
-  const word = o.showTitle || !picture ? item.title.trim() : '';
+  // A special card always has its name, with what sets it apart („Schlummerkarte, 15 Min.“).
+  const word = picture?.coverInk ? [item.title.trim(), item.detail].filter(Boolean).join(', ') : o.showTitle || !picture ? item.title.trim() : '';
   const measure = textMeasure(ctx, (px) => fontCss(font.title, px), k, o.textPxPerMm);
   const pictogram = picture ? null : (o.pictogram ?? null);
   const motif = picture || pictogram ? undefined : motifOf(item);

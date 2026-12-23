@@ -1,11 +1,13 @@
 import type { Dir, SaveFolderPurpose } from '../types';
+import { CardGate, CardLock } from './cardgate';
 import { FsaDir } from './fsa';
 
 /**
  * A folder the app may write into that is not the SD card: a place on the
  * computer for a backup, or another card to copy folders to. Chrome keeps a
  * separate start folder for each purpose. Unlike WebVolumes.pick() nothing
- * is stored, so the folder never shows up as an SD card.
+ * is stored, so the folder never shows up as an SD card. The other card gets
+ * a gate all the same: swapped while a copy runs, the next one gets nothing.
  */
 
 interface PickerHost {
@@ -18,7 +20,7 @@ export async function pickSaveFolder(opts: { purpose?: SaveFolderPurpose } = {},
   if (!host?.showDirectoryPicker) return null;
   try {
     const handle = await host.showDirectoryPicker({ id: PICKER_ID[opts.purpose ?? 'backup'], mode: 'readwrite' });
-    return new FsaDir(handle);
+    return new FsaDir(handle, undefined, opts.purpose === 'copy' ? new CardGate(handle, new CardLock(`copy-${Date.now()}`), { gone: () => undefined }) : undefined);
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return null;
     if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {

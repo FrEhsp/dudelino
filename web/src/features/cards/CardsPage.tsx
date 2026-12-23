@@ -57,7 +57,7 @@ interface MethodInfo {
 
 const METHODS: MethodInfo[] = [
   { id: 'box', icon: Speaker, title: 'An der Box', text: 'Schritt für Schritt mit den Tasten der Box. Ohne Zubehör.', heading: 'An der Box anlernen' },
-  { id: 'qr', icon: Smartphone, title: 'Mit dem Handy', text: 'Android-Handy mit NFC, mit Dudelino für Android oder über einen QR-Code.', heading: 'Mit dem Handy beschreiben' },
+  { id: 'qr', icon: Smartphone, title: 'Mit dem Handy', text: 'Android-Handy mit NFC, über einen QR-Code.', heading: 'Mit dem Handy beschreiben' },
   { id: 'reader', icon: Nfc, title: 'Mit dem NFC-Leser', text: 'NFC-Leser am USB, z. B. ACR122U. Am schnellsten bei vielen Karten.', heading: 'Mit dem NFC-Leser beschreiben', desktop: true },
   { id: 'wifi', icon: Wifi, title: 'Über WLAN', text: 'Für Boxen mit ESP32, über das WLAN.', heading: 'Über WLAN an die Box schicken', desktop: true },
   { id: 'usb', icon: Usb, title: 'Über USB an die Box', text: 'Die Box schreibt die Karte selbst. Vorschau, bis die offizielle Firmware das kann.', heading: 'Über USB an die Box', usb: true },

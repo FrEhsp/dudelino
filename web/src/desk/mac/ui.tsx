@@ -4,6 +4,7 @@
 import { options, type ComponentChildren, type ComponentProps, type VNode } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import appIcon from '../../bs/bilder/dudelo-icon.svg';
+import { card } from '../../app/state';
 import { EbenenKontext, pop, seiten, setzeFrageDialog, useSchliesser, type FrageArgs } from '../../bs/fenster';
 import { HeaderBar, Icon, KontextMenue as KontextMenueHtml, Menu as MenuHtml, Page as PageOriginal, kontextMenue, type DialogGroesse, type KnopfProps, type MenuItem, type Option } from '../../bs/ui';
 import { NATIV, zeigeMenue } from './nativ';
@@ -32,13 +33,13 @@ options.vnode = (v) => {
 // ---------- Unterseite ----------
 /** Punkte der Seitenleiste (system.tsx): Orte wie „Meine Box“, ohne Zurück-Pfeil, solange sie nicht über einer anderen Seite liegen. */
 const ORTE = ['hilfe', 'einstellungen'];
-export function Page({ titel, children, end, zurueck = pop, breit, zweispaltig, voll, ohneScroll, unten }: ComponentProps<typeof PageOriginal>) {
-  useSchliesser(zurueck);
+export function Page({ titel, children, end, zurueck = pop, fest, breit, zweispaltig, voll, ohneScroll, unten }: ComponentProps<typeof PageOriginal>) {
+  useSchliesser(zurueck, fest);
   const e = useContext(EbenenKontext);
   const ort = e?.art === 'seite' && ORTE.includes(e.tag ?? '') && seiten.value[0]?.id === e.id;
   return (
     <>
-      <HeaderBar start={ort ? undefined : <Knopf art="flat" icon="chevron-left" label="Zurück" onClick={zurueck} />} title={titel} end={end} />
+      <HeaderBar start={ort ? undefined : <Knopf art="flat" icon="chevron-left" label="Zurück" disabled={fest} onClick={zurueck} />} title={titel} end={end} />
       {ohneScroll ? children : (
         <div class="scroller">
           <div class={`clamp${breit ? ' wide' : ''}${zweispaltig ? ' zweispaltig' : ''}${voll ? ' full' : ''}`}>{children}</div>
@@ -56,10 +57,12 @@ export function Page({ titel, children, end, zurueck = pop, breit, zweispaltig, 
  */
 export function Knopf({ art = 'default', pill, icon, label, busy, children, class: cls, circular, disabled, ...rest }: KnopfProps) {
   const nurSymbol = !children && !!icon;
-  const c = ['btn', art === 'suggested' ? 'btn-primary' : art === 'destructive' ? 'btn-danger' : art === 'flat' ? 'btn-flat' : 'btn-secondary', pill && 'gross', nurSymbol ? 'btn-icon' : 'mit-wort', circular && 'circular', cls].filter(Boolean).join(' ');
+  // Ein Symbolknopf, dessen Wort nur bei Platz dasteht („Ganzes Blatt“, seiten.css).
+  const mitSymbol = !!icon && String(cls ?? '').startsWith('btn-icon');
+  const c = ['btn', art === 'suggested' ? 'btn-primary' : art === 'destructive' ? 'btn-danger' : art === 'flat' ? 'btn-flat' : 'btn-secondary', pill && 'gross', nurSymbol ? 'btn-icon' : mitSymbol ? '' : 'mit-wort', circular && 'circular', cls].filter(Boolean).join(' ');
   return (
     <button type="button" class={c} title={nurSymbol ? label : undefined} aria-label={nurSymbol ? label : undefined} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
-      {busy ? <span class="spinner-border spinner-border-sm" aria-hidden="true" /> : nurSymbol ? <Icon name={icon!} /> : null}
+      {busy ? <span class="spinner-border spinner-border-sm" aria-hidden="true" /> : nurSymbol || mitSymbol ? <Icon name={icon!} /> : null}
       {children ?? (!nurSymbol ? label : null)}
     </button>
   );
@@ -121,7 +124,7 @@ export function ComboRow<T extends string | number>({ title, subtitle, value, op
 /** Zahlenfeld mit den Pfeilen des Systems; ohne macOS stehen dort zwei kleine Knöpfe. */
 export function SpinRow({ title, subtitle, value, min, max, step = 1, onChange, disabled, einheit }: { title: ComponentChildren; subtitle?: ComponentChildren; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; disabled?: boolean; einheit?: string }) {
   const id = useFeldId();
-  const setze = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const setze = (v: number) => { const n = Math.min(max, Math.max(min, Math.round(v / step) * step)); onChange(n); return n; };
   return (
     <div class={`list-group-item row-item${disabled ? ' disabled-row' : ''}`}>
       <label class="row-text" for={id}>
@@ -129,7 +132,11 @@ export function SpinRow({ title, subtitle, value, min, max, step = 1, onChange, 
         {subtitle ? <span class="row-sub">{subtitle}</span> : null}
       </label>
       <span class="row-suffix">
-        <input id={id} type="number" class="form-control text-end numeric mac-zahl" value={value} min={min} max={max} step={step} disabled={disabled} onChange={(e) => setze(Number(e.currentTarget.value))} />
+        <input id={id} type="number" class="form-control text-end numeric mac-zahl" value={value} min={min} max={max} step={step} disabled={disabled} onChange={(e) => {
+          // Leer ist keine Zahl: die alte bleibt, wo 0 nicht geht. Und im Feld steht immer, was gilt.
+          const f = e.currentTarget;
+          f.value = String(f.value === '' && min > 0 ? value : setze(Number(f.value)));
+        }} />
         {NATIV ? null : (
           <span class="mac-stepper">
             <Knopf icon="chevron-down" label="Weniger" disabled={disabled || value <= min} onClick={() => setze(value - step)} />
@@ -195,7 +202,9 @@ export function KontextMenue() {
   const k = kontextMenue.value;
   useEffect(() => {
     if (!NATIV || !k) return;
-    void zeigeMenue(k.items, k.x, k.y).catch((e) => console.error(e)).finally(() => { if (kontextMenue.peek() === k) { kontextMenue.value = null; if (document.activeElement === document.body) k.zurueck?.focus(); } });
+    // Seine Punkte meinen, was beim Öffnen da war: Wurde die SD-Karte inzwischen neu eingelesen, tun sie nichts.
+    const punkte = k.items.map((it) => (it.onClick ? { ...it, onClick: () => { if (card.peek()?.scan === k.scan) it.onClick!(); } } : it));
+    void zeigeMenue(punkte, k.x, k.y).catch((e) => console.error(e)).finally(() => { if (kontextMenue.peek() === k) { kontextMenue.value = null; if (document.activeElement === document.body) k.zurueck?.focus(); } });
   }, [k]);
   return NATIV ? null : <KontextMenueHtml />;
 }
@@ -254,8 +263,11 @@ export function Dialog({ titel, zu, children, footer, groesse = 'md', start, end
   const ref = useRef<HTMLDivElement>(null);
   const auf = useRef(Date.now());
   useSchliesser(zu, fest);
+  const ebene = useContext(EbenenKontext);
   useLayoutEffect(() => {
-    const vorher = document.activeElement as HTMLElement | null;
+    // Tritt dieser Dialog an die Stelle eines anderen, gilt, was vor dem ersten war (wie im Original).
+    const vorher = ebene?.davor ?? (document.activeElement as HTMLElement | null);
+    if (ebene) ebene.davor = vorher;
     // Nur Textfelder: auf dem Mac nehmen Kästchen, Auswahlpunkte und Aufklappmenüs den Fokus nicht von selbst.
     const wahl = tippen() ? '[autofocus]:not(input):not(textarea):not(:disabled), .btn-primary:not(:disabled)'
       : '[autofocus]:not(:disabled), input:not([type=hidden], [type=checkbox], [type=radio], [type=range]):not(:disabled), textarea:not(:disabled), .btn-primary:not(:disabled)';

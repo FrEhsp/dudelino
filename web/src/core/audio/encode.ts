@@ -29,6 +29,7 @@ import { BlobCollector, transferList } from './source';
 
 export {
   createEncoderWorkerHandler,
+  bitrateFor,
   effectiveBitrate,
   LAME_ENCODER_DELAY,
   loadMp3Encoder,

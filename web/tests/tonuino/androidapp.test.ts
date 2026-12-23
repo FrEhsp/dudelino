@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { androidAppSupport, readCrashNotice, splitForPhoneApp, unknownNotice } from '../../src/core/tonuino/androidapp';
+import { androidAppSupport, phoneAppSteps, phoneAppStepsHere, readCrashNotice, splitForPhoneApp, unknownNotice } from '../../src/core/tonuino/androidapp';
 import { cardToQrLine, qrGroups, type CardData } from '../../src/core/tonuino/card';
 import { adminCard, modifierCard } from '../../src/core/tonuino/modes';
 import { blockTexts, helpLinks, pageBlocks } from '../../src/features/help/topics';
@@ -147,5 +147,13 @@ describe('what the help and the QR panel say about the phone app', () => {
     expect(body.indexOf('readCrashNotice(')).toBeGreaterThan(-1);
     expect(body.indexOf('readCrashNotice(')).toBeLessThan(body.indexOf('<ol class="plain-steps">'));
     expect(body.indexOf('unknownNotice(')).toBeLessThan(body.indexOf('<ol class="plain-steps">'));
+  });
+
+  it('on the phone that writes the cards the list is pasted, not scanned', () => {
+    const here = phoneAppStepsHere();
+    expect(here.join(' ')).not.toMatch(/scannen|QRCode/);
+    expect(here[0]).toContain('„Liste eingeben“');
+    // From the first card on it is the same as with the code.
+    expect(here.slice(1)).toEqual(phoneAppSteps(false).slice(2));
   });
 });

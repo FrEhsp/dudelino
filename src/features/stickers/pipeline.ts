@@ -14,7 +14,7 @@ import type { Calibration } from '../../core/stickers/calibration';
 import { mirrorPage, mirrorTemplate, type BackMode } from '../../core/stickers/backside';
 import { loadStickerFont, SHEET_DPI, TEXT_PX_PER_MM } from './fonts';
 import { backContentFor, loadBackQr, renderBack, type BackInk } from './backside';
-import { GENERATED_EDGE, baseKey, leasePicture, pictureSizeOf, type PixelSize, type StickerItem } from './content';
+import { GENERATED_EDGE, baseKey, isSpecialCard, leasePicture, pictureSizeOf, type PixelSize, type StickerItem } from './content';
 import type { LogoImage, StickerDesign } from './design';
 import type { FontId } from './fonts';
 import { backInk, hasClearBackground, layoutFor, renderSticker, stickerZoom, titleShown } from './render';
@@ -200,6 +200,8 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
   // A word card shows its word under the pictogram on every label: on a round or square one the plain
   // pictogram plate alone would sit small and without the word (audit R3 Sticker 9).
   const compact = isCompact(labelGeometry(setup.template, setup.bleedMm));
+  // No room for „15 Min.“ of its own there: it stands with the name on the special card's cover.
+  if (compact && item.detail && isSpecialCard(item)) item = { ...item, title: `${item.title}, ${item.detail}`, detail: undefined };
   if ((setup.design.style === 'bild' && !compact) || (compact && isWordCard(item))) return renderBildkarteItem(item, setup, pxPerMm);
   const assets = Promise.all([
     loadStickerFont(fontFor(item, setup.design)),
@@ -213,6 +215,7 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
     number: setup.design.showNumber,
     edge: pxPerMm < PREVIEW_PX_PER_MM ? GENERATED_EDGE.preview : GENERATED_EDGE.print,
     plate: setup.design.style === 'full',
+    font: fontFor(item, setup.design),
   });
   try {
     const [font, logo, numberFont] = await assets;
@@ -238,7 +241,8 @@ export function isWordCard(item: Pick<StickerItem, 'loose' | 'pictogram' | 'pict
  * whatever style the cards have (S5, 22.12.2026).
  */
 export function titleStripOn(item: StickerItem, setup: Pick<RenderSetup, 'design' | 'template'>): boolean {
-  if (isCompact(labelGeometry(setup.template, 0))) return setup.template.label.shape !== 'round';
+  // The cover of a special card holds its name inside a circle too.
+  if (isCompact(labelGeometry(setup.template, 0))) return isSpecialCard(item) || setup.template.label.shape !== 'round';
   return !titleShown(item, setup.design);
 }
 
@@ -259,7 +263,9 @@ async function renderBildkarteItem(item: StickerItem, setup: RenderSetup, pxPerM
   const [font, logo] = await Promise.all([loadStickerFont(fontFor(item, d)), d.logo === 'image' ? logoDrawable(setup.logo) : d.logo === 'tonuino' ? officialLogo() : null]);
   // Only what is stored on this device: printing never goes online (pictograms.ts). Missing, the own picture stays.
   const instead = item.loose && item.pictogram ? await pictogramImage(item.pictogram) : null;
-  const lease = item.picture && !instead ? await leasePicture(item, { strip: false, number: false, edge: GENERATED_EDGE.preview }) : undefined;
+  // A special card's own cover, unless a pictogram was chosen for it.
+  const special = isSpecialCard(item) && !(item.pictogram && (await pictogramImage(item.pictogram)));
+  const lease = (item.picture && !instead) || special ? await leasePicture(item, { strip: false, number: false, edge: GENERATED_EDGE.preview }) : undefined;
   try {
     const picture = lease && !lease.picture.generated ? lease.picture : null;
     const pictogram = instead ?? (!picture && item.pictogram ? await pictogramImage(item.pictogram) : null);

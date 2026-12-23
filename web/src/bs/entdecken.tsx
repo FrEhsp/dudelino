@@ -3,7 +3,7 @@
 // hinzufügen“. Laden und Übergabe an „Titel hinzufügen“ macht der Controller der App (features/sources/state.ts).
 import type { ComponentChildren } from 'preact';
 import { effect } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { plat } from '../app/state';
 import { route } from '../app/router';
@@ -350,6 +350,17 @@ function BandPfeile({ band }: { band: { current: HTMLDivElement | null } }) {
 
 function Reihe({ titel, mehr, mehrKlick, children }: { titel: string; mehr?: string; mehrKlick?: () => void; children: ComponentChildren }) {
   const band = useRef<HTMLDivElement>(null);
+  const kacheln = () => [...(band.current?.children ?? [])] as HTMLElement[];
+  // Ein Halt für Tab je Reihe, wie im Regal: die zuletzt benutzte Kachel, zuerst die erste.
+  const halt = (k: HTMLElement | undefined) => { for (const x of kacheln()) x.tabIndex = x === k ? 0 : -1; };
+  useLayoutEffect(() => { const alle = kacheln(); halt(alle.find((x) => x.getAttribute('tabindex') === '0') ?? alle[0]); });
+  const pfeile = (e: KeyboardEvent) => {
+    const alle = kacheln(), i = alle.indexOf(document.activeElement as HTMLElement);
+    const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? alle.length - 1 : -1;
+    if (i < 0 || !alle[n] || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    alle[n].focus();
+  };
   return (
     <section class="quelle-reihe">
       <div class="d-flex align-items-center gap-2 mb-1">
@@ -357,7 +368,7 @@ function Reihe({ titel, mehr, mehrKlick, children }: { titel: string; mehr?: str
         {__DESK__ === 'mac' ? <BandPfeile band={band} /> : null}
         {mehr ? <Knopf art="flat" onClick={mehrKlick}>{mehr} <Icon name="chevron-right" /></Knopf> : null}
       </div>
-      <div class="quelle-reihe-band" ref={band}>{children}</div>
+      <div class="quelle-reihe-band" ref={band} role="group" aria-label={titel} onFocusIn={(e) => halt((e.target as HTMLElement).closest<HTMLElement>('.quelle-kachel') ?? undefined)} onKeyDown={pfeile}>{children}</div>
     </section>
   );
 }
@@ -478,7 +489,7 @@ function Uebersicht() {
         </div>
       </div>
       {kind === 'lied' ? <Hinweis>{SONGS_NOTE}</Hinweis> : null}
-      {p.band === 'ab12' ? <Hinweis>{TEENS_NOTE}</Hinweis> : null}
+      {p.band === 'ab12' && hits.reduce((n, h) => n + h.items.length, 0) < 30 ? <Hinweis>{TEENS_NOTE}</Hinweis> : null}
       {lead ? <Tipp r={lead} /> : null}
       {hint && hits.length ? <Hinweis>{hint.title}. {hint.text}</Hinweis> : null}
       {unten}

@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import { mapLimit } from '../../core/async';
 import { checkMp3, GAIN_STEP_DB, MAX_BOOST_DB, mp3DurationOf, mp3DurationSec, QUIET_SHORTFALL_DB, type Mp3Rebuild } from '../../core/audio';
-import { albumsInside, cutAtTracks, estimateTrackCount, groupIntoAlbums, hasAlbumCuts, isCuttable, isLongTrack, isPlayableAsIs, isSplit, splitByAlbum, tellsStory, type AlbumDraft, type DraftTrack, type InputFile, type SplitMode } from '../../core/library/grouping';
+import { albumsInside, cutAtTracks, estimateTrackCount, groupIntoAlbums, hasAlbumCuts, isCuttable, isLongTrack, isPlayableAsIs, isSplit, joinTracks, splitByAlbum, tellsStory, type AlbumDraft, type DraftTrack, type InputFile, type SplitMode } from '../../core/library/grouping';
 import { AUDIO_EXTENSIONS, extensionOf, isTagReaderLoadError, readTrackInfo, type TrackInfo } from '../../core/library/tags';
 import { unzipSource } from './unzip';
 import { listing, numberGaps, SHORT_SEC, tooShort } from '../../core/library/albumcheck';
@@ -207,6 +207,8 @@ export type ImportNote =
   | { kind: 'level'; title: string; folder: number; db: number; added?: boolean; count?: number; each?: boolean }
   /** Files that were clipped before they came here (isClipped); `file` is the path as picked. */
   | { kind: 'clipped'; file: string; folder: number }
+  /** Files that are silent from start to end. */
+  | { kind: 'silent'; file: string; folder: number }
   /** The album's cover (found in its files or chosen in the review) could not be stored for its folder. */
   | { kind: 'cover'; folder: number; title: string; reason: string }
   /**
@@ -793,6 +795,17 @@ export function markRecording() {
   update({ recording: true });
 }
 
+/** A recording is called what was typed for it, not what its file may be called. */
+export function nameRecording(source: ByteSource, title: string) {
+  update({
+    albums: session.value.albums.map((a) =>
+      a.tracks.some((t) => t.source === source)
+        ? { ...a, ...(a.append || a.tracks.length > 1 ? {} : { title }), tracks: a.tracks.map((t) => (t.source === source ? { ...t, title } : t)) }
+        : a,
+    ),
+  });
+}
+
 export function updateAlbum(id: string, patch: Partial<ImportAlbum>) {
   // Another folder: other titles are there already.
   const moved = 'target' in patch || 'append' in patch;
@@ -912,6 +925,32 @@ export function joinAgain() {
 
 export function canJoinAgain(s: Pick<ImportSession, 'albums' | 'taken'>): boolean {
   return !!s.taken?.parts.every((id) => s.albums.some((a) => a.id === id));
+}
+
+/** Whether the titles of `a` can go into the new folder of `into` before the transfer (joinAlbums). */
+export function canJoinAlbums(a: ImportAlbum, into: ImportAlbum): boolean {
+  const whole = (x: ImportAlbum) => !x.append && !x.resume && x.tracks.length > 0;
+  return a !== into && whole(a) && whole(into) && !a.unchanged === !into.unchanged && trackCountOf(a).count + trackCountOf(into).count <= MAX_TRACKS;
+}
+
+/** Puts the titles of one album of the selection into another („CD 2“ picked after „CD 1“): one folder on the card. Returns how to undo it. */
+export function joinAlbums(id: string, intoId: string): (() => void) | undefined {
+  const s = session.value;
+  const scan = card.value?.scan;
+  const from = s.albums.find((a) => a.id === id);
+  const into = s.albums.find((a) => a.id === intoId);
+  if (!scan || !from || !into || !canJoinAlbums(from, into)) return undefined;
+  const tracks = joinTracks(tracksAndLeftOut(into), tracksAndLeftOut(from));
+  const split = into.split === 'none' ? from.split : into.split;
+  const cover = into.cover || into.noCover ? {} : { cover: from.cover, coverFrom: from.coverFrom, coverUrl: undefined };
+  const base = { ...into, ...cover, split, part: undefined, planned: undefined, leftOut: undefined, keep: [...new Set([...(into.keep ?? []), ...(from.keep ?? [])])] };
+  const joined = withoutDoubles(withTracks(into.cover ? base : withCoverUrl(base), tracks));
+  update({ albums: assignTargets(s.albums.flatMap((a) => (a === from ? [] : a === into ? [joined] : [a])), scan), edited: true });
+  return () => {
+    const now = session.value;
+    if (now.phase !== 'review' || !now.albums.some((a) => a.id === intoId) || now.albums.some((a) => a.id === id)) return;
+    update({ albums: assignTargets(now.albums.flatMap((a) => (a.id === intoId ? [into, { ...from, target: 0 }] : [a])), scan), edited: true });
+  };
 }
 
 export function removeAlbum(id: string) {
@@ -1041,6 +1080,8 @@ export interface Problem {
   inside?: boolean;
   /** A second line: which titles it is about. */
   detail?: string;
+  /** The one title that breaks off before its end: to hear how it does. */
+  cutOff?: ByteSource;
   /** Titles that can be taken out („Weglassen“, dropTracks). */
   leave?: ByteSource[];
   /** Nothing is wrong, it is only good to know. */
@@ -1049,6 +1090,8 @@ export interface Problem {
   back?: DoubleKind;
   /** The folder on the SD card that has them, or the whole album: the album could go to its end. */
   folder?: number;
+  /** Another album of the selection it may belong to („CD 2“ picked after „CD 1“): joinAlbums puts them together. */
+  join?: string;
 }
 
 /** Everything that would stop the import, in plain words. */
@@ -1264,14 +1307,15 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
   const out: Problem[] = [];
   const cardAlbums = new Map<string, string>();
   for (const [name, f] of Object.entries(catalog?.folders ?? {})) cardAlbums.set(albumKey(f.title, f.artist), name);
-  const seen = new Set<string>();
+  const seen = new Map<string, ImportAlbum>();
+  const unusable = sess.rejected.map((r) => r.name);
   sess.albums.forEach((a, index) => {
     out.push(...leftOutNotes(a));
     if (a.tracks.length) out.push(...maybeDouble(a, sess.albums.slice(0, index)));
     // The rest of an album lacks its start on purpose: that start is on the SD card already (audit 1b M5).
     // A title left out is not missing, but a second copy with the same number hides the gaps.
-    const gaps = a.resume ? [] : numberGaps(tracksAndLeftOut(a));
-    for (const gap of gaps.length || a.resume || a.leftOut?.some((l) => l.kind !== 'album') ? gaps : numberGaps(a.tracks)) {
+    const gaps = a.resume ? [] : numberGaps(tracksAndLeftOut(a), unusable);
+    for (const gap of gaps.length || a.resume || a.leftOut?.some((l) => l.kind !== 'album') ? gaps : numberGaps(a.tracks, unusable)) {
       const where = gap.disc ? ` auf CD ${gap.disc}` : '';
       const which = gap.missing.length === 1 ? `fehlt Titel ${gap.missing[0]}` : `fehlen die Titel ${listing(gap.missing.map(String))}`;
       out.push({ album: a.id, inside: true, text: `In „${a.title}“${where} ${which}.` });
@@ -1285,6 +1329,7 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
         text: cut.length === 1 ? `„${cut[0].title}“ bricht nach ${times(cut[0])[0]} ab, angegeben sind ${times(cut[0])[1]}. Vermutlich ein abgebrochener Download.` : `${cut.length} Titel brechen vor dem Ende ab. Vermutlich abgebrochene Downloads.`,
         detail: cut.length > 1 ? listing(cut.map((t) => `„${t.title}“ nach ${times(t)[0]}, angegeben sind ${times(t)[1]}`)) : undefined,
         leave: cut.map((t) => t.source),
+        cutOff: cut.length === 1 ? cut[0].source : undefined,
       });
     }
     const short = tooShort(a.tracks);
@@ -1300,7 +1345,9 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
     if (a.append || !a.title.trim() || !a.tracks.length) return;
     const key = albumKey(a.title, a.artist);
     const name = cardAlbums.get(key);
-    if (seen.has(key)) out.push({ album: a.id, text: `„${a.title}“ ist zweimal ausgewählt.` });
+    const before = seen.get(key);
+    if (before && canJoinAlbums(a, before) && !sharesTitles(before, a)) out.push({ album: a.id, note: true, inside: true, join: before.id, text: `${before.target ? `Nr. ${folderName(before.target)}` : 'Ein anderes Album der Auswahl'} heißt genauso und hat andere Titel` });
+    else if (before) out.push({ album: a.id, text: `„${a.title}“ ist zweimal ausgewählt.` });
     else if (name && !a.leftOut?.some((l) => l.folder === Number(name))) {
       // A folder that comes with the next Paket is not on the card yet.
       const waiting = notOnCard.has(Number(name));
@@ -1310,9 +1357,17 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
         text: waiting ? `„${a.title}“ wartet schon als Ordner ${name} im Paket.` : `„${a.title}“ ist schon in Ordner ${name} auf der SD-Karte.`,
       });
     }
-    seen.add(key);
+    if (!before) seen.set(key, a);
   });
   return out;
+}
+
+/** Two albums of one name are the same one picked twice when half of the second is in the first (by sound, or by name and length), or all titles are as long. */
+function sharesTitles(first: ImportAlbum, second: ImportAlbum): boolean {
+  const { sure, ask } = doublesInside([...first.tracks, ...second.tracks], printOf);
+  const both = new Set([...sure, ...ask].flatMap(({ track, of }) => (second.tracks.includes(track) === second.tracks.includes(of) ? [] : [second.tracks.includes(track) ? track : of])));
+  const sec = (t: DraftTrack | undefined) => t?.info?.durationSec ?? Number.NaN;
+  return both.size * 2 >= second.tracks.length || (first.tracks.length === second.tracks.length && second.tracks.every((t, i) => Math.abs(sec(t) - sec(first.tracks[i])) <= 1));
 }
 
 /** Stories: what an episode shares with another (its opening) belongs into both. */
@@ -2027,11 +2082,12 @@ function addNotes(result: ImportResult, a: ImportAlbum, prepared: PreparedAlbum,
     const file = r.track.source.relativePath ?? r.track.source.name;
     if (!notes.some((n) => n.kind === 'rebuilt' && n.folder === a.target && n.file === file)) notes.push({ kind: 'rebuilt', reason: r.reason, file, folder: a.target });
   }
-  for (const t of prepared.clipped ?? []) {
-    if (!reached.has(t)) continue;
-    const file = t.source.relativePath ?? t.source.name;
-    if (!notes.some((n) => n.kind === 'clipped' && n.folder === a.target && n.file === file)) notes.push({ kind: 'clipped', file, folder: a.target });
-  }
+  for (const kind of ['clipped', 'silent'] as const)
+    for (const t of prepared[kind] ?? []) {
+      if (!reached.has(t)) continue;
+      const file = t.source.relativePath ?? t.source.name;
+      if (!notes.some((n) => n.kind === kind && n.folder === a.target && n.file === file)) notes.push({ kind, file, folder: a.target });
+    }
   const level = prepared.levelEach ? 0 : prepared.levelDb;
   if (level !== undefined && arrived.length && !notes.some((n) => n.kind === 'level' && n.folder === a.target && n.title === title)) {
     notes.push({ kind: 'level', title, folder: a.target, db: level, ...(a.append ? { added: true, count: arrived.length } : {}), ...(prepared.levelEach ? { each: true } : {}) });
@@ -2227,6 +2283,13 @@ export function doneNotes(r: ImportResult): DoneNote[] {
       text: clipped.length === 1 ? `„${clipped[0]}“ ist schon übersteuert. ${why}` : `${clipped.length} Dateien sind schon übersteuert. ${why}`,
       files: clipped.length > 1 ? clipped : undefined,
       help: 'uebersteuert',
+    });
+  }
+  const silent = notes.flatMap((n) => (n.kind === 'silent' ? [n.file] : []));
+  if (silent.length) {
+    out.push({
+      text: silent.length === 1 ? `„${silent[0]}“ ist von Anfang bis Ende still. Vermutlich ist die Datei kaputt.` : `${silent.length} Dateien sind von Anfang bis Ende still. Vermutlich sind sie kaputt.`,
+      files: silent.length > 1 ? silent : undefined,
     });
   }
   for (const n of notes) {

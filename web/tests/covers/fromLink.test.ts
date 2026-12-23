@@ -13,7 +13,10 @@ const res = (type: string, body: string | Uint8Array, status = 200) => ({
 describe('picture from a link', () => {
   it('finds the link in a pasted line', () => {
     expect(linkIn('schau mal https://example.org/a?b=1 toll')).toBe('https://example.org/a?b=1');
-    expect(linkIn('http://example.org')).toBeNull();
+    expect(linkIn('http://example.org')).toBe('https://example.org/');
+    expect(linkIn('auf www.example.org/a.jpg, ja')).toBe('https://www.example.org/a.jpg');
+    expect(linkIn('kein link')).toBeNull();
+    expect(linkIn('ftp://example.org')).toBeNull();
   });
   it('reads the sharing picture of a page', () => {
     const html = `<head><meta name="twitter:image" content="https://x.org/t.jpg"><meta content="/bild.jpg?a=1&amp;b=2" property="og:image"></head>`;

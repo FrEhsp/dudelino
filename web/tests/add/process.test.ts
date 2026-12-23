@@ -805,6 +805,28 @@ describe('Hörspiele in Mono (extra)', SLOW, () => {
   });
 });
 
+describe('a file', SLOW, () => {
+  it('in mono gets half of the bitrate set, whole and cut, and the estimate knows it (Prüfung 23.12., musik 3)', async () => {
+    const wav = (sec: number) => encodeWav16([synth(SR, [{ sec, freq: 440, amp: 0.2 }])], SR);
+    const a = album([track(wav(4), '01 Buch.wav', { durationSec: 4, channels: 1 })], { kind: 'musik' });
+    const kbps = async (o: Partial<ProcessOptions>, x = a) => Promise.all((await run(x, options(o))).files.map(async (f) => { const i = await scanMp3(bufferSource(f)); return [i.channels, i.bitrateKbps, i.sampleRate, i.cbr]; }));
+    expect(await kbps({})).toEqual([[1, 64, SR, true]]);
+    expect(await kbps({ bitrateKbps: 192 })).toEqual([[1, 96, SR, true]]);
+    const book = album([{ ...a.tracks[0], albumCuts: { from: 'Cue-Datei', tracks: [{ title: 'A', startSec: 0 }, { title: 'B', startSec: 2 }] } }], { split: 'tracks' });
+    expect(await kbps({}, book)).toEqual([[1, 64, SR, true], [1, 64, SR, true]]);
+    expect(estimateAlbumBytes(a, 128)).toBe((4 * 64_000) / 8);
+    // „Hörspiele in Mono“ halves it already.
+    expect(await kbps({ bitrateKbps: 192, monoSpeech: true }, { ...a, kind: 'hoerspiel' })).toEqual([[1, 96, SR, true]]);
+  });
+
+  it('that is silent from start to end is told', async () => {
+    const still = track(encodeMp3([new Float32Array(SR * 3)], SR, 64), 'still.mp3');
+    const p = await prepareAlbum(album([still, track(monoMp3(), '02.mp3')]), options({ normalizeLoudness: true }));
+    p.close();
+    expect(p.silent).toEqual([still]);
+  });
+});
+
 describe('spoken titles (extra "Titelansagen")', SLOW, () => {
   /** Stands in for announceTrack: a marker in front, 1.5 seconds more. */
   const announce = vi.fn(async (title: string, mp3: Blob) => ({ blob: new Blob([new TextEncoder().encode(`[${title}]`) as BlobPart, mp3]), addedSec: 1.5 }));

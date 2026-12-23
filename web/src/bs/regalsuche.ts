@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { CONTENT_KINDS, type ShelfItem } from '../core/tonuino/catalog';
 import { folderCardData } from '../features/cards/items';
 import { modeName } from '../features/cards/single';
+import { matchesSearch } from '../features/stickers/summary';
 
 const nr2 = (n: number) => String(n).padStart(2, '0');
 
@@ -19,12 +20,14 @@ const zahlenIn = (t: string) => (t.match(/\d+/g) ?? []).map((z) => z.replace(/^0
 /**
  * Trifft die Suche diesen Ordner? Jedes Wort muss vorkommen, in beliebiger Reihenfolge. Eine Zahl zählt nur im Namen und
  * als Ordnernummer und trifft den Anfang einer Zahl („7“ findet Ordner 07 und „Folge 7“, nicht 17 und nicht jeden
- * Ordner mit sieben Titeln).
+ * Ordner mit sieben Titeln). Wörter wie in der Sticker-Liste: „Preussler“ findet Preußler, „Baer“ und „Bar“ finden Bär.
  */
 export function sucheTrifft(q: string, s: ShelfItem): boolean {
   const zahlen = zahlenIn(`${s.number} ${s.title} ${s.entry?.artist ?? ''}`);
-  const text = [nr2(s.number), s.title, s.entry?.artist, ...artUndSpiel(s), ...(s.entry?.tracks ?? []).map((t) => t?.title)].filter(Boolean).join(' ').toLocaleLowerCase('de');
-  return q.trim().toLocaleLowerCase('de').split(/\s+/).every((w) => (/^\d+$/.test(w) ? nr2(s.number).startsWith(w) || zahlen.some((z) => (w[0] === '0' ? z === zahlenIn(w)[0] : z.startsWith(w))) : text.includes(w)));
+  const text = [nr2(s.number), s.title, s.entry?.artist, ...artUndSpiel(s), ...(s.entry?.tracks ?? []).map((t) => t?.title)].filter(Boolean).join(' ');
+  const worte = q.trim().split(/\s+/), istZahl = (w: string) => /^\d+$/.test(w);
+  return worte.filter(istZahl).every((w) => nr2(s.number).startsWith(w) || zahlen.some((z) => (w[0] === '0' ? z === zahlenIn(w)[0] : z.startsWith(w))))
+    && matchesSearch(worte.filter((w) => !istZahl(w)).join(' '), text);
 }
 
 export type Sortierung = 'nummer' | 'name' | 'neu';
@@ -34,8 +37,17 @@ export const OHNE: [Exclude<Anzeigen, 'alle'>, string][] = [['cover', 'Ohne Cove
 /** Welche Ordner kein Cover, keinen Sticker, keine Karte haben; null: nicht bekannt, steht nicht zur Wahl. */
 export type Ohne = Record<Exclude<Anzeigen, 'alle'>, Set<number> | null>;
 
+/** Wie die Ansicht (shelfView.ts) in diesem Browser gemerkt. */
+const SORTIERT = 'tonuino-studio:regal-sortierung';
+function gemerkt(): Sortierung {
+  try { const g = localStorage.getItem(SORTIERT); return SORTIERUNGEN.find(([k]) => k === g)?.[0] ?? 'nummer'; } catch { return 'nummer'; }
+}
+export const sortierung = signal<Sortierung>(gemerkt());
+export function sortiereNach(k: Sortierung) {
+  sortierung.value = k;
+  try { localStorage.setItem(SORTIERT, k); } catch { /* gesperrt: nur bis die App zugeht */ }
+}
 /** Bis die App zugeht, auch über einen Wechsel des Reiters. */
-export const sortierung = signal<Sortierung>('nummer');
 export const anzeigen = signal<Anzeigen>('alle');
 
 export function sortiere(regal: readonly ShelfItem[], nach: Sortierung): ShelfItem[] {

@@ -3,10 +3,11 @@
 // allen zusammen geht.
 import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { card } from '../app/state';
+import { card, openCardKey } from '../app/state';
 import type { ShelfItem } from '../core/tonuino/catalog';
-import { dialoge, leisteOffen, nachladen, offenesFach, schmal, seiten, stickerFuer, tab } from './fenster';
-import { Knopf, Menu } from './ui';
+import { dialoge, leisteOffen, meldung, meldungZuruecknehmen, nachladen, offenesFach, schmal, seiten, stickerFuer, tab } from './fenster';
+import { grundFuer } from './kartenwechsel';
+import { Knopf, Menu, zeigeKontextMenue } from './ui';
 import { fachWechseln, ordnerLoeschen, ordnerLoeschenMehrere } from './kartenteil';
 
 interface RegalWahl {
@@ -82,6 +83,11 @@ export function useRegalTasten(sichtbar: readonly ShelfItem[], umbenennen: (nr: 
         tut(() => { regalWahl.value = { nrn: new Set(sichtbar.map((s) => s.number)), modus: regalWahl.peek().modus }; });
         return;
       }
+      // Strg+Z auf dem Regal: „Rückgängig“ der Meldung, die gerade dasteht (gelöschte Ordner). Im offenen Ordner macht es fach.tsx.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && (imRegal || frei) && offenesFach.peek() === null) {
+        if (meldungZuruecknehmen()) { e.preventDefault(); e.stopPropagation(); }
+        return;
+      }
       // Ändern geht nur auf der eingesteckten SD-Karte, nicht an einer gemerkten Box.
       if (!ohne || card.peek()?.status !== 'ready') return;
       const nr = Number(ziel?.closest<HTMLElement>('[data-ordner]')?.dataset.ordner ?? NaN);
@@ -96,18 +102,32 @@ export function useRegalTasten(sichtbar: readonly ShelfItem[], umbenennen: (nr: 
 }
 
 const regalLoeschen = async (was: ShelfItem[]) => { if (was.length > 1 ? await ordnerLoeschenMehrere(was) : await ordnerLoeschen(was[0])) regalWahlWeg(); };
+const wahlDrucken = (gewaehlt: ShelfItem[]) => { const nrn = gewaehlt.map((s) => s.number); if (regalWahl.peek().modus) regalWahlWeg(); stickerFuer(nrn); };
+const wahlLaut = (gewaehlt: ShelfItem[]) => void nachladen(() => import('./lautstaerke')).then((m) => m?.vieleAngleichen(gewaehlt));
+
+/** Rechtsklick auf eine von mehreren gewählten Kacheln: was die Leiste unten kann. */
+export function regalWahlMenue(gewaehlt: ShelfItem[], x: number, y: number, el: HTMLElement) {
+  // Steckt inzwischen eine andere SD-Karte, meinen die Nummern dort andere Ordner.
+  const key = openCardKey();
+  const hier = (tun: () => void) => () => { const grund = grundFuer(key); if (grund) meldung(grund); else tun(); };
+  zeigeKontextMenue(x, y, [
+    { label: 'Sticker drucken', onClick: hier(() => wahlDrucken(gewaehlt)) },
+    { label: 'Lautstärke anpassen …', onClick: hier(() => wahlLaut(gewaehlt)) },
+    { divider: true },
+    { label: `${gewaehlt.length} Ordner löschen`, danger: true, onClick: hier(() => void regalLoeschen(gewaehlt)) },
+  ], el);
+}
 
 /** Ab zwei gewählten Ordnern (am Finger ab dem ersten): was mit allen zusammen geht. */
 export function RegalLeiste({ gewaehlt, fest }: { gewaehlt: ShelfItem[]; /** gemerkte Box: nichts zu ändern */ fest?: boolean }) {
   if (!gewaehlt.length) return null;
-  const drucken = () => { const nrn = gewaehlt.map((s) => s.number); if (regalWahl.peek().modus) regalWahlWeg(); stickerFuer(nrn); };
-  const laut = () => void nachladen(() => import('./lautstaerke')).then((m) => m?.vieleAngleichen(gewaehlt));
+  const laut = () => wahlLaut(gewaehlt);
   return (
     <div class="fach-leiste regal-leiste fuss-sicher" role="region" aria-label="Gewählte Ordner">
       <Knopf art="flat" icon="x-lg" label="Auswahl aufheben" onClick={regalWahlWeg} />
       <span class="heading flex-grow-1 min-w-0" aria-live="polite">{gewaehlt.length} Ordner gewählt</span>
       <div class="d-flex gap-2 ms-auto">
-        <Knopf onClick={drucken}>Sticker drucken</Knopf>
+        <Knopf onClick={() => wahlDrucken(gewaehlt)}>Sticker drucken</Knopf>
         {/* Schmal passt nicht alles nebeneinander: dann steht das Seltene im Menü. */}
         {fest ? null : schmal.value ? <Menu label="Mehr" items={[{ label: 'Lautstärke anpassen …', onClick: laut }, { label: 'Löschen', onClick: () => void regalLoeschen(gewaehlt) }]} />
           : <><Knopf onClick={laut}>Lautstärke anpassen …</Knopf><Knopf onClick={() => void regalLoeschen(gewaehlt)}>Löschen</Knopf></>}

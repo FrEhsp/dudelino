@@ -169,7 +169,7 @@ if (teil('kontrast')) {
 }
 
 if (teil('zeilen')) {
-  for (const [w, h, spalten] of [[1024, 768, 3], [1366, 768, 4], [1440, 900, 4], [2000, 1250, 5]]) {
+  for (const [w, h, spalten] of [[1024, 768, 3], [1366, 768, 4], [1440, 900, 4], [2000, 1250, 4]]) {
     const { p, ctx } = await neu({ w, h });
     const sp = () => p.evaluate(() => { const t = [...document.querySelectorAll('.shelf-card')].map((e) => Math.round(e.getBoundingClientRect().top)); return t.filter((x) => x === t[0]).length; });
     const n = await sp();

@@ -8,9 +8,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildVersion, headTags, serviceWorkerSource, shellFiles } from '../../scripts/pwa';
-import { isNewer, pageVersion } from '../../src/app/pwa';
+import { isNewer, newVersionWaiting, pageVersion, startServiceWorker } from '../../src/app/pwa';
 
 const TEMPLATE = readFileSync(new URL('../../src/pwa/sw.template.js', import.meta.url), 'utf8');
 const SCOPE = 'https://studio.example.de/app/';
@@ -193,5 +193,35 @@ describe('the build of the service worker', () => {
     expect(isNewer('v1', undefined)).toBe(false);
     // The dev server and the tests have no version: never a notice.
     expect(isNewer('', 'v2')).toBe(false);
+  });
+});
+
+describe('a waiting service worker', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The page of version `page` starts while a worker of version `waits` waits; gives back what the worker is told. */
+  async function started(page: string, waits: string) {
+    const told: string[] = [];
+    const waiting = { postMessage: (m: { type: string }, ports?: MessagePort[]) => { told.push(m.type); if (m.type === 'version') ports![0].postMessage(waits); } };
+    const reg = { waiting, installing: null, active: null, addEventListener: () => undefined, update: async () => undefined };
+    vi.stubGlobal('window', { isSecureContext: true, addEventListener: () => undefined });
+    vi.stubGlobal('document', { readyState: 'complete', addEventListener: () => undefined, querySelector: () => ({ getAttribute: () => page }) });
+    vi.stubGlobal('requestIdleCallback', (f: () => void) => f());
+    vi.stubGlobal('setInterval', () => 0);
+    vi.stubGlobal('navigator', { serviceWorker: { controller: null, register: async () => reg, addEventListener: () => undefined } });
+    startServiceWorker();
+    await vi.waitFor(() => expect(told).toContain('version'));
+    await new Promise((r) => setTimeout(r, 50));
+    return told;
+  }
+
+  it('takes over at once when the page was loaded anew by hand and is the new version already (T4)', async () => {
+    expect(await started('v2', 'v2')).toEqual(['version', 'skip-waiting']);
+    expect(newVersionWaiting.value).toBe(false);
+  });
+
+  it('waits for "neu laden" while an older page is open', async () => {
+    expect(await started('v1', 'v2')).toEqual(['version']);
+    expect(newVersionWaiting.value).toBe(true);
   });
 });

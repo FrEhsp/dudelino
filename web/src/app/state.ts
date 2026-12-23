@@ -23,7 +23,7 @@ import { coverFolder, coverMimeType, coverMoves, coversInUse, freeCoverName, loa
 import { setAsideUnreadable, unreadableFiles } from '../core/tonuino/unreadable';
 import type { FormatSystem, HealthContext, HealthReport } from '../core/tonuino/health';
 import type { ExecuteProgress, ExecuteResult, PlanStep, RepairPlan } from '../core/tonuino/repair';
-import { CATALOG_FILE, COVERS_FILE, folderName, helperFolders, isJunk, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
+import { CATALOG_FILE, COVERS_FILE, folderName, helperFolders, isJunk, parseFolderNumber, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
 import { macTidyText, tidyMacJunk } from '../core/tonuino/macjunk';
 import type { BoxMemory } from '../core/tonuino/remember';
 import { SNAPSHOT_LISTING_IS_FAT_ORDER } from '../platform/snapshot';
@@ -197,6 +197,9 @@ export function plat(): Platform {
 
 /* ------------------------------------------------------------------ SD card */
 
+/** The addresses (blob:) of the pictures by their entry; a plain Map will do. */
+export type CoverUrls = Pick<ReadonlyMap<string, string>, 'get' | 'has' | 'values'>;
+
 export interface CardState {
   volume: Volume;
   status: 'scanning' | 'ready' | 'error';
@@ -207,7 +210,7 @@ export interface CardState {
   /** False while the catalog exists only in memory (fresh card, not yet written). */
   catalogOnCard: boolean;
   covers: CoverMap;
-  coverUrls: Map<string, string>;
+  coverUrls: CoverUrls;
   info: VolumeInfo;
   error?: string;
   /** A write on the card failed because the app lacks the rights there (desktop). */
@@ -218,6 +221,8 @@ export interface CardState {
 
 export const volumes = signal<Volume[]>([]);
 export const needsPermission = signal(false);
+/** Web with starten.sh: no card because its server is off or does not let this page in (VolumeWatcher.trouble). */
+export const cardTrouble = signal<Platform['volumes']['trouble']>(undefined);
 export const card = signal<CardState | null>(null);
 /** Hinzufügen put something on a card in this session: "Meine Box" may now ask once to remember the box (remembered.ts). */
 export const transferredToCard = signal(false);
@@ -351,6 +356,7 @@ export function boot(p: Platform) {
     // A drive that went away may come back as another card (Windows gives it the same letter): look at it anew.
     for (const id of setAside) if (!list.some((v) => v.id === id)) setAside.delete(id);
     needsPermission.value = !!p.volumes.needsPermission;
+    cardTrouble.value = p.volumes.trouble;
     const current = card.value?.volume;
     // A card read as a snapshot (Firefox, Safari) is never in the list, and it stays open without the card; so is the example box.
     if (current && current.access !== 'snapshot' && !current.example && !list.some((v) => v.id === current.id)) {
@@ -499,21 +505,39 @@ export async function cardAmong(all: readonly Volume[], overFolder = false): Pro
   return left.length === 1 && looksLikeCard(left[0]) ? left[0] : undefined;
 }
 
-function revokeCovers(state: CardState | null) {
-  for (const url of state?.coverUrls.values() ?? []) URL.revokeObjectURL(url);
+/** The address of each picture of the open card, by its bytes. */
+const coverAddresses = new Map<Uint8Array, string>();
+
+/** Before other covers are shown: frees the addresses of the pictures that are not among them. */
+function revokeCovers(next?: CoverMap) {
+  const stay = new Set(next?.values());
+  for (const [bytes, url] of coverAddresses) {
+    if (stay.has(bytes)) continue;
+    URL.revokeObjectURL(url);
+    coverAddresses.delete(bytes);
+  }
 }
 
-function coverUrls(covers: CoverMap): Map<string, string> {
-  const m = new Map<string, string>();
-  for (const [name, bytes] of covers) m.set(name, URL.createObjectURL(new Blob([bytes as BlobPart], { type: coverMimeType(name) })));
-  return m;
+/**
+ * The addresses of these covers, each made when it is first asked for: 90 at once held the start up for 130 ms. A
+ * picture that stays keeps its address, so a new cover does not load all the others again (fable-web-2312b, T6).
+ */
+function coverUrls(covers: CoverMap): CoverUrls {
+  const get = (name: string) => {
+    const bytes = covers.get(name);
+    if (!bytes) return undefined;
+    let url = coverAddresses.get(bytes);
+    if (!url) coverAddresses.set(bytes, (url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: coverMimeType(name) }))));
+    return url;
+  };
+  return { get, has: (name) => covers.has(name), values: () => [...covers.keys()].map((name) => get(name)!).values() };
 }
 
 export function closeCard() {
   // A reading under way is of a card that is gone: it must not open it again at its end.
   openSeq++;
   lastRead = undefined;
-  revokeCovers(card.value);
+  revokeCovers();
   card.value = null;
   selection.value = new Set();
 }
@@ -614,12 +638,12 @@ export async function openVolume(volume: Volume) {
   const beforeKey = keyOf(before);
   if (before && beforeKey) lastRead = { key: beforeKey, catalogOnCard: before.catalogOnCard, scan: before.scan };
   if (lastRead?.key.volumeId !== volume.id) lastRead = undefined;
-  revokeCovers(card.value);
+  revokeCovers();
   card.value = { volume, status: 'scanning', catalogOnCard: false, covers: new Map(), coverUrls: new Map(), info: volume.info };
   const loading = cardWork();
   loading.catch(() => undefined); // told below, once the card is read
   try {
-    const known = lists.get(volume.root);
+    const known = lists.get(volume.root), writes = ownWrites;
     const info = await volumeInfo(volume);
     const scan = await scanSd(volume.root, {
       onProgress: (progress) => {
@@ -642,6 +666,7 @@ export async function openVolume(volume: Volume) {
     if (stored !== known && stored !== listed) return openVolume(volume);
     if (listed === undefined) lists.delete(volume.root);
     else lists.set(volume.root, listed);
+    if (writes === ownWrites) readings.set(volume.root, scan);
     const state: CardState = { volume, status: 'ready', scan, catalog, catalogOnCard, covers, coverUrls: coverUrls(covers), info };
     const unreadable = unreadableFiles(volume.root);
     if (unreadable.length) state.unreadable = unreadable;
@@ -659,6 +684,17 @@ export async function openVolume(volume: Volume) {
  * or program changed the names meanwhile (X3).
  */
 const lists = new WeakMap<Dir, string | null>();
+/**
+ * A card without a list is known by its files (daten 2): how it was read last, as long as the app has not written on it
+ * since. What it changed itself must not make it another card.
+ */
+const readings = new WeakMap<Dir, SdScan>();
+let ownWrites = 0;
+function noteOwnWrite(root: Dir): void {
+  ownWrites++;
+  readings.delete(root);
+}
+
 const listText = async (root: Dir): Promise<string | null> => ((await root.exists(CATALOG_FILE)) ? new TextDecoder().decode(await root.read(CATALOG_FILE)) : null);
 
 /** Writes the catalog of the open card and remembers it as the one there. */
@@ -703,7 +739,7 @@ async function freshCard(key: CardKey, change = true): Promise<boolean> {
   if (covers) {
     next.covers = covers;
     next.coverUrls = coverUrls(covers);
-    revokeCovers(s2);
+    revokeCovers(covers);
   }
   next.report = next.scan ? checkHealth(next.scan, healthContext(next)) : next.report;
   card.value = next;
@@ -726,6 +762,37 @@ function exchanged(volume: Volume): void {
 }
 
 /**
+ * A card without a list has no id: whether its first and last titles are still those that were read (two looks per
+ * folder, no new reading of the card). True when some are not; with none of them left it is another card (OtherCardError).
+ */
+async function unlistedChanged(key: CardKey): Promise<boolean> {
+  const s = card.peek();
+  const root = s?.volume.root;
+  const read = root && lists.get(root) === null ? readings.get(root) : undefined, writes = ownWrites;
+  if (!root || !read || !isCard(s, key)) return false;
+  const list = await root.list().catch(async (e: unknown) => {
+    throw await cardError(root, { lost: () => undefined }, e);
+  });
+  const same = await Promise.all(read.folders.map(async (f) => {
+    const dir = await root.dir(f.name).catch(() => null);
+    const ends = [...new Set([f.tracks[0], f.tracks.at(-1)])].filter((t) => !!t);
+    return !!dir && (await Promise.all(ends.map(async (t) => (await dir.source(t.name).catch(() => null))?.size === t.size))).every(Boolean);
+  }));
+  // "Neu einlesen" began meanwhile: wait for it as freshCard does, then compare with what it found (K3).
+  const again = readingAgain(card.peek(), key);
+  if (again) await readAgain(key);
+  if (!isCard(card.peek(), key)) throw new OtherCardError(card.peek());
+  // The app itself changed something meanwhile: this look says nothing.
+  if (again || writes !== ownWrites) return true;
+  const known = same.filter((_, i) => read.folders[i].tracks.length);
+  if (known.length && !known.some(Boolean)) {
+    exchanged(s.volume);
+    throw new OtherCardError(card.peek() ?? s);
+  }
+  return !same.every(Boolean) || list.filter((e) => e.kind === 'directory' && parseFolderNumber(e.name) !== null).length !== same.length;
+}
+
+/**
  * Before a job that moves, renames or deletes files: they must still be as
  * they were read, else the plan was made for something else. Throws
  * CardChangedError when they are not; they are read again then.
@@ -733,7 +800,7 @@ function exchanged(volume: Volume): void {
 async function sureOfFiles(key: CardKey | undefined): Promise<void> {
   const s = card.peek();
   if (!key || !isCard(s, key)) return;
-  if (!(await inOrder(() => freshCard(key)))) return;
+  if (!(await inOrder(() => freshCard(key))) && !(await unlistedChanged(key))) return;
   const before = s.scan;
   const scan = await rescan(key);
   if (before && scan && JSON.stringify([before.folders, before.tempDirs]) !== JSON.stringify([scan.folders, scan.tempDirs])) throw new CardChangedError();
@@ -741,7 +808,7 @@ async function sureOfFiles(key: CardKey | undefined): Promise<void> {
 
 /** Before a job that adds files: the open card is still the one on the reader, no other tab writes on it, and the app knows what is there now. */
 export async function upToDate(key: CardKey | undefined): Promise<void> {
-  if (key && (await inOrder(() => freshCard(key)))) await rescan(key);
+  if (key && ((await inOrder(() => freshCard(key))) || (await unlistedChanged(key)))) await rescan(key);
 }
 
 /** The catalog with its folders' names tidied (tidyFolder); the same object when nothing changes. */
@@ -825,7 +892,7 @@ export async function workOnCard<T>(key: CardKey | undefined, work: (root: Dir, 
   await sureOfFiles(key);
   const watch = watchCard(key);
   try {
-    const r = await work(guardDir(s.volume.root, watch.check), watch.signal);
+    const r = await work(guardDir(s.volume.root, (writes) => { watch.check(); if (writes) noteOwnWrite(s.volume.root); }), watch.signal);
     watch.check();
     return r;
   } catch (e) {
@@ -849,7 +916,9 @@ export async function rescan(key = keyNow()): Promise<SdScan | undefined> {
   const own = keyOf(s);
   // The names and covers with it, when another tab changed them.
   if (own) await inOrder(() => freshCard(own, false));
+  const writes = ownWrites;
   const scan = await scanSd(s.volume.root);
+  if (writes === ownWrites) readings.set(s.volume.root, scan);
   const info = await volumeInfo(s.volume, s.info);
   const { checkHealth } = await cardWork();
   if (key && seq !== openSeq) return rescan(key);
@@ -1204,6 +1273,7 @@ export async function runRepair(
     let committed = false;
     const { doneSteps, executePlan, touchedFolders } = await cardWork();
     const watch = watchCard(key);
+    noteOwnWrite(s.volume.root);
     const result = await executePlan(s.volume.root, plan, {
       onProgress: opts.onProgress,
       check: watch.check,
@@ -1211,7 +1281,7 @@ export async function runRepair(
         await commitRepairCatalog(plan, sofar, key, opts.prepare && ((c) => opts.prepare!(c, sofar)));
         committed = true;
       },
-    }).finally(watch.stop);
+    }).finally(() => { watch.stop(); noteOwnWrite(s.volume.root); });
     if (result.error) result.error.message = await cardError(s.volume.root, watch, new Error(result.error.message)).then((e) => (e as Error).message);
     const done = doneSteps(plan, result);
     // After the commit the catalog has the new names already: only the steps after it still count.
@@ -1340,7 +1410,7 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
       await readAgain(key);
       const now = card.value;
       if (!isCard(now, key)) return;
-      revokeCovers(now);
+      revokeCovers(covers);
       card.value = { ...now, covers, coverUrls: coverUrls(covers) };
       // Entries made here get the folder's files noted, as any new entry (see changeCatalog).
       const added: number[] = [];
@@ -1398,7 +1468,7 @@ async function nameCovers(key = keyForChange()): Promise<void> {
       await readAgain(key);
       const now = card.value;
       if (!isCard(now, key)) throw new OtherCardError(now);
-      revokeCovers(now);
+      revokeCovers(covers);
       card.value = { ...now, covers, coverUrls: coverUrls(covers) };
     };
     await writeGuard.during('covers', async () => {
@@ -1450,7 +1520,7 @@ export async function changeCovers(change: (covers: CoverMap) => void, key = key
       await readAgain(key);
       const now = card.value;
       if (!isCard(now, key)) return;
-      revokeCovers(now);
+      revokeCovers(covers);
       card.value = { ...now, covers, coverUrls: coverUrls(covers) };
       written = true;
     });
@@ -1467,6 +1537,13 @@ export function coverUrlFor(folder: number): string | undefined {
   const s = card.value ?? shownMemory.value;
   const entry = s?.catalog?.folders[String(folder).padStart(2, '0')]?.cover;
   return entry ? s?.coverUrls.get(entry) : undefined;
+}
+
+/** Whether a folder has a cover that can be shown, without making its address. */
+export function hasCover(folder: number): boolean {
+  const s = card.value ?? shownMemory.value;
+  const entry = s?.catalog?.folders[String(folder).padStart(2, '0')]?.cover;
+  return !!entry && !!s?.coverUrls.has(entry);
 }
 
 /** The picture of a further card with a cover of its own (ExtraCard.cover), else the one of its folder. */

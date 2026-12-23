@@ -7,11 +7,12 @@
 //   Adw.NavigationPage → Page        Adw.Clamp → Clamp                Adw.Banner → Banner
 // Symbole: Bootstrap Icons (<Icon name="printer" />).
 import type { ButtonHTMLAttributes, ComponentChildren, HTMLAttributes, VNode } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { signal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useRef, useState, useContext } from 'preact/hooks';
+import { effect, signal } from '@preact/signals';
+import { card } from '../app/state';
 import { entpackt } from './entpacken';
 import { kopiereText } from './zwischenablage';
-import { ebeneGeoeffnet, fehlerText, meldeFehler, pop, setzeFrageDialog, useSchliesser, type FrageArgs, menueOffen } from './fenster';
+import { ebeneGeoeffnet, fehlerText, meldeFehler, menueOffen, pop, setzeFrageDialog, useSchliesser, type FrageArgs, EbenenKontext, flach, schmal } from './fenster';
 
 export function Icon({ name, class: cls, label }: { name: string; class?: string; label?: string }) {
   return <i class={`bi bi-${name}${cls ? ' ' + cls : ''}`} aria-hidden={label ? undefined : 'true'} aria-label={label} role={label ? 'img' : undefined} />;
@@ -59,11 +60,11 @@ export function setzeHauptmenue(f: typeof Hauptmenue) { Hauptmenue = f; }
 
 /** Unterseite mit Kopfleiste und Zurück-Knopf (Adw.NavigationPage). Der Inhalt scrollt. Rechts das Hauptmenü
  *  wie in der GTK-App, außer `ohneMenue`. Escape und Zurück im Browser tun dasselbe wie der Zurück-Knopf. */
-export function Page({ titel, children, end, zurueck = pop, breit, zweispaltig, voll, ohneScroll, unten, ohneMenue }: { titel: string; children: ComponentChildren; end?: ComponentChildren; zurueck?: () => void; breit?: boolean; /** ab 1000 px breit, für zwei Spalten (.zwei-spalten) */ zweispaltig?: boolean; voll?: boolean; ohneScroll?: boolean; unten?: ComponentChildren; ohneMenue?: boolean }) {
-  useSchliesser(zurueck);
+export function Page({ titel, children, end, zurueck = pop, fest, breit, zweispaltig, voll, ohneScroll, unten, ohneMenue }: { titel: string; children: ComponentChildren; end?: ComponentChildren; zurueck?: () => void; /** lässt sich gerade nicht verlassen */ fest?: boolean; breit?: boolean; /** ab 1000 px breit, für zwei Spalten (.zwei-spalten) */ zweispaltig?: boolean; voll?: boolean; ohneScroll?: boolean; unten?: ComponentChildren; ohneMenue?: boolean }) {
+  useSchliesser(zurueck, fest);
   return (
     <>
-      <HeaderBar start={<Knopf art="flat" icon="chevron-left" label="Zurück" onClick={zurueck} />} title={titel} end={<>{end}{ohneMenue ? null : <Hauptmenue />}</>} />
+      <HeaderBar start={<Knopf art="flat" icon="chevron-left" label="Zurück" disabled={fest} onClick={zurueck} />} title={titel} end={<>{end}{ohneMenue ? null : <Hauptmenue />}</>} />
       {ohneScroll ? children : (
         <div class="scroller">
           <div class={`clamp${breit ? ' wide' : ''}${zweispaltig ? ' zweispaltig' : ''}${voll ? ' full' : ''}`}>{children}</div>
@@ -256,7 +257,7 @@ export function ComboRow<T extends string | number>({ title, subtitle, value, op
 
 export function SpinRow({ title, subtitle, value, min, max, step = 1, onChange, disabled, einheit }: { title: ComponentChildren; subtitle?: ComponentChildren; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; disabled?: boolean; einheit?: string }) {
   const id = useFeldId();
-  const setze = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const setze = (v: number) => { const n = Math.min(max, Math.max(min, Math.round(v / step) * step)); onChange(n); return n; };
   return (
     <div class={`list-group-item row-item${disabled ? ' disabled-row' : ''}`}>
       <label class="row-text" for={id}>
@@ -264,7 +265,11 @@ export function SpinRow({ title, subtitle, value, min, max, step = 1, onChange, 
         {subtitle ? <span class="row-sub">{subtitle}</span> : null}
       </label>
       <span class="row-suffix">
-        <input id={id} type="number" class="form-control text-end numeric" style={{ width: '5.5em' }} value={value} min={min} max={max} step={step} disabled={disabled} onChange={(e) => setze(Number(e.currentTarget.value))} />
+        <input id={id} type="number" class="form-control text-end numeric" style={{ width: '5.5em' }} value={value} min={min} max={max} step={step} disabled={disabled} onChange={(e) => {
+          // Leer ist keine Zahl: die alte bleibt, wo 0 nicht geht. Und im Feld steht immer, was gilt (99 wird 12).
+          const f = e.currentTarget;
+          f.value = String(f.value === '' && min > 0 ? value : setze(Number(f.value)));
+        }} />
         {einheit ? <span class="dim-label">{einheit}</span> : null}
         <span class="btn-group">
           <Knopf icon="dash" label="Weniger" disabled={disabled || value <= min} onClick={() => setze(value - step)} />
@@ -404,12 +409,15 @@ function abschnitte(items: MenuItem[]): { titel?: string; items: { it: MenuItem;
 
 /**
  * Gtk.MenuButton mit Menü. Abschnitte trennt ein Eintrag { divider: true }, { header } ist ihre Überschrift. Das Menü klappt nach oben, wenn unten
- * kein Platz ist, und rollt, wenn es auch dort nicht passt. Escape schließt es, der Fokus geht an den Knopf zurück.
+ * kein Platz ist, und rollt, wenn es auch dort nicht passt. Am Handy kommt es als Blatt von unten über die ganze Breite, sonst
+ * fehlten dort Einträge. Escape schließt es, der Fokus geht an den Knopf zurück.
  */
 export function Menu({ icon = 'three-dots-vertical', label, text, items, end = true, art = 'flat', circular, class: cls }: { icon?: string; label: string; text?: ComponentChildren; items: MenuItem[]; end?: boolean; art?: Knopfart; circular?: boolean; class?: string }) {
   const [offen, setOffen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const knopf = () => ref.current?.querySelector<HTMLElement>(':scope > button');
+  // Als Popover liegt das Blatt über allem, auch aus Kopfleiste, Seitenleiste und Dialog heraus. Alte Browser ohne Popover: wie am Computer.
+  const blatt = (schmal.value || flach.value) && 'popover' in HTMLElement.prototype;
   // Sofort beim Aufklappen (nicht erst nach dem Zeichnen): eine schnelle Escape-Taste trifft schon das Menü.
   useLayoutEffect(() => {
     if (!offen) return;
@@ -430,6 +438,7 @@ export function Menu({ icon = 'three-dots-vertical', label, text, items, end = t
     const m = ref.current?.querySelector<HTMLElement>('.dropdown-menu');
     const k = knopf();
     if (!m || !k) return;
+    if (blatt) { m.parentElement!.showPopover(); return; }
     // Unten zu wenig Platz und oben mehr: nach oben klappen; die Höhe höchstens so groß wie der Platz. Platz ist bis
     // zum Rand dessen, was rollt (das Menü in der Seitenleiste von Sticker drucken endet über ihrer Fußleiste) und
     // über der Reiterleiste unten, nicht die Fensterhöhe (Audit 2, Nr. 14).
@@ -444,7 +453,7 @@ export function Menu({ icon = 'three-dots-vertical', label, text, items, end = t
     const b = m.getBoundingClientRect();
     const dx = b.right > innerWidth - 8 ? innerWidth - 8 - b.right : b.left < 8 ? 8 - b.left : 0;
     if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`;
-  }, [offen]);
+  }, [offen, blatt]);
   // Pfeile hoch und runter, Pos1 und Ende springen zum ersten und letzten Eintrag (wie Gtk.PopoverMenu; G4).
   const pfeile = (e: KeyboardEvent) => {
     if (!offen || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
@@ -454,25 +463,26 @@ export function Menu({ icon = 'three-dots-vertical', label, text, items, end = t
     const n = e.key === 'Home' ? 0 : e.key === 'End' ? alle.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : alle.length - 1)) % alle.length;
     alle[n]?.focus();
   };
+  const liste = () => (
+    <ul class={`dropdown-menu show${end ? ' dropdown-menu-end' : ''}`} role="menu" style={blatt ? undefined : { position: 'absolute', [end ? 'right' : 'left']: 0, top: '100%', marginTop: 4 }}>
+      {abschnitte(items).flatMap(({ titel, items: teil }) => { const zeilen = teil.map(({ it, i }) =>
+        it.divider ? <li key={i} role="none"><hr class="dropdown-divider" /></li> : (
+          <li key={i} role="none">
+            {/* Erst der Fokus zurück an den Knopf: ein Dialog, der aufgeht, gibt ihn beim Schließen dorthin zurück. */}
+            <button type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={it.checked} class={`dropdown-item d-flex align-items-center gap-2${it.danger ? ' text-danger-adw' : ''}`} disabled={it.disabled} onClick={() => { knopf()?.focus(); setOffen(false); it.onClick?.(); }}>
+              {it.icon ? <Icon name={it.icon} /> : null}
+              <span class="flex-grow-1">{it.label}</span>
+              {it.checked ? <Icon name="check-lg" /> : null}
+            </button>
+          </li>
+        ),
+      ); return titel ? [<li key={titel} role="none"><div class="dropdown-header" aria-hidden="true">{titel}</div><ul class="list-unstyled" role="group" aria-label={titel}>{zeilen}</ul></li>] : zeilen; })}
+    </ul>
+  );
   return (
     <div class={`dropdown${cls ? ' ' + cls : ''}`} ref={ref} onKeyDown={pfeile}>
       <Knopf art={art} icon={icon} label={label} circular={circular} {...(text && text !== label ? { 'aria-label': label, title: label } : {})} aria-haspopup="menu" aria-expanded={offen} onClick={() => setOffen(!offen)}>{text}</Knopf>
-      {offen ? (
-        <ul class={`dropdown-menu show${end ? ' dropdown-menu-end' : ''}`} role="menu" style={{ position: 'absolute', [end ? 'right' : 'left']: 0, top: '100%', marginTop: 4 }}>
-          {abschnitte(items).flatMap(({ titel, items: teil }) => { const zeilen = teil.map(({ it, i }) =>
-            it.divider ? <li key={i} role="none"><hr class="dropdown-divider" /></li> : (
-              <li key={i} role="none">
-                {/* Erst der Fokus zurück an den Knopf: ein Dialog, der aufgeht, gibt ihn beim Schließen dorthin zurück. */}
-                <button type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={it.checked} class={`dropdown-item d-flex align-items-center gap-2${it.danger ? ' text-danger-adw' : ''}`} disabled={it.disabled} onClick={() => { knopf()?.focus(); setOffen(false); it.onClick?.(); }}>
-                  {it.icon ? <Icon name={it.icon} /> : null}
-                  <span class="flex-grow-1">{it.label}</span>
-                  {it.checked ? <Icon name="check-lg" /> : null}
-                </button>
-              </li>
-            ),
-          ); return titel ? [<li key={titel} role="none"><div class="dropdown-header" aria-hidden="true">{titel}</div><ul class="list-unstyled" role="group" aria-label={titel}>{zeilen}</ul></li>] : zeilen; })}
-        </ul>
-      ) : null}
+      {!offen ? null : blatt ? <div class="menu-blatt" popover="manual" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { if (e.target === e.currentTarget) { e.stopPropagation(); setOffen(false); knopf()?.focus(); } }}>{liste()}</div> : liste()}
     </div>
   );
 }
@@ -514,9 +524,12 @@ const einzeilig = (t: EventTarget | null) => t instanceof HTMLInputElement && ['
 export function Dialog({ titel, zu, children, footer, groesse = 'md', start, end, fest, flush, ohneKopf, ohneX, ariaLabel, enter, rollbar }: { /** Nur Text zum Lesen: der Inhalt bekommt den Fokus und rollt mit den Pfeiltasten */ rollbar?: boolean; /** Enter in einem Textfeld: wie der Hauptknopf (nur angeben, solange er sich drücken lässt) */ enter?: () => void; titel: ComponentChildren; zu: () => void; children: ComponentChildren; footer?: ComponentChildren; groesse?: DialogGroesse; start?: ComponentChildren; end?: ComponentChildren; fest?: boolean; flush?: boolean; ohneKopf?: boolean; /** Kein X oben (der Dialog hat „Fertig“); Escape und Zurück schließen trotzdem */ ohneX?: boolean; /** Name für Vorleser, wenn der Titel kein Text ist */ ariaLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const auf = useRef(Date.now());
+  const ebene = useContext(EbenenKontext);
   useSchliesser(zu, fest);
   useLayoutEffect(() => {
-    const vorher = document.activeElement as HTMLElement | null;
+    // Tritt dieser Dialog an die Stelle eines anderen („Titel hinzufügen“: Wählen, dann Ansehen), gilt, was vor dem ersten war.
+    const vorher = ebene?.davor ?? (document.activeElement as HTMLElement | null);
+    if (ebene) ebene.davor = vorher;
     // Ein gesperrtes Feld nimmt keinen Fokus: dann das nächste (Audit 2, Nr. 33).
     const wahl = tippen() ? '[autofocus]:not(input):not(textarea):not(:disabled), .btn-primary:not(:disabled)'
       : '[autofocus]:not(:disabled), input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), .btn-primary:not(:disabled)';
@@ -529,6 +542,10 @@ export function Dialog({ titel, zu, children, footer, groesse = 'md', start, end
     }
     return () => fokusZurueck(vorher);
   }, []);
+  // Der Inhalt hat gewechselt und der Knopf mit dem Fokus ist weg („Dateien werden gelesen …“): der Fokus bleibt im Dialog.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body && [...document.querySelectorAll('.modal-content')].at(-1) === ref.current) ref.current?.focus({ preventScroll: true });
+  });
   // Rollt der Inhalt, trennt eine Linie die Knöpfe unten von ihm (.fuss-linie); sonst stieße er abgeschnitten an sie.
   useEffect(() => {
     const el = ref.current?.querySelector<HTMLElement>(':scope > .modal-body');
@@ -832,11 +849,20 @@ if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') 
 
 // ---------- Kontextmenü (Rechtsklick, langes Drücken) ----------
 /** Das offene Kontextmenü: wo und was darin steht. Es gibt höchstens eins. */
-export const kontextMenue = signal<{ x: number; y: number; items: MenuItem[]; zurueck?: HTMLElement | null } | null>(null);
+export const kontextMenue = signal<{ x: number; y: number; items: MenuItem[]; zurueck?: HTMLElement | null; scan?: unknown } | null>(null);
 
 /** Öffnet ein Kontextmenü an der Stelle des Zeigers (wie Gtk.PopoverMenu ohne Pfeil). */
 export function zeigeKontextMenue(x: number, y: number, items: MenuItem[], zurueck?: HTMLElement | null) {
-  kontextMenue.value = { x, y, items, zurueck };
+  kontextMenue.value = { x, y, items, zurueck, scan: card.peek()?.scan };
+}
+
+/** Nach `beiLang` baut sich die Liste oft um, das Loslassen träfe dann eine andere Zeile: der nächste Klick zählt nirgends. */
+function klickSchlucken() {
+  const weg = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); ab(); };
+  const ab = () => { clearTimeout(uhr); window.removeEventListener('click', weg, true); window.removeEventListener('pointerdown', ab, true); };
+  const uhr = setTimeout(ab, 3000);
+  window.addEventListener('click', weg, true);
+  window.addEventListener('pointerdown', ab, true);
 }
 
 /**
@@ -852,14 +878,14 @@ export function useKontext(oeffne: (x: number, y: number, el: HTMLElement) => vo
       e.preventDefault();
       if (Date.now() - geoeffnet.current < 800) return;
       // Android meldet das lange Drücken selbst, oft kurz vor der Uhr unten.
-      if (beiLang && (lang.current || (e as PointerEvent).pointerType === 'touch')) { weg(); geoeffnet.current = Date.now(); beiLang(); return; }
+      if (beiLang && (lang.current || (e as PointerEvent).pointerType === 'touch')) { weg(); geoeffnet.current = Date.now(); klickSchlucken(); beiLang(); return; }
       oeffne(e.clientX, e.clientY, e.currentTarget as HTMLElement);
     },
     onPointerDown: (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return;
       weg();
       const el = e.currentTarget as HTMLElement;
-      lang.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => { lang.current = null; geoeffnet.current = Date.now(); if (beiLang) { navigator.vibrate?.(10); beiLang(); } else oeffne(e.clientX, e.clientY, el); }, 550) };
+      lang.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => { lang.current = null; geoeffnet.current = Date.now(); if (beiLang) { navigator.vibrate?.(10); klickSchlucken(); beiLang(); } else oeffne(e.clientX, e.clientY, el); }, 550) };
     },
     onPointerMove: (e: PointerEvent) => { if (lang.current && Math.hypot(e.clientX - lang.current.x, e.clientY - lang.current.y) > 10) weg(); },
     onPointerUp: weg,
@@ -910,8 +936,12 @@ export function KontextMenue() {
     window.addEventListener('keydown', taste, true);
     window.addEventListener('resize', rollen);
     document.addEventListener('scroll', rollen, true);
+    // Seine Punkte meinen, was beim Öffnen da war: Wer weggeht oder die SD-Karte neu einliest, öffnet es neu (daten 3).
+    window.addEventListener('blur', rollen);
+    document.addEventListener('visibilitychange', rollen);
+    const folgen = effect(() => { if (card.value?.scan !== k.scan) rollen(); });
     const abmelden = menueOffen(() => zu());
-    return () => { abmelden(); document.removeEventListener('pointerdown', draussen, true); window.removeEventListener('keydown', taste, true); window.removeEventListener('resize', rollen); document.removeEventListener('scroll', rollen, true); };
+    return () => { abmelden(); folgen(); window.removeEventListener('blur', rollen); document.removeEventListener('visibilitychange', rollen); document.removeEventListener('pointerdown', draussen, true); window.removeEventListener('keydown', taste, true); window.removeEventListener('resize', rollen); document.removeEventListener('scroll', rollen, true); };
   }, [k]);
   if (!k) return null;
   return (

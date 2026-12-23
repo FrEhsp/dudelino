@@ -51,7 +51,7 @@ function browserSection(): HelpSection {
     intro: 'Safari und ältere Firefox-Versionen erlauben Webseiten keinen Zugriff auf USB-Geräte. Handys und Tablets können das auch nicht.',
     steps: [
       { text: 'Dudelino am Computer in Firefox ab Version 151, Google Chrome oder Microsoft Edge öffnen.' },
-      { text: 'Oder die Desktop-App für Windows und Linux.' },
+      { text: 'Oder die Desktop-App.' },
     ],
   };
 }

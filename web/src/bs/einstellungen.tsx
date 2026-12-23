@@ -122,13 +122,14 @@ function Adresse() {
 }
 
 /** Die Wege mit denselben Namen wie „Karte einrichten mit“ in Karte einrichten (wege() in karte.tsx); am Handy bleibt „Mit diesem Handy“. */
-const WEG_NAME: Partial<Record<CardMethod, string>> = { box: 'An der Box', reader: 'NFC-Leser am Computer', qr: 'QR-Code fürs Handy', wifi: 'WLAN an die Box (ESP32)' };
+const WEG_NAME: Partial<Record<CardMethod, string>> = { box: 'An der Box', reader: 'NFC-Leser am Computer', qr: 'QR-Code fürs Handy', usb: 'USB an die Box', wifi: 'WLAN an die Box (ESP32)' };
 const wegName = (m: { value: CardMethod; label: string }, mobile: boolean) => (mobile && m.value === 'reader' ? m.label : WEG_NAME[m.value] ?? m.label);
 
 function Kartenweg() {
   const caps = platform.value?.capabilities;
   const mobile = !!platform.value?.mobile;
-  const wege = cardMethodsFor(mobile, handheldWord());
+  // USB steht nicht in options.ts: die anderen Programme zeigen es erst, wenn die Box Karten schreiben kann.
+  const wege = [...cardMethodsFor(mobile, handheldWord()), ...(caps?.serial ? [{ value: 'usb' as const, label: '' }] : [])];
   const geht = (m: CardMethod) => wege.some((c) => c.value === m) && (m === 'reader' ? !!caps?.nfcReader : m === 'wifi' ? !!caps?.wifiBox : true);
   const nutzbar = wege.filter((m) => geht(m.value));
   const jetzt = geht(settings.value.cardMethod) ? settings.value.cardMethod : wege[0].value;
@@ -214,7 +215,7 @@ async function zuruecksetzen() {
     titel: 'Einstellungen zurücksetzen?',
     text: [
       'Das stellt die App zurück:',
-      ...aenderungen.map((c) => `${c.label}: ${c.from} → ${c.to}`),
+      ...aenderungen.map((c) => (c.key === 'cardMethod' ? `${c.label}: ${WEG_NAME[settings.value.cardMethod] ?? c.from} → ${WEG_NAME[DEFAULT_SETTINGS.cardMethod]}` : `${c.label}: ${c.from} → ${c.to}`)),
       ...(bleibt ? ['', `Die eingesteckte SD-Karte bleibt bei ${bleibt}.`] : []),
     ].join('\n'),
     ja: 'Zurücksetzen',
@@ -264,9 +265,12 @@ function Neues() {
 
 /** „Fehlende Cover selbst suchen“ gehört zu „Titel hinzufügen“, nicht zu „Aussehen“ (wie GTK, Audit 0.4.8 L18). */
 function abschnitte() {
-  return SETTINGS_SECTIONS.map((x) => ({
+  // Im Handy-Browser gibt es keine SD-Karte: was nur mit ihr wirkt, fehlt dort.
+  const p = platform.value;
+  const ohneSd = !!p?.handheld && !p.mobile;
+  return SETTINGS_SECTIONS.filter((x) => !ohneSd || (x.id !== 'hinzufuegen' && x.id !== 'dateien')).map((x) => ({
     ...x,
-    keys: x.id === 'aussehen' ? x.keys.filter((k) => k !== 'findCovers') : x.id === 'hinzufuegen' && !x.keys.includes('findCovers') ? [...x.keys, 'findCovers' as SettingKey] : x.keys,
+    keys: ohneSd && (x.id === 'aussehen' || x.id === 'box') ? x.keys.filter((k) => k !== 'findCovers' && k !== 'doneSound' && k !== 'rememberBoxes') : x.id === 'aussehen' ? x.keys.filter((k) => k !== 'findCovers') : x.id === 'hinzufuegen' && !x.keys.includes('findCovers') ? [...x.keys, 'findCovers' as SettingKey] : x.keys,
   }));
 }
 

@@ -20,13 +20,14 @@ const wz = (name: string) => () => zeigeWerkzeug(name);
  * SD-Karte (Ordnerzugriff oder Einlesen), `ordner`: braucht Ordnerzugriff (Sicherung zurückspielen schreibt auf eine
  * SD-Karte, die noch nicht offen ist). Im Handy-Browser gibt es beides nicht: dann grau wie „SD-Karte prüfen“ (G1).
  */
-interface Zeile { t: string; u?: string; /** Unterzeile: wann zuletzt gesichert */ gesichert?: boolean; i: string; tun: () => unknown; karte?: boolean | 'sd' | 'ordner'; nur?: () => boolean; /** schreibt auf den Computer oder eine andere SD-Karte: nicht im Beispiel */ echt?: boolean }
+interface Zeile { t: string; u?: string; /** Unterzeile: wann zuletzt gesichert */ gesichert?: boolean; i: string; tun: () => unknown; karte?: boolean | 'sd' | 'ordner'; nur?: () => boolean; /** schreibt auf den Computer oder eine andere SD-Karte: nicht im Beispiel */ echt?: boolean; /** braucht die Box am USB: das geht am Handy nicht */ usb?: boolean }
 const Z = (t: string, i: string, tun: () => unknown, karte: Zeile['karte'] = false, u?: string, nur?: () => boolean): Zeile => ({ t, i, tun, karte, u, nur });
 
 /** Warum die Zeile gerade gesperrt ist, oder nichts, wenn sie geht. */
 function gesperrt(z: Zeile, da: boolean): string | undefined {
   if (z.echt && beispielOffen.value) return 'Im Beispiel nicht möglich';
   const p = platform.value;
+  if (z.usb && p?.handheld && !p.capabilities.serial) return `Im ${handheldWord()}-Browser nicht möglich`;
   const ordner = !!p?.capabilities.sd, einlesen = !!p?.cardSnapshot;
   if (!z.karte || (z.karte === 'ordner' ? ordner : z.karte === 'sd' ? ordner || einlesen : da)) return undefined;
   if (!ordner && !einlesen) return p?.handheld ? `Im ${handheldWord()}-Browser nicht möglich` : 'In diesem Browser nicht möglich';
@@ -90,8 +91,8 @@ const LINKS: [string, Zeile[]][] = [
   ]],
   ['Bauen und testen', [
     Z('Lötplan', 'diagram-3', wz('loetplan')),
-    Z('Firmware aufspielen', 'cpu', wz('firmware'), false, 'Das Programm der Box, per USB'),
-    Z('Box testen', 'check2-circle', wz('testen')),
+    { ...Z('Firmware aufspielen', 'cpu', wz('firmware'), false, 'Das Programm der Box, per USB'), usb: true },
+    { ...Z('Box testen', 'check2-circle', wz('testen')), usb: true },
   ]],
 ];
 const RECHTS: [string, Zeile[]][] = [

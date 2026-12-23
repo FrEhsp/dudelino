@@ -60,6 +60,8 @@ export interface Dir {
    * when `paths` is empty. Resolves with how many entries changed.
    */
   makeWritable?(paths: string[]): Promise<number>;
+  /** Browser: the same place for a new job, whichever card is in it by now. This one stays with the card it was picked for. */
+  anew?(): Dir;
 }
 
 export interface VolumeInfo {
@@ -156,6 +158,11 @@ export interface VolumeWatcher {
   /** Browser only: a remembered card exists but needs a click to grant access again. */
   readonly needsPermission?: boolean;
   requestPermission?(): Promise<boolean>;
+  /**
+   * Browser with starten.sh only: why no card is to be seen although one may
+   * be in: its server does not run any more, or does not let this page in.
+   */
+  readonly trouble?: 'server' | 'key';
   forget?(volume: Volume): Promise<void>;
   /** Desktop: the folder that holds the working copies of the cards ("Musik/Dudelino"). */
   readonly workcopy?: {

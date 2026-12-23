@@ -58,12 +58,15 @@ export function cardLabel(rawName: string): string {
   return name;
 }
 
+/** A folder of the card by its name: "05", "mp3", "advert". */
+export const isCardFolderName = (name: string): boolean => /^(\d{2}|mp3|advert)$/i.test(name);
+
 /**
  * The name of the folder the user chose when it is a folder of the card
  * ("05", "mp3", "advert") rather than the card itself; null otherwise.
  */
 export function pickedSubfolder(r: SnapshotResult): string | null {
-  if (!/^(\d{2}|mp3|advert)$/i.test(r.label)) return null;
+  if (!isCardFolderName(r.label)) return null;
   return r.root.children.some((c) => c.kind === 'file' && /^\d{1,4}.*\.(mp3|wav)$/i.test(c.name)) ? r.label : null;
 }
 

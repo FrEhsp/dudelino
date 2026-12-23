@@ -17,6 +17,8 @@ export function iconImage(icon: LucideIcon, color = '#ffffff', strokeWidth = 1.6
       let svg = host.innerHTML;
       render(null, host);
       if (!svg.includes('xmlns=')) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+      // The dot of the key is filled with the colour of the text, which an image does not know.
+      svg = svg.replaceAll('currentColor', color);
       const img = new Image();
       img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       await img.decode();

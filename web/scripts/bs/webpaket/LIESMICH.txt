@@ -1,12 +1,20 @@
 Dudelino – Web-Version
 
-Starten: Doppelklick auf starten.sh (oder im Terminal ./starten.sh).
-Die App öffnet sich im normalen Browser, auch in Firefox. Die SD-Karte findet sie von selbst
-und schreibt direkt darauf. Das erledigt der kleine Webserver aus starten.sh (braucht Python 3).
+Starten unter Linux: Rechtsklick auf starten.sh, „Als Programm ausführen“ (oder im Terminal ./starten.sh).
+Die App öffnet sich im normalen Browser. Das Fenster von starten.sh offen lassen, solange die App läuft.
 
-Solange die App läuft, das Fenster von starten.sh offen lassen.
+Firefox: Die SD-Karte ist von selbst da, die App schreibt direkt darauf.
+Chrome, Edge: beim ersten Mal „SD-Karte öffnen …“ und das Laufwerk der SD-Karte wählen.
 
-Ein Doppelklick auf index.html allein zeigt nur eine weiße Seite: die App braucht den Webserver aus starten.sh.
+starten.sh ist ein kleiner Webserver nur für diesen Rechner (braucht Python 3). Läuft er schon, öffnet ein zweiter
+Start nur die Seite. Die Adresse für einen anderen Browser steht im Fenster.
+
+Mac: im Terminal sh starten.sh (dort noch nicht erprobt). Findet die App die SD-Karte nicht, geht „SD-Karte einlesen …“:
+Änderungen kommen dann in ein Paket zum Entpacken auf die SD-Karte.
+Windows: starten.sh geht dort nicht. Dort liegt der Ordner auf einem Webserver, geöffnet wird er mit Chrome oder Edge:
+„SD-Karte öffnen …“ und das Laufwerk der SD-Karte wählen. Einfacher ist das eigene Programm für Windows.
+
+Ein Doppelklick auf index.html allein zeigt nur eine weiße Seite: Die App braucht einen Webserver.
 
 Auf einem eigenen Webserver mit Apache: die Datei htaccess liegt als .htaccess daneben (packt die Dateien, regelt
 das Aktualisieren). Auf diesem Rechner wird sie nicht gebraucht.

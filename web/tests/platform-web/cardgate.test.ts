@@ -18,6 +18,7 @@ function reader(text: string | null, folders: string[] = []) {
     async *keys() {
       yield* slot.folders;
     },
+    getDirectoryHandle: async () => ({ async *keys() {} }),
   } as unknown as FileSystemDirectoryHandle;
   return { slot, root, put: (t: string | null, f: string[] = []) => Object.assign(slot, { text: t, folders: f, at: slot.at + 1 }) };
 }
@@ -94,6 +95,163 @@ describe('the gate in front of a card', () => {
     t.clock.t += 5000;
     await t.write();
     expect([r.slot.looks, r.slot.reads]).toEqual([2, 1]);
+  });
+});
+
+describe('a card without a list', () => {
+  type Files = Record<string, Record<string, number>>;
+  /** A card of folders with files and their sizes; `files` may be exchanged as a whole. */
+  function plain(files: Files) {
+    const slot = { files, folders: 0, sizes: 0, before: async () => undefined as void };
+    const gone = () => new DOMException('weg', 'NotFoundError');
+    const dir = (name: string) => ({
+      async *keys() {
+        yield* Object.keys(slot.files[name] ?? {});
+      },
+      getFileHandle: async (n: string) => {
+        const size = slot.files[name]?.[n];
+        if (size === undefined) throw gone();
+        return { getFile: async () => (slot.sizes++, { size }) };
+      },
+    });
+    const root = {
+      getFileHandle: async () => {
+        throw gone();
+      },
+      getDirectoryHandle: async (name: string) => {
+        slot.folders++;
+        await slot.before();
+        if (!slot.files[name]) throw gone();
+        return dir(name);
+      },
+      async *keys() {
+        yield* Object.keys(slot.files);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const said: string[] = [];
+    const clock = { t: 0 };
+    const g = new CardGate(root, new CardLock('sd', undefined), { gone: () => said.push('gone'), changed: () => said.push('changed') }, () => clock.t);
+    const pause = () => void (clock.t += 5000);
+    /** The app changes files in a folder, as FsaDir says it: nothing of the root, only the folder it is inside. */
+    const inside = (folder: string, change: () => void) => g.step(true, [], async () => change(), [folder]);
+    return { slot, g, said, pause, inside, root: (own: string[], change: () => void = () => undefined) => g.step(true, own, async () => change()) };
+  }
+  const a = (): Files => ({ '01': { '001.mp3': 11, '002.mp3': 12 }, '02': { '001.mp3': 21 }, mp3: { '0001.mp3': 5 } });
+  const b = (): Files => ({ '01': { '001.mp3': 71, '002.mp3': 72 }, '02': { '001.mp3': 81 }, mp3: { '0001.mp3': 5 } });
+
+  it('is another one when its folders have the same numbers but other files, whatever the announcements', async () => {
+    const t = plain(a());
+    await t.root(['03']);
+    t.slot.files = b();
+    t.pause();
+    let ran = false;
+    await expect(t.inside('02', () => (ran = true))).rejects.toMatchObject({ name: 'OtherCardError' });
+    expect([ran, t.said]).toEqual([false, ['gone']]);
+  });
+
+  it('gets its first list only after a look, also right after the last step', async () => {
+    const t = plain(a());
+    await t.root(['03']);
+    await t.root(['tonuino-studio.json']);
+    t.slot.files = b();
+    let ran = false;
+    await expect(t.root(['tonuino-studio.json'], () => (ran = true))).rejects.toMatchObject({ name: 'OtherCardError' });
+    expect([ran, t.said]).toEqual([false, ['gone']]);
+  });
+
+  it('stays the same after everything the app itself changes on it', async () => {
+    const t = plain({ '01': { '001.mp3': 11 } });
+    await t.root([]);
+    const steps: (() => Promise<unknown>)[] = [
+      // The only folder: first file replaced, files taken away and added, folder renamed, deleted, a new one filled.
+      () => t.inside('01', () => (t.slot.files['01'] = { '001.mp3': 99 })),
+      () => t.inside('01', () => (t.slot.files['01'] = {})),
+      () => t.inside('01', () => (t.slot.files['01'] = { '001.mp3': 50, '002.mp3': 51 })),
+      () => t.root(['01', '05'], () => (t.slot.files = { '05': t.slot.files['01'] })),
+      () => t.root(['05'], () => (t.slot.files = {})),
+      () => t.root(['07'], () => (t.slot.files = { '07': {} })),
+      () => t.inside('07', () => (t.slot.files['07'] = { '001.mp3': 1 })),
+    ];
+    for (const [i, step] of steps.entries()) {
+      await step();
+      // Looked at with and without the poll between two steps.
+      t.pause();
+      if (i % 2) expect(await t.g.look(true)).toBe('same');
+      t.pause();
+      await t.root([]);
+    }
+    expect(t.said).toEqual([]);
+    // And is known by its new files at once.
+    t.slot.files = { '07': { '001.mp3': 2 } };
+    t.pause();
+    await expect(t.root([])).rejects.toThrow(OTHER_CARD);
+  });
+
+  it('stays the same when another program changed one folder of it', async () => {
+    const t = plain(a());
+    await t.root([]);
+    t.slot.files['01'] = { '001.mp3': 1 };
+    t.pause();
+    await t.root([]);
+    expect(t.said).toEqual([]);
+  });
+
+  it('is told from another one also when the app wrote in one of its folders just before', async () => {
+    const t = plain(a());
+    await t.root([]);
+    await t.inside('01', () => (t.slot.files['01'] = { '001.mp3': 71 }));
+    t.slot.files = b();
+    t.pause();
+    await expect(t.inside('02', () => undefined)).rejects.toThrow(OTHER_CARD);
+  });
+
+  it('looks at one file, not at all of 99 folders', async () => {
+    const t = plain(Object.fromEntries(Array.from({ length: 99 }, (_, i) => [String(i + 1).padStart(2, '0'), { '001.mp3': i + 1 }])));
+    await t.root([]);
+    expect(t.slot.sizes).toBe(99);
+    for (let i = 0; i < 10; i++) {
+      t.pause();
+      await t.inside('50', () => undefined);
+    }
+    // One for the comparison, one for the folder the app wrote in.
+    expect(t.slot.sizes - 99).toBeLessThanOrEqual(20);
+  });
+
+  it('is not another one because the app writes while the poll looks', async () => {
+    const t = plain({ '01': { '001.mp3': 11 } });
+    await t.root([]);
+    t.pause();
+    let go = () => {};
+    const held = new Promise<void>((r) => (go = r));
+    let first = true;
+    t.slot.before = async () => {
+      if (first) {
+        first = false;
+        await held;
+      }
+    };
+    const poll = t.g.look(true);
+    await new Promise((r) => setTimeout(r));
+    await t.inside('01', () => (t.slot.files['01'] = { '001.mp3': 99 }));
+    await t.root(['02'], () => (t.slot.files['02'] = {}));
+    go();
+    expect(await poll).toBe('same');
+    t.pause();
+    await t.root([]);
+    expect(t.said).toEqual([]);
+  });
+
+  it('is pulled, not another one, when it goes during the look', async () => {
+    const t = plain(a());
+    await t.root([]);
+    t.pause();
+    const keys = (t.slot as { files: Files }).files;
+    t.slot.before = async () => void Object.defineProperty(t.slot, 'files', { get: () => { throw new DOMException('weg', 'NotFoundError'); }, configurable: true });
+    await expect(t.root([])).rejects.toMatchObject({ name: 'NotFoundError' });
+    expect(t.said).toEqual([]);
+    Object.defineProperty(t.slot, 'files', { value: keys, writable: true, configurable: true });
+    t.slot.before = async () => undefined;
+    await t.root([]);
   });
 });
 

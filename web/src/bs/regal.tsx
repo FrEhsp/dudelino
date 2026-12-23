@@ -3,25 +3,25 @@
 // die Seitenleiste ist zu, bis ein Fach oder „Noch zu tun“ offen ist (auch im breiten Fenster).
 import { effect } from '@preact/signals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { VNode } from 'preact';
-import { card, coverUrlFor, openCardKey, openVolume, platform, shownMemory, updateCatalog, type CardState } from '../app/state';
-import { buildShelf, type ShelfItem } from '../core/tonuino/catalog';
+import { card, coverUrlFor, hasCover, openCardKey, openVolume, platform, shownMemory, updateCatalog, type CardState } from '../app/state';
+import { buildShelf, folderFingerprint, type ShelfItem } from '../core/tonuino/catalog';
 import { isAutoFixable } from '../core/tonuino/repair';
 import { todoGroups, type TodoGroup, type TodoItem } from '../core/tonuino/todo';
-import { CATALOG_FILE } from '../core/tonuino/sd';
+import { CATALOG_FILE, helperFolders } from '../core/tonuino/sd';
 import { formatBytes } from '../app/format';
 import { autoCovers, openProposals } from '../features/covers/autoCoverState';
 import { canFixOn, writeNoticeKind } from '../features/box/writeAccess';
 import { auswerfen, kannAuswerfen } from './app';
-import { auswurf, dialoge, frage, leisteOffen, meldung, minuten, nachladen, nr2, offenesFach, oeffnen, schmal, schreibe, seiten, seitenleiste, tab, toasts, zeigeZuTun, beispielOffen, beispielZu, flach, ordnerDarueber, ausListe } from './fenster';
-import { HeaderBar, Icon, Knopf, Menu, Spinner, StatusPage, EntryRow, Group, Row, useKontext, zeigeKontextMenue, type MenuItem, Aufklapp } from './ui';
-import { CoverSuche, Einrichten, ansagenKommen, GemerktesRegal, Hinweise, MerkZeile, OhneKarte, aendern, freiText, mussEingerichtetWerden, paketWartetAufKarte, useSuche, vonHand } from './regalextras';
+import { ausListe, auswurf, beispielOffen, beispielZu, dialoge, fachFragtErst, flach, frage, leisteOffen, meldung, minuten, nachladen, nr2, offenesFach, oeffnen, ordnerDarueber, schmal, schreibe, seiten, seitenleiste, tab, toasts, zeigeZuTun } from './fenster';
+import { Aufklapp, HeaderBar, Icon, Knopf, Menu, Spinner, StatusPage, EntryRow, Group, Row, useKontext, zeigeKontextMenue, type MenuItem } from './ui';
+import { CoverSuche, Einrichten, ansagenKommen, GemerktesRegal, Hinweise, MerkZeile, OhneKarte, aendern, freiText, mussEingerichtetWerden, paketWartetAufKarte, useSuche } from './regalextras';
 import { snapshotOfCard } from '../app/pending';
 import { timeOfDay } from '../features/box/packageTexts';
-import { abStartSpielen, angabenAuf, coverAendern, FachSeite, fachSchliessen, fachWechseln, gesundheit, gibtGeloeschtes, hinzufuegen, hinzuStand, infosNeuSuchen, karteAufbauen, listenAnpassen, ohneCover, ordnerLoeschen, paket, reihePacken, zurueckholenDialog } from './kartenteil';
-import { fest, stickerFuer, zeigeKarteEinrichten } from './fenster';
+import { abStartSpielen, angabenAuf, coverAendern, FachSeite, fachSchliessen, fachWechseln, gesundheit, gibtGeloeschtes, hinzufuegen, hinzuStand, infosNeuSuchen, karteAufbauen, listenAnpassen, ohneCover, ordnerBenennen, ordnerLoeschen, paket, reihePacken, zurueckholenDialog } from './kartenteil';
+import { fest, stickerFuer, zeigeKarteEinrichten, vonHand, wegSatz } from './fenster';
 import { grundFuer } from './kartenwechsel';
-import { regalLang, regalWahl, regalWahlWeg } from './regalwahl';
+import { regalLang, regalWahl, regalWahlWeg, regalWahlMenue } from './regalwahl';
+import { Coverbild } from './coverbild';
 import { chooseCardFolder } from '../app/pending';
 import { fotoModus } from './foto';
 import { kopieLaufwerk } from './kopiezustand';
@@ -44,7 +44,7 @@ export function schriftAuf(farbe: string): string {
  */
 function zuTunGruppen(regal: readonly ShelfItem[], c: CardState | null, mitBericht = true): TodoGroup[] {
   const rest = regal.filter((s) => s.folder && restWartet(s.number)).map((s) => s.number);
-  return todoGroups(regal, mitBericht ? c?.report : undefined, { interrupted: [...(c?.scan?.interruptedTransfers ?? []), ...rest], namesUnreadable: c?.unreadable?.includes(CATALOG_FILE) });
+  return todoGroups(regal, mitBericht ? c?.report : undefined, { interrupted: [...(c?.scan?.interruptedTransfers ?? []), ...rest], namesUnreadable: c?.unreadable?.includes(CATALOG_FILE), busy: new Set(c?.scan?.tempDirs.flatMap(helperFolders)) });
 }
 /** Was bei einem Ordner noch zu tun ist, in einem kurzen Satz (für die Zeilen im Regal). Leer: nichts. */
 export function zuTun(s: ShelfItem): string | null {
@@ -80,7 +80,10 @@ export function albumMenue(s: ShelfItem, x: number, y: number, el: HTMLElement) 
   const nr = s.number;
   // Steckt inzwischen eine andere SD-Karte, meint die Nummer dort einen anderen Ordner.
   const key = openCardKey();
-  const hier = (tun: () => void) => () => { const grund = grundFuer(key); if (grund) meldung(grund); else tun(); };
+  // Ein anderer Tab kann die Nummer inzwischen vergeben haben, auch während im offenen Ordner noch gefragt wird.
+  const war = s.folder && offenesFach.peek() !== nr ? folderFingerprint(s.folder) : undefined;
+  const jetzt = () => { const f = card.peek()?.scan?.folders.find((x) => x.number === nr); return f && folderFingerprint(f); };
+  const hier = (tun: () => void) => () => { const grund = grundFuer(key) ?? (war && war !== jetzt() ? `Ordner ${nr2(nr)} hat sich geändert.` : null); if (grund) meldung(grund); else tun(); };
   const auf = (tun: () => void) => hier(() => fachWechseln(nr, hier(tun)));
   const items: MenuItem[] = [
     { label: 'Abspielen', onClick: auf(() => (abStartSpielen.value = nr)) },
@@ -98,25 +101,28 @@ export function albumMenue(s: ShelfItem, x: number, y: number, el: HTMLElement) 
   zeigeKontextMenue(x, y, items, el);
 }
 
-/** Rechtsklick und langes Drücken an einer Kachel oder Zeile des Regals. */
-export function useOrdnerKontext(s: ShelfItem) {
+/** Rechtsklick und langes Drücken an einer Kachel oder Zeile des Regals. `gewaehlt`: die gewählten Ordner, soweit zu sehen. */
+export function useOrdnerKontext(s: ShelfItem, gewaehlt: ShelfItem[]) {
   // Das Menü nur auf der eingesteckten SD-Karte: eine gemerkte Box (ohne Karte) lässt sich nicht bearbeiten.
   return useKontext((x, y, el) => {
     if (card.peek()?.status !== 'ready' || s.state === 'missing') return;
+    // Auf einer von mehreren gewählten: was die Leiste unten kann, für alle (wie bei den Titeln im Ordner).
+    const alle = gewaehlt.length > 1 && gewaehlt.some((g) => g.number === s.number);
+    if (alle) { regalWahlMenue(gewaehlt, x, y, el); return; }
     if (regalWahl.peek().nrn.size > 1) regalWahlWeg();
     albumMenue(s, x, y, el);
   }, () => regalLang(s));
 }
 
 /** Ein Fach im Regal: Kante mit Nummer, Cover (sonst ein graues Feld mit Symbol), Name, Interpret, Länge. */
-export function Fach({ s, aktiv, halt, onClick }: { s: ShelfItem; aktiv: boolean; /** der eine Tab-Halt des Regals */ halt: boolean; onClick: (e: MouseEvent) => void }) {
-  const cover = s.entry?.cover ? coverUrlFor(s.number) : undefined;
-  const kontext = useOrdnerKontext(s);
+export function Fach({ s, aktiv, gewaehlt, halt, onClick }: { s: ShelfItem; aktiv: boolean; gewaehlt: ShelfItem[]; /** der eine Tab-Halt des Regals */ halt: boolean; onClick: (e: MouseEvent) => void }) {
+  const cover = !!s.entry?.cover && hasCover(s.number);
+  const kontext = useOrdnerKontext(s, gewaehlt);
   const meta = s.state === 'missing' ? 'Fehlt auf der SD-Karte' : [s.trackCount === 1 ? '1 Titel' : `${s.trackCount} Titel`, minuten(s.durationSec)].filter(Boolean).map(fest).join(' · ');
   return (
     <button type="button" class={`card shelf-card${aktiv ? ' selected' : ''}`} tabIndex={halt ? 0 : -1} aria-label={[`${nr2(s.number)} ${s.title}`, s.entry?.artist, meta].filter(Boolean).join(', ')} aria-pressed={aktiv} data-ordner={s.number} {...kontext} onClick={onClick}>
       <span class="edge" style={{ background: kantenFarbe(s) }}><OrdnerNr nr={s.number} /></span>
-      {cover ? <img class="cover" src={cover} alt="" loading="lazy" decoding="async" /> : <span class="cover leer" aria-hidden="true"><Icon name="collection-play" /></span>}
+      {cover ? <Coverbild class="cover" nr={s.number} /> : <span class="cover leer" aria-hidden="true"><Icon name="collection-play" /></span>}
       <span class="text">
         <span class={`name${s.entry?.artist ? ' zwei' : ''}`}>{s.title}</span>
         {s.entry?.artist ? <span class="artist caption">{s.entry.artist}</span> : null}
@@ -149,11 +155,12 @@ function ZuTunListe({ regal, gruppen }: { regal: ShelfItem[]; gruppen: TodoGroup
   const auf = ({ folder, issue }: TodoItem) => {
     const s = von(folder);
     if (s && !issue && restWartet(s.number)) hinzufuegen(hinzuStand()?.forFolder);
-    else if (s && (!issue || s.state === 'changed')) { ausListe.value = s.number; fachWechseln(s.number); }
+    // Lücken schließt der Ordner selbst, mit den Namen seiner Titel; jede andere Reparatur geht gleich auf.
+    else if (s && (!issue?.fix || (s.state === 'changed' && issue.fix.kind === 'close-gaps'))) { ausListe.value = s.number; fachWechseln(s.number); }
     else gesundheit(issue?.fix ? issue : undefined);
   };
   const zeichen = (g: TodoGroup) => <Icon name={g.severity === 'error' ? 'exclamation-octagon' : 'exclamation-triangle'} class={g.severity === 'error' ? 'text-danger-adw' : 'text-warning-adw'} label={g.severity === 'error' ? 'Fehler' : 'Hinweis'} />;
-  const anpassen = async (nummern: number[]) => { setLaeuft(true); try { await listenAnpassen(nummern); } finally { setLaeuft(false); } };
+  const mach = async (tun: (nummern: number[]) => Promise<unknown>, g: TodoGroup) => { setLaeuft(true); try { await tun(g.items.map((i) => i.folder!)); } finally { setLaeuft(false); } };
   return (
     <div class="scroller">
       <div class="clamp" style={{ paddingTop: 6 }}>
@@ -166,7 +173,9 @@ function ZuTunListe({ regal, gruppen }: { regal: ShelfItem[]; gruppen: TodoGroup
                 : <Row key={g.kind} prefix={zeichen(g)} title={ordnerTitel(x.folder)} subtitle={[g.title, x.detail].filter(Boolean).join(' · ')} chevron onClick={() => auf(x)} />;
             }
             const reparieren = g.items.map((i) => i.issue).filter((i): i is NonNullable<typeof i> => !!i && isAutoFixable(i));
-            const alle = g.kind === 'changed' ? <Knopf disabled={laeuft} onClick={() => void anpassen(g.items.map((i) => i.folder!))}>Alle anpassen</Knopf>
+            const alle = g.kind === 'changed' ? <Knopf disabled={laeuft} onClick={() => void mach(listenAnpassen, g)}>Alle anpassen</Knopf>
+              // Mit einem anderen Programm kopiert, ohne Namen: aus den Titel-Infos der Dateien.
+              : g.kind === 'unknown' ? <Knopf disabled={laeuft} title="Namen aus den Titel-Infos der Dateien" onClick={() => void mach(ordnerBenennen, g)}>Alle benennen</Knopf>
               : reparieren.length > 1 ? <Knopf onClick={() => gesundheit(undefined, reparieren)}>Alle reparieren</Knopf> : undefined;
             return (
               <Aufklapp key={g.kind} prefix={zeichen(g)} title={g.title} subtitle={`${g.items.length} Ordner`} knopf={alle} offen={zuTunAuf.has(g.kind)} onAuf={(o) => void (o ? zuTunAuf.add(g.kind) : zuTunAuf.delete(g.kind))}>
@@ -200,6 +209,7 @@ function ZuTunKnopf({ zahl }: { zahl: number }) {
 
 /** Neu einlesen; eine eingelesene Kopie (Firefox, Safari) wird von der Karte neu eingelesen, wie in 0.7.4. */
 async function neuEinlesen(c: CardState) {
+  if (fachFragtErst(() => void neuEinlesen(c))) return;
   if (c.volume.access !== 'snapshot') { void openVolume(c.volume); return; }
   if (await frage({ titel: 'SD-Karte neu einlesen?', text: 'Änderungen, die noch nicht als Paket auf der SD-Karte sind, gehen verloren.', ja: 'Neu einlesen' }))
     chooseCardFolder('card');
@@ -233,7 +243,7 @@ function BoxMenue({ c, regal }: { c: CardState; regal: ShelfItem[] }) {
         ...(!paketWeg && !beispiel ? [{ label: 'SD-Karte sichern …', onClick: () => karteAufbauen('backup') }] : []),
         { label: 'SD-Karte prüfen …', onClick: () => gesundheit() },
         ...(gibtGeloeschtes() ? [{ label: 'Gelöschtes zurückholen …', onClick: zurueckholenDialog }] : []),
-        { label: 'Fehlende Cover suchen …', onClick: () => void fehlendeCover() },
+        ...(ordner > 0 ? [{ label: 'Fehlende Cover suchen …', onClick: () => void fehlendeCover() }] : []),
         ...(ordner > 1 ? [{ label: 'Reihe in einen Ordner packen …', onClick: () => aendern(() => reihePacken(regalVon(card.peek()), { nr: offenesFach.peek() ?? undefined })) }] : []),
         { divider: true },
         ...(paketWeg ? [{ label: 'Paket für die SD-Karte …', onClick: () => paket() }] : []),
@@ -289,33 +299,39 @@ const GLEITEN_MS = 200;
 /**
  * Die Leiste gleitet weich ein und aus (Frank 14.11.: „sehr ruppig“, wie GTK 0.4.38). Breit gleitet sie erst über das
  * Regal und liegt dann daneben: so bricht das Regal einmal um statt in jedem Bild. Beim Schließen gleitet der letzte
- * Inhalt hinaus. Gibt die Klasse für .split und was beim Schließen noch zu zeigen ist.
+ * Inhalt hinaus: dieselbe Leiste bleibt so lange stehen, statt noch einmal aufgebaut zu werden. `ein`: die Klasse für
+ * .split; `aus`: was hinausgleitet.
  */
-function useGleiten(offen: boolean) {
+function useGleiten(offen: boolean, bereit: boolean, was: Leiste | null) {
   const vorher = useRef(offen);
-  const letzte = useRef<VNode | null>(null);
-  const uhr = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const letzte = useRef<Leiste | null>(null);
   const [ein, setEin] = useState(false);
-  const [aus, setAus] = useState<VNode | null>(null);
+  const [, neu] = useState(0);
+  if (offen) letzte.current = was;
+  else if (!bereit) letzte.current = null;
+  const aus = offen || ruhig() ? null : letzte.current;
   useLayoutEffect(() => {
     if (offen === vorher.current) return;
     vorher.current = offen;
-    clearTimeout(uhr.current);
-    if (ruhig()) { setEin(false); setAus(null); return; }
-    if (offen) { setAus(null); setEin(true); uhr.current = setTimeout(() => setEin(false), GLEITEN_MS); }
-    else if (letzte.current) { setEin(false); setAus(letzte.current); uhr.current = setTimeout(() => setAus(null), GLEITEN_MS); }
+    if (ruhig()) { letzte.current = null; return; }
+    setEin(offen);
+    const uhr = setTimeout(() => { setEin(false); if (!offen) { letzte.current = null; neu((n) => n + 1); } }, GLEITEN_MS);
+    return () => clearTimeout(uhr);
   }, [offen]);
-  useLayoutEffect(() => () => clearTimeout(uhr.current), []);
-  // Only an open sidebar is kept: on the render that closes it, the last one is what slides out.
-  return { ein, aus, merke: (v: VNode | null) => { if (v) letzte.current = v; } };
+  return { ein, aus };
 }
+
+/** Was in der Seitenleiste steht: ein Ordner oder „Noch zu tun“. */
+type Leiste = { fach?: ShelfItem };
 
 export function RegalSeite() {
   const c = card.value;
   const eng = schmal.value;
   const eingeklappt = ordnerDarueber.value;
   const regal = useMemo(() => regalVon(c), [c?.scan, c?.catalog, c?.unreadable]);
-  const gleiten = useGleiten(leisteOffen.value && !!c && c.status === 'ready');
+  const bereit = !!c && c.status === 'ready', leiste = leisteOffen.value;
+  const fach = offenesFach.value !== null ? regal.find((s) => s.number === offenesFach.value) : undefined;
+  const gleiten = useGleiten(leiste && bereit, bereit, { fach: seitenleiste.value === 'fach' ? fach : undefined });
   const suche = useSuche(regal, offenesFach.value, (s) => fachWechseln(s.number));
 
   // Ohne Karte: die gemerkte Box, wenn eine offen ist, sonst die Startseite.
@@ -348,8 +364,6 @@ export function RegalSeite() {
   // Kommen die Systemansagen gerade (Karte einrichten), steht ihr Fortschritt oben, nicht „fehlen“ in „Noch zu tun“.
   // Fehlen sie ganz, steht das als Banner über dem Regal.
   const zuTunListe = zuTunGruppen(regal, c.report && ansagenKommen(c.volume.id) ? { ...c, report: { ...c.report, issues: c.report.issues.filter((i) => !(i.id.startsWith('system-') || i.fix?.kind === 'install-system-sounds')) } } : c);
-  const fach = offenesFach.value !== null ? regal.find((s) => s.number === offenesFach.value) : undefined;
-  const leiste = leisteOffen.value;
   const paketWeg = c.volume.access === 'snapshot';
   const eingelesen = snapshotOfCard.value;
   // Darf die App nichts schreiben (Schreibschutz, keine Rechte), ist „Titel hinzufügen“ gesperrt und nicht lila (Nr. 66).
@@ -359,6 +373,7 @@ export function RegalSeite() {
   const titelDazu = () => aendern(() => hinzufuegen());
   const frei = !paketWeg && c.info.freeBytes !== undefined ? ` · ${formatBytes(c.info.freeBytes)} frei` : '';
   // An empty card says so once, in the middle („SD-Karte leer“), not again under the name (audit 1, E13).
+  const andereDateien = !!(c.scan?.rootOthers.length || c.scan?.invalidFolders.length);
   const zahl = sachen.length ? `${sachen.length} Ordner` : '';
 
   const inhalt = (
@@ -391,9 +406,10 @@ export function RegalSeite() {
           {flach.value ? null : <ZuTunKnopf zahl={zuTunListe.length} />}
           <MerkZeile />
           {sachen.length ? suche.inhalt : (
-            <StatusPage compact={eng} icon="collection-play" title="SD-Karte leer">
+            <StatusPage compact={eng} icon="collection-play" title={andereDateien ? 'Noch keine Titel' : 'SD-Karte leer'}>
               <Knopf art={titelArt} pill disabled={gesperrt} onClick={titelDazu}>Titel hinzufügen</Knopf>
               {!paketWeg ? <Knopf art="flat" onClick={() => karteAufbauen('restore')}>Sicherung zurückspielen …</Knopf> : null}
+              {andereDateien ? <Knopf art="flat" onClick={() => gesundheit()}>Andere Dateien auf der SD-Karte ansehen</Knopf> : null}
             </StatusPage>
           )}
         </div>
@@ -407,25 +423,20 @@ export function RegalSeite() {
   // Liegt die Seitenleiste über dem Regal (schmal), ist das Regal darunter nicht bedienbar (Tab, Vorlesen). Am Desktop schon:
   // dort bleibt immer ein Teil zu sehen, und ein Klick auf einen anderen Ordner wechselt zu ihm.
   const verdeckt = eingeklappt && leiste && !__DESK__;
-  const seite = leiste ? (
-    seitenleiste.value === 'fach' && fach ? (
-      <FachSeite key={`${c.volume.id}|${c.catalog?.id}|${fach.number}`} s={fach} />
-    ) : (
-      <>
-        <HeaderBar flat title="Noch zu tun" end={<Knopf art="flat" icon="x-lg" label="Schließen" onClick={() => fachSchliessen()} />} />
-        <ZuTunListe regal={regal} gruppen={zuTunListe} />
-      </>
-    )
-  ) : null;
-  gleiten.merke(seite);
+  const zeigt = leiste ? { fach: seitenleiste.value === 'fach' ? fach : undefined } : gleiten.aus;
   return (
     <div class={`split regal-split${eingeklappt ? ' collapsed' : ''}${eng ? ' full-sidebar' : ''}${gleiten.ein ? ' gleitet-ein' : ''}`} onPointerDownCapture={zeigerRunter} onClickCapture={doppelklickWeg} onDblClick={ordnerSpielen}>
       <div class="split-content" inert={verdeckt} aria-hidden={verdeckt || undefined}>{inhalt}</div>
       {verdeckt ? <div class="split-dim" onClick={() => fachSchliessen()} /> : null}
-      {leiste ? (
-        <aside class="split-sidebar" aria-label={seitenleiste.value === 'fach' && fach ? `Nr. ${fach.name}` : 'Noch zu tun'}>{seite}</aside>
-      ) : gleiten.aus ? (
-        <aside class="split-sidebar gleitet-aus" aria-hidden="true" inert>{gleiten.aus}</aside>
+      {zeigt ? (
+        <aside class={`split-sidebar${leiste ? '' : ' gleitet-aus'}`} aria-label={zeigt.fach ? `Nr. ${zeigt.fach.name}` : 'Noch zu tun'} aria-hidden={!leiste || undefined} inert={!leiste}>
+          {zeigt.fach ? <FachSeite key={`${c.volume.id}|${c.catalog?.id}|${zeigt.fach.number}`} s={zeigt.fach} /> : (
+            <>
+              <HeaderBar flat title="Noch zu tun" end={<Knopf art="flat" icon="x-lg" label="Schließen" onClick={() => fachSchliessen()} />} />
+              <ZuTunListe regal={regal} gruppen={zuTunListe} />
+            </>
+          )}
+        </aside>
       ) : null}
     </div>
   );
@@ -457,7 +468,7 @@ export function RegalSeite() {
     // wieder weg, wenn die SD-Karte wieder eingelesen ist (Audit 2, Nr. 17 und 18).
     if (!c && vorher && Date.now() > vonHand.bis && !auswurf.laeuft && !dialoge.peek().length && !seiten.peek().length) {
       // Auswerfen meldet sich gleich danach selbst: nicht doppelt.
-      setTimeout(() => { if (!card.peek() && !toasts.peek().some((t) => /ausgeworfen|Auswerfen/.test(t.text))) meldung('SD-Karte nicht mehr da.'); }, 0);
+      setTimeout(() => { if (!card.peek() && !toasts.peek().some((t) => /ausgeworfen|Auswerfen/.test(t.text))) meldung(wegSatz()); }, 0);
     }
     vorher = jetzt;
   });

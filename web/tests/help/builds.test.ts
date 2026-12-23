@@ -69,6 +69,31 @@ describe('the help of the web app', () => {
   });
 });
 
+describe('the help of the web page (src/bs)', () => {
+  const page = (t: Topics, id: string) => { const s = t.findSection(id)!.section; return [s.summary, ...s.blocks.flatMap(t.blockTexts)].join('\n'); };
+
+  it('names the programs there are, for Linux, Windows and Mac as in the public release, nothing for Android', async () => {
+    const { topics, search } = await helpOf({ __DESKTOP_BUILD__: false });
+    expect(allOf(topics)).not.toMatch(/Android-App|für Android|APK|WebView2|AppImage|SmartScreen|WEBKIT_/i);
+    for (const f of ['Dudelino-Linux.deb', 'Dudelino-Windows.exe', 'Dudelino-Mac.dmg']) expect(page(topics, 'installieren')).toContain(f);
+    expect(ids(search, 'installieren')).toContain('installieren');
+    expect(topics.resolveHelp('android-installieren').kind).toBe('missing');
+  });
+
+  it('says what loads without a click: the cover at the start and missing covers', async () => {
+    const { topics } = await helpOf({ __DESKTOP_BUILD__: false });
+    const { startcoverAuswahl } = await import('../../src/bs/startcover');
+    const privacy = page(topics, 'datenschutz');
+    expect(privacy).toContain('**Cover beim Start:**');
+    expect(privacy).toContain('Ohne Klick lädt sie nur das Cover beim Start und fehlende Cover');
+    const lines = topics.findSection('datenschutz')!.section.blocks.filter((b) => b.kind === 'list').at(-1);
+    for (const host of new Set(startcoverAuswahl().map((k) => new URL(k.cover).host))) {
+      expect(privacy).toContain(`(${host})`);
+      expect(JSON.stringify(lines), 'the list for web filters').toContain(host);
+    }
+  });
+});
+
 describe('a build without "Entdecken"', () => {
   it('neither shows nor links the section, in the web app and in the desktop app', async () => {
     for (const desktop of [false, true]) {

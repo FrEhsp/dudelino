@@ -1,12 +1,17 @@
 // „Infos neu suchen …“ und der Interpret, der ein Liedtitel ist (wie fach.ts der GTK-App 0.4.39, Frank 14.11.2026).
+import { signal } from '@preact/signals';
 import { card, openCardKey, updateCatalog } from '../app/state';
 import { readTrackInfo, type TrackInfo } from '../core/library/tags';
 import { checkedArtist, tidyName } from '../core/library/tidy';
-import { discoverFolder } from '../features/box/discover';
+import { discoverFolder, nameFromTags, type Discovered } from '../features/box/discover';
+import { folderName } from '../core/tonuino/sd';
 import { emptyEntry } from '../features/box/shownRows';
 import { darfAendern } from './fachdialoge';
 import { dialog, fehlerText, meldeFehler, meldung } from './fenster';
-import { Dialog, Knopf } from './ui';
+import { grundFuer } from './kartenwechsel';
+import { laufDialog, type Lauf } from './papierkorb';
+import { aendereMitRueckgaengig } from './ruecknahme';
+import { Dialog, Group, Knopf, Row } from './ui';
 
 type Wahl = 'nur' | 'ja';
 
@@ -27,21 +32,60 @@ export async function infosNeuSuchen(nr: number) {
   const e = card.peek()?.catalog?.folders[name];
   // Ohne Album in den Titel-Infos hieße er nur „Ordner 03“: dann bleibt der Name, wie er ist.
   const ohneAlbum = v.entry.title === `Ordner ${name}`;
-  const neuName = ohneAlbum && e?.title?.trim() ? e.title : v.entry.title, neuWer = v.entry.artist;
-  if (neuName === e?.title && (neuWer ?? '') === (e?.artist ?? '')) { meldung('Die Titel-Infos sagen dasselbe.'); return; }
+  const neuName = ohneAlbum && e?.title?.trim() ? e.title : v.entry.title, alterName = e?.title || `Ordner ${name}`;
+  // Nichts Gefundenes löscht nichts: der eingetragene Interpret bleibt.
+  const alterWer = e?.artist, neuWer = v.entry.artist || alterWer;
+  const andererName = neuName !== alterName, andererWer = (neuWer ?? '') !== (alterWer ?? '');
+  if (!andererName && !andererWer) { meldung('Die Titel-Infos sagen dasselbe.'); return; }
   const wahl = await dialog<Wahl>((zu) => (
     <Dialog titel="Infos aus den Dateien" zu={() => zu()} groesse="sm"
-      footer={<><Knopf onClick={() => zu()}>Abbrechen</Knopf><Knopf onClick={() => zu('nur')}>Nur Interpret</Knopf><Knopf art="suggested" onClick={() => zu('ja')}>Übernehmen</Knopf></>}>
-      <p class="m-0">Name: {neuName || 'keiner'}<br />Interpret: {neuWer || 'keiner'}</p>
+      footer={<><Knopf onClick={() => zu()}>Abbrechen</Knopf>{andererName && andererWer ? <Knopf onClick={() => zu('nur')}>Nur Interpret</Knopf> : null}<Knopf art="suggested" onClick={() => zu('ja')}>Übernehmen</Knopf></>}>
+      <Group>
+        {andererName ? <Row title={neuName} subtitle={`Name, bisher „${alterName}“`} /> : null}
+        {andererWer ? <Row title={neuWer!} subtitle={alterWer ? `Interpret, bisher „${alterWer}“` : 'Interpret, bisher keiner'} /> : null}
+      </Group>
+      {v.entry.artist ? null : <p class="caption dim-label m-0">Die Titel-Infos nennen keinen Interpreten.</p>}
     </Dialog>
   ));
   if (!wahl) return;
-  await updateCatalog((k) => {
+  await aendereMitRueckgaengig([nr], (k) => {
     const x = k.folders[name] ?? (k.folders[name] = emptyEntry(nr));
     if (wahl === 'ja') x.title = neuName;
     x.artist = neuWer;
     x.updatedAt = Date.now();
-  }, { touchFolders: e ? [] : [nr], key }).catch((err) => meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(err)}`));
+  }, { touchFolders: e ? [] : [nr], key }).then((rueck) => { if (rueck) meldung(wahl === 'ja' && andererName ? `Der Ordner heißt jetzt „${neuName}“` : 'Interpret übernommen', rueck, 10); }, (err) => meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(err)}`));
+}
+
+/**
+ * „Alle benennen“ in „Noch zu tun“: Ordner ohne Namen (mit einem anderen Programm kopiert) bekommen Name, Interpret und
+ * Titelnamen aus den Titel-Infos ihrer Dateien. Was schon eingetragen ist, bleibt. An den Dateien ändert sich nichts.
+ */
+export async function ordnerBenennen(nummern: readonly number[]) {
+  const c = card.peek();
+  if (!c?.scan || c.status !== 'ready' || !darfAendern()) return;
+  const key = openCardKey(), stop = new AbortController();
+  const stand = signal<Lauf | null>(null), ende = laufDialog('Ordner benennen', stand);
+  const gefunden: Discovered[] = [];
+  try {
+    for (const [i, nr] of nummern.entries()) {
+      stand.value = { text: `Titel-Infos lesen … Ordner ${i + 1} von ${nummern.length}`, wert: i / nummern.length, anhalten: () => stop.abort() };
+      const v = await discoverFolder(c.volume.root, c.scan, nr, stop.signal);
+      if (v && v.entry.title !== `Ordner ${folderName(nr)}`) gefunden.push(v);
+    }
+    stop.signal.throwIfAborted();
+    const grund = grundFuer(key);
+    if (grund) throw new Error(grund);
+    ende();
+    if (!gefunden.length) { meldung('In den Titel-Infos stehen keine Namen'); return; }
+    let n = 0;
+    const rueck = await aendereMitRueckgaengig(gefunden.map((v) => v.folder), (k) => { n = gefunden.filter((v) => nameFromTags(k, folderName(v.folder), v.entry)).length; }, { touchFolders: gefunden.map((v) => v.folder), key });
+    const rest = nummern.length - n;
+    meldung(`${n} Ordner benannt${rest ? `, bei ${rest} ${rest === 1 ? 'steht' : 'stehen'} kein Name in den Titel-Infos` : ''}`, rueck ?? undefined, rueck ? 10 : undefined);
+  } catch (e) {
+    ende();
+    if (stop.signal.aborted) meldung('Angehalten, nichts geändert');
+    else meldeFehler(`Benennen hat nicht geklappt: ${fehlerText(e)}`);
+  }
 }
 
 const geprueft = new Set<string>();

@@ -4,7 +4,7 @@ import { CircleHelp, KeyRound, RotateCcw } from 'lucide-preact';
 import { ADMIN_MODE, type CardData } from '../../core/tonuino/card';
 import { modeByCode, modifiersFor, type ModifierSymbol } from '../../core/tonuino/modes';
 import type { Orientation } from '../../core/stickers/layout';
-import { extractPalette, fromHex, panelColor, type Palette, type RGB } from '../../core/stickers/color';
+import { BLACK, contrast, extractPalette, fromHex, mix, panelColor, toCss, WHITE, type Palette, type RGB } from '../../core/stickers/color';
 import { LeaseCache, type Lease } from '../../core/stickers/cache';
 import { createCanvas, drawContain, fitWithin, get2d, imageSize, loadImageBitmap, MAX_PICTURE_EDGE, readPictureSize, resizeImage, sniffImageType, usedPictureSize, type DrawableImage } from '../../core/stickers/image';
 import type { ByteSource } from '../../platform/types';
@@ -15,6 +15,8 @@ import type { CatalogFolder, StickerLook } from '../../core/tonuino/catalog';
 import { cardItems, isSelected, setSelected, type CardItem } from '../cards/items';
 import { MODIFIER_ICONS } from '../cards/SpecialCardDialog';
 import { iconImage } from './icons';
+import { fontCss, loadStickerFont, type FontId } from './fonts';
+import { fitText, type Measure } from '../../core/stickers/text';
 import { NO_RECIPE, SHIPPED_RECIPES, shelfChoice, shippedRecipeById } from '../../core/covers/shelf';
 import type { Recipe } from '../../core/covers/recipe';
 import { workColors, workColorsByTitle, type WorkColors } from '../../core/stickers/works';
@@ -490,21 +492,35 @@ export interface PreparedPicture {
   base: RGB;
   /** True when the picture was drawn here, for a sticker without one of its own. */
   generated: boolean;
+  /** The cover of a special card (loadSpecialCover): the colour its symbol and name are written in. */
+  coverInk?: RGB;
 }
 
 interface LoadedPicture {
+  coverInk?: RGB;
   image: DrawableImage;
   backdrop?: DrawableImage;
   palette: Palette;
   generated: boolean;
 }
 
-/** Decoded pictures kept for reuse, in pixels (about 190 MB); the least recently used go first. */
-const PICTURE_BUDGET_PX = 48_000_000;
+/**
+ * Decoded pictures kept for reuse, in pixels (about 190 MB, a quarter of it on a device with up to 4 GB of memory, where
+ * the browser says so); the least recently used go first.
+ */
+const PICTURE_BUDGET_PX = ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 8) <= 4 ? 12_000_000 : 48_000_000;
 /** Pictures decoded at the same time; each one briefly needs its full size in memory. */
 const PARALLEL_DECODES = 3;
 
 const pictures = new LeaseCache<LoadedPicture>(PICTURE_BUDGET_PX, pictureCost, freePicture);
+
+/** The colours of each picture, kept when it goes: finding them takes as long as unpacking it. */
+const palettes = new Map<string, Palette>();
+
+/** Frees the decoded pictures, e.g. when „Sticker drucken“ closes; the drawn previews stay (pipeline.ts). */
+export function freePictures(): void {
+  pictures.clear();
+}
 
 /**
  * How the picture of a sticker without one is drawn. `strip` writes the title
@@ -518,6 +534,10 @@ export interface GeneratedLook {
   edge: number;
   /** A pictogram keeps its whole white plate (style "Vollbild": the plate is made for it, pictogramCover.ts). */
   plate?: boolean;
+  /** The font a special card's name is written in on its cover. */
+  font?: FontId;
+  /** A round label: symbol and name of a special card stay inside the circle. */
+  round?: boolean;
 }
 
 /** Size of a generated picture: sharp at 300 dpi for printing, a quarter of the pixels for previews and the shelf. */
@@ -538,7 +558,7 @@ export function generatedKey(item: StickerItem, look: GeneratedLook): string {
   // Only special cards (no number) carry their symbol; a folder never gets a made-up picture.
   const symbol = item.number ? '' : (item.icon.displayName ?? item.icon.name);
   const title = look.strip && item.title.trim() ? item.title.trim() : '';
-  return `g:${look.edge}:${placeholderColor(item)}:${number}:${symbol}:${title}`;
+  return `g:${look.edge}:${placeholderColor(item)}:${number}:${symbol}:${title}:${title && !item.number ? `${look.font ?? ''}${look.round ? 'o' : ''}` : ''}`;
 }
 
 /**
@@ -574,7 +594,7 @@ export async function leasePicture(item: StickerItem, look: Partial<GeneratedLoo
   // A colour chosen for the sticker, else the work's, else the picture's own.
   const chosen = item.color ? safeHex(item.color) : undefined;
   const known = item.work?.band ? safeHex(item.work.band) : undefined;
-  const base = pic.generated ? fromHex(placeholderColor(item)) : (chosen ?? known ?? panelColor(pic.palette));
+  const base = pic.generated || isSpecialCard(item) ? fromHex(placeholderColor(item)) : (chosen ?? known ?? panelColor(pic.palette));
   return { picture: { ...pic, base }, release: lease.release };
 }
 
@@ -614,9 +634,14 @@ async function loadPicture(item: StickerItem, look: GeneratedLook): Promise<Load
     if (cut !== image && 'close' in image) image.close();
     image = cut;
   }
-  // Its colours in a task of their own (see renderItem).
-  await nextTask();
-  return { image, palette: paletteOf(image), generated: false };
+  const key = pictureKey(item, look);
+  let palette = palettes.get(key);
+  if (!palette) {
+    // Its colours in a task of their own (see renderItem).
+    await nextTask();
+    palettes.set(key, (palette = paletteOf(image)));
+  }
+  return { image, palette, generated: false };
 }
 
 /**
@@ -690,12 +715,34 @@ export function onPaper(image: DrawableImage): DrawableImage {
 }
 
 /**
+ * Whether an edge of the picture may be a white bar, seen on a copy of 64 pixels: most covers have none and need no
+ * second look at every pixel. Generous on purpose: cutFrame decides.
+ */
+function whiteEdge(image: DrawableImage): boolean {
+  const n = 64;
+  const c = createCanvas(n, n);
+  const x = get2d(c, { willReadFrequently: true });
+  x.drawImage(image, 0, 0, n, n);
+  const d = x.getImageData(0, 0, n, n).data;
+  // The line 1 is inside a bar of 5 % (3.2 lines) in full; 97 % white there is still far more than half light here.
+  const light = (at: (i: number) => number) => {
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const p = at(i) * 4;
+      if (d[p + 3]! < 128 || (d[p]! > 190 && d[p + 1]! > 190 && d[p + 2]! > 190)) k++;
+    }
+    return k >= n * 0.6;
+  };
+  return light((i) => n + i) || light((i) => (n - 2) * n + i) || light((i) => i * n + 1) || light((i) => i * n + n - 2);
+}
+
+/**
  * The cover without plain white bars along its edges (a portrait cover saved on a square white ground):
  * a bar counts from 5 % of the width or height, a row or column 97 % white; what stays must be half the picture.
  */
 export function cutFrame(image: DrawableImage): DrawableImage {
   const { width: w, height: h } = imageSize(image);
-  if (w < 20 || h < 20) return image;
+  if (w < 20 || h < 20 || !whiteEdge(image)) return image;
   const scan = createCanvas(w, h);
   const sc = get2d(scan);
   sc.drawImage(image, 0, 0, w, h);
@@ -769,16 +816,16 @@ function freePicture(p: LoadedPicture): void {
 }
 
 /**
- * The picture of a sticker without one, drawn like the hand-made sticker on
+ * The picture of a folder's sticker without one, drawn like the hand-made sticker on
  * the shelf in the Holz style (Cover). The printed sticker looks the
  * same whichever style the app shows: one flat colour, the folder number in
  * marker (unless the design hides numbers) and the title on a strip of paper
  * (with `strip`). With the strip the number sits at the top left, without it
  * big in the middle, so no corner stays empty. No picture is made up for a
- * folder: only special cards (no number) carry their symbol, since it says
- * what the card does.
+ * folder; a special card has a cover with its symbol (loadSpecialCover).
  */
 async function loadGenerated(item: StickerItem, look: GeneratedLook): Promise<LoadedPicture> {
+  if (isSpecialCard(item)) return loadSpecialCover(item, look);
   const size = look.edge;
   const bg = placeholderColor(item);
   const ink = inkOn(bg);
@@ -825,6 +872,55 @@ async function loadGenerated(item: StickerItem, look: GeneratedLook): Promise<Lo
   if (titleStrip) drawTitleStrip(ctx, titleStrip, size);
   return { image: canvas as DrawableImage, backdrop: backdrop as DrawableImage, palette: paletteOf(canvas), generated: true };
 }
+
+/** A special card (Schlummerkarte, Stopptanz, Admin-Karte …): no folder, no number, no picture of its own. */
+export function isSpecialCard(item: Pick<StickerItem, 'number' | 'folder' | 'picture' | 'loose'>): boolean {
+  return !item.number && item.folder === undefined && !item.picture && !item.loose;
+}
+
+/**
+ * The cover of a special card: its symbol on its colour, a square like an album's cover, so every style handles the
+ * card like one with a cover (Frank 23.12.2026: symbol and paper strip showed on Klassisch and Vollbild only). Where
+ * the style writes no title, the name stands on the cover, in the font chosen for the stickers.
+ */
+async function loadSpecialCover(item: StickerItem, look: GeneratedLook): Promise<LoadedPicture> {
+  const size = look.edge;
+  const ground = fromHex(placeholderColor(item));
+  const ink = coverInk(ground);
+  const canvas = createCanvas(size, size);
+  const ctx = get2d(canvas);
+  ctx.fillStyle = toCss(ground);
+  ctx.fillRect(0, 0, size, size);
+  // Klassisch washes this out around the cover: the same colour, from a little lighter to a little darker.
+  const backdrop = createCanvas(64, 64);
+  const b = get2d(backdrop);
+  const shade = b.createLinearGradient(0, 0, 64, 64);
+  shade.addColorStop(0, toCss(mix(ground, WHITE, 0.35)));
+  shade.addColorStop(1, toCss(mix(ground, BLACK, 0.35)));
+  b.fillStyle = shade;
+  b.fillRect(0, 0, 64, 64);
+  const title = look.strip ? item.title.trim() : '';
+  let room = { top: size * 0.2, side: size * 0.6 };
+  if (title) {
+    const font = await loadStickerFont(look.font ?? 'round');
+    const px = (n: number) => fontCss(font.title, n);
+    const measure: Measure = (text, n) => { ctx.font = px(1000); return (ctx.measureText(text).width * n) / 1000; };
+    const fitted = fitText(title, measure, { maxWidth: size * (look.round ? 0.64 : 0.82), maxHeight: size * (look.round ? 0.28 : 0.32), maxLines: 3, maxSize: size * 0.13, minSize: size * 0.05, lineHeight: 1.08 });
+    const gap = size * (look.round ? 0.03 : 0.05);
+    const side = size * (look.round ? 0.34 : 0.42);
+    room = { top: (size - side - gap - fitted.height) / 2, side };
+    ctx.font = px(fitted.size);
+    ctx.fillStyle = toCss(ink);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    fitted.lines.forEach((l, i) => ctx.fillText(l, size / 2, room.top + side + gap + fitted.size * (0.82 + i * 1.08)));
+  }
+  drawContain(ctx, await iconImage(item.icon, toCss(ink), 2), (size - room.side) / 2, room.top, room.side, room.side);
+  return { image: canvas as DrawableImage, backdrop: backdrop as DrawableImage, palette: paletteOf(canvas), generated: false, coverInk: ink };
+}
+
+/** White on the cover of a special card wherever it reads, else dark ink. */
+const coverInk = (ground: RGB): RGB => (contrast(WHITE, ground) >= 2.8 ? WHITE : fromHex('#2b2118'));
 
 /** The marker and the handwriting of the app, loaded before they are drawn on a canvas (else the canvas falls back quietly). */
 export async function handFontsReady(): Promise<void> {

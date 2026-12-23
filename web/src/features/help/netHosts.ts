@@ -8,7 +8,8 @@
  *   pictograms                    ARASAAC_API, ARASAAC_STATIC (src/core/stickers/arasaac.ts)
  *   firmware AiO+ and sounds      FIRMWARE_BASE_URL (src/core/firmware/variants.ts), TNG_SOUNDS_URL (soundsinstall.ts)
  *   „Entdecken“                   PROVIDERS' file hosts (src/core/sources/providers.ts), archive.org and gitlab.com
- *                                 for the freely licensed albums, the pages the desktop app builds the list from
+ *                                 for the freely licensed albums, the servers of the pictures (COVER_HOSTS, src/core/sources/cover.ts;
+ *                                 the web page loads one of them at the start), the pages the desktop app builds the list from
  *                                 (src-tauri/src/sources_net.rs ALLOWED_HOSTS)
  *   new versions                  the release list of the build and GitHub's download servers
  *
@@ -18,6 +19,7 @@ import { SERVICE_HOSTS, SERVICE_NAME, type Service } from '../../core/covers/net
 import { ARASAAC_API, ARASAAC_STATIC } from '../../core/stickers/arasaac';
 import { FIRMWARE_BASE_URL } from '../../core/firmware/variants';
 import { TNG_SOUNDS_URL } from '../../core/tonuino/soundsinstall';
+import { COVER_HOSTS } from '../../core/sources/cover';
 import { PROVIDERS } from '../../core/sources/providers';
 
 export interface HostGroup {
@@ -47,8 +49,8 @@ export function filterHostGroups(o: { sources: boolean; updates?: string }): Hos
   ];
   if (o.sources) {
     groups.push({
-      what: 'Entdecken: Liste, Reinhören und Laden',
-      hosts: unique([...FREE_ALBUM_HOSTS, ...SOURCES_LIST_HOSTS, ...PROVIDERS.flatMap((p) => p.fileHosts)]),
+      what: 'Entdecken: Liste, Bilder, Reinhören und Laden',
+      hosts: unique([...FREE_ALBUM_HOSTS, ...SOURCES_LIST_HOSTS, ...COVER_HOSTS, ...PROVIDERS.flatMap((p) => p.fileHosts)]),
     });
   }
   if (o.updates) groups.push({ what: 'Neue Versionen', hosts: unique([o.updates, ...GITHUB_DOWNLOAD_HOSTS]) });

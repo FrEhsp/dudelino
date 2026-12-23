@@ -40,6 +40,8 @@
 /* Namen von Titeln und Ordnern ohne Trennstrich: umbrechen nur zwischen Wörtern. */
 .titel-zeile .row-title,
 .regal-liste .row-title { hyphens: manual; }
+/* Sehr lange Namen: höchstens drei Zeilen wie im Regal, der ganze Name steht im Tooltip. */
+.titel-zeile .row-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .titel-liste .titel-zeile { gap: 8px; padding-right: 6px; }
 .titel-liste .titel-zeile .row-title { text-wrap: pretty; }
 .titel-liste .zieh-griff { width: 24px; opacity: 1; }
@@ -47,12 +49,18 @@
 /* Schmale Leiste neben oder über dem Regal (Fenster unter 1800 px, mit der Maus): Nummer und Dauer rechts in der letzten Zeile
    des Titels statt darunter. Kurze Titel stehen in einer Zeile, lange in zwei statt drei (Bewertung Web 22.12.2026, Nr. 10). */
 @media (min-width: 901px) and (max-width: 1799.98px) and (pointer: fine) {
-  .titel-liste .titel-zeile:not(.spielt) .row-text { display: flow-root; }
-  .titel-liste .titel-zeile:not(.spielt) .row-title { display: inline; }
-  .titel-liste .titel-zeile:not(.spielt) .row-sub { float: right; margin-left: 8px; line-height: 1.5rem; }
+  .titel-liste .titel-zeile:not(.spielt, .lang) .row-text { display: flow-root; }
+  .titel-liste .titel-zeile:not(.spielt, .lang) .row-title { display: inline; }
+  .titel-liste .titel-zeile:not(.spielt, .lang) .row-sub { float: right; margin-left: 8px; line-height: 1.5rem; }
 }
 .titel-fehlt .row-title { text-decoration: line-through; color: var(--adw-dim); }
+.titel-ohne-nummer { color: var(--adw-dim); }
 .zeilen-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+/* Zwei Knöpfe am Handy stehen unter dem Text, sonst bleibt ihm nur eine Spalte. */
+@media (max-width: 600px) {
+  .row-item:has(> .row-suffix .zeilen-knoepfe .btn + .btn) { flex-wrap: wrap; }
+  .row-item > .row-suffix:has(.zeilen-knoepfe .btn + .btn) { flex: 1 0 100%; justify-content: flex-end; }
+}
 
 /* Zeit-Feld: − Feld + */
 .zeit-feld { display: flex; align-items: center; gap: 4px; }

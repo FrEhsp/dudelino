@@ -9,11 +9,11 @@ import { useKey } from './kartenwechsel';
 import { changeLookWithoutCard, setCoversAnywhere } from '../app/waiting';
 import { bildGeht, eintraegeAnlegen } from './coverspeichern';
 import { isSnapshotCard } from '../app/pending';
-import { extras, updateExtraSticker } from '../features/cards/items';
-import { IMAGE_EXTENSIONS, addLooseStickers, addWordSticker, looseIdOf, measurePictures, picturePalette, pictureSizeOf, replaceLoosePicture, stickerItems, updateLooseSticker, type StickerItem } from '../features/stickers/content';
-import { design, logoImage, ownTemplate, printSetup, template, updateDesign, updatePrint } from '../features/stickers/design';
+import { cardItems, extras, updateExtraSticker } from '../features/cards/items';
+import { IMAGE_EXTENSIONS, addLooseStickers, addWordSticker, looseIdOf, measurePictures, picturePalette, pictureSizeOf, replaceLoosePicture, stickerFromCard, stickerItems, updateLooseSticker, type StickerItem } from '../features/stickers/content';
+import { design, loadLogoImage, logoImage, ownTemplate, printSetup, template, updateDesign, updatePrint } from '../features/stickers/design';
 import { MAX_COPIES, copiesOf, setCopies } from '../features/stickers/placement';
-import { FONT_CHOICES, STICKER_FONTS } from '../features/stickers/fonts';
+import { FONT_CHOICES, loadAllTitleFaces, STICKER_FONTS } from '../features/stickers/fonts';
 import type { StickerLook } from '../core/tonuino/catalog';
 import { pictogramInstead, setupFor, stickerDpi, stickerPlacement, type RenderSetup } from '../features/stickers/pipeline';
 import { designZoom, tapeText } from '../features/stickers/render';
@@ -507,6 +507,15 @@ function CoverFuerAlle({ ziele, neu, zu }: { ziele: readonly BulkTarget[]; neu: 
 export function stickerAnpassen(item: StickerItem) {
   return dialog((zu) => <Anpassen geoeffnet={item} zu={zu} />);
 }
+/** Der Sticker eines Ordners, auch wenn er nicht auf dem Blatt ist. */
+const ordnerSticker = (key: string) => { const c = cardItems.value.find((x) => x.key === key); return c && stickerFromCard(c); };
+/** „Sticker anpassen …“ im Ordner: der Dialog liegt über dem Ordner, die Auswahl auf dem Blatt bleibt, wie sie ist. */
+export function ordnerStickerAnpassen(nr: number) {
+  const item = ordnerSticker(`f${nr}`);
+  if (!item) return;
+  void loadLogoImage(); void loadAllTitleFaces();
+  void stickerAnpassen(item);
+}
 
 /**
  * The newest draft for the preview, but a new one only once the last is drawn: dragging and the sliders stay
@@ -627,7 +636,10 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   brauchtKarte();
   const karte = useKey();
   const setup: RenderSetup = { ...stickerSetup() };
-  const item = stickerItems.value.find((x) => x.key === geoeffnet.key) ?? geoeffnet;
+  const amBlatt = stickerItems.value.find((x) => x.key === geoeffnet.key);
+  const item = amBlatt ?? ordnerSticker(geoeffnet.key) ?? geoeffnet;
+  // „Sticker drucken“ misst die Bilder auf dem Blatt; im Ordner macht es der Dialog.
+  useEffect(() => { if (!amBlatt) void measurePictures([item]); });
   const ordnerNr = item.folder;
   const eintrag = item.folder !== undefined ? catalog.value?.folders[pad2(item.folder)] : undefined;
   const ordner = item.key === `f${item.folder}` ? eintrag : undefined;
@@ -761,7 +773,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
           f.updatedAt = Date.now();
         }, { key: karte });
       }
-      mitSchritt(() => setCopies(item.key, anzahl), item.key);
+      if (amBlatt) mitSchritt(() => setCopies(item.key, anzahl), item.key);
       zu();
     } catch (e) { meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(e)}`); setBusy(false); }
   };
@@ -823,12 +835,12 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   };
 
   // Schon beim Tippen übernommen: Enter schließt den Dialog, bevor das Feld selbst seinen Wert meldet.
-  const anzahlZeile = (
+  const anzahlZeile = !amBlatt ? null : (
     <div class="d-contents" onInput={(e) => { const n = Math.round(Number((e.target as HTMLInputElement).value)); if (n >= 1) setAnzahl(Math.min(MAX_COPIES, n)); }}>
       <SpinRow title="Anzahl" value={anzahl} min={1} max={MAX_COPIES} onChange={setAnzahl} />
     </div>
   );
-  const ersatz = looseId ? 'Eigenes Bild' : motifOf(item) ? 'Gemaltes Bild' : 'Nur das Wort';
+  const ersatz = looseId ? 'Eigenes Bild' : spezial ? 'Symbol' : motifOf(item) ? 'Gemaltes Bild' : 'Nur das Wort';
   const piktoGruppe = piktoWahl ? (
     <Group title="Bild der Bildkarte">
       <ComboRow title="Auf der Karte" value={pikto ? 'p' : 'e'} options={[{ value: 'e', label: ersatz }, ...(pikto ? [{ value: 'p', label: 'Piktogramm' }] : [])]} onChange={(v) => v === 'e' && setPikto(undefined)} />
@@ -844,7 +856,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   return (
     <Dialog titel="Sticker anpassen" zu={ab} groesse="xl" enter={busy ? undefined : () => void speichern()}
       start={schmal.value ? undefined : <>
-        <Knopf art="flat" icon="x-circle" disabled={busy} onClick={() => { vomBlatt(geoeffnet); zu(); }}>Vom Blatt nehmen</Knopf>
+        {amBlatt ? <Knopf art="flat" icon="x-circle" disabled={busy} onClick={() => { vomBlatt(geoeffnet); zu(); }}>Vom Blatt nehmen</Knopf> : null}
         {/* Eigene Bilder ganz löschen, direkt hier (GTK 0.4.12), mit „Rückgängig“ wie das X am Sticker. */}
         {looseId ? <Knopf art="flat" class="text-danger-adw" icon="trash" disabled={busy} onClick={() => { eigenesBildLoeschen(looseId); zu(); }}>Löschen</Knopf> : null}
       </>}
@@ -911,7 +923,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
             </>
           )}
           {/* Phone: as rows with words at the end, not as symbols beside „Schließen“ (S14). */}
-          {schmal.value ? (
+          {schmal.value && amBlatt ? (
             <Group>
               <Row class="zeile-klar" title="Vom Blatt nehmen" icon="x-circle" onClick={busy ? undefined : () => { vomBlatt(geoeffnet); zu(); }} />
               {looseId ? <Row class="zeile-klar" title="Löschen" titleClass="text-danger-adw" icon="trash" iconTone="danger" onClick={busy ? undefined : () => { eigenesBildLoeschen(looseId); zu(); }} /> : null}

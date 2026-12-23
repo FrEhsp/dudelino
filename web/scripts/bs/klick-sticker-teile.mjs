@@ -165,8 +165,8 @@ await teil('folge', async () => {
   await feld(3).click({ button: 'right' }); await p.getByRole('menuitem', { name: 'Bis hier abgezogen' }).click(); await warte(p, 800);
   let n = await namen();
   ok(n.slice(0, 4).join('') === 'XXXX' && n.slice(4).join() === vor.slice(0, 6).join(), `Nach „Bis hier abgezogen“ geht es mit dem ersten Sticker weiter (${n[4]})`);
-  await feld(0).click(); await p.getByRole('menuitem', { name: 'Alle Felder wieder frei' }).click(); await warte(p, 700);
-  ok((await namen()).join() === vor.join(), '„Alle Felder wieder frei“: keine Lücken');
+  await feld(0).click(); await p.getByRole('menuitem', { name: 'Alle Etiketten wieder frei' }).click(); await warte(p, 700);
+  ok((await namen()).join() === vor.join(), '„Alle Etiketten wieder frei“: keine Lücken');
   await feld(1).hover(); await warte(p, 300);
   await feld(1).locator('xpath=following-sibling::button[contains(@class,"sheet-more")][1]').click(); await warte(p);
   ok(/Anzahl[\s\S]*Blatt füllen[\s\S]*Bis hier abgezogen/.test(await p.locator('.kontext-menue').innerText()), '⋮ am Sticker öffnet das Menü');
@@ -184,7 +184,7 @@ await teil('folge', async () => {
   await p.locator('.auswahl-zeile').nth(1).click(); await warte(p, 800);
   ok(!(await namen()).includes('X') && (await p.locator('.angefangen > button').innerText()).trim() === 'Angefangenes Blatt', 'Nach dem PDF beginnt die nächste Auswahl auf einem neuen Blatt');
   await p.locator('.angefangen > button').click(); await warte(p);
-  const ab = Number(/Ab Feld (\d+)/.exec(await p.locator('.angefangen .dropdown-menu').innerText())?.[1]);
+  const ab = Number(/Ab Etikett (\d+)/.exec(await p.locator('.angefangen .dropdown-menu').innerText())?.[1]);
   await p.getByText('Weiter auf dem letzten Blatt').click(); await warte(p, 700);
   n = await namen();
   ok(ab > 1 && n.slice(0, ab - 1).every((x) => x === 'X') && n[ab - 1] === vor[0], `„Weiter auf dem letzten Blatt“ (ab Feld ${ab}: ${n[ab - 1]})`);
@@ -211,16 +211,16 @@ await teil('blatt', async () => {
   await foto(p, 'feldmenue-1440x900-hell');
   await punkt('Bis hier abgezogen').click(); await warte(p, 700);
   ok(await felder(p) === 'XXXXSS----', `„Bis hier abgezogen“ an Feld 4 (${await felder(p)})`);
-  ok((await p.locator('.angefangen > button').innerText()).trim() === 'Ab Feld 5', `Knopf „${(await p.locator('.angefangen > button').innerText()).trim()}“`);
+  ok((await p.locator('.angefangen > button').innerText()).trim() === 'Ab Etikett 5', `Knopf „${(await p.locator('.angefangen > button').innerText()).trim()}“`);
   await feld(1).click(); await warte(p);
-  ok((await p.locator('ul.dropdown-menu.show .dropdown-item').allInnerTexts()).map((t) => t.trim()).join() === 'Wieder frei,Alle Felder wieder frei', 'Abgezogenes Feld: „Wieder frei“ und „Alle Felder wieder frei“');
+  ok((await p.locator('ul.dropdown-menu.show .dropdown-item').allInnerTexts()).map((t) => t.trim()).join() === 'Wieder frei,Alle Etiketten wieder frei', 'Abgezogenes Feld: „Wieder frei“ und „Alle Etiketten wieder frei“');
   await punkt(/^Wieder frei$/).click(); await warte(p, 600);
   ok(await felder(p) === 'XSXXS-----', `„Wieder frei“: der nächste Sticker rückt nach (${await felder(p)})`);
   await p.locator('.angefangen > button').click(); await warte(p);
   await foto(p, 'angefangen-1440x900-hell');
   const zahl = p.locator('.angefangen input');
   await zahl.fill('8'); await zahl.press('Enter'); await warte(p, 700);
-  ok(await felder(p) === 'XXXXXXXSS-' && await p.locator('.angefangen .dropdown-menu').count() === 0, `„Erstes freies Feld“ 8 mit Enter (${await felder(p)})`);
+  ok(await felder(p) === 'XXXXXXXSS-' && await p.locator('.angefangen .dropdown-menu').count() === 0, `„Erstes freies Etikett“ 8 mit Enter (${await felder(p)})`);
   await p.locator('.angefangen > button').click(); await zahl.fill('1'); await p.keyboard.press('Tab'); await warte(p, 600); await p.keyboard.press('Escape'); await warte(p);
   ok(await felder(p) === 'SS--------' && (await p.locator('.angefangen > button').innerText()).trim() === 'Angefangenes Blatt', `wieder 1 (${await felder(p)})`);
 
@@ -348,7 +348,7 @@ await teil('eigene', async () => {
         ok(m.x >= 0 && m.x + m.width <= gr[0] && m.y + m.height <= gr[1], 'Menü am Feld ganz im Bild');
         await p.keyboard.press('Escape'); await p.locator('.angefangen > button').click(); await warte(p);
         const a = await p.locator('.angefangen .dropdown-menu').boundingBox();
-        ok(a.x >= 0 && a.x + a.width <= gr[0] && a.y >= 0 && a.y + a.height <= gr[1], '„Erstes freies Feld“ ganz im Bild');
+        ok(a.x >= 0 && a.x + a.width <= gr[0] && a.y >= 0 && a.y + a.height <= gr[1], '„Erstes freies Etikett“ ganz im Bild');
         await foto(p, `angefangen-${g}-${farbe}${ff ? '-firefox' : ''}`);
         await p.keyboard.press('Escape');
         await reiter(p, 'aussehen').click(); await warte(p, 700);

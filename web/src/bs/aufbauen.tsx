@@ -105,8 +105,9 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
       .catch((e) => setFehler(['SD-Karte nicht lesbar.', fehlerText(e)]));
   }, []);
 
-  // Ziele prüfen: was gewählt ist, und auf dem Desktop jedes Laufwerk, das auftaucht.
+  // Ziele prüfen, alle paar Sekunden: was gewählt ist, und auf dem Desktop jedes Laufwerk, das auftaucht.
   const suche = useRef(false);
+  const warBereit = useRef(true);
   const pruefeZiele = async () => {
     if (suche.current || !saved) return;
     suche.current = true;
@@ -114,23 +115,29 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
     if (auto) for (const v of targetCandidates(volumes.peek())) kandidaten.set(v.id, v);
     const open = card.peek()?.volume;
     if (auto && open && open.access !== 'snapshot') kandidaten.set(open.id, open);
-    for (const v of gewaehlt) kandidaten.set(v.id, v);
+    // Im Browser hat eine getauschte Karte einen neuen Eintrag; der von vorher öffnet nichts mehr (cardgate.ts).
+    for (const v of gewaehlt) kandidaten.set(v.id, volumes.peek().find((x) => x.id === v.id) ?? v);
     const out: Ziel[] = [];
     const force = zwingen.current; zwingen.current = false;
     for (const v of kandidaten.values()) {
-      try { const info = await plat().volumes.info(v).catch(() => v.info); out.push({ volume: v, check: await checkTargetAgain(v, saved.manifest, info, looked.current, { force }) }); }
-      catch (e) { if (gewaehlt.includes(v)) out.push({ volume: v, error: fehlerText(e) }); }
+      const neu = !auto && looked.current.get(v.id)?.check.volume !== v;
+      try { const info = await plat().volumes.info(v).catch(() => v.info); out.push({ volume: v, check: await checkTargetAgain(v, saved.manifest, info, looked.current, { force: force || neu }) }); }
+      catch (e) { if (gewaehlt.some((x) => x.id === v.id)) out.push({ volume: v, error: fehlerText(e) }); }
     }
     suche.current = false;
+    // Steckt die richtige SD-Karte wieder, ist der Fehler von vorhin vorbei; einer auf der bereiten bleibt stehen.
+    const bereit = out.some((r) => r.check && canRestoreTo(r.check.judgement));
+    if (bereit && !warBereit.current) setFehler(null);
+    warBereit.current = bereit;
     setZeilen(out);
   };
   useEffect(() => {
     if (view !== 'target') return;
     void pruefeZiele();
-    if (!auto) return;
+    if (!auto && !gewaehlt.length) return;
     const uhr = setInterval(() => void pruefeZiele(), 4000);
     return () => clearInterval(uhr);
-  }, [view, saved, gewaehlt]);
+  }, [view, saved, gewaehlt, volumes.value]);
 
   const ordnerWaehlen = async () => {
     if (!quelle) return;

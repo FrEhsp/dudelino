@@ -14,7 +14,7 @@ import type { Calibration } from '../../core/stickers/calibration';
 import { mirrorPage, mirrorTemplate, type BackMode } from '../../core/stickers/backside';
 import { loadStickerFont, SHEET_DPI, TEXT_PX_PER_MM } from './fonts';
 import { backContentFor, loadBackQr, renderBack, type BackInk } from './backside';
-import { GENERATED_EDGE, baseKey, leasePicture, pictureSizeOf, type PixelSize, type StickerItem } from './content';
+import { GENERATED_EDGE, baseKey, isSpecialCard, leasePicture, pictureSizeOf, type PixelSize, type StickerItem } from './content';
 import type { LogoImage, StickerDesign } from './design';
 import type { FontId } from './fonts';
 import { backInk, hasClearBackground, layoutFor, renderSticker, stickerZoom, titleShown } from './render';
@@ -201,6 +201,10 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
   // A word card shows its word under the pictogram on every label: on a round or square one the plain
   // pictogram plate alone would sit small and without the word (audit R3 Sticker 9).
   const compact = isCompact(labelGeometry(setup.template, setup.bleedMm));
+  // No room for „15 Min.“ of its own there, or neither spine nor title of Kassette to say it: it stands with the name
+  // on the special card's cover.
+  const bare = setup.design.style === 'tape' && setup.design.showSpine === false && !titleShown(item, setup.design);
+  if ((compact || bare) && item.detail && isSpecialCard(item)) item = { ...item, title: `${item.title}, ${item.detail}`, detail: undefined };
   if ((setup.design.style === 'bild' && !compact) || (compact && isWordCard(item))) return renderBildkarteItem(item, setup, pxPerMm);
   const assets = Promise.all([
     loadStickerFont(fontFor(item, setup.design)),
@@ -214,6 +218,8 @@ export async function renderItem(item: StickerItem, setup: RenderSetup, pxPerMm:
     number: setup.design.showNumber,
     edge: pxPerMm < PREVIEW_PX_PER_MM ? GENERATED_EDGE.preview : GENERATED_EDGE.print,
     plate: setup.design.style === 'full',
+    font: fontFor(item, setup.design),
+    round: compact && setup.template.label.shape === 'round',
   });
   try {
     const [font, logo, numberFont] = await assets;
@@ -239,7 +245,8 @@ export function isWordCard(item: Pick<StickerItem, 'loose' | 'pictogram' | 'pict
  * whatever style the cards have (S5, 22.12.2026).
  */
 export function titleStripOn(item: StickerItem, setup: Pick<RenderSetup, 'design' | 'template'>): boolean {
-  if (isCompact(labelGeometry(setup.template, 0))) return setup.template.label.shape !== 'round';
+  // The cover of a special card holds its name inside a circle too.
+  if (isCompact(labelGeometry(setup.template, 0))) return isSpecialCard(item) || setup.template.label.shape !== 'round';
   return !titleShown(item, setup.design);
 }
 
@@ -260,7 +267,9 @@ async function renderBildkarteItem(item: StickerItem, setup: RenderSetup, pxPerM
   const [font, logo] = await Promise.all([loadStickerFont(fontFor(item, d)), d.logo === 'image' ? logoDrawable(setup.logo) : d.logo === 'tonuino' ? officialLogo() : null]);
   // Only what is stored on this device: printing never goes online (pictograms.ts). Missing, the own picture stays.
   const instead = item.loose && item.pictogram ? await pictogramImage(item.pictogram) : null;
-  const lease = item.picture && !instead ? await leasePicture(item, { strip: false, number: false, edge: GENERATED_EDGE.preview }) : undefined;
+  // A special card's own cover, unless a pictogram was chosen for it.
+  const special = isSpecialCard(item) && !(item.pictogram && (await pictogramImage(item.pictogram)));
+  const lease = (item.picture && !instead) || special ? await leasePicture(item, { strip: false, number: false, edge: GENERATED_EDGE.preview }) : undefined;
   try {
     const picture = lease && !lease.picture.generated ? lease.picture : null;
     const pictogram = instead ?? (!picture && item.pictogram ? await pictogramImage(item.pictogram) : null);
@@ -320,40 +329,24 @@ export function pictogramInstead(item: Pick<StickerItem, 'loose' | 'pictogram' |
   return !!item.loose && !!item.pictogram && setupFor(item, setup).design.style === 'bild' && !isCompact(labelGeometry(setup.template, setup.bleedMm));
 }
 
-/** Key for everything that changes the look of a sticker. */
+/**
+ * Key for everything that changes the look of a sticker: every field of the item, so a new one that is drawn is never
+ * forgotten here (the spine text was: preview and PDF differed, 23.12.2026). Written out: what is not plain data.
+ */
 export function renderKey(item: StickerItem, setup: RenderSetup, pxPerMm: number): string {
+  const { key: _key, copyOf: _copyOf, folder: _folder, picture, icon, work, recipe, ...drawn } = item;
   return JSON.stringify([
     // Copies of a sticker on the sheet are one picture.
     baseKey(item),
-    item.title,
-    item.subtitle,
-    item.series,
-    item.episode,
-    item.number,
-    item.part,
-    item.detail,
-    item.picture?.kind === 'url' ? item.picture.url : item.picture?.kind === 'blob' ? item.picture.id : '',
-    item.color,
-    item.bandColor,
-    item.work?.id,
+    drawn,
+    picture?.kind === 'url' ? picture.url : picture?.kind === 'blob' ? picture.id : '',
+    work?.id,
     // The symbol and colour of a special card follow the firmware chosen.
-    item.icon.displayName ?? item.icon.name,
-    item.flatColor,
-    item.focusX,
-    item.focusY,
-    item.zoom,
-    item.orientation,
-    // Its own look (designFor): the same design for all, another sticker.
-    item.design,
-    item.recipe?.id,
-    item.recipe?.episode,
+    icon.displayName ?? icon.name,
+    recipe?.id,
+    recipe?.episode,
     // A pictogram drawn again once it is stored here (its credit is on the back or at the foot of the sheet).
-    item.pictogram,
     item.pictogram ? pictogramRev.value : 0,
-    // The flap of "Kassette" says how many tracks and how long.
-    item.length?.tracks,
-    item.length?.durationSec,
-    item.length?.story,
     setup.design,
     setup.template.id,
     setup.template.label,

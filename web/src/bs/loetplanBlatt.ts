@@ -23,7 +23,7 @@ export function useLautsprecherDraehte(basis: string, bildPfad: string | undefin
   const [liste, setListe] = useState<Record<string, string[]> | null>(null);
   useEffect(() => {
     if (!bildPfad || liste) return;
-    lsListe ??= fetch(`${basis}lautsprecher.json`).then((r) => (r.ok ? r.json() : {})).catch(() => { lsListe = null; return {}; });
+    lsListe ??= fetch(`${basis}lautsprecher.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => { lsListe = null; return {}; });
     let an = true;
     void lsListe.then((l) => { if (an) setListe(l); });
     return () => { an = false; };

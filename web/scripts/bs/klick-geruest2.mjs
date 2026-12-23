@@ -175,9 +175,8 @@ await teil('handy', async () => {
   await hinzu.click(); await warte(p, 400);
   const m = await p.evaluate(() => {
     const menu = document.querySelector('.dropdown-menu.show').getBoundingClientRect();
-    const fuss = document.querySelector('.sticker-fuss')?.getBoundingClientRect();
-    const leiste = document.querySelector('.view-switcher-bar')?.getBoundingClientRect();
-    const grenze = Math.min(fuss?.top ?? innerHeight, leiste?.top ?? innerHeight, innerHeight);
+    // Als Blatt von unten liegt es über Fußleiste und Reitern.
+    const grenze = innerHeight;
     return { unten: Math.round(menu.bottom), oben: Math.round(menu.top), grenze: Math.round(grenze), rollt: document.querySelector('.dropdown-menu.show').scrollHeight > document.querySelector('.dropdown-menu.show').clientHeight };
   });
   ok(m.unten <= m.grenze + 1 && m.oben >= 0, `Sticker-Menü am Handy ganz zu sehen (oben ${m.oben}, unten ${m.unten}, Grenze ${m.grenze}, rollt ${m.rollt})`);
@@ -316,9 +315,12 @@ await teil('zoom', async () => {
 });
 
 await teil('ohne-netz', async () => {
-  // Einmal mit Netz: der Worker richtet sich ein und holt Schriften und Logos im Hintergrund (Nr. 5). Dann ohne Netz.
+  // Einmal mit Netz: der Worker richtet sich ein; „Sticker drucken“ war offen, dann holt er dessen Schriften im
+  // Hintergrund (Nr. 5, fable-web-2312b T3). Dann ohne Netz.
   const { p, ctx } = await neu('', [1366, 768], { sw: true });
   await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 }).catch(() => undefined);
+  await p.getByRole('button', { name: /^Sticker/ }).first().click(); await warte(p, 1000);
+  await p.getByRole('button', { name: 'Meine Box' }).first().click();
   for (let i = 0; i < 60; i++) {
     const da = await p.evaluate(async () => (await (await caches.open('tonuino-bs-assets')).keys()).some((r) => /Nunito_900Black.*\.woff2$/.test(r.url)));
     if (da) break;

@@ -14,7 +14,7 @@
 import { batch, signal, computed, effect } from '@preact/signals';
 import { createContext, type ComponentChildren, type VNode } from 'preact';
 import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
-import { card, catalog, openVolume, platform, selection, startingUp, volumes, needsPermission, openCardKey } from '../app/state';
+import { card, cardTrouble, catalog, chooseOtherCard, needsPermission, openCardKey, openVolume, platform, selection, startingUp, volumes } from '../app/state';
 import { isCard, readingAgain, type CardKey } from '../app/cardkey';
 import { parseHash } from '../app/router';
 import { buildShelf } from '../core/tonuino/catalog';
@@ -118,7 +118,18 @@ export function meldung(text: string, knopf?: Toast['knopf'], sekunden?: number,
     liste.splice(i < 0 ? 0 : i, 1);
   }
   toasts.value = [...liste, { id, text, knopf, fehler, art, seite: woBinIch(), seit: Date.now() }];
-  if (!fehler) setTimeout(() => toastWeg(id), (sekunden ?? 5) * 1000);
+  if (!fehler) setTimeout(function geht() { if (toastGehalten(id)) setTimeout(geht, 2000); else toastWeg(id); }, (sekunden ?? 5) * 1000);
+}
+/** Zeiger oder Fokus auf der Meldung: sie bleibt, bis man sie verlässt. Am Finger bleibt :hover nach dem Tippen hängen, das zählt nicht. */
+const toastGehalten = (id: number) => typeof document !== 'undefined'
+  && !!document.querySelector(`[data-toast="${id}"]`)?.matches(matchMedia('(hover: hover)').matches ? ':hover, :focus-within' : ':focus-within');
+/** Strg+Z in „Meine Box“: das „Rückgängig“ der neuesten Meldung. false: es steht keins da. */
+export function meldungZuruecknehmen(): boolean {
+  const t = [...toasts.peek()].reverse().find((x) => x.knopf?.label === 'Rückgängig' && x.seite === 'box');
+  if (!t) return false;
+  toastWeg(t.id);
+  t.knopf!.tun();
+  return true;
 }
 /** Fehlermeldung, die stehen bleibt, auch wenn der Text nicht danach klingt. */
 export const meldeFehler = (text: string, knopf?: Toast['knopf']) => meldung(text, knopf, 0);
@@ -161,6 +172,8 @@ interface EbeneBasis {
   key?: CardKey;
   /** Gemeldete Schließer, der zuletzt gemeldete gilt (ein Dialog im Dialog). */
   schliesser: Schliesser[];
+  /** Wo der Fokus war, als die Ebene aufging: dorthin zurück, auch wenn ihr Dialog inzwischen ein anderer ist (ui.tsx). */
+  davor?: HTMLElement | null;
 }
 export interface OffenerDialog extends EbeneBasis { art: 'dialog'; inhalt: () => VNode; zu: (wert?: any) => void; /** nur das Versprechen erfüllen (alte Aufrufer) */ fertig: (wert: any) => void }
 export interface Unterseite extends EbeneBasis { art: 'seite'; titel: string; inhalt: () => VNode; tag?: string }
@@ -488,10 +501,15 @@ export function beispielZu() {
 /** Das Beispiel schließt gerade: der Verlauf bleibt, wie er ist, bis die Seite neu lädt. */
 let beispielGeht = false;
 
-/** SD-Karte wählen (im Browser: Ordner der Karte). */
+/** Die App schließt die SD-Karte selbst (Andere SD-Karte, Foto-Modi): bis dahin keine Meldung „SD-Karte nicht mehr da.“ (regal.tsx). */
+export const vonHand = { bis: 0 };
+export const schliesseVonHand = () => { vonHand.bis = Date.now() + 1500; };
+
+/** SD-Karte wählen (im Browser: Ordner der Karte; mit starten.sh und offener Karte: die Liste der Laufwerke auf der Startseite). */
 export async function oeffnen() {
   const p = platform.value;
   if (!p) return;
+  if (fachFragtErst(() => void oeffnen())) return;
   // Aus dem Beispiel: erst wählen, dann neu laden, damit nichts daraus bleibt. Der Browser merkt sich die SD-Karte, die
   // App öffnet sie beim Start. Wo er sich keinen Ordner merken kann, geht es zurück zum Start.
   if (beispielOffen.peek()) {
@@ -502,15 +520,16 @@ export async function oeffnen() {
   // Firefox, Safari: kein Ordnerzugriff, die Karte wird eingelesen (Paket-Weg wie 0.7.4).
   if (!p.capabilities.sd && p.cardSnapshot) { chooseCardFolder('card'); return; }
   // Handy-Browser: weder Ordnerzugriff noch Einlesen (Text wie NoSdSupport in 0.7.4).
-  if (!p.capabilities.sd) { meldung(p.handheld ? 'SD-Karte im Handy-Browser nicht möglich. Nur am Computer oder in der Android-App.' : 'Dieser Browser kann keine SD-Karte lesen. Geht mit Firefox, Chrome, Edge oder Safari.', undefined, 8); return; }
+  if (!p.capabilities.sd) { meldung(p.handheld ? 'SD-Karte im Handy-Browser nicht möglich. Nur am Computer.' : 'Dieser Browser kann keine SD-Karte lesen. Geht mit Firefox, Chrome, Edge oder Safari.', undefined, 8); return; }
   // Desktop-App: stecken noch andere Karten, erst unter ihnen wählen (dort geht auch ein Ordner).
-  if (p.capabilities.sdAutoDetect && volumes.peek().some((v) => v.id !== card.peek()?.volume.id)) {
+  if (__DESK__ && p.capabilities.sdAutoDetect && volumes.peek().some((v) => v.id !== card.peek()?.volume.id)) {
     const m = await nachladen(() => import('./desktop'));
     if (!m) return;
     const w = await m.laufwerkWaehlen();
     if (!w) return;
     if (w !== 'ordner') { await openVolume(w); return; }
   }
+  if (!__DESK__ && p.capabilities.sdAutoDetect && card.peek()) { schliesseVonHand(); await chooseOtherCard(); return; }
   const v = await p.volumes.pick().catch((e) => { if (e?.name !== 'AbortError') meldeFehler(fehlerText(e)); return null; });
   if (v) await openVolume(v);
 }
@@ -527,8 +546,10 @@ export const KARTE_WEG = WEG;
 export const auswurf = { laeuft: false };
 /** Die SD-Karte steckt noch, der Browser lässt nur nicht mehr an sie heran (Prüfung 22.12.2026, X7). */
 export const ZUGRIFF_WEG = 'Der Browser erlaubt den Zugriff auf die SD-Karte nicht mehr.';
-const wegSatz = () => (needsPermission.peek() && platform.peek()?.volumes.requestPermission ? ZUGRIFF_WEG : WEG);
-const sagtWeg = (t: { text: string }) => t.text.startsWith(WEG) || t.text === ZUGRIFF_WEG;
+/** Ohne starten.sh kommt die Seite nicht an die SD-Karte, auch wenn sie steckt (helper.ts). */
+const STARTEN_WEG = 'starten.sh läuft nicht mehr.';
+export const wegSatz = () => (cardTrouble.peek() === 'server' ? STARTEN_WEG : needsPermission.peek() && platform.peek()?.volumes.requestPermission ? ZUGRIFF_WEG : WEG);
+const sagtWeg = (t: { text: string }) => t.text.startsWith(WEG) || t.text === ZUGRIFF_WEG || t.text === STARTEN_WEG;
 {
   let warBereit: string | null = null;
   effect(() => {
@@ -697,13 +718,26 @@ export function menueOffen(zu: () => void): () => void {
   menues.value = [...menues.peek(), zu];
   return () => { if (menues.peek().includes(zu)) menues.value = menues.peek().filter((m) => m !== zu); };
 }
+/** Auswählen am Finger (Kacheln, Titel) ist auch ein Schritt: Zurück hebt erst die Auswahl auf. Es liegt unter Dialogen und Menüs. */
+const auswahlen = signal<readonly (() => void)[]>([]);
+export function useAuswahlSchritt(an: boolean, zu: () => void) {
+  const f = useRef(zu);
+  f.current = zu;
+  useLayoutEffect(() => {
+    if (!an) return;
+    const weg = () => f.current();
+    auswahlen.value = [...auswahlen.peek(), weg];
+    return () => { auswahlen.value = auswahlen.peek().filter((x) => x !== weg); };
+  }, [an]);
+}
 const fachIstEbene = () => tab.value === 'box' && leisteOffen.value;
+const auswahlSchritte = () => (tab.value === 'box' ? auswahlen.value.length : 0);
 /** Wie viele Schritte über „Meine Box“ das Fenster gerade steht. */
-const tiefe = () => (beispielOffen.value ? 1 : 0) + (tab.value !== 'box' ? 1 : 0) + (fachIstEbene() ? 1 : 0) + seiten.value.length + dialoge.value.length + menues.value.length;
+const tiefe = () => (beispielOffen.value ? 1 : 0) + (tab.value !== 'box' ? 1 : 0) + (fachIstEbene() ? 1 : 0) + auswahlSchritte() + seiten.value.length + dialoge.value.length + menues.value.length;
 
 /**
- * Schließt die oberste Ebene: ein offenes Menü, sonst Dialog, sonst Unterseite, sonst Fach; bei `zurueck` auch den Reiter (zurück zu „Meine Box“) und zuletzt das Beispiel.
- * false: es gab nichts zu schließen, oder der oberste Dialog lässt sich gerade nicht schließen.
+ * Schließt die oberste Ebene: ein offenes Menü, sonst Dialog, sonst Unterseite, sonst Auswahl, sonst Fach; bei `zurueck` auch den Reiter (zurück zu „Meine Box“) und zuletzt das Beispiel.
+ * false: es gab nichts zu schließen, oder die oberste Ebene lässt sich gerade nicht schließen.
  */
 export function obersteZu(zurueck = false): boolean {
   const m = menues.peek().at(-1);
@@ -716,7 +750,14 @@ export function obersteZu(zurueck = false): boolean {
     return true;
   }
   const s = seiten.peek().at(-1);
-  if (s) { (s.schliesser.at(-1)?.zu ?? pop)(); return true; }
+  if (s) {
+    const x = s.schliesser.at(-1);
+    if (x?.fest) return false;
+    (x?.zu ?? pop)();
+    return true;
+  }
+  const a = tab.peek() === 'box' ? auswahlen.peek().at(-1) : undefined;
+  if (a) { a(); return true; }
   if (tab.peek() === 'box' && leisteOffen.peek()) {
     if (offenesFach.peek() === null || !fachWaechter?.(fachZu)) fachZu();
     return true;
@@ -743,6 +784,7 @@ function adressen(): string[] {
     const n = offenesFach.value;
     out.push((jetzt = n !== null && seitenleiste.value === 'fach' ? `#/ordner/${nr2(n)}` : jetzt));
   }
+  for (let i = auswahlSchritte(); i > 0; i--) out.push(jetzt);
   for (const e of [...seiten.value, ...dialoge.value]) out.push((jetzt = e.adresse ?? jetzt));
   for (const _ of menues.value) out.push(jetzt);
   return out;
@@ -803,7 +845,10 @@ function wennKarte(dann: () => void) {
 }
 
 /** Gibt es dieses Fach auf der offenen SD-Karte? */
-const fachDa = (nr: number) => { const c = card.peek(); return !!c?.scan && buildShelf(c.scan, c.catalog ?? null).some((f) => f.number === nr); };
+const fachDa = (nr: number): boolean => { const c = card.peek(); return !!c?.scan && buildShelf(c.scan, c.catalog ?? null).some((f) => f.number === nr); };
+
+/** Die Adresse eines Ordners, den die offene SD-Karte nicht hat (#/ordner/99 von Hand). */
+const ohneFach = (hash: string) => { const r = parseHash(hash); return r.page === 'folder' && card.peek()?.status === 'ready' && !fachDa(r.folder); };
 
 /** Eine Adresse (Start, Lesezeichen, Link, Vor im Browser): Reiter wählen oder die Seite öffnen wie 0.7.4. */
 export function folgeAdresse(hash: string, beimStart = false) {
@@ -847,6 +892,8 @@ export function starteVerlauf() {
   folgeAdresse(start, true);
   effect(() => { adressen(); tab.value; planeAbgleich(); });
   window.addEventListener('popstate', (e) => {
+    // Von Hand eingetippt, und den Ordner gibt es nicht: der offene bleibt, hashchange setzt die Adresse zurück.
+    if (typeof e.state?.bs !== 'number' && ohneFach(location.hash)) return;
     const neu = stufe(e.state);
     if (eigeneSchritte > 0) { eigeneSchritte--; clearTimeout(eigeneUhr); imVerlauf = neu; planeAbgleich(); return; }
     imVerlauf = neu;

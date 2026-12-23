@@ -80,7 +80,7 @@ ok(await blatt() === start, 'Strg+Z: „Bis hier abgezogen“');
 await p.locator('.angefangen > button').click(); await warte(300);
 const plus = p.locator('.angefangen').getByRole('button', { name: 'Mehr' });
 await plus.click(); await plus.click(); await plus.click(); await warte();
-ok((await kurz()).startsWith('XXXSSS'), `Erstes freies Feld 4 (${await kurz()})`);
+ok((await kurz()).startsWith('XXXSSS'), `Erstes freies Etikett 4 (${await kurz()})`);
 await p.locator('.angefangen input').focus(); await zurueck();
 ok(await blatt() === start && (await p.locator('.angefangen input').inputValue()) === '1', 'Strg+Z im offenen Fenster, auch mit dem Fokus im Zahlenfeld');
 await plus.click(); await p.keyboard.press('Escape'); await warte(300);

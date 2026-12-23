@@ -126,9 +126,13 @@ export class FsaDir implements Dir {
     return this.handle.name;
   }
 
+  anew(): Dir {
+    return this.gate ? new FsaDir(this.handle, this.path, this.gate.anew(), this.top) : this;
+  }
+
   /** A step on the card. `change`: it writes; `names`: the entries of this folder it touches. */
   private step<T>(change: boolean, names: string[], work: () => Promise<T>): Promise<T> {
-    return this.gate ? this.gate.step(change, this.top === undefined ? names : [], work) : work();
+    return this.gate ? this.gate.step(change, this.top === undefined ? names : [], work, change && this.top !== undefined ? [this.top] : []) : work();
   }
 
   private sub(name: string): string | undefined {
@@ -285,7 +289,8 @@ export class FsaDir implements Dir {
       await dropTwins(target.handle, to);
     };
     // From the root into a folder or the other way round.
-    await (target.top === undefined ? target.step(true, [to], move) : this.step(true, [name], move));
+    const own = target.top === undefined ? [to] : this.top === undefined ? [name] : [];
+    await (this.gate ? this.gate.step(true, own, move, [this.top, target.top].filter((n) => n !== undefined)) : move());
   }
 
   /**

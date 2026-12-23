@@ -118,6 +118,12 @@ export interface TapeColors {
   field: RGB;
 }
 
+/** "Kassette" of a special card: its cover's colour runs on beside it, a darker spine, everything written as on the cover. */
+export function specialColors(ground: RGB, ink: RGB): TapeColors {
+  const band = mix(ground, BLACK, 0.28);
+  return { band, onBand: ensureContrast(ink, band, 4.5), onPaper: ink, plate: WHITE, digits: band, field: ground };
+}
+
 /**
  * The colours of a cassette sticker. `base` is the band's colour (the one
  * chosen for the sticker, the work's, or the cover's); `work` gives the

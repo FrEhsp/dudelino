@@ -18,6 +18,7 @@ import { issueTitle } from '../core/tonuino/todo';
 import { byFolder, thoroughCheck, thoroughTargets, thoroughVerdict, type ThoroughFile, type ThoroughProgress, type ThoroughResult } from '../core/tonuino/thorough';
 import { normalizeCover } from '../ui/image';
 import { discoverFolder } from '../features/box/discover';
+import { aendereMitRueckgaengig } from './ruecknahme';
 import { dialog, fehlerText, folgeLink, meldung, nachladen, offenesFach, popZu, tab, meldeFehler } from './fenster';
 import { AnhaltenKnopf, useKarte } from './fachdialoge';
 import { useKey } from './kartenwechsel';
@@ -253,7 +254,7 @@ function GesundheitDialog({ zu, fix, mehrere }: { zu: () => void; fix?: Issue; m
               const alle = liste.filter(isAutoFixable);
               return (
                 <Aufklapp key={issue.id} title={<span class="d-inline-flex gap-2 align-items-baseline">{symbol(issue)}{issueTitle(issue)}</span>} subtitle={`${liste.length} Ordner`}
-                  knopf={alle.length > 1 ? <Knopf onClick={() => alleFragen(alle)}>Alle beheben</Knopf> : undefined}>
+                  knopf={alle.length > 1 ? <Knopf onClick={() => alleFragen(alle)}>Alle reparieren</Knopf> : undefined}>
                   {issue.detail ? <Row title={<span class="dim-label">{issue.detail}</span>} /> : null}
                   {liste.map((x) => { const n = folderName(x.folder!); return <Row key={x.id} title={`${n}  ${s.catalog?.folders[n]?.title ?? ''}`.trim()} suffix={x.fix ? fixKnopf(x) : undefined} />; })}
                   {hilfeZeile(issue)}
@@ -391,8 +392,8 @@ export async function listenAnpassen(nummern: readonly number[]): Promise<boolea
       neu.push({ n, name: f.name, zeilen: rowsWithTags(f, e, infos), replaced });
     }
     if (!neu.length || card.peek()?.volume.id !== c?.volume.id) return false;
-    await updateCatalog((k) => { for (const x of neu) if (k.folders[x.name]?.tracks.length) applyShownRows(k, x.n, x.zeilen, { replaced: x.replaced }); }, { touchFolders: neu.map((x) => x.n), key });
-    meldung(neu.length === 1 ? 'Titelliste angepasst' : `${neu.length} Titellisten angepasst`);
+    const rueck = await aendereMitRueckgaengig(neu.map((x) => x.n), (k) => { for (const x of neu) if (k.folders[x.name]?.tracks.length) applyShownRows(k, x.n, x.zeilen, { replaced: x.replaced }); }, { touchFolders: neu.map((x) => x.n), key });
+    meldung(neu.length === 1 ? 'Titelliste angepasst' : `${neu.length} Titellisten angepasst`, rueck ?? undefined, rueck ? 10 : undefined);
     return true;
   } catch (e) { meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(e)}`); return false; }
 }

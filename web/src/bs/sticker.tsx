@@ -7,9 +7,9 @@ import '../ui/style-units';
 import { batch, effect, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { card, catalog, coverUrlFor, plat, stickerToEdit, updateSettings } from '../app/state';
+import { card, catalog, coverUrlFor, hasCover, plat, updateSettings } from '../app/state';
 import { cardItems, isSelected, selectAll, type CardItem } from '../features/cards/items';
-import { IMAGE_EXTENSIONS, addLooseStickers, baseKey, folderSticker, imageBlobOf, isWordSticker, looseStickers, measurePictures, removeAllLooseStickers, removeLooseSticker, setLooseSelected, stickerFromCard, stickerItems, type LooseSticker, type StickerItem } from '../features/stickers/content';
+import { IMAGE_EXTENSIONS, addLooseStickers, baseKey, folderSticker, freePictures, imageBlobOf, isWordSticker, looseStickers, measurePictures, removeLooseSticker, setLooseSelected, stickerFromCard, stickerItems, type LooseSticker, type StickerItem } from '../features/stickers/content';
 import { restoreLooseStickers } from '../features/stickers/looseStore';
 import { loadPrinted, markPrinted, newGroup, printedRecord } from '../features/stickers/printedStore';
 import { calibration, design, loadLogoImage, logoImage, ownTemplate, printOptions, setLogoImage, setMargin, template, updateDesign, updatePrint, usedSlots, wholeOnCompact, type LogoImage } from '../features/stickers/design';
@@ -45,6 +45,7 @@ import { ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Menu, Prog
 import { drucken, druckerAusrichten, druckerEinrichten, druckerVorladen, druckerZeile, druckWeg, kannDrucken, sitztEs } from './druck';
 import { druckBereit } from './schriftcheck';
 import { bildGeht } from './coverspeichern';
+import { Coverbild } from './coverbild';
 import { coverFuerAlle, coverOhneKarte, eigeneGroesse, papierNummer, stickerAnpassen, wortkarte } from './stickerdialoge';
 import './sticker.css';
 
@@ -108,17 +109,6 @@ export async function bilderWaehlen() {
   } catch (e) {
     meldeFehler(`Bilder lassen sich nicht öffnen: ${fehlerText(e)}`);
   }
-}
-
-async function eigeneBilderEntfernen() {
-  const n = looseStickers.value.length;
-  const ok = await dialog<boolean>((zu) => (
-    <Dialog titel={n === 1 ? 'Eigenes Bild entfernen?' : `${n} eigene Bilder entfernen?`} zu={() => zu(false)} groesse="sm"
-      footer={<><Knopf onClick={() => zu(false)}>Abbrechen</Knopf><Knopf art="destructive" onClick={() => zu(true)}>Entfernen</Knopf></>}>
-      <p class="mb-0">{n === 1 ? 'Ausschnitt, Text und Farbe gehen verloren.' : 'Ausschnitt, Text und Farbe aller eigenen Bilder gehen verloren.'}</p>
-    </Dialog>
-  ));
-  if (ok) removeAllLooseStickers();
 }
 
 // ---------- Drucken und Speichern ----------
@@ -244,8 +234,10 @@ export function druckenTaste() {
 /** Was Strg+Z auf der Seite zurücknimmt: vom Blatt genommen, gelöscht, verschoben, Anzahl und abgezogene Felder. `noch`: es gibt noch etwas zurückzunehmen. */
 let schritte: { key: string; noch: () => boolean; run: () => void; seit?: ReturnType<typeof watchSheet> }[] = [];
 const merke = (s: (typeof schritte)[number]) => { schritte = [...schritte.slice(-49), s]; };
+/** Wie oft ein Sticker auf dem Blatt war, als sein Haken ging: mit dem Haken kommt die Anzahl zurück. */
+const warSoOft = new Map<string, number>();
 // Eine andere SD-Karte: ihre Ordner haben mit den alten Schritten nichts zu tun.
-effect(() => { catalog.value?.id; schritte = []; neuFest.value = null; });
+effect(() => { catalog.value?.id; schritte = []; warSoOft.clear(); neuFest.value = null; });
 /** Den letzten Schritt zurücknehmen; was inzwischen anders wieder da ist, wird übersprungen. */
 function schrittZurueck(): boolean {
   zurueckgenommen++;
@@ -292,25 +284,28 @@ export function vomBlatt(wer: StickerItem, alle = true) {
   meldung(`„${it.title}“ vom Blatt genommen.`, { label: 'Rückgängig', tun: () => { if (s.noch()) run(); } });
 }
 
-/** Deletes an own picture, with "Rückgängig": it comes back with crop, text, colour and its label. */
-function bildLoeschen(lose: LooseSticker) {
-  const key = `l:${lose.id}`;
-  const stelle = looseStickers.value.indexOf(lose);
-  const kopie = { ...lose };
-  const pins = stickerPins.peek(), anzahl = copiesOf(key);
-  removeLooseSticker(lose.id);
-  const noch = () => !looseStickers.value.some((l) => l.id === kopie.id);
+/** Deletes own pictures, with "Rückgängig": they come back with crop, text, colour and their labels. */
+function bilderLoeschen(weg: readonly LooseSticker[]) {
+  const alt = looseStickers.value, pins = stickerPins.peek(), anzahl = weg.map((l) => copiesOf(`l:${l.id}`));
+  batch(() => weg.forEach((l) => removeLooseSticker(l.id)));
+  const fehlt = (l: LooseSticker) => !looseStickers.value.some((x) => x.id === l.id);
+  const noch = () => weg.some(fehlt);
   const run = () => batch(() => {
     if (!noch()) return;
-    const neu = [...looseStickers.value];
-    neu.splice(Math.min(stelle, neu.length), 0, { ...kopie, url: URL.createObjectURL(kopie.blob) });
-    looseStickers.value = neu;
-    setCopies(key, anzahl);
+    weg.forEach((l, i) => {
+      if (!fehlt(l)) return;
+      const neu = [...looseStickers.value];
+      neu.splice(Math.min(alt.indexOf(l), neu.length), 0, { ...l, url: URL.createObjectURL(l.blob) });
+      looseStickers.value = neu;
+      setCopies(`l:${l.id}`, anzahl[i]);
+    });
     if (pins) stickerPins.value = pins;
   });
-  merke({ key, noch, run });
-  meldung(`„${lose.title}“ gelöscht.`, { label: 'Rückgängig', tun: run });
+  merke({ key: weg.length === 1 ? `l:${weg[0].id}` : '', noch, run });
+  // Eine ältere Meldung brächte nur einen Teil zurück: sie geht.
+  meldung(weg.length === 1 ? `„${weg[0].title}“ gelöscht.` : `${weg.length} eigene Bilder gelöscht.`, { label: 'Rückgängig', tun: run }, undefined, 'bild-geloescht');
 }
+const bildLoeschen = (lose: LooseSticker) => bilderLoeschen([lose]);
 
 /** „Löschen“ for an own picture in the lists and in „Sticker anpassen“: the same as the X on the sheet (SG2). */
 export function eigenesBildLoeschen(id: string) {
@@ -383,8 +378,8 @@ function TeilWahl({ teil }: { teil: StickerTeil }) {
 
 export function StickerSeite() {
   useEffect(() => { void loadLogoImage(); void loadAllTitleFaces(); void restoreLooseStickers(); void loadPrinted(); }, []);
-  // Jeder Besuch beginnt bei den Stickern.
-  useEffect(() => () => { stickerTeil.value = 'sticker'; neuFest.value = null; }, []);
+  // Jeder Besuch beginnt bei den Stickern. Beim Verlassen gehen die ausgepackten Cover aus dem Speicher (bis 400 MB, fable-web-2312b, T2).
+  useEffect(() => () => { stickerTeil.value = 'sticker'; neuFest.value = null; freePictures(); }, []);
   // Strg+Z: der letzte Schritt auf dem Blatt.
   useEffect(() => {
     const taste = (ev: KeyboardEvent) => {
@@ -396,12 +391,6 @@ export function StickerSeite() {
   }, []);
   const items = stickerItems.value;
   useEffect(() => void measurePictures(items), [items]);
-  // „Sticker anpassen …“ im Menü eines Ordners: der Dialog dazu, sobald sein Sticker auf dem Blatt ist.
-  const wen = stickerToEdit.value;
-  useEffect(() => {
-    const it = wen === null ? undefined : items.find((i) => i.folder === wen);
-    if (it) { stickerToEdit.value = null; void stickerAnpassen(it); }
-  }, [wen, items]);
   const handy = schmal.value;
   const teil = !handy && stickerTeil.value === 'blatt' ? 'sticker' : stickerTeil.value;
   // Jeder Teil hat seine eigene Rollfläche, die beim Wechsel oben beginnt; die Fußleiste folgt als Geschwister (Meldungen
@@ -455,7 +444,7 @@ function Fuss() {
           {bereitet.value ? 'Wird vorbereitet …' : items.length ? `${items.length} Sticker drucken` : 'Sticker drucken'}
         </Knopf>
       ) : null}
-      <Knopf art={hierDrucken ? 'default' : 'suggested'} pill disabled={leer || !!job} title={leer ? 'Kein Sticker gewählt' : undefined} aria-describedby={leer ? 'sticker-grund' : undefined} onClick={() => void mitCoverFrage(speichern, false)}>{speicherText}</Knopf>
+      <Knopf art={hierDrucken ? 'default' : 'suggested'} pill aria-label={speicherText} disabled={leer || !!job} title={leer ? 'Kein Sticker gewählt' : undefined} aria-describedby={leer ? 'sticker-grund' : undefined} onClick={() => void mitCoverFrage(speichern, false)}>{hierDrucken ? <><span class="fuss-lang">{speicherText}</span><span class="fuss-kurz"><Icon name="download" />PDF</span></> : speicherText}</Knopf>
     </div>
   );
 }
@@ -467,7 +456,9 @@ interface Eintrag { key: string; an: boolean; suchtext: string; karte?: CardItem
 
 /** Setzt oder nimmt die Haken dieser Zeilen auf einmal. */
 function hakeAn(liste: readonly Eintrag[], an: boolean) {
+  if (!an) for (const { key } of liste) if (copiesOf(key) > 1) warSoOft.set(key, copiesOf(key));
   batch(() => {
+    if (an) for (const e of liste) if (!e.an && warSoOft.has(e.key)) setCopies(e.key, warSoOft.get(e.key)!);
     const karten = liste.flatMap((e) => (e.karte ? [e.karte] : []));
     if (karten.length) selectAll(karten, an);
     const lose = new Set(liste.flatMap((e) => (e.lose ? [e.lose.id] : [])));
@@ -533,8 +524,8 @@ function neuGruppe(): CardItem[] {
 }
 
 const HINZU: { name: string; icon: string; tun: () => unknown }[] = [
-  { name: 'Eigene Bilder …', icon: 'image', tun: () => bilderWaehlen() },
   { name: 'Cover suchen …', icon: 'search', tun: () => coverOhneKarte() },
+  { name: 'Eigene Bilder …', icon: 'image', tun: () => bilderWaehlen() },
   { name: 'Wort + Piktogramm …', icon: 'fonts', tun: () => wortkarte() },
   { name: 'Spezialkarte …', icon: 'star', tun: () => spezialkarte() },
 ];
@@ -563,7 +554,7 @@ export function suchenTaste(): boolean {
 }
 
 function Bildchen({ src, farbe, text }: { src?: string; farbe?: string; text?: string }) {
-  return src ? <img class="zeilen-bild" src={src} alt="" loading="lazy" /> : <span class="zeilen-bild" style={{ background: farbe ?? 'var(--adw-btn)' }}>{text ? <span class="ordner-nr badge rounded-pill bg-white text-dark numeric">{text}</span> : null}</span>;
+  return src ? <img class="zeilen-bild" src={src} alt="" loading="lazy" /> : <span class="zeilen-bild" aria-hidden="true" style={{ background: farbe ?? 'var(--adw-btn)' }}>{text ? <span class="ordner-nr badge rounded-pill bg-white text-dark numeric">{text}</span> : null}</span>;
 }
 
 /** Eine Zeile mit Haken: Klick auf die ganze Zeile schaltet, Umschalt+Klick den Bereich bis hierher. */
@@ -592,7 +583,7 @@ function AuswahlZeile({ e, onWahl, onNur, bild, titel, unter, suffix }: { e: Ein
   );
 }
 
-/** „Erstes freies Feld“ hat beim Öffnen den Fokus: solange dort nichts getippt ist, gilt Strg+Z dem Blatt. */
+/** „Erstes freies Etikett“ hat beim Öffnen den Fokus: solange dort nichts getippt ist, gilt Strg+Z dem Blatt. */
 const feldUnveraendert = (ev: Event) => { const f = ev.target as HTMLInputElement; return !!f.closest?.('.angefangen') && Number(f.value) === firstField(usedSlots.peek(), slotsPerSheet(template.peek())); };
 const imFeld = (ev: Event) => !!(ev.target as HTMLElement | null)?.matches?.('input:not([type=checkbox], [type=radio], [type=range]), textarea, select');
 
@@ -677,14 +668,15 @@ function Liste() {
   const anpassen = (key: string) => { const s = stickerItems.value.find((x) => x.key === key); if (s) void stickerAnpassen(s); };
   const stift = (key: string, titel: string) => (
     <>
-      {copiesOf(key) > 1 ? <span class="dim-label numeric">{copiesOf(key)}×</span> : null}
+      <button type="button" class={`btn btn-flat btn-sm numeric dim-label${copiesOf(key) > 1 ? '' : ' anzahl-eins'}`} title="Anzahl" aria-label={`Anzahl von „${titel}“: ${copiesOf(key)}`} aria-haspopup="menu"
+        onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); zeigeKontextMenue(r.left, r.bottom + 4, anzahlMenue(key).slice(1), ev.currentTarget); }}>{copiesOf(key)}×</button>
       {unscharf.has(key) ? <button type="button" class="btn btn-flat btn-sm caption-heading text-warning-adw text-nowrap" title="Druckt unscharf. Anpassen" onClick={() => anpassen(key)}>Bild zu klein</button> : null}
       <Knopf art="flat" icon="pencil" label={`„${titel}“ anpassen`} onClick={() => anpassen(key)} />
     </>
   );
   const karteZeile = (e: (typeof eintraege)[number]) => {
     const i = e.karte!, st = e.st!, ordner = i.folder !== undefined;
-    return <AuswahlZeile key={e.key} e={e} onWahl={wahl(e)} onNur={nur(e)} bild={<Bildchen src={ordner ? coverUrlFor(i.folder!) : undefined} farbe={st.color ?? st.flatColor} text={ordner ? nr2(i.folder!) : undefined} />}
+    return <AuswahlZeile key={e.key} e={e} onWahl={wahl(e)} onNur={nur(e)} bild={ordner && hasCover(i.folder!) ? <Coverbild class="zeilen-bild" nr={i.folder!} /> : <Bildchen farbe={st.color ?? st.flatColor} text={ordner ? nr2(i.folder!) : undefined} />}
       titel={ordner ? `${nr2(i.folder!)}  ${st.title}` : st.title} unter={ordner ? st.subtitle : (st.subtitle ?? st.detail)} suffix={e.an ? stift(e.key, st.title) : undefined} />;
   };
 
@@ -720,7 +712,7 @@ function Liste() {
           {gOrdner.length ? <Group title="Ordner">{gOrdner.map(karteZeile)}</Group> : null}
           {gSpezial.length ? <Group title={gSpezial.some((e) => e.karte!.data.folder) ? 'Weitere Karten' : 'Spezialkarten'}>{gSpezial.map(karteZeile)}</Group> : null}
           {gLose.length ? (
-            <Group class="kopf-knopf" title="Eigene Bilder" suffix={lose.length > 1 && !q ? <Knopf art="flat" onClick={() => void eigeneBilderEntfernen()}>Alle entfernen</Knopf> : undefined}>
+            <Group class="kopf-knopf" title="Eigene Bilder" suffix={lose.length > 1 && !q ? <Knopf art="flat" onClick={() => bilderLoeschen(lose)}>Alle entfernen</Knopf> : undefined}>
               {gLose.map((e) => {
                 const l = e.lose!;
                 return <AuswahlZeile key={e.key} e={e} onWahl={wahl(e)} onNur={nur(e)} bild={<Bildchen src={l.url} />} titel={l.number ? `${nr2(l.number)}  ${l.title}` : l.title} unter={isWordSticker(l) ? 'Wortkarte' : l.artist}
@@ -991,7 +983,7 @@ function FeldMenue() {
     <ul ref={ref} class="dropdown-menu show" role="menu" aria-label={`Etikett ${m.slot + 1}`} style={{ position: 'fixed', left: m.x, top: m.y, zIndex: 1080 }}>
       {m.bisHier ? punkt('Bis hier abgezogen', 'chevron-bar-right', nimm(() => mitSchritt(() => setUsedSlots(usedUpTo(usedSlots.value, m.slot))))) : null}
       {m.erstes ? punkt(m.abgezogen ? 'Wieder frei' : m.bisHier ? 'Nur dieses abgezogen' : 'Schon abgezogen', m.abgezogen ? 'arrow-counterclockwise' : 'slash-circle', nimm(() => abgezogenUmschalten(m.slot))) : null}
-      {m.abgezogen && usedSlots.value.length > 1 ? punkt('Alle Felder wieder frei', 'arrow-counterclockwise', nimm(() => mitSchritt(() => setUsedSlots([])))) : null}
+      {m.abgezogen && usedSlots.value.length > 1 ? punkt('Alle Etiketten wieder frei', 'arrow-counterclockwise', nimm(() => mitSchritt(() => setUsedSlots([])))) : null}
       {m.abgezogen ? null : <>
         {m.erstes ? <li><hr class="dropdown-divider" /></li> : null}
         {punkt('Cover suchen …', 'search', hierhin(coverOhneKarte))}
@@ -1034,15 +1026,15 @@ function AngefangenesBlatt({ proBlatt }: { proBlatt: number }) {
   }, [offen]);
   return (
     <div class="dropdown angefangen" ref={ref}>
-      <Knopf art="flat" aria-haspopup="dialog" aria-expanded={offen} onClick={() => setOffen(!offen)}>{erstes > 1 ? `Ab Feld ${erstes}` : weg ? (weg === 1 ? '1 Feld abgezogen' : `${weg} Felder abgezogen`) : 'Angefangenes Blatt'}<Icon name="chevron-down" /></Knopf>
+      <Knopf art="flat" aria-haspopup="dialog" aria-expanded={offen} onClick={() => setOffen(!offen)}>{erstes > 1 ? `Ab Etikett ${erstes}` : weg ? (weg === 1 ? '1 Etikett abgezogen' : `${weg} Etiketten abgezogen`) : 'Angefangenes Blatt'}<Icon name="chevron-down" /></Knopf>
       {offen ? (
         <div class="dropdown-menu show p-0" role="dialog" aria-label="Angefangenes Blatt">
           <div class="list-group list-group-flush">
             {/* Nach dem Drucken: die übrigen Felder des letzten Blatts (restOfSheet im Kern). */}
-            {rest ? <Row title="Weiter auf dem letzten Blatt" subtitle={`Ab Feld ${rest.field}`} chevron onClick={() => { blattNr.value = 0; mitSchritt(continueSheet); zu(); }} /> : null}
-            <SpinRow title="Erstes freies Feld" value={erstes} min={1} max={proBlatt} onChange={(n) => { blattNr.value = 0; folge.current?.(() => setUsedSlots(withFirstField(usedSlots.value, n))); }} />
+            {rest ? <Row title="Weiter auf dem letzten Blatt" subtitle={`Ab Etikett ${rest.field}`} chevron onClick={() => { blattNr.value = 0; mitSchritt(continueSheet); zu(); }} /> : null}
+            <SpinRow title="Erstes freies Etikett" value={erstes} min={1} max={proBlatt} onChange={(n) => { blattNr.value = 0; folge.current?.(() => setUsedSlots(withFirstField(usedSlots.value, n))); }} />
           </div>
-          <div class="d-flex justify-content-end p-2"><Knopf art="flat" disabled={!weg} onClick={() => { mitSchritt(startNewSheet); zu(); }}>Neues Blatt</Knopf></div>
+          {weg ? <div class="d-flex justify-content-end p-2"><Knopf art="flat" onClick={() => { mitSchritt(startNewSheet); zu(); }}>Neues Blatt</Knopf></div> : null}
         </div>
       ) : null}
     </div>
@@ -1133,7 +1125,7 @@ function BlattBereich({ handy }: { handy?: boolean }) {
       {/* Also on the phone: there a sticker is too small to read its title (S3). */}
       <div class="blatt-zoom">
         <Knopf art="flat" icon="zoom-out" label="Kleiner" disabled={zoom <= 1} onClick={() => zoome(1 / 1.25)} />
-        {!handy ? <Knopf art="flat" class="ganzes" icon={zoom > 1 ? 'arrows-angle-contract' : 'arrows-angle-expand'} label={zoom > 1 ? 'Ganzes Blatt' : 'Große Ansicht'} disabled={zoom <= 1 && vorgabe <= 1} onClick={() => zoome(zoom > 1 ? 'ganz' : 'breite')} /> : null}
+        {!handy ? <Knopf art="flat" class="btn-icon ganzes text-nowrap" icon={zoom > 1 ? 'arrows-angle-contract' : 'arrows-angle-expand'} aria-label={zoom > 1 ? 'Ganzes Blatt' : 'Große Ansicht'} title={zoom > 1 ? 'Ganzes Blatt' : 'Große Ansicht'} disabled={zoom <= 1 && vorgabe <= 1} onClick={() => zoome(zoom > 1 ? 'ganz' : 'breite')}><span>{zoom > 1 ? 'Ganzes Blatt' : 'Große Ansicht'}</span></Knopf> : null}
         <Knopf art="flat" icon="zoom-in" label="Größer" disabled={zoom >= 4} onClick={() => zoome(1.25)} />
       </div>
     </div>
@@ -1179,7 +1171,7 @@ function BlattBereich({ handy }: { handy?: boolean }) {
             onMenu={(it, slot, x, y, an) => zeigeKontextMenue(x, y, stickerMenue(it, slot, blatt), an)}
             onPlace={bilder ? undefined : verschiebe}
             onSheet={(n) => (blattNr.value = n)}
-            maxHeight={maxH} zoom={zoom}
+            cutMarks={pr.cutMarks} cutLines={pr.cutLines} maxHeight={maxH} zoom={zoom}
           />
         )}
       </div>

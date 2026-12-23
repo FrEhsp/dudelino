@@ -84,7 +84,7 @@ export const SPLIT_MINUTES = [3, 5, 8, 10, 15, 20, 30] as const;
 /** Same names and texts as the choice on the cards page. */
 export const CARD_METHODS: Choice<CardMethod>[] = [
   { value: 'box', label: 'An der Box', text: 'Schritt für Schritt mit den Tasten der Box. Ohne Zubehör.' },
-  { value: 'qr', label: 'Mit dem Handy', text: 'Android-Handy mit NFC, mit Dudelino für Android oder über einen QR-Code.' },
+  { value: 'qr', label: 'Mit dem Handy', text: 'Android-Handy mit NFC, über einen QR-Code.' },
   { value: 'reader', label: 'Mit dem NFC-Leser', text: 'NFC-Leser am USB, z. B. ACR122U. Am schnellsten bei vielen Karten.', desktopOnly: true },
   { value: 'wifi', label: 'Über WLAN', text: 'Für Boxen mit ESP32, über das WLAN.', desktopOnly: true },
 ];
@@ -102,7 +102,7 @@ export function cardMethodsFor(mobile: boolean, device: 'Handy' | 'Tablet' = 'Ha
   return mobile ? [phoneCardMethod(device), ...CARD_METHODS.filter((m) => m.value === 'box' || m.value === 'wifi')] : CARD_METHODS;
 }
 
-export const DESKTOP_ONLY = 'Nur in der Desktop-App für Windows, Mac und Linux';
+export const DESKTOP_ONLY = 'Nur in der Desktop-App';
 
 export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
   theme: {
@@ -247,7 +247,7 @@ export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
     name: 'Karte einrichten',
     hint: '', // Sagt nur, was der Name schon sagt (Audit 0.4.95: zu viele graue Sätze).
     more: [
-      'An der Box: Schritt für Schritt mit den Tasten. Mit dem Handy: ein Android-Handy mit NFC schreibt die Karten, mit Dudelino für Android oder über einen QR-Code.',
+      'An der Box: Schritt für Schritt mit den Tasten. Mit dem Handy: ein Android-Handy mit NFC schreibt die Karten über einen QR-Code.',
       'Ein NFC-Leser am USB, z. B. der ACR122U, schreibt viele Karten am schnellsten. Boxen mit ESP32 bekommen die Karte über WLAN. Diese beiden Wege gehen nur in der Desktop-App.',
     ],
     help: 'vier-wege',
@@ -317,9 +317,9 @@ export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
     label: 'Selbst aufnehmen',
     hint: 'Eigene Titel mit dem Mikrofon aufnehmen, zum Beispiel wenn Oma eine Geschichte vorliest.',
     more: [
-      'Auf der Seite eines Ordners steht dann im Menü „…“ „Aufnehmen …“. Unter „Titel hinzufügen“ steht „Selbst aufnehmen“ auch ohne diesen Haken, in der Android-App hat „Aufnehmen“ einen eigenen Reiter.',
+      'Auf der Seite eines Ordners steht dann im Menü „…“ „Aufnehmen …“. Unter „Titel hinzufügen“ steht „Selbst aufnehmen“ auch ohne diesen Haken.',
       'Die Aufnahme kommt wie eine Datei vom Computer auf die SD-Karte, als MP3 mit angeglichener Lautstärke.',
-      'Das geht in der Desktop-App und in Chrome und Edge. Die Aufnahme bleibt auf dem Computer, bis sie auf der SD-Karte ist.',
+      'Das geht in der Desktop-App und im Browser am Computer. Die Aufnahme bleibt auf dem Computer, bis sie auf der SD-Karte ist.',
     ],
     help: 'selbst-aufnehmen',
   },
@@ -349,7 +349,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: 'zusatzfunktionen',
     title: 'Zusatzfunktionen',
-    intro: 'Seltene Werkzeuge, wie sie andere TonUINO-Programme haben. Ausgeschaltet sind sie nirgends zu sehen.',
+    intro: 'Seltene Werkzeuge, wie sie andere TonUINO-Programme haben.',
     keys: ['joinTracks', 'monoSpeech', 'episodePlanner', 'stickerBacks', 'announceTitles', 'recordAudio'],
   },
 ];

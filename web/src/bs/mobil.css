@@ -262,11 +262,17 @@
   /* Der ganze Plan zuerst, die Auswahl darunter bleibt angeschnitten zu sehen. */
   #app .lp-split.lp-unter:has(> .lp-links) > .lp-bild > .lp-plan { height: clamp(240px, 52dvh, 620px); }
   #app .lp-kopf { order: -1; }
+  /* Plan und Auswahl rollen zusammen: für sich blieben der Auswahl am kleinen Handy zwei bis drei Zeilen (Prüfung 23.12.). */
+  #app .lp-split.lp-unter:has(> .lp-links) { overflow-y: auto; }
+  #app .lp-split.lp-unter > .lp-links { flex: none; overflow: visible; }
+  #app .lp-split.lp-unter > .lp-links > .scroller { overflow: visible; }
 }
 @media (min-width: 350px) and (max-width: 640px) and (orientation: portrait) {
   /* Zoom neben dem Umschalter statt in einer eigenen Zeile. */
   #app .lp-bild:has(> .lp-kopf) { position: relative; }
   #app .lp-bild:has(> .lp-kopf) .zoom-leiste { position: absolute; top: 6px; right: 6px; padding: 0; }
+  /* Die Prozentzahl hat neben dem Umschalter keinen Platz: sie läge über „Schritte“ und finge den Tipp ab. */
+  #app .lp-bild:has(> .lp-kopf) .zoom-leiste > .numeric { display: none; }
 }
 
 /* ---------- Große Schrift (Messung 22.12.2026, Fund 10) ---------- */

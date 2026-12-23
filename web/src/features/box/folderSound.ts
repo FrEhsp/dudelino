@@ -23,6 +23,7 @@ import {
   applyGain,
   blobOfRange,
   convertToMp3,
+  bitrateFor,
   effectiveBitrate,
   fileSource,
   isAbortError,
@@ -186,9 +187,9 @@ export function cardLoudnessGroups(measured: readonly Measured[], folder?: Pick<
   });
 }
 
-/** Bitrate of a file converted for its loudness: the app's setting, but never below what the file had. */
+/** Bitrate of a file converted for its loudness: the app's setting (half for mono), but never below what the file had. */
 function keptBitrate(index: Mp3Index, bitrateKbps: number): number {
-  return Math.min(MAX_KEPT_KBPS, Math.max(bitrateKbps, Math.round(index.avgBitrateKbps)));
+  return Math.min(MAX_KEPT_KBPS, Math.max(bitrateFor(bitrateKbps, index.channels), Math.round(index.avgBitrateKbps)));
 }
 
 function sizes(measured: readonly Measured[], actions: readonly FileAction[], after: (m: Measured, a: FileAction) => number): { bytesBefore: number; bytesAfter: number } {

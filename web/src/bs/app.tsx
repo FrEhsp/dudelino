@@ -100,7 +100,7 @@ const KUERZEL: [string, [string[], string][]][] = [
   ['Ordner in „Meine Box“', [
     [[strg, 'Klick'], 'Ordner dazu wählen'], [['Umschalt', 'Klick'], 'Alle bis hierher'], [[strg, 'A'], 'Alle wählen'],
     [[strg, 'Leertaste'], 'Mit den Pfeiltasten: dazu wählen'],
-    [['F2'], 'Umbenennen'], [['Entf'], 'Löschen'], [['Esc'], 'Auswahl aufheben'],
+    [['F2'], 'Umbenennen'], [['Entf'], 'Löschen'], [[strg, 'Z'], 'Rückgängig'], [['Esc'], 'Auswahl aufheben'],
   ]],
   ['Sticker-Liste', [
     [['↑', '↓'], 'Zeile davor, danach'], [['Leertaste'], 'Haken setzen, wegnehmen'], [['Umschalt', 'Klick'], 'Alle bis hierher'],
@@ -540,6 +540,13 @@ export function App() {
   useSeitenFokus();
   const kopf = useReiterPlatz(kannAuswerfen(c));
   const stapel = useMeldungenUeberFuss();
+  // Eine Meldung mit der Tastatur geschlossen: der Fokus geht dorthin zurück, wo er davor war.
+  const vorMeldung = useRef<HTMLElement | null>(null);
+  const meldungZu = (id: number) => {
+    const drin = stapel.current?.contains(document.activeElement);
+    toastWeg(id);
+    if (drin && vorMeldung.current?.isConnected) vorMeldung.current.focus({ preventScroll: true });
+  };
   const unterDialog = offen.length > 0;
   const zugedeckt = unterDialog || oben.length > 0;
   const name = TABS.find((t) => t.id === tab.value)!.titel;
@@ -567,7 +574,7 @@ export function App() {
           <div ref={kopf} class="d-contents" inert={zugedeckt || leisteVoll.value}>
             <HeaderBar
               start={/* Logo oben links führt zu „Meine Box“, wie auf Webseiten üblich (Frank 01.12.2026). */
-                <button type="button" class="btn btn-flat kopf-logo d-inline-flex align-items-center gap-2" aria-label="Meine Box" title="Meine Box" onClick={() => (tab.value = 'box')}>{schmal.value && flach.value ? <img src={zeichen} alt="" height={28} /> : <Logo hoehe={26} cover />}{schmal.value || flach.value ? null : <span class="caption dim-label fuer-tonuino">für TonUINO</span>}</button>}
+                <button type="button" class="btn btn-flat kopf-logo d-inline-flex align-items-center gap-2" aria-label="Dudelino für TonUINO, zu „Meine Box“" title="Meine Box" onClick={() => (tab.value = 'box')}>{schmal.value && flach.value ? <img src={zeichen} alt="" height={28} /> : <Logo hoehe={26} cover />}{schmal.value || flach.value ? null : <span class="caption dim-label fuer-tonuino">für TonUINO</span>}</button>}
               title={unten ? undefined : <Umschalter />}
               end={
                 <>
@@ -589,12 +596,12 @@ export function App() {
       {/* Ein Teil lädt länger als 300 ms (Hilfe, Karte einrichten beim ersten Mal): eine Leiste oben (Nr. 26). */}
       <KontextMenue />
       {laedt.value ? <div class="lade-leiste"><Progress label="Wird geladen" /></div> : null}
-      <div ref={stapel} class={`toast-stack${unterDialog ? ' im-dialog' : ''}`} aria-live="polite">
+      <div ref={stapel} class={`toast-stack${unterDialog ? ' im-dialog' : ''}`} aria-live="polite" onFocusIn={(e) => { const a = e.relatedTarget as HTMLElement | null; if (!stapel.current?.contains(a)) vorMeldung.current = a; }}>
         {toasts.value.map((t) => rahmen.Meldung ? <rahmen.Meldung key={t.id} t={t} /> : (
-          <div key={t.id} class={`toast-adw${t.fehler ? ' fehler' : t.knopf ? '' : ' kurz'}`} role={t.fehler ? 'alert' : 'status'}>
+          <div key={t.id} data-toast={t.id} class={`toast-adw${t.fehler ? ' fehler' : t.knopf ? '' : ' kurz'}`} role={t.fehler ? 'alert' : 'status'}>
             <span class="toast-text">{t.text}</span>
-            {t.knopf ? <button type="button" class="btn btn-flat" onClick={() => { toastWeg(t.id); t.knopf!.tun(); }}>{t.knopf.label}</button> : null}
-            <Knopf art="flat" circular icon="x-lg" label="Schließen" onClick={() => toastWeg(t.id)} />
+            {t.knopf ? <button type="button" class="btn btn-flat" onClick={() => { meldungZu(t.id); t.knopf!.tun(); }}>{t.knopf.label}</button> : null}
+            <Knopf art="flat" circular icon="x-lg" label="Schließen" onClick={() => meldungZu(t.id)} />
           </div>
         ))}
       </div>

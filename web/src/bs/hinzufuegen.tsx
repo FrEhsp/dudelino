@@ -35,7 +35,7 @@ import { coverFetch } from '../features/box/CoverSearch';
 import { lookForVoice, voice, WEB_VOICE_TEXT } from '../features/box/voice';
 import {
   session, addSources, resetImport, restFits, runImport, cancelImport, cancelReading, problems, doubles, updateAlbum, removeAlbum, updateTracks, totalBytes, shownTitle,
-  trackCountOf, resultNotes, doneNotes, setCoverFor, trimTracks, untrimTrack, trimPendingProblem, packOffer, packAlbums, unpackAlbums, refillTargets, gatherInto,
+  trackCountOf, resultNotes, doneNotes, setCoverFor, trimTracks, untrimTrack, trimPendingProblem, canJoinAlbums, joinAlbums, packOffer, packAlbums, unpackAlbums, refillTargets, gatherInto,
   spreadOut, plannedRanges, waitingFolders, resumeImport, albumBytesOf, prepareShare, unorderedNote, foldersWords, defaultModeFor, rebuildNote, cleanImportJunk,
   dropTracks, keepDoubles, albumsToSplit, splitIntoAlbums, canJoinAgain, joinAgain,
   type ImportAlbum, type Problem, type WriteStep,
@@ -51,6 +51,8 @@ import { ablegen } from './ablegen';
 import { Callout, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Menu, Progress, Row, Spinner, StatusPage, SwitchRow, type Option } from './ui';
 import { gemeint, gewaehltIn, quelleId, titelUmbenennen, useTitelTasten, useZiehen, verschiebe, wahl, WahlKnoepfe, WahlLeiste, wahlLeeren, weglassen, zeileKlick } from './titelwahl';
 import { regalVon } from './regal';
+import { ansagenFehlen } from './regalextras';
+import { paket as paketDialog } from './paket';
 import { gesundheit } from './kartenteil';
 // Erst bei Bedarf laden: ansagen.tsx zieht die Werkstatt-Werkzeuge mit (Audit 1, Nr. 77).
 import { AnhaltenKnopf, ZweiTitel, aufnahmeDialog, coverDialog, darfAendern, hoeren, kannAufnehmen, reihePacken, SchnittEditor, spiele, spieltGerade, SpielKnopf, SpielRegler, stoppe, stoppeWenn, nichtAufKarte, verpackt, type SchnittInfo } from './fachdialoge';
@@ -569,7 +571,7 @@ function Ansehen({ titel, drueber, zu }: { titel: string; drueber: boolean; zu: 
         ) : null}
         {andere ? <Callout tone="warning">{andere}</Callout> : umgezogen.value ? <Callout>Jetzt steckt eine andere SD-Karte. Die Auswahl kommt auf „{s.catalog?.name}“.</Callout> : null}
         {wartetAuf.value ? <Callout tone="warning">{wartetAuf.value}</Callout> : null}
-        {nichts ? <Callout tone="warning">{sess.rejected.length === 1 ? 'Die Datei kann' : 'Keine der Dateien kann'} so nicht auf die SD-Karte.</Callout> : null}
+        {nichts ? <Callout tone="warning">{sess.rejected.length === 1 ? 'Die Datei kann so nicht' : 'Keine der Dateien kann so'} auf die SD-Karte.</Callout> : null}
         {ohneAlbum.length ? (
           <Group title="Erst klären">
             {ohneAlbum.map((p) => <Row key={p.text} icon="exclamation-triangle" iconTone="warning" title={p.text} suffix={p.helper ? <Knopf onClick={() => gesundheit()}>SD-Karte prüfen …</Knopf> : undefined} />)}
@@ -588,7 +590,7 @@ function Ansehen({ titel, drueber, zu }: { titel: string; drueber: boolean; zu: 
         ))}
         {sess.rejected.length ? (
           <Group title="Nicht dabei" class="mb-0">
-            <ExpanderRow title={plural(sess.rejected.filter((r) => !r.web).length || sess.rejected.length, 'Datei kommt', 'Dateien kommen')  + ' nicht mit'} offen={nichts}>
+            <ExpanderRow title={plural(sess.rejected.filter((r) => !r.web).length || sess.rejected.length, 'Datei kommt', 'Dateien kommen')  + ' nicht mit'} offen={nichts || sess.rejected.length <= 3}>
               {[...sess.rejected].sort((x, y) => x.name.localeCompare(y.name, 'de', { numeric: true })).slice(0, 50).map((r) => <Row key={r.name} title={r.name} subtitle={r.reason} />)}
               {sess.rejected.length > 50 ? <Row title={`… und ${sess.rejected.length - 50} weitere`} /> : null}
             </ExpanderRow>
@@ -684,6 +686,8 @@ function zielOptionen(a: ImportAlbum, aufnahme: boolean): Option<string>[] {
   const o: Option<string>[] = [];
   if (!neu) o.push({ value: '0', label: 'Kein Ordner frei' });
   else o.push({ value: String(neu), label: aufnahme ? `In einen neuen Ordner (${nr2(neu)})` : `Neuer Ordner ${nr2(neu)}` });
+  // Ein anderer neuer Ordner der Auswahl: CD 2 zu CD 1, lose Dateien dazu (Prüfung 23.12., musik 1).
+  for (const x of sess.albums) if (x.target && canJoinAlbums(a, x)) o.push({ value: `j${x.id}`, label: `Zu Nr. ${nr2(x.target)} „${kurz(shownTitle(x), 40)}“ dazu` });
   if (a.append && !da.some((f) => f.number === a.target)) o.push({ value: `a${a.target}`, label: `Hinten an Ordner ${nr2(a.target)} (neu)` });
   for (const f of da) {
     const gesperrt = wartet.has(f.number) && !(a.append && a.target === f.number);
@@ -691,6 +695,13 @@ function zielOptionen(a: ImportAlbum, aufnahme: boolean): Option<string>[] {
   }
   if (!aufnahme) for (const n of frei.filter((x) => x !== neu)) o.push({ value: String(n), label: `Neuer Ordner ${nr2(n)}` });
   return o;
+}
+
+/** Die Titel des Albums kommen in den neuen Ordner eines anderen Albums der Auswahl. */
+function legeZusammen(a: ImportAlbum, in_: string) {
+  const zurueck = joinAlbums(a.id, in_);
+  const ziel = session.peek().albums.find((x) => x.id === in_);
+  if (zurueck && ziel) meldung(`${plural(a.tracks.length, 'Titel', 'Titel')} zu ${ziel.target ? `Nr. ${nr2(ziel.target)}` : `„${kurz(shownTitle(ziel), 40)}“`} gelegt`, { label: 'Rückgängig', tun: zurueck });
 }
 
 function Album({ a, probleme, hinweise, allein, aufnahme }: { a: ImportAlbum; probleme: Problem[]; hinweise: Problem[]; allein: boolean; aufnahme: boolean }) {
@@ -728,7 +739,7 @@ function Album({ a, probleme, hinweise, allein, aufnahme }: { a: ImportAlbum; pr
   const bildText = schonCover ? 'Cover des Ordners' : a.coverUrl ? (a.coverFrom ? `Cover von ${a.coverFrom.source}` : herkunft ? `Cover von ${herkunft}` : 'Cover aus den Dateien') : undefined;
   const artWahl = <ComboRow title="Was ist drin?" subtitle={tagline ? `Die Karte ${tagline.charAt(0).toLowerCase()}${tagline.slice(1)}` : undefined} value={a.kind} options={CONTENT_KINDS.map((k) => ({ value: k.id, label: k.label }))} onChange={(k) => updateAlbum(a.id, { kind: k as ContentKind })} />;
   const zielWahl = gewaehltAn || (!a.append && !leer) ? (
-    <ComboRow title={aufnahme ? 'Wohin?' : 'Ordner auf der SD-Karte'} subtitle={gewaehltAn && !leer ? `${count === 1 && exact ? 'Dieser Titel kommt' : `Diese ${exact ? '' : 'etwa '}${count} Titel kommen`} hinten an${bereich ? `, als ${bereich.exact ? '' : 'etwa '}${rangeName(bereich.first, bereich.last)}` : ''}` : undefined} value={a.append ? `a${a.target}` : String(a.target)} options={zielOptionen(a, aufnahme)} onChange={(v) => { stelle.value = null; if (v.startsWith('a')) updateAlbum(a.id, { target: Number(v.slice(1)), append: true }); else updateAlbum(a.id, { target: Number(v), append: false }); }} />
+    <ComboRow title={aufnahme ? 'Wohin?' : 'Ordner auf der SD-Karte'} subtitle={gewaehltAn && !leer ? `${count === 1 && exact ? 'Dieser Titel kommt' : `Diese ${exact ? '' : 'etwa '}${count} Titel kommen`} hinten an${bereich ? `, als ${bereich.exact ? '' : 'etwa '}${rangeName(bereich.first, bereich.last)}` : ''}` : undefined} value={a.append ? `a${a.target}` : String(a.target)} options={zielOptionen(a, aufnahme)} onChange={(v) => { stelle.value = null; if (v.startsWith('j')) legeZusammen(a, v.slice(1)); else if (v.startsWith('a')) updateAlbum(a.id, { target: Number(v.slice(1)), append: true }); else updateAlbum(a.id, { target: Number(v), append: false }); }} />
   ) : null;
   return (
     <Group
@@ -777,6 +788,8 @@ function Album({ a, probleme, hinweise, allein, aufnahme }: { a: ImportAlbum; pr
 /** Ein Hinweis zum Album (doubles in session.ts): was schon da ist und wegblieb, was doppelt sein kann, Lücken, zu kurze Titel. */
 function Hinweis({ a, p }: { a: ImportAlbum; p: Problem }) {
   // Der Ordner auf der SD-Karte, der das schon hat: das Neue auch gleich dort anhängen.
+  const zu = p.join ? session.value.albums.find((x) => x.id === p.join) : undefined;
+  const bricht = p.cutOff ? a.tracks.find((t) => t.source === p.cutOff) : undefined;
   const dort = p.folder && a.tracks.length && card.value?.scan?.folders.some((f) => f.number === p.folder) ? p.folder : 0;
   return (
     <Row
@@ -784,14 +797,23 @@ function Hinweis({ a, p }: { a: ImportAlbum; p: Problem }) {
       iconTone={p.back || p.note ? undefined : 'warning'}
       title={p.text}
       subtitle={p.detail}
-      suffix={dort || p.back || p.leave || !p.inside ? (
+      suffix={zu || dort || p.back || p.leave || !p.inside ? (
         <div class="zeilen-knoepfe">
+          {bricht ? <EndeHoeren t={bricht} /> : null}
+          {zu ? <Knopf onClick={() => legeZusammen(a, zu.id)}>{zu.target ? `Zu Nr. ${nr2(zu.target)} dazu` : 'Zusammenlegen'}</Knopf> : null}
           {dort ? <Knopf onClick={() => { stelle.value = null; updateAlbum(a.id, { target: dort, append: true }); }}>An Ordner {nr2(dort)} anhängen</Knopf> : null}
           {p.back ? <Knopf onClick={() => keepDoubles(a.id, p.back!)}>Trotzdem dazu</Knopf> : p.leave ? <Knopf onClick={() => dropTracks(a.id, p.leave!)}>Weglassen</Knopf> : !p.inside ? <Knopf onClick={() => removeAlbum(a.id)}>Weglassen</Knopf> : null}
         </div>
       ) : undefined}
     />
   );
+}
+
+/** Die letzten Sekunden eines Titels, der vor dem Ende abbricht. */
+function EndeHoeren({ t }: { t: DraftTrack }) {
+  const k = `hinzu|${keyOf(t)}`;
+  const an = spieltGerade(k);
+  return <Knopf icon={an ? 'pause-fill' : 'play-fill'} onClick={() => (an ? stoppe() : void spiele(k, async () => t.source, { name: t.source.name, titel: t.title, dauer: t.info?.durationSec, ab: Math.max(0, (t.info?.durationSec ?? 0) - 5) }))}>{an ? 'Anhalten' : 'Ende anhören'}</Knopf>;
 }
 
 function Titelliste({ a }: { a: ImportAlbum }) {
@@ -807,6 +829,7 @@ function Titelliste({ a }: { a: ImportAlbum }) {
   useEffect(() => { const k = hoeren.value?.key; if (k?.startsWith('hinzu|') && !a.tracks.some((t) => `hinzu|${keyOf(t)}` === k)) stoppe(); }, [a.tracks]);
   const opts = (t: DraftTrack): any => ({
     name: t.source.name,
+    titel: t.title,
     dauer: t.info?.durationSec,
     weiter: () => {
       const l = liste.current;
@@ -839,7 +862,7 @@ function Titelliste({ a }: { a: ImportAlbum }) {
         return (
           <Row
             key={quelleId(t.source)}
-            attrs={{ 'data-quelle': quelleId(t.source), 'data-album': a.id, tabIndex: -1 }}
+            attrs={{ 'data-quelle': quelleId(t.source), 'data-album': a.id, tabIndex: -1, title: t.title.length + keyOf(t).length > 90 ? `${t.title}\n${keyOf(t)}` : undefined }}
             class={`titel-zeile${aktiv ? ' spielt' : ''}${an ? ' titel-gewaehlt' : ''}${ziehen.klasse(i, t.source)}`}
             onRowClick={(e) => zeileKlick(a, t.source, e)}
             // Doppelklick spielt den Titel, wie im Ordner (fach.tsx).
@@ -853,7 +876,7 @@ function Titelliste({ a }: { a: ImportAlbum }) {
                 {geteilt ? '' : <span class="numeric">{String(start + i).padStart(3, '0')} · </span>}
                 {t.info?.durationSec ? `${formatDuration(t.info.durationSec)} · ` : ''}
                 {t.titleAuto ? 'automatisch erkannt · ' : ''}
-                <span class="text-break">{keyOf(t)}</span>
+                <span class="text-break">{kurz(keyOf(t), 90)}</span>
                 {codec ? <span class="badge adw ms-1">{codec}</span> : null}
                 {neuBau ? <span class="badge adw ms-1">{neuBau === 'damaged' ? 'hat beschädigte Stellen' : 'wird neu erstellt'}</span> : null}
                 {cut ? <span class="badge adw accent ms-1">wird geteilt</span> : null}
@@ -1360,9 +1383,9 @@ function Fertig({ zu }: { zu: () => void }) {
   const ergaenzt = ordner.length - neueOrdner;
   const gemischt = !dazu && neueOrdner > 0 && ergaenzt > 0;
   // One title added: singular (audit 1, EG5).
-  const einer = dazu && sess.albums.reduce((n, a) => n + a.tracks.length, 0) === 1;
+  const einer = dazu && sess.albums.reduce((n, a) => n + trackCountOf(a).count, 0) === 1;
   const ueber = ok ? (dazu ? (einer ? `Der neue Titel ist ${wo}` : `Die neuen Titel sind ${wo}`) : gemischt ? `${plural(neueOrdner, 'neuer Ordner', 'neue Ordner')} und neue Titel in ${ergaenzt === 1 ? `Nr. ${nr2(ordner.find((n) => dazuIn.has(n))!)}` : `${ergaenzt} Ordnern`} sind ${wo}` : ordner.length === 1 ? `${andere ? `Ordner ${folderName(ordner[0])}` : `„${ordnerTitel(ordner[0])}“`} ist ${wo}` : `${ordner.length} Ordner sind ${wo}`) : r.cancelled ? 'Übertragung abgebrochen' : r.error === OTHER_TAB && !alle.length ? 'Noch nicht übertragen' : 'Übertragung nur zum Teil geklappt';
-  const text = ok ? (paket ? 'Kommt mit dem nächsten Paket auf die SD-Karte.' : folgen.length ? 'Jede neue Folge bekommt eine eigene Karte, im Ordner unter „Folgen in diesem Ordner“.' : dazu ? `Karten für ${ordner.length > 1 ? 'diese Ordner' : 'diesen Ordner'} spielen ${einer ? 'den neuen Titel' : 'die neuen Titel'} gleich mit.` : ordner.length > 1 ? 'Jetzt fehlen nur noch Karten zum Auflegen.' : 'Jetzt fehlt nur noch eine Karte zum Auflegen.') : undefined;
+  const text = ok ? (paket ? 'Kommt mit dem nächsten Paket auf die SD-Karte.' : folgen.length ? 'Jede neue Folge bekommt eine eigene Karte, im Ordner unter „Folgen in diesem Ordner“.' : dazu ? `Karten für ${ordner.length > 1 ? 'diese Ordner' : 'diesen Ordner'} spielen ${einer ? 'den neuen Titel' : 'die neuen Titel'} gleich mit.` : ansagenFehlen(s) ? 'Die Systemansagen fehlen noch.' : ordner.length > 1 ? 'Jetzt fehlen nur noch Karten zum Auflegen.' : 'Jetzt fehlt nur noch eine Karte zum Auflegen.') : undefined;
   const geh = (wohin: 'karte' | 'sticker') => {
     zu();
     // Nur die eben dazugekommenen Ordner auf dem Blatt.
@@ -1375,7 +1398,9 @@ function Fertig({ zu }: { zu: () => void }) {
     else zeigeKarteEinrichten(alle[0]);
   };
   const zumOrdner = (n: number) => { zu(); popZu(); tab.value = 'box'; zeigeFach(n); };
-  const hauptLila = !rest.length;
+  // Firefox, Safari: Auf der SD-Karte ist noch nichts, zuerst kommt das Paket (Prüfung 23.12., einstieg V2).
+  const paketWartet = paket && da && alle.length > 0 && !rest.length;
+  const hauptLila = !rest.length && !paketWartet;
   return (
     <Dialog
       titel={sess.forFolder ? `Titel hinzufügen in Nr. ${nr2(sess.forFolder)}` : 'Titel hinzufügen'}
@@ -1390,6 +1415,7 @@ function Fertig({ zu }: { zu: () => void }) {
             : folgen.length === 1 && ok ? <Knopf art={hauptLila ? 'suggested' : 'default'} onClick={() => zumOrdner(folgen[0])}>Zu den Folgen</Knopf>
               : alle.length && !folgen.length ? <><Knopf onClick={() => geh('sticker')}>Sticker drucken</Knopf><Knopf art={hauptLila ? 'suggested' : 'default'} onClick={() => geh('karte')}>{alle.length === 1 ? 'Karte einrichten' : 'Karten einrichten'}</Knopf></>
                 : <Knopf onClick={zu}>Schließen</Knopf>}
+          {paketWartet ? <Knopf art="suggested" disabled={laeuft} onClick={() => { zu(); popZu(); paketDialog('choose'); }}>Paket herunterladen</Knopf> : null}
         </>
       }
     >

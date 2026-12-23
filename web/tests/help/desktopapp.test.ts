@@ -39,7 +39,7 @@ describe('desktopDownloadUrl', () => {
 describe('the help on the desktop app', () => {
   it('links the download in a web build with an address', async () => {
     const t = await topicsOf(false, 'https://example.org/studio/download');
-    expect(downloadLinks(t)).toEqual([expect.objectContaining({ href: 'https://example.org/studio/download', topic: 'app', section: 'browser' })]);
+    expect(downloadLinks(t)).toEqual(['browser', 'installieren'].map((section) => expect.objectContaining({ href: 'https://example.org/studio/download', topic: 'app', section })));
   });
 
   it('links nothing without an address', async () => {

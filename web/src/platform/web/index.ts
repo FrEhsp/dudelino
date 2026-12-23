@@ -10,7 +10,7 @@ import { cleanupScratch, createScratchStore } from './scratch';
 import { deviceHints, isHandheld, type DeviceHints } from './handheld';
 import { webSerial } from './serial';
 import { WebVolumes } from './volumes';
-import { helperKey, HelperVolumes } from './helper';
+import { helperKey, HelperVolumes, NoKeyVolumes } from './helper';
 
 function detectOs(): Platform['os'] {
   const ua = navigator.userAgent;
@@ -152,12 +152,21 @@ function cardSnapshotAccess(): CardSnapshotAccess {
   };
 }
 
+/** Served from this computer, so perhaps by starten.sh. */
+const onThisComputer = () => /^(127\.0\.0\.1|localhost)$/.test(window.location?.hostname);
+
+/** The same platform with the Paket instead of the server of starten.sh, for when that finds no card. */
+export function withPackage(p: Platform): Platform {
+  return { ...p, volumes: new WebVolumes(), cardSnapshot: cardSnapshotAccess(), capabilities: { ...p.capabilities, sd: false, sdPackage: true, sdAutoDetect: false, fsDetails: false } };
+}
+
 export function createWebPlatform(audio: AudioBackend, hints: DeviceHints = deviceHints()): Platform {
   // Phones and tablets get no card access at all: the app asks to open it on a computer (see HandheldNotice).
   const handheld = isHandheld(hints);
   const fsa = !handheld && typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-  // Started with starten.sh: its server writes to the card for browsers that cannot (Firefox, Safari).
-  const key = !handheld && !fsa ? helperKey() : undefined;
+  // Started with starten.sh: its server writes to the card for browsers that cannot (Firefox, Safari). In the others the key only leaves the address.
+  const given = helperKey();
+  const key = !handheld && !fsa ? given : undefined;
   // Firefox and Safari: no folder access, but a folder chooser. Decided by features, never by the browser's name.
   const sdPackage = !handheld && !fsa && !key && typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype;
   // What an earlier visit left for a Paket (a closed tab): gone after two days.
@@ -167,7 +176,7 @@ export function createWebPlatform(audio: AudioBackend, hints: DeviceHints = devi
     kind: 'web',
     os: detectOs(),
     ...(handheld ? { handheld } : {}),
-    volumes: handheld ? NO_VOLUMES : key ? new HelperVolumes(key) : new WebVolumes(),
+    volumes: handheld ? NO_VOLUMES : key ? new HelperVolumes(key) : sdPackage && onThisComputer() ? new NoKeyVolumes() : new WebVolumes(),
     serial,
     nfc: noNfc,
     files: { save, downloadsOnly: typeof window !== 'undefined' && !('showSaveFilePicker' in window) },

@@ -399,7 +399,7 @@ await teil('start', async () => {
     const t = await alles(p);
     await foto(p, `start${handy ? '-handy' : ''}`);
     ok(await p.evaluate(() => [...document.querySelectorAll('.start-links > *')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })), 'Nichts ragt über den Rand');
-    ok(/1\. Titel hinzufügen 2\. Karte einrichten 3\. Sticker drucken/.test(t), `Startseite nennt den Weg${handy ? ' (Handy)' : ''}`);
+    ok(/Titel hinzufügen Karte zum Auflegen einrichten Sticker drucken/.test(t), `Startseite nennt den Weg${handy ? ' (Handy)' : ''}`);
     await ctx.close();
   }
 });

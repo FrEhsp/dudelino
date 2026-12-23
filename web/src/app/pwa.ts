@@ -71,7 +71,11 @@ function versionOf(worker: ServiceWorker): Promise<string | undefined> {
 async function look(reg: ServiceWorkerRegistration): Promise<void> {
   const worker = reg.waiting ?? navigator.serviceWorker.controller ?? reg.active;
   if (!worker) return;
-  newVersionWaiting.value = isNewer(pageVersion(), await versionOf(worker));
+  const version = await versionOf(worker);
+  newVersionWaiting.value = isNewer(pageVersion(), version);
+  // Loaded anew by hand (F5): the page is the new version already, only its worker still waits. It takes over at once,
+  // else the old one answered without network and the copies of the new version never came (fable-web-2312b, T4).
+  if (worker === reg.waiting && version && version === pageVersion()) worker.postMessage({ type: 'skip-waiting' });
 }
 
 /**

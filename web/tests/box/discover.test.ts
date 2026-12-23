@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { entryFromTags } from '../../src/features/box/discover';
-import { CONTENT_KINDS } from '../../src/core/tonuino/catalog';
+import { entryFromTags, nameFromTags } from '../../src/features/box/discover';
+import { CONTENT_KINDS, newCatalog } from '../../src/core/tonuino/catalog';
 import type { SdFolder } from '../../src/core/tonuino/sd';
 import type { TrackInfo } from '../../src/core/library/tags';
 
@@ -44,5 +44,31 @@ describe('entryFromTags', () => {
   it('without an album the folder number names it', () => {
     const e = entryFromTags(folder(2), [{}, {}]);
     expect(e.title).toBe('Ordner 04');
+  });
+});
+
+describe('nameFromTags', () => {
+  const found = () => entryFromTags(folder(2), infos(2, { artist: 'Die Eichen' }));
+  it('names a folder the list does not know', () => {
+    const c = newCatalog('Box', 'tng');
+    expect(nameFromTags(c, '04', found())).toBe(true);
+    expect(c.folders['04']).toMatchObject({ title: 'Kinderlieder', artist: 'Die Eichen' });
+  });
+  it('fills only what is empty', () => {
+    const c = newCatalog('Box', 'tng');
+    c.folders['04'] = { title: 'Ordner 04', artist: 'Von Hand', kind: 'musik', tracks: [{ file: '001.mp3', title: 'Mein Titel' }], addedAt: 1, updatedAt: 1 };
+    expect(nameFromTags(c, '04', found())).toBe(true);
+    expect(c.folders['04']).toMatchObject({ title: 'Kinderlieder', artist: 'Von Hand', kind: 'musik', addedAt: 1 });
+    expect(c.folders['04'].tracks.map((t) => t.title)).toEqual(['Mein Titel', 'Lied 2']);
+  });
+  it('leaves a named folder, and one whose tags know no name', () => {
+    const c = newCatalog('Box', 'tng');
+    c.folders['04'] = { title: 'Mein Name', tracks: [], addedAt: 1, updatedAt: 1 };
+    const before = structuredClone(c.folders);
+    expect(nameFromTags(c, '04', found())).toBe(false);
+    expect(c.folders).toEqual(before);
+    delete c.folders['04'];
+    expect(nameFromTags(c, '04', entryFromTags(folder(2), [{}, {}]))).toBe(false);
+    expect(c.folders).toEqual({});
   });
 });

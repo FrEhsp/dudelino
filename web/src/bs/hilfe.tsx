@@ -100,7 +100,7 @@ function Block({ b, hier }: { b: HelpBlock; hier?: string }) {
     case 'command': return <div class="d-flex flex-column gap-2"><span><Text t={b.text} hier={hier} /></span><Befehl cmd={b.command} /></div>;
     case 'links': return (
       <div class="d-flex flex-wrap gap-2">
-        {b.links.map((l) => <Knopf key={l.href} pill onClick={() => hilfeLink(l.href, hier)}>{l.label} <Icon name={isExternal(l.href) ? 'box-arrow-up-right' : 'chevron-right'} /></Knopf>)}
+        {b.links.map((l) => <Knopf key={l.href} pill class="text-wrap" onClick={() => hilfeLink(l.href, hier)}>{l.label} <Icon name={isExternal(l.href) ? 'box-arrow-up-right' : 'chevron-right'} /></Knopf>)}
       </div>
     );
     case 'modes': {

@@ -87,6 +87,11 @@ export class LeaseCache<T> {
     if (e.leases === 0 && e.value !== undefined) this.free(e.value);
   }
 
+  /** Removes every entry, as drop does. */
+  clear(): void {
+    for (const key of [...this.entries.keys()]) this.drop(key);
+  }
+
   /** Total cost of the loaded entries. */
   get usage(): number {
     let total = 0;

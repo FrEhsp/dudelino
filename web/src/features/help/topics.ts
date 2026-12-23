@@ -342,6 +342,26 @@ export const PRIVACY_ONLINE_BUNDLED = PRIVACY_ONLINE.replace(
   'zeigt die App die Liste, die mit ihr gekommen ist; eine neuere Liste lädt sie nicht.',
 );
 
+/** The page "installieren" on the web page: the programs of the public repository (Linux, Windows, Mac), as its README says it. */
+const INSTALL_WEB: Pick<HelpSection, 'summary' | 'keywords' | 'blocks'> = {
+  summary: 'Die Desktop-App gibt es für Linux, Windows und Mac.',
+  keywords: ['installieren', 'installation', 'herunterladen', 'download', 'deb', 'linux', 'ubuntu', 'linux mint', 'debian', 'windows', 'exe', 'mac', 'macos', 'dmg', 'trotzdem ausführen', 'dennoch öffnen'],
+  blocks: [
+    ...(DESKTOP_DOWNLOAD_URL ? [{ kind: 'links' as const, links: [{ label: 'Desktop-App herunterladen', href: DESKTOP_DOWNLOAD_URL }] }] : []),
+    {
+      kind: 'list',
+      items: [
+        '**Linux** (Mint ab 22, Ubuntu ab 24.04, Debian ab 13, 64 Bit): Dudelino-Linux.deb doppelt anklicken und „Paket installieren“ wählen.',
+        '**Windows 10 und 11** (64 Bit): Dudelino-Windows.exe öffnen. Windows warnt, weil das Programm keine gekaufte Signatur hat. „Weitere Informationen“ und dann „Trotzdem ausführen“ wählen.',
+        '**Mac** (Apple-Chip und Intel): Dudelino-Mac.dmg öffnen und Dudelino in den Ordner „Programme“ ziehen. Meldet macOS beim ersten Start, dass es das Programm nicht prüfen konnte: in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ganz unten „Dennoch öffnen“ wählen.',
+      ],
+    },
+    { kind: 'p', text: 'Eine neue Version genauso über die alte installieren.' },
+    { kind: 'note', tone: 'info', text: 'Windows und Mac sind neu und noch nicht mit Kartenleser, NFC-Leser, Drucker und Box am USB-Kabel erprobt. Vor dem ersten Schreiben die SD-Karte sichern.' },
+    { kind: 'command', text: 'Unter Linux im Terminal, im Download-Ordner:', command: 'sudo apt install ./Dudelino-Linux.deb' },
+  ],
+};
+
 /** Desktop app with a list of its own and no address for a newer one. */
 const BUNDLED_ONLY = __DESKTOP_BUILD__ && __SOURCES_BUNDLED__ && !import.meta.env.VITE_WEB_ORIGIN?.trim() && !import.meta.env.VITE_SOURCES_INDEX_URL?.trim();
 
@@ -1673,7 +1693,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
             kind: 'list',
             items: [
               '**An der Box:** mit den Tasten der Box, Schritt für Schritt angezeigt. Kein Zubehör nötig, gut für ein paar Karten.',
-              '**QR-Code fürs Handy:** Ein Android-Handy mit NFC und der App „TonUINO NFC Tools“ liest den Code und schreibt die Karten. Dudelino für Android schreibt sie selbst.',
+              '**QR-Code fürs Handy:** Ein Android-Handy mit NFC und der App „TonUINO NFC Tools“ liest den Code und schreibt die Karten.',
               '**NFC-Leser am Computer:** Ein NFC-Leser am USB, z. B. der ACR122U, ist am schnellsten. Nur in der Desktop-App.',
               '**USB an die Box:** Die Box schreibt die Karte selbst, wenn ihre Firmware das kann. Mit Chrome, Edge, Firefox ab Version 151 oder der Desktop-App.',
               '**WLAN an die Box:** für Boxen mit ESP32 und TNG. Nur in der Desktop-App.',
@@ -1726,7 +1746,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           {
             kind: 'links',
             links: [
-              { label: 'TonUINO NFC Tools bei F-Droid (neueste Version)', href: 'https://f-droid.org/packages/de.mw136.tonuino/' },
+              { label: 'TonUINO NFC Tools bei F-Droid', href: 'https://f-droid.org/packages/de.mw136.tonuino/' },
               { label: 'TonUINO NFC Tools bei Google Play', href: 'https://play.google.com/store/apps/details?id=de.mw136.tonuino' },
             ],
           },
@@ -2079,7 +2099,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           { kind: 'papers' },
           {
             kind: 'p',
-            text: 'Der Klassiker ist HERMA 5028 mit 10 Stickern pro Blatt. Fehlen schon Etiketten: in der Übersicht antippen, die Sticker lassen sie frei, auch nach dem Verschieben. Für einen Fotoabzug 13\u00a0×\u00a018\u00a0cm ohne Rand bestellen.',
+            text: 'Der Klassiker ist HERMA 5028 mit 10 Stickern pro Blatt. Fehlen schon Etiketten: auf dem Blatt das freie Etikett anklicken und „Schon abgezogen“ wählen. Die Sticker lassen es frei, auch nach dem Verschieben. Für einen Fotoabzug 13\u00a0×\u00a018\u00a0cm ohne Rand bestellen.',
           },
           { kind: 'bild', art: 'stickerbogen', caption: 'Ein Blatt HERMA 5028: zwei Reihen mit je fünf Stickern. Ein Sticker ist etwas kleiner als die Karte, rundherum bleibt ein schmaler Rand frei.' },
           {
@@ -2094,7 +2114,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Druckt der Drucker ein, zwei Millimeter daneben: Unter „Drucker einrichten“ mit „Mit Testseite ausmessen“ eine Testseite drucken, die 10-cm-Linie nachmessen und zwei Zahlen ablesen. Danach wird das ausgeglichen.',
+            text: 'Druckt der Drucker ein, zwei Millimeter daneben: Unter „Drucker einrichten“ bei „Druckt er zu groß oder zu klein?“ eine Testseite drucken, die 10-cm-Linie nachmessen und zwei Zahlen ablesen. Danach wird das ausgeglichen.',
           },
           // margin.ts and PaperMore in StickerPage.tsx: "Weißer Rand", 0 to 3 mm by paper, 1 mm from the start on sheets without a gap.
           {
@@ -2111,7 +2131,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           {
             kind: 'list',
             items: [
-              '**Alle gleich verschoben:** Der Drucker setzt das ganze Blatt ein Stück daneben. Ausgleich unter „Drucker einrichten“ mit „Mit Testseite ausmessen“.',
+              '**Alle gleich verschoben:** Der Drucker setzt das ganze Blatt ein Stück daneben. Ausgleich mit einer Testseite unter „Drucker einrichten“ bei „Druckt er zu groß oder zu klein?“.',
               '**Mitte gut, außen daneben:** Die Größe stimmt nicht. Fast immer verkleinert der Druckdialog die Seite, mit „An Seite anpassen“, dem Papierformat Letter oder randlosem Druck. 100\u00a0% und A4 einstellen. Die 10-cm-Linie auf der Testseite zeigt, ob es stimmt.',
               '**Nach unten immer schiefer:** Der Drucker zieht das Papier ungleichmäßig ein, das gleicht Ausrichten nicht aus. Papierart „Etiketten“ oder „dickes Papier“ einstellen, das Blatt einzeln einlegen, die Führung anschieben. Dazu hilft der weiße Rand.',
             ],
@@ -2594,7 +2614,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
         blocks: [
           {
             kind: 'p',
-            text: `Einschalten unter ${SETTINGS} ganz unten bei „Zusatzfunktionen“. Ausgeschaltet ist davon nichts zu sehen.`,
+            text: `Einschalten unter ${SETTINGS} bei „Zusatzfunktionen“.`,
           },
           { kind: 'mehr', title: 'Titel zusammenfügen', id: 'titel-zusammenfuegen', keywords: ['zusammenfügen', 'verbinden', 'mergen', 'kapitel', 'folge', 'eine karte pro folge', '99 ordner', 'aneinanderhängen', 'join'] },
           {
@@ -2668,11 +2688,11 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Auf der Seite eines Ordners „Aufnehmen“ (Knopf über der Titelliste oder im Menü „…“). Unter „Titel hinzufügen“ steht immer „Selbst aufnehmen“, in der Android-App hat „Aufnehmen“ einen eigenen Reiter. Das Menü im Ordner gibt es nach Einschalten in den Einstellungen unter „Zusatzfunktionen“. Die Anzeige zeigt, wie laut es ankommt. Danach Aufnahme anhören, bei Bedarf neu aufnehmen und ihr einen Namen geben.',
+            text: 'Auf der Seite eines Ordners „Aufnehmen“ (Knopf über der Titelliste oder im Menü „…“), nach Einschalten in den Einstellungen unter „Zusatzfunktionen“. Unter „Titel hinzufügen“ steht „Selbst aufnehmen“ auch ohne das, in Firefox und Safari erst nach dem Einschalten. Die Anzeige zeigt, wie laut es ankommt. Danach Aufnahme anhören, bei Bedarf neu aufnehmen und ihr einen Namen geben.',
           },
           {
             kind: 'p',
-            text: 'Die Aufnahme kommt wie eine Datei vom Computer auf die SD-Karte, umgewandelt in MP3 und mit angeglichener Lautstärke. Aufnehmen geht in der Desktop-App, in der Android-App und in Chrome und Edge. In der Android-App ist es immer eingeschaltet. Fragt der Browser oder das Handy nach dem Mikrofon: erlauben.',
+            text: 'Die Aufnahme kommt wie eine Datei vom Computer auf die SD-Karte, umgewandelt in MP3 und mit angeglichener Lautstärke. Aufnehmen geht in der Desktop-App und im Browser am Computer. Fragt der Browser nach dem Mikrofon: erlauben.',
           },
         ],
       },
@@ -2688,14 +2708,13 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
             items: [
               '**Chrome und Edge:** ohne Installation. Schreibt direkt auf die SD-Karte und spricht über USB mit der Box.',
               '**Firefox und Safari:** dürfen nicht auf die SD-Karte schreiben, alles Neue kommt in ein Paket, mehr unter [Ein Paket auf die SD-Karte bringen](#/hilfe/paket). USB geht in Firefox ab Version 151, in Safari nicht.',
-              '**Desktop-App für Windows, Mac und Linux:** findet die SD-Karte selbst, wirft sie aus und prüft das Format. Nur mit ihr gehen NFC-Leser und Boxen mit WLAN. Warnt Windows beim Installieren: [Die App installieren und starten](#/hilfe/installieren).',
-              '**Android-Handy und -Tablet:** mit der Android-App. Sie beschreibt Karten über NFC, nimmt mit dem Mikrofon auf und liest die SD-Karte über einen SD-Kartenleser am USB-Anschluss. Im Browser am Handy geht es nicht, am iPhone und iPad auch nicht. Der Browser am Handy kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest.',
+              '**Desktop-App:** ein Programm für Linux, Windows und Mac. Findet die SD-Karte selbst, wirft sie aus und prüft das Format. Nur damit gehen NFC-Leser und Boxen mit WLAN. Mehr: [Die App installieren und starten](#/hilfe/installieren).',
+              '**Handy und Tablet:** Sticker drucken, Lötplan und Hilfe. An die SD-Karte und die Box kommt dort kein Browser. Karten beschreibt ein Android-Handy mit NFC über den [QR-Code fürs Handy](#/hilfe/handy).',
               '**Web-App als App installieren:** Chrome und Edge bieten das in der Adressleiste an, Safari am Mac unter „Ablage“ › „Zum Dock hinzufügen“. Dann startet die Web-App in einem eigenen Fenster, auch ohne Internet. Ist eine neue Version da, steht oben ein Hinweis mit „Neu laden“.',
             ],
           },
           // Only in a web build given a download address (desktopapp.ts).
           ...(DESKTOP_DOWNLOAD_URL ? [{ kind: 'links' as const, links: [{ label: 'Desktop-App herunterladen', href: DESKTOP_DOWNLOAD_URL }] }] : []),
-          { kind: 'note', tone: 'info', text: 'Am Mac: die Web-App, am besten in Chrome oder Edge.' },
           { kind: 'mehr', title: 'Firefox und Safari: Was ist anders?', id: 'browser-kann-das-nicht', keywords: ['firefox', 'safari', 'nicht unterstützt', 'geht nicht im browser', 'web-app', 'paket', 'ffmpeg', 'm4a'] },
           {
             kind: 'list',
@@ -2710,11 +2729,12 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
       },
       {
         // TODO 0.3 #59/#60, research in recherche/plattform-probleme-0.5.md: what stops other TonUINO programs on
-        // Windows, Linux and Android before they even run. The installer's WebView2 check: src-tauri/windows/installer-hooks.nsh.
+        // Windows and Linux before they even run. The installer's WebView2 check: src-tauri/windows/installer-hooks.nsh.
+        // The web page has INSTALL_WEB: only what can be downloaded.
         id: 'installieren',
         title: 'Die App installieren und starten',
-        summary: 'Windows warnt, der Virenscanner schlägt an, die App startet nicht oder bleibt weiß: was unter Windows, Linux und Android hilft.',
-        keywords: [
+        summary: !__DESKTOP_BUILD__ ? INSTALL_WEB.summary : 'Windows warnt, der Virenscanner schlägt an, die App startet nicht oder bleibt weiß: was unter Windows und Linux hilft.',
+        keywords: !__DESKTOP_BUILD__ ? INSTALL_WEB.keywords : [
           'installieren',
           'installation',
           'setup',
@@ -2733,10 +2753,8 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           'startet nicht',
           'weißes fenster',
           'nvidia',
-          'apk',
-          'energiesparen',
         ],
-        blocks: [
+        blocks: !__DESKTOP_BUILD__ ? INSTALL_WEB.blocks : [
           {
             kind: 'checks',
             items: [
@@ -2744,7 +2762,6 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
               '**Der Virenscanner schlägt Alarm:** Neue Programme ohne Unterschrift halten manche Virenscanner für verdächtig. Die App nur von der bekannten Seite laden und den Fehlalarm beim Virenscanner melden. Abschalten ist nicht nötig.',
               '**Windows 10 fragt nach WebView2:** Das Setup öffnet dann die Seite von Microsoft. WebView2 dort installieren und das Setup noch einmal starten.',
               '**Linux: Die App startet nicht oder bleibt weiß:** unten bei „Unter Linux“.',
-              '**Das Android-Handy blockiert die Installation:** unten bei „Die APK-Datei installieren“.',
             ],
           },
           { kind: 'mehr', title: 'Unter Linux', id: 'linux-installieren', keywords: ['ubuntu', 'linux mint', 'fedora', 'arch', 'tuxedo', 'debian', 'libfuse2t64', 'fuse-libs', 'dmabuf', 'grafikkarte'] },
@@ -2763,25 +2780,6 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
             // Tauri's Linux graphics page: WebKitGTK's DMA-BUF renderer and Nvidia drivers.
             text: 'Bleibt das Fenster weiß oder leer, oft mit einer Grafikkarte von Nvidia: die App einmal so im Terminal starten. Beim AppImage statt „tonuino-studio“ den Pfad zur Datei:',
             command: 'WEBKIT_DISABLE_DMABUF_RENDERER=1 tonuino-studio',
-          },
-          { kind: 'mehr', title: 'Die APK-Datei installieren', id: 'android-installieren', keywords: ['unbekannte apps', 'play protect', 'nfc einschalten', 'hülle', 'akku', 'otg'] },
-          {
-            kind: 'steps',
-            items: [
-              'APK-Datei auf dem Handy herunterladen und antippen. Im Play Store gibt es die App nicht.',
-              'Fragt das Handy, ob diese Quelle Apps installieren darf: in den Einstellungen erlauben, zurückgehen.',
-              'Warnt Google Play Protect vor einer unbekannten App: „Weitere Details“ und „Trotzdem installieren“.',
-              'Eine neue Version genauso über die alte installieren. Die Einstellungen bleiben.',
-            ],
-          },
-          {
-            kind: 'list',
-            items: [
-              '**NFC:** NFC in den Schnelleinstellungen einschalten. Karte flach an die Rückseite halten, meist in die Mitte oder oben bei der Kamera. Dicke Hüllen, Metallplatten für Magnethalter und Bankkarten in der Hülle stören.',
-              '**Karten:** Manche Handys können MIFARE-Classic-Karten nicht beschreiben. NTAG213 und NTAG215 gehen mit jedem Handy: [Welche Karten kaufen?](#/hilfe/kartentypen)',
-              '**SD-Karte:** in einen SD-Kartenleser mit USB-C-Stecker oder mit OTG-Adapter stecken. Manche Handys brauchen dafür den Schalter „OTG“ in den Einstellungen.',
-              '**Lange Kopieren:** Die App vorne lassen, solange geschrieben wird. Wenn das Handy es erlaubt, bleibt der Bildschirm so lange an. Ein strenger Energiesparmodus kann die App sonst beenden.',
-            ],
           },
         ],
       },
@@ -2812,10 +2810,19 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           },
           { kind: 'p', text: 'Beim Einlesen und Packen bleibt alles auf dem Computer.' },
           { kind: 'h3', text: 'Wann die App ins Internet geht' },
-          { kind: 'p', text: 'Nur in diesen Fällen, und bis auf fehlende Cover immer erst, wenn selbst etwas geöffnet oder gestartet wird:' },
+          {
+            kind: 'p',
+            text: __DESKTOP_BUILD__
+              ? 'Nur in diesen Fällen, und bis auf fehlende Cover immer erst, wenn selbst etwas geöffnet oder gestartet wird:'
+              : 'Nur in diesen Fällen. Ohne Klick lädt sie nur das Cover beim Start und fehlende Cover, alles andere erst, wenn selbst etwas geöffnet oder gestartet wird:',
+          },
           {
             kind: 'list',
             items: [
+              // The web page's logo and start page (src/bs/startcover.tsx, startkarte-erlaubt.json).
+              ...(__DESKTOP_BUILD__
+                ? []
+                : ['**Cover beim Start:** Logo und Startseite zeigen das Cover einer Hörspiel-Sendung, jedes Mal ein zufälliges. Die App lädt das Bild gleich beim Öffnen vom Server der ARD (api.ardmediathek.de) und behält es im Browser. Der Server sieht dabei die IP-Adresse. Hat eine gemerkte Box ein Cover oder ist im Browser „Daten sparen“ an, lädt sie keins.']),
               '**Cover-Suche:** Beim Öffnen von „Cover auswählen“ sucht die App gleich bei iTunes (Apple), Deezer und MusicBrainz, mit dem Namen des Hörspiels und, wenn bekannt, dem Interpreten. Die Bilder kommen von dort und vom Cover Art Archive. Diese Dienste sehen dabei den Suchbegriff und die IP-Adresse. Die Desktop-App nennt ihnen ihren Namen und ihre Versionsnummer, wie MusicBrainz es verlangt.',
               '**Titelnamen:** Erst bei „Suchen“ oder „Im Internet suchen“ in einem Ordner schickt die App den Namen des Ordners und, wenn bekannt, den Interpreten an iTunes (Apple) und MusicBrainz und lädt von dort die Titelliste des Albums. Diese Dienste sehen dabei den Namen und die IP-Adresse.',
               `**Fehlende Cover:** Fehlt einem Ordner das Cover, schaut die App zuerst in seine Dateien. Steckt dort kein Bild und nennt sein Name ein Hörspiel oder Album genau, sucht sie nach dem Einlesen und nach dem Hinzufügen von selbst danach, bei iTunes (Apple) und Deezer, wenn nötig auch bei MusicBrainz. Das Bild lädt sie von dort oder vom Cover Art Archive. Ist sie sich sicher, legt sie es gleich auf die SD-Karte. Diese Dienste sehen dabei den Namen und die IP-Adresse. Ganz aus: unter ${SETTINGS} „Fehlende Cover selbst suchen“.`,

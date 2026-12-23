@@ -258,6 +258,16 @@ export function effectiveBitrate(kbps: number, channels: 1 | 2, sampleRate = MP3
   return rates.find((r) => r >= want) ?? rates[rates.length - 1];
 }
 
+/**
+ * The bitrate set in the app is meant for stereo; one channel gets half of
+ * it. lamejs codes both channels of a stereo file by themselves, so a mono
+ * source at 64 kbit/s sounds like a stereo one at 128: the same range (up to
+ * 17 kHz) and the same bits per channel, in half the room.
+ */
+export function bitrateFor(kbps: number, channels: number | undefined): number {
+  return channels === 1 ? Math.round(kbps / 2) : kbps;
+}
+
 export interface Mp3EncoderOptions {
   /** Channels of the PCM that will be pushed. */
   inputChannels: number;

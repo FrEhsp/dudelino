@@ -26,13 +26,14 @@ describe('what the web app can do in this browser', () => {
     expect(cardWaysElsewhere(webAbilities(FIREFOX_OLD))).toMatch(/über die Box per USB auch in Chrome und Edge/);
   });
 
-  it('on an Android phone: nothing of the card, the box or NFC, but the Android app', () => {
+  it('on an Android phone: nothing of the card and the box, but cards by the QR code, and no Android app', () => {
     // Android's Chrome has a folder chooser, and even folder access since 132: it still cannot reach the card.
     expect(webAbilities(ANDROID)).toEqual({ device: 'android', sd: 'none', box: false });
     const lines = text(ANDROID);
-    expect(lines.filter((l) => l.includes(': ja.'))).toEqual(['Sticker gestalten und drucken: ja. ']);
-    expect(lines.find((l) => l.startsWith('Karten mit dem NFC'))).toMatch(/nur als Web-Link/);
-    expect(handheldLead('android')).toMatch(/Android-App/);
+    expect(lines.filter((l) => l.includes(': ja.'))).toEqual(['NFC-Karten mit einem Android-Handy beschreiben: ja. Über den QR-Code fürs Handy und die App „TonUINO NFC Tools“.', 'Sticker gestalten und drucken: ja. ']);
+    // There is no Android app of Dudelino (Frank, 23.12.2026).
+    for (const f of [CHROME, FIREFOX_OLD, ANDROID]) expect(text(f).join(' ')).not.toMatch(/Android-App|für Android/);
+    expect(handheldLead('android')).not.toMatch(/Android-App/);
   });
 
   it('on the iPhone and iPad: nothing of it, and no app to point to', () => {

@@ -17,15 +17,30 @@ async function aufraeumen(l: Vorher[]): Promise<Vorher[]> {
   return l.filter((e) => e.zeit >= grenze);
 }
 
-/** Legt das Original ab; `nachher` = Größe der geschnittenen Datei, an der man sie später wiedererkennt. */
-export async function vorherAblegen(ordner: string, name: string, original: Blob, nachher: number): Promise<Vorher> {
+/** Das Original ließ sich nicht sicher ablegen: dann wird nicht geschnitten. */
+export class NichtGesichert extends Error {}
+
+/**
+ * Legt das Original ab; `nachher` = Größe der geschnittenen Datei, an der man sie später wiedererkennt. Nimmt die Bytes
+ * selbst, nie die Datei auf der SD-Karte: davon hält der Browser im privaten Fenster nur einen Verweis, der nach dem
+ * Schnitt ins Leere zeigt. Danach zurückgelesen und verglichen, wie im Papierkorb.
+ */
+export async function vorherAblegen(ordner: string, name: string, original: Uint8Array, nachher: number): Promise<Vorher> {
   const schl = schluessel(ordner, name);
   let l = await aufraeumen(await liste());
   for (const e of l.filter((x) => x.schl === schl && x.nachher === nachher)) await kv.delete(`vor-dem-schnitt:${e.id}`).catch(() => undefined);
   l = l.filter((x) => !(x.schl === schl && x.nachher === nachher));
-  const e: Vorher = { schl, ordner, name, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, zeit: Date.now(), vorher: original.size, nachher };
-  await kv.set(`vor-dem-schnitt:${e.id}`, original);
-  await kv.set(LISTE, [...l, e]);
+  const e: Vorher = { schl, ordner, name, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, zeit: Date.now(), vorher: original.length, nachher };
+  const k = `vor-dem-schnitt:${e.id}`;
+  try {
+    await kv.set(k, new Blob([original as BlobPart], { type: 'audio/mpeg' }));
+    const da = new Uint8Array(await (await vorherLesen(e))!.arrayBuffer());
+    if (da.length !== original.length || da.some((x, i) => x !== original[i])) throw new Error('anders zurückgelesen');
+    await kv.set(LISTE, [...l, e]);
+  } catch (err) {
+    await kv.delete(k).catch(() => undefined);
+    throw new NichtGesichert((err as Error)?.name === 'QuotaExceededError' ? 'Der Browser hat keinen Platz für das Original.' : 'Das Original ließ sich im Browser nicht sichern.');
+  }
   return e;
 }
 

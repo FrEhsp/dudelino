@@ -131,7 +131,7 @@ export function bsPwaPlugin(an = true): Plugin {
         // Skripte und Stile aller Teile gleich beim Einrichten; Schriften, Bilder und Worker erst, wenn sie gebraucht werden.
         const teile = assets.filter((f) => /\.(js|css)$/.test(f));
         const first = shellFiles(html);
-        const shell = [...new Set([SEITE, 'favicon.svg', 'dudelo-icon.svg', 'manifest.webmanifest', ...first, ...teile])];
+        const shell = [...new Set([SEITE, 'favicon.svg', 'dudelo-icon.svg', 'manifest.webmanifest', ...first, ...teile, ...assets.filter((f) => f.endsWith('.svg'))])];
         const extra = extras(assets);
         const template = readFileSync(SW, 'utf8');
         this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerQuelle(template, version, shell, first, extra, assets, loetplanBasis()) });

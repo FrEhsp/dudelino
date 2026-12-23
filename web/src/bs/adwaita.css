@@ -60,8 +60,8 @@
   --bs-danger-rgb: 224, 27, 36;
   --bs-warning-rgb: 229, 165, 10;
   --bs-success-rgb: 38, 162, 105;
-  /* Eine Fokusfarbe überall (Knöpfe, Felder, Kästchen, Schalter, Zeilen); dunkel heller, damit sie zu sehen ist. */
-  --adw-focus: rgba(123, 63, 160, 0.6);
+  /* Eine Fokusfarbe überall (Knöpfe, Felder, Kästchen, Schalter, Zeilen); dunkel heller. Deckend: 3 zu 1 gegen jeden Grund. */
+  --adw-focus: #7b3fa0;
   --bs-focus-ring-color: var(--adw-focus);
   --bs-focus-ring-width: 2px;
   --bs-heading-color: inherit;
@@ -92,7 +92,7 @@
   --adw-warning: #f8e45c;
   --adw-success: #8ff0a4;
   --adw-selected: rgba(199, 155, 234, 0.18);
-  --adw-focus: rgba(199, 155, 234, 0.85);
+  --adw-focus: #c79bea;
   --bs-focus-ring-color: var(--adw-focus);
 
   --bs-body-color: var(--adw-fg);
@@ -270,7 +270,8 @@ body {
 
 /* ---------- Gerüst ---------- */
 /* clip: auch ein Fokus auf etwas Unsichtbares weiter unten schiebt das Fenster nicht. */
-.app-window { display: flex; flex-direction: column; height: 100%; overflow: hidden; overflow: clip; background: var(--adw-window); }
+/* relative: schneidet auch die hereinfahrende Unterseite (nav-in) ab, das Handy vergrößerte sonst die ganze Seite. */
+.app-window { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; overflow: clip; background: var(--adw-window); }
 .app-body { flex: 1; min-height: 0; position: relative; display: flex; }
 /* Am Ende einer inneren Liste (Menü, Lizenztext, Feld) rollt die Seite dahinter nicht mit. */
 .scroller, .modal-body, .dropdown-menu, textarea { overscroll-behavior: contain; }
@@ -492,6 +493,30 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
   overflow-y: auto;
 }
 [data-bs-theme='dark'] .dropdown-menu { --bs-dropdown-bg: #383838; }
+/* Am Handy als Blatt von unten (Menu in ui.tsx): alle Einträge auf einmal, nichts vom rollenden Bereich gekürzt. */
+.menu-blatt {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  padding: 8px 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.32);
+  touch-action: none;
+}
+.menu-blatt > .dropdown-menu {
+  position: static;
+  flex: 0 1 480px;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  border-radius: 16px 16px 0 0;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+@media (max-height: 480px) { .menu-blatt .dropdown-divider { margin-block: 3px; } }
 .dropdown-item { border-radius: 6px; }
 .menue-zahl { padding-inline-start: 10px; }
 .menue-zahl .numeric { min-width: 1.6em; }
@@ -538,7 +563,7 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 .form-select { --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23777' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
 .form-control:focus,
 .form-select:focus { background-color: var(--adw-btn); color: var(--adw-fg); box-shadow: 0 0 0 2px var(--bs-focus-ring-color); }
-.form-control::placeholder { color: var(--adw-dim); }
+.form-control::placeholder { color: color-mix(in srgb, var(--bs-emphasis-color) 62%, transparent); }
 .form-check-input { --bs-form-check-bg: var(--adw-btn-hover); border: 0; }
 .form-check-input:checked { background-color: var(--adw-accent); }
 .form-switch .form-check-input { width: 48px; height: 26px; border-radius: 13px; }
@@ -575,8 +600,12 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 .btn:focus-visible,
 .form-control:focus-visible,
 .form-select:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--adw-focus); }
+/* Auf Lila und Rot und um etwas Gewähltes (selbst lila umrandet) steht der Ring mit Abstand, sonst fällt er nicht auf. */
+.btn-primary:focus-visible,
+.btn-danger:focus-visible,
+:is(.treffer, .cover-treffer, .alternativen) .btn.active:focus-visible,
+button.card.selected:focus-visible { box-shadow: 0 0 0 2px var(--adw-window), 0 0 0 4px var(--adw-focus); }
 .form-check-input:focus { border-color: transparent; outline: none; box-shadow: 0 0 0 2px var(--adw-focus); }
-.form-switch .form-check-input:focus:not(:checked) { --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e"); }
 .list-group-item-action:focus-visible,
 .row-item:focus-within:has(> .row-text input:focus-visible) { outline: none; box-shadow: inset 0 0 0 2px var(--adw-focus); position: relative; z-index: 1; }
 .list-group.boxed > .list-group-item-action:focus-visible:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
@@ -606,6 +635,7 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 .shelf-card .meta { margin-top: auto; }
 @media (max-width: 640px) {
   .regal-kopf { padding: 10px 12px 8px; }
+  .regal-kopf .title-1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .regal-inhalt { padding: 4px 12px 20px; }
   .shelf { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .shelf-card { min-height: 96px; }
@@ -722,6 +752,8 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 /* Mit der Maus abgewählt (Fokus ohne Rahmen): der Ring bleibt (die Regel „:focus:not(:focus-visible)“ oben nähme ihn). */
 .form-check-input:not(:checked):not([type='checkbox']:indeterminate):not([role='switch']):focus:not(:focus-visible) { box-shadow: inset 0 0 0 2px var(--adw-check-ring) !important; }
 .form-check-input:disabled:not(:checked) { opacity: 0.5; }
+/* Der Schalter „aus“: graue Bahn, weißer Knopf wie „an“ (3 zu 1 gegen die Zeile). */
+#app .form-switch .form-check-input:not(:checked) { background-color: var(--adw-check-ring); --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23fff'/%3e%3c/svg%3e"); }
 /* Mit „Bewegung reduzieren“ des Geräts erscheinen Seiten, Dialoge, Seitenleiste und Meldungen ohne Bewegung (GG4). */
 @media (prefers-reduced-motion: reduce) {
   .nav-page.anim,
@@ -774,7 +806,8 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 @media (max-width: 420px) { .streifen-skizze-zeile { flex-direction: column; align-items: flex-start !important; } }
 /* Cover-Dialog, Reiter „Eigenes“: ein Bild hineinziehen (GTK 0.4.56). */
 .cover-eigenes { border: 2px dashed transparent; border-radius: 12px; }
-.cover-eigenes.drueber { border-color: var(--adw-accent); background: color-mix(in srgb, var(--adw-accent) 8%, transparent); }
+.cover-dialog.drueber .cover-eigenes { border-color: var(--adw-accent); background: color-mix(in srgb, var(--adw-accent) 8%, transparent); }
+.cover-dialog.drueber .cover-vorschau .bild { outline: 2px dashed var(--adw-accent); outline-offset: 2px; }
 /* Logo oben links als Knopf zu „Meine Box“ (Frank 01.12.2026). */
 .kopf-logo { padding: 2px 6px; margin-left: -6px; min-height: 0; }
 
@@ -825,6 +858,7 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 .kuerzel-spalten > .pref-group { break-inside: avoid; }
 .banner-adw.beispiel-zeile { flex-wrap: nowrap; }
 @media (max-width: 640px) { .banner-adw.beispiel-zeile { justify-content: space-between; text-align: start; padding-block: 4px; } }
+@media (max-width: 379.98px) { .banner-adw.beispiel-zeile { font-size: 0.875rem; } .beispiel-zeile > .btn { --bs-btn-padding-x: 10px; --bs-btn-font-size: 0.875rem; } }
 @media (max-height: 500px) { .banner-adw.beispiel-zeile { padding-block: 2px; } }
 /* Hilfe und Einstellungen: breit in zwei Spalten statt einer schmalen (Nr. 18). */
 @media (min-width: 1000px) {
@@ -846,6 +880,7 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
   .start-links .startkarte { margin-bottom: 28px; }
   .start-links .title-1 { font-size: 3rem; margin-bottom: 12px; }
   .start-satz { font-size: 1.375rem; }
+  .start-links ol { font-size: 1.125rem; }
   .start-knoepfe { gap: 14px; margin-top: 28px; }
   .start-knoepfe .btn { font-size: 1.125rem; padding: 12px 24px; }
   .start-links .caption, .start-rechts > .caption { font-size: 1rem; }
@@ -860,7 +895,7 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 
 /* Tablet hochkant: die Startseite füllt die Höhe, Karte und Zeilen größer (Schlussprüfung 23.12.2026, Nr. 8). */
 @media (min-width: 700px) and (max-width: 1099.98px) and (min-height: 900px) and (orientation: portrait) {
-  .startseite { flex-direction: column; gap: clamp(24px, 4vh, 48px); padding: 24px 40px; }
+  .startseite { flex-direction: column; gap: clamp(24px, 2.6vh, 48px); padding: 24px 40px; }
   .start-links, .start-rechts { flex: none; width: 100%; max-width: 640px; }
   .startkarte-bild { width: min(440px, 34vh); }
   .start-links .startkarte { margin-bottom: 28px; }
@@ -920,7 +955,8 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
   .kuerzel-spalten { columns: 320px; }
   .werkstatt { max-width: 1400px; }
   .regal-split > .split-sidebar { width: 540px; }
-  .shelf, .regal-split:not(.collapsed):has(> .split-sidebar) .shelf { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+  /* Neben Kante und Cover 180 px und mehr für Name, Interpret und Dauer. */
+  .shelf, .regal-split:not(.collapsed):has(> .split-sidebar) .shelf { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 18px; }
   .shelf-card { min-height: 152px; }
   .shelf-card .edge { width: 40px; }
   .shelf-card .cover { width: 152px; }
@@ -934,3 +970,29 @@ button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16
 .gesund-auf:hover { background: var(--adw-row-hover); }
 .gesund-knopf { flex: none; margin-left: auto; padding: 0 12px 8px; }
 @media (min-width: 641px) { .gesund-knopf { padding: 8px 12px; } }
+
+/* ---------- Erzwungene Farben (Windows „Kontrastdesigns“): nur Systemfarben ---------- */
+/* Der Modus nimmt Hintergründe und Schatten weg: Symbole (Masken), Ringe, Ränder und Auswahl wären unsichtbar. */
+@media (forced-colors: active) {
+  .bi[class]::before { forced-color-adjust: none; background-color: CanvasText; }
+  :is(button, .btn) .bi[class]::before { background-color: ButtonText; }
+  :is(:disabled, .disabled-row) .bi[class]::before { background-color: GrayText; }
+  #app .btn { border: 1px solid ButtonBorder; }
+  /* Der Hauptknopf einer Seite bleibt zu erkennen. */
+  #app .btn-primary:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  #app .btn-primary:not(:disabled) .bi[class]::before { background-color: HighlightText; }
+  #app :is(.form-control, .form-select) { border: 1px solid ButtonBorder; }
+  /* Der Browser gibt Auswahlfeldern einen Rand: die ausgemessene Breite (ComboRow) reichte nicht. */
+  #app .row-item .form-select { width: auto !important; }
+  #app :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  #app :is(.list-group-item, .dropdown-item):focus-visible,
+  #app .row-item:focus-within:has(.row-text input:focus-visible) { outline: 3px solid Highlight; outline-offset: -3px; }
+  #app .row-item.entry-row input:focus-visible { outline: none; }
+  #app :is(.card, .list-group.boxed, .modal-content, .dropdown-menu, .toast-adw, .banner-adw, .alert, .badge, .progress, .cover.leer, .zeilen-bild) { border: 1px solid CanvasText; }
+  /* Kästchen, Punkte, Schalter und Regler zeichnet der Browser selbst. */
+  #app :is(.form-check-input, .form-range) { appearance: auto; background: none; }
+  .progress-bar { forced-color-adjust: none; background-color: Highlight; }
+  .spinner-border { forced-color-adjust: none; color: CanvasText; }
+  #app :is(.btn.active, .btn[aria-checked='true'], .list-group-item.active, .titel-gewaehlt, .spielt, .card.selected) { background: Highlight; color: HighlightText; forced-color-adjust: none; --adw-dim: HighlightText; --adw-fg: HighlightText; --adw-accent-text: HighlightText; }
+  #app :is(.btn.active, .btn[aria-checked='true'], .list-group-item.active, .titel-gewaehlt, .spielt, .card.selected) .bi[class]::before { background-color: HighlightText; }
+}

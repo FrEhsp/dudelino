@@ -540,7 +540,7 @@ button.card.shelf-card.selected { box-shadow: 0 0 0 2px var(--colorCompoundBrand
 .streifen-skizze { position: relative; width: 150px; height: 96px; flex: none; background: #fff; border: 1px solid rgb(0 0 0 / .35); border-radius: 4px; }
 .streifen-druck { position: absolute; display: flex; align-items: center; justify-content: center; background: #2e86c1; color: #fff; border-radius: 2px; font-size: 2rem; transition: inset .15s ease; }
 .cover-eigenes { border: 2px solid transparent; border-radius: 8px; }
-.cover-eigenes.drueber { border-color: var(--colorCompoundBrandStroke); background: var(--akzent-zart); }
+.cover-dialog.drueber .cover-eigenes { border-color: var(--colorCompoundBrandStroke); background: var(--akzent-zart); }
 
 /* Werkstatt */
 .werkstatt { max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); margin-inline: 0; padding: 4px var(--seite-rand) 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; align-items: start; }

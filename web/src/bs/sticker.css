@@ -25,6 +25,15 @@
 .sticker-handy .sticker-fuss { flex-flow: row wrap; padding-block: 8px; }
 .sticker-handy .sticker-fuss > .btn { flex: 1 1 auto; min-width: 0; padding-inline: 10px; }
 .sticker-handy .sticker-fuss > .fuss-zeile { flex: 1 0 100%; }
+/* Am Handy braucht der Titel den Platz: „1×“ steht dort nicht. */
+.sticker-handy .anzahl-eins { display: none; }
+/* Kleines Handy: „PDF“ steht neben dem Druckknopf statt darunter. */
+.fuss-kurz { display: none; }
+@media (max-width: 379.98px) {
+  .fuss-lang { display: none; }
+  .fuss-kurz { display: contents; }
+  .sticker-handy .sticker-fuss > .btn:has(.fuss-kurz) { flex-grow: 0; padding-inline: 16px; }
+}
 @media (max-height: 500px) {
   .sticker-fuss { flex-flow: row wrap; padding-block: 6px; }
   .sticker-fuss > .btn { flex: 1 1 auto; min-width: 0; padding-inline: 8px; }
@@ -51,6 +60,12 @@
 .blatt-titel { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
 .blatt-titel > .heading { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .blatt-zoom { display: flex; justify-content: flex-end; }
+/* „Ganzes Blatt“ als Wort, wo Platz ist, sonst nur das Symbol. */
+.blatt-zoom > .ganzes > span { display: none; }
+@media (min-width: 1100px) {
+  #app .blatt-zoom > .ganzes { width: auto; padding-inline: 10px; }
+  .blatt-zoom > .ganzes > span { display: inline; }
+}
 .blatt-bereich > .status-page { min-height: 0; overflow-y: auto; justify-content: safe center; }
 .blatt-platz { padding: 4px 24px 12px; overflow-x: auto; }
 .blatt-zeile { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 4px 16px 8px; }
@@ -227,7 +242,7 @@
 .tasten-satz figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .tasten-satz img { width: 72px; height: 72px; border-radius: 50%; box-shadow: var(--adw-card-shadow); }
 .tasten-blatt { display: block; width: 100%; max-width: 520px; margin: 16px auto 0; background: #fff; border-radius: 4px; box-shadow: var(--adw-card-shadow); }
-.farb-punkt { width: 18px; height: 18px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0, 0, 6, 0.25); }
+.farb-punkt { width: 18px; height: 18px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0, 0, 6, 0.25), 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent); }
 
 /* Group head with a button (Alle entfernen, Zurücksetzen): button and heading on one line, the button adds no height. */
 .kopf-knopf > .pref-group-head { align-items: center; }

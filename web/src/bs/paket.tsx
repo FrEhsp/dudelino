@@ -320,6 +320,8 @@ function useKartePruefen(o: { manifest: PackageManifest; cardName: string; onAcc
             </Callout>
           )}
           {warn.map((f) => <Callout key={f.text} tone="warning">{f.text}</Callout>)}
+          {/* Linux: mit Entf statt Umschalt+Entf gelöscht, liegt alles noch auf der SD-Karte. */}
+          {r.root.children.some((c) => /^\.trash-\d+$/i.test(c.name)) ? <Callout tone="warning">Im Papierkorb der SD-Karte liegen noch gelöschte Dateien und belegen Platz. Papierkorb leeren.</Callout> : null}
           {!phase.ok && o.onAccept && o.manualAccept !== false ? <div><Knopf art="flat" onClick={() => setPhase({ kind: 'confirm-accept', reading: r, back: phase })}>SD-Karte so übernehmen, wie sie ist</Knopf></div> : null}
         </div>
       );
@@ -447,8 +449,8 @@ function PaketDialog({ schritt, zu }: { schritt: PaketSchritt; zu: () => void })
     try {
       const built = await makePackage(mode, { signal: c.signal, onProgress: (done, total) => setView({ kind: 'build', mode, done, total }) });
       if (removeOnly) setView({ kind: 'remove-only', manifest: built.manifest });
-      else if (built.needsClick) setView({ kind: 'ready', blob: built.blob, manifest: built.manifest });
-      // Nichts musste gelesen werden: der Download startet noch in diesem Klick (Safari lädt nur direkt nach einem).
+      // Nur Safari verlangt nach dem Packen einen neuen Klick; Firefox lädt auch so herunter.
+      else if (built.needsClick && 'GestureEvent' in window) setView({ kind: 'ready', blob: built.blob, manifest: built.manifest });
       else laden(built.blob, built.manifest);
     } catch (e) {
       if (!istAbbruch(e)) setFehler(fehlerText(e));

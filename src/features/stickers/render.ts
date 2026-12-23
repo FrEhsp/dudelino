@@ -13,7 +13,7 @@ import { fontCss, textMeasure, wordmarkFont, type StickerFont } from './fonts';
 import type { StickerItem, PreparedPicture } from './content';
 import type { StickerDesign } from './design';
 import type { BackInk } from './backside';
-import { bandFitsCover, cassetteColors, plainBand, vivid, drawNumberPlate, drawTapeLines, drawTapeParts, flapLine, PAPER, splitEpisode, tapeColors, withoutSeries } from './tape';
+import { bandFitsCover, cassetteColors, plainBand, vivid, drawNumberPlate, drawTapeLines, drawTapeParts, flapLine, PAPER, specialColors, splitEpisode, tapeColors, withoutSeries } from './tape';
 import type { WorkColors } from '../../core/stickers/works';
 import { MM_PER_INCH } from '../../core/stickers/templates';
 
@@ -717,6 +717,8 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const moved = pills.map((r) => {
       const head = { ...r, y: top };
       // Strict: soft or thin lettering (Bluey, Die unendliche Geschichte) shows only few clear steps.
+      // The name on a special card's cover reaches down to the pills across, not up to them.
+      if (picture.coverInk) return W > H;
       return busy(near(head)) < 0.4 * busy(r) && lines(near(head)) < 0.06;
     });
     if (moved.some(Boolean)) {
@@ -747,7 +749,9 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   // A colour chosen for the sticker or a known work's colour keeps the spine; else the cover decides.
   const own = !!item.color || !!work?.band;
   let tape = layout.tape
-    ? flat
+    ? picture.coverInk
+      ? specialColors(picture.base, picture.coverInk)
+      : flat
       ? cassetteColors({ palette: picture.palette, calm: calmEdge, own: item.bandColor ? fromHex(item.bandColor) : own ? (item.color ? picture.base : vivid(picture.base)) : undefined, work })
       : tapeColors(picture.base, work)
     : undefined;
@@ -774,6 +778,10 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   // The picture as background, in its box (all of the sticker, or above the band of Vollbild).
   const drawPictureBackground = (l: StickerLayout) => {
     const box = l.picture;
+    if (picture.coverInk) {
+      ctx.fillStyle = toCss(picture.base);
+      ctx.fillRect(X(box.x), Y(box.y), box.width * k, box.height * k);
+    }
     // Shown whole, the picture stays out of the bleed that is cut off. A cover cut out of
     // all of the sticker (pictureFit) keeps its section and is clipped above the band.
     const frame = placementBox(l, g, focus.zoom);
@@ -784,7 +792,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     if (leavesRoom(d, box) && design.style === 'full' && item.color) {
       ctx.fillStyle = toCss(fromHex(item.color));
       ctx.fillRect(X(box.x), Y(box.y), box.width * k, box.height * k);
-    } else if (leavesRoom(d, box)) edgeFill(ctx, picture.image, place.src, d, box, X, Y, k, base, autoSmaller);
+    } else if (leavesRoom(d, box) && !picture.coverInk) edgeFill(ctx, picture.image, place.src, d, box, X, Y, k, base, autoSmaller);
     ctx.save();
     ctx.beginPath();
     ctx.rect(X(box.x), Y(box.y), box.width * k, box.height * k);
@@ -936,7 +944,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       if (spot) {
         // The writing colour of the field, kept readable on what is really under it.
         const under = averageRegion(ctx, X(spot.x), Y(spot.y), spot.width * k, spot.height * k);
-        tape = { ...tape, onPaper: ensureContrast(tape.onPaper, under, 4.5) };
+        if (!picture.coverInk) tape = { ...tape, onPaper: ensureContrast(tape.onPaper, under, 4.5) };
         text = soft = accent = tape.onPaper;
       }
     }
@@ -972,7 +980,8 @@ export function renderSticker(o: RenderOptions): CanvasLike {
 
   // Number or detail first: the logo in the same row must leave room for it.
   let badgeLeft = Infinity;
-  const badge = plain ? (design.showNumber ? item.number : undefined) : badgeText(item, design, isCompact(g));
+  // The spine of a special card says „15 Minuten“ already.
+  const badge = layout.tape && picture.coverInk ? undefined : plain ? (design.showNumber ? item.number : undefined) : badgeText(item, design, isCompact(g));
   if (layout.badge && badge) {
     const b = layout.badge;
     if (b.kind === 'plate' && layout.tape?.plate && tape) {
@@ -1817,7 +1826,7 @@ export function backInk(item: StickerItem, picture: PreparedPicture): BackInk {
   const calm = edge && edge.share >= EDGE_CALM ? paperOf(edge.color) : undefined;
   const work = picture.generated ? (item.color ? undefined : item.work) : fittingWork(item, picture, calm);
   const own = !!item.color || !!work?.band;
-  const t = picture.generated ? tapeColors(picture.base, work) : cassetteColors({ palette: picture.palette, calm, own: item.bandColor ? fromHex(item.bandColor) : own ? (item.color ? picture.base : vivid(picture.base)) : undefined, work });
+  const t = picture.coverInk ? specialColors(picture.base, picture.coverInk) : picture.generated ? tapeColors(picture.base, work) : cassetteColors({ palette: picture.palette, calm, own: item.bandColor ? fromHex(item.bandColor) : own ? (item.color ? picture.base : vivid(picture.base)) : undefined, work });
   const light = luminance(t.field) > 0.6;
   // A dark front: a light tint of the spine on the warm paper of inlays, not a cold grey (final audit 20.10.2026).
   const paper = light ? t.field : mix(t.band, PAPER, 0.86);

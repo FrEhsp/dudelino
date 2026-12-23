@@ -10,16 +10,17 @@
  * - Alle anderen Dateien unter assets/ (Teile, die erst bei Bedarf laden, Schriften, Bilder) kommen zuerst aus der
  *   Kopie: ihr Inhalt steht im Namen, die Kopie ist also nie veraltet. So geht ein Teil auch dann auf, wenn auf dem
  *   Server schon eine neue Version liegt (die alte Datei gibt es dort nicht mehr) oder der Server kurz nicht antwortet.
- * - Schriften und Bilder (EXTRAS) holt der Worker im Hintergrund, sobald die Seite es sagt (Nachricht
- *   „extras“, nach dem Einrichten): dann stehen die Sticker auch ohne Netz in der richtigen Schrift, mit Logo.
- * - Mit „Daten sparen“ im Browser holt er nur die Startdateien im Voraus; was sonst gebraucht wird, behält er beim
- *   ersten Mal (messung-web.md, M5).
+ * - Was viel wiegt, holt er im Hintergrund erst, wenn sein Bereich einmal offen war oder die App installiert ist; die
+ *   Seite sagt es (Nachricht „extras“ mit den Teilen, main.tsx): Schriften und Logos für „Sticker drucken“, Listen und
+ *   Grundpläne für den Lötplan. Vorher holte jeder erste Besuch 5 MB davon (fable-web-2312b, T3).
+ * - Mit „Daten sparen“, an einer langsamen Leitung und am Handy holt er beim Einrichten nur die Startdateien; was sonst
+ *   gebraucht wird, behält er beim ersten Mal (messung-web.md, M5).
  * - favicon.svg und manifest.webmanifest kommen vom Server, ohne Verbindung aus der Kopie (Audit P4).
  * - Antwortet der Server auf die Seite mit einem Fehler (5xx), kommt die Kopie wie ohne Verbindung (Audit P3).
  * - Lötplan (bs-loetplan/): vom Server; was einmal gezeigt wurde, bleibt als Kopie für ohne Netz (höchstens PLAENE
  *   Dateien, die ältesten gehen zuerst). The three lists and the base plans of every board (LOETPLAN) live in a store
- *   of their own that never drops anything, fetched in the background with the extras (Audit P2, P5): without network
- *   the Lötplan always opens, also when it was never open before.
+ *   of their own that never drops anything, fetched in the background once the Lötplan was open or the app is installed
+ *   (Audit P2, P5, T3).
  * - lizenzen.json (1 MB): vom Server, eine Kopie erst, wenn sie gezeigt wurde.
  * - Alles andere (die Liste von „Entdecken“, Hilfe-Bilder, Firmware, karte.py und was sonst daneben liegt, andere Server) geht unberührt durch.
  * - Eine neue Version wartet, bis „Neu laden“ gedrückt wird oder alle Fenster der alten zu sind. Sie lädt nie von
@@ -28,7 +29,7 @@
  */
 /* eslint-disable no-restricted-globals */
 const VERSION = '__VERSION__';
-/** Beim Einrichten gespeichert: die Seite, was sie zuerst lädt, und Skripte und Stile aller Teile. Relativ zum Scope. */
+/** Beim Einrichten gespeichert: die Seite, was sie zuerst lädt, Skripte und Stile aller Teile, das Logo. Relativ zum Scope. */
 const SHELL = __SHELL__;
 /** Was die Seite selbst lädt (Skript, Stile, Vorabladen). */
 const FIRST = __FIRST__;
@@ -61,8 +62,10 @@ const KEEP_AFTER_MS = 1500;
 let offline = false;
 
 const scope = () => new URL(self.registration.scope);
-/** „Daten sparen“ im Browser: nichts im Voraus laden. */
-const sparen = () => !!(self.navigator && self.navigator.connection && self.navigator.connection.saveData);
+const leitung = () => (self.navigator && self.navigator.connection) || {};
+/** „Daten sparen“ im Browser oder eine langsame Leitung: nichts im Voraus laden. */
+const sparen = () => !!leitung().saveData || /^(slow-2g|2g|3g)$/.test(leitung().effectiveType || '');
+const handy = () => !!(self.navigator && self.navigator.userAgentData && self.navigator.userAgentData.mobile);
 const inScope = (path) => new URL(path, scope()).href;
 const first = new Set(FIRST);
 const shell = new Set(SHELL);
@@ -73,7 +76,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
       // Die Seite fragt den Server neu (no-cache); der Rest wurde eben geladen und kommt aus dem Speicher des Browsers.
-      Promise.all((sparen() ? SHELL.filter((path) => !path.startsWith('assets/') || first.has(path)) : SHELL).map((path) => cache.add(new Request(inScope(path), path === SEITE ? { cache: 'no-cache' } : {})))),
+      Promise.all((sparen() || handy() ? SHELL.filter((path) => !path.startsWith('assets/') || first.has(path)) : SHELL).map((path) => cache.add(new Request(inScope(path), path === SEITE ? { cache: 'no-cache' } : {})))),
     ),
   );
 });
@@ -127,16 +130,22 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'skip-waiting') self.skipWaiting();
   else if (data.type === 'version' && event.ports && event.ports[0]) event.ports[0].postMessage(VERSION);
-  else if (data.type === 'extras') event.waitUntil(extras());
+  else if (data.type === 'extras') event.waitUntil((nachher = nachher.then(() => extras(data.teile || [], data.geladen || []))));
 });
 
-/** Schriften, Bilder, then the lists and base plans of the Lötplan: im Hintergrund, eins nach dem
- *  anderen, was noch fehlt. Fehler stören nicht. */
-async function extras() {
-  if (sparen()) return;
-  for (const path of [...EXTRAS, ...LOETPLAN]) {
+/** Zwei Nachrichten kurz nacheinander: eine nach der anderen, sonst lädt jede Datei doppelt. */
+let nachher = Promise.resolve();
+/** Was zu jedem Bereich gehört; „app“: alle Skripte und Stile, die sonst schon beim Einrichten kommen. */
+const TEILE = { app: SHELL, sticker: EXTRAS, loetplan: LOETPLAN };
+
+/** Für ohne Netz: was die Seite schon geladen hat, bevor der Worker da war (der Browser hat es noch), dann die genannten
+ *  Teile, im Hintergrund, eins nach dem anderen, was noch fehlt. Fehler stören nicht. */
+async function extras(teile, geladen) {
+  const da = geladen.map((url) => url.slice(inScope('').length)).filter((path) => ASSETS.includes(path));
+  for (const path of [...da, ...(sparen() ? [] : teile.flatMap((t) => TEILE[t] || []))]) {
     try {
-      const req = new Request(inScope(path));
+      const req = new Request(inScope(path), path.endsWith('.json') ? { cache: 'no-cache' } : {});
+      if (path.startsWith('assets/') && (await keptCopy(req))) continue;
       const cache = await caches.open(basis.has(path) ? PLAN_BASIS : path.startsWith('assets/') ? ASSET_CACHE : SHELL_CACHE);
       if (await cache.match(req)) continue;
       const res = await fetch(req);

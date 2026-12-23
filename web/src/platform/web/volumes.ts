@@ -151,7 +151,7 @@ export class WebVolumes implements VolumeWatcher {
         if (state === 'granted') {
           // Both throw NotFoundError while the card is not inserted.
           const gate = this.reachable.has(r.id) ? this.gates.get(r.id) : undefined;
-          if (gate && !gate.inUse) await gate.look();
+          if (gate && !gate.inUse) await gate.look(true);
           else {
             const it = r.handle.keys();
             await it.next();

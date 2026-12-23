@@ -45,6 +45,12 @@ registerHooks({ load(url, ctx, next) {
   // „Schließen“ statt des X steht am Windows im Fuß des Dialogs.
   if (win) s = s.replace("kopf.getByRole('button', { name: 'Schließen' })", "p.locator('.modal.d-block').first().getByRole('button', { name: 'Schließen' })");
   if (win) s = s.replace(/^.*(?:\.fuer-tonuino|\.dudelo-coverlogo image).*$/gm, '');
+  // Im Ordnermenü steht am Desktop „Umbenennen“ wie im Explorer und im Finder.
+  s = s.replace(/'Name ändern'/g, "'Umbenennen'").replace(/Name ändern(?=[,|])/g, 'Umbenennen');
+  // „Karte einrichten“ schließt am Desktop mit „Schließen“ statt „Fertig“.
+  s = s.replace(/knopf\(dlg\(p\), 'Fertig'\)(?!\.last)/g, "knopf(dlg(p), 'Schließen')");
+  // Fluent blendet ein Menü ein; wer erst auf Ruhe wartet, kommt nach dem Kartenwechsel zu spät (das Menü geht dann zu, das soll es).
+  if (win) s = s.replace("getByRole('menuitem', { name }).click()", "getByRole('menuitem', { name }).click({ force: true })");
   s = s.replace(/@@/g, LEISTE).replace(/addInitScript\(PROBE\)/g, `addInitScript(PROBE + ${JSON.stringify(';\n' + MENUE)})`);
   return { ...r, source: s };
 } });

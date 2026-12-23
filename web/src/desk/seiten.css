@@ -27,7 +27,7 @@
 }
 /* Wenig Höhe: ohne das Bild, damit die Wahl der SD-Karte und die Liste ohne Rollen zu sehen sind. */
 @media (max-height: 650px) {
-  .start-links .startkarte { display: none; }
+  .start-links .startkarte, .start-links ol { display: none; }
 }
 @media (max-height: 500px) {
   .startseite { padding-block: 6px; }
@@ -88,6 +88,14 @@
   .sticker-split .blatt-titel { gap: 0; }
   .sticker-split .blatt-titel :is(.was, .rueck), .sticker-split .blatt-zoom > .ganzes { display: none; }
 }
+/* „Ganzes Blatt“ als Wort, wo Platz ist, sonst nur das Symbol. */
+.sticker-split .blatt-zoom > .ganzes { padding: 0; }
+.sticker-split .blatt-zoom > .ganzes > span { display: inline-flex; }
+.sticker-split .blatt-zoom > .ganzes > span:last-child:not(:first-child) { display: none; }
+@container blattkopf (min-width: 720px) {
+  .sticker-split .blatt-zoom > .ganzes { width: auto; max-width: none; padding-inline: 10px; }
+  .sticker-split .blatt-zoom > .ganzes > span:last-child:not(:first-child) { display: inline; }
+}
 @container blattkopf (max-width: 330px) { .sticker-split .blatt-zoom { display: none; } }
 @container blattkopf (min-width: 560px) { .sticker-split :is(.blatt-anfang, .blatt-zoom) { min-width: 160px; } }
 
@@ -97,3 +105,8 @@
 /* „Titel hinzufügen“: der ganze Dialog ist die Ablage, darum nur die Knöpfe. */
 :root .ablage.schlicht { border: 0; border-radius: 0; padding: 0; background: none; text-align: start; }
 :root .modal-content:has(.ablage.schlicht.drueber) { outline: 2px solid var(--adw-accent); outline-offset: -2px; }
+
+/* ---------- Aus der Web-Version vom 23.12. (eee563f3) ---------- */
+.titel-ohne-nummer { color: var(--adw-dim, var(--colorNeutralForeground3)); }
+/* Ein Bild auf dem ganzen Dialog loslassen: das eigene Bild und die Vorschau zeigen es. */
+.cover-dialog.drueber .cover-vorschau .bild { outline: 2px dashed var(--adw-accent, var(--colorCompoundBrandStroke)); outline-offset: 2px; }

@@ -59,26 +59,27 @@ export function isCardGone(e: unknown): boolean {
   return false;
 }
 
+const READS = new Set<string | symbol>(['list', 'dir', 'exists', 'read', 'readRange', 'source']);
 /** The folder behind a guarded one: `move` needs the real target. */
 const unguarded = new WeakMap<object, Dir>();
 
 /**
  * A folder (and all below it) that asks `check` before every step and again
  * when a step failed: the next card in the same reader has the same path, so
- * the path alone would let a running job write there.
+ * the path alone would let a running job write there. `check` is told whether the step changes something.
  */
-export function guardDir(dir: Dir, check: () => void): Dir {
+export function guardDir(dir: Dir, check: (writes: boolean) => void): Dir {
   const guarded = new Proxy(dir, {
     get(t, p) {
       const v = Reflect.get(t, p, t) as unknown;
       if (typeof v !== 'function') return v;
       return async (...args: unknown[]) => {
-        check();
+        check(!READS.has(p) || (p === 'dir' && !!(args[1] as { create?: boolean } | undefined)?.create));
         let r: unknown;
         try {
           r = await v.apply(t, args.map((a) => (a && typeof a === 'object' && unguarded.get(a)) || a));
         } catch (e) {
-          check();
+          check(false);
           throw e;
         }
         return p === 'dir' ? guardDir(r as Dir, check) : r;

@@ -241,6 +241,12 @@ const byDisc = (a: readonly number[], b: readonly number[]) => {
   return 0;
 };
 
+/** The tracks of `more` with those of `album`, each in the order they have there: in front when they are all from an earlier disc, else behind. */
+export function joinTracks(album: readonly DraftTrack[], more: readonly DraftTrack[]): DraftTrack[] {
+  const before = more.every((m) => album.every((t) => byDisc(discOf(m), discOf(t)) < 0));
+  return before ? [...more, ...album] : [...album, ...more];
+}
+
 const byPath = (a: { source: ByteSource }, b: { source: ByteSource }) => collator.compare(a.source.relativePath ?? a.source.name, b.source.relativePath ?? b.source.name);
 
 /** True when no two files have the same place (disc and number) and every one has a number. */

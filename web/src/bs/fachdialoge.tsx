@@ -55,11 +55,12 @@ import { fixOrder, removeTwins } from '../features/add/session';
 import { recordingBlocked, takeRecording } from '../features/add/recordingImport';
 import { addCut, clockTime, commit, gripTime, moveGrip, panView, playableFrom, redo, removeCut, sameGrip, showTime, snapToPause, SNAP_PX, startHistory, undo, viewAround, wholeView, zoomView, type Grip, type History, type View } from '../features/trim/model';
 import { PeakPyramid } from '../features/trim/peaks';
-import { vorherAblegen, vorherFinden, vorherLesen, vorherWeg, type Vorher } from './vorher';
+import { NichtGesichert, vorherAblegen, vorherFinden, vorherLesen, vorherWeg, type Vorher } from './vorher';
 import type { ByteSource } from '../platform/types';
 import { NativeAudio, nativePlayer } from '../ui/nativeAudio';
 import { ablegen } from './ablegen';
-import { alleDialogeZu, brauchtKarte, dialog, fehlerText, meldeFehler, meldung, nachladen, schmal, popZu, setzeSpieler, tab, verwerfenFrage, zeigeFach, zeigeHilfe, zeigeWerkzeug, zeit, beispielOffen, flach, frage, useNeuladenFrage } from './fenster';
+import { aendereMitRueckgaengig } from './ruecknahme';
+import { alleDialogeZu, beispielOffen, brauchtKarte, flach, dialog, fehlerText, frage, meldeFehler, meldung, nachladen, schmal, popZu, setzeSpieler, tab, useNeuladenFrage, verwerfenFrage, zeigeFach, zeigeHilfe, zeigeWerkzeug, zeit } from './fenster';
 import type { CardState } from '../app/state';
 import { Callout, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Progress, Row, SpinRow, Spinner, SwitchRow, CheckRow } from './ui';
 import { hinzufuegen } from './hinzufuegen';
@@ -100,6 +101,8 @@ export const hoeren = signal<Hoeren | null>(null);
 export interface Naechster { key: string; laden: () => Promise<Blob | ByteSource>; opts?: SpielOpts }
 export interface SpielOpts {
   name?: string;
+  /** Wie der Titel in einer Meldung heißt. */
+  titel?: string;
   dauer?: number;
   /** Fängt hier an (Sekunden). */
   ab?: number;
@@ -152,8 +155,8 @@ function stilleSagen() {
   stilleGesagt = true;
   meldung('Titel im Beispiel sind still.');
 }
-/** Spielen und Anhalten mit einem Knopf: derselbe Titel hält an oder spielt weiter, ein anderer fängt neu an. */
-export async function spiele(key: string, laden: () => Promise<Blob | ByteSource>, opts: SpielOpts = {}) {
+/** Spielen und Anhalten mit einem Knopf: derselbe Titel hält an oder spielt weiter, ein anderer fängt neu an. `ausReihe`: der Titel davor ist zu Ende. */
+export async function spiele(key: string, laden: () => Promise<Blob | ByteSource>, opts: SpielOpts = {}, ausReihe = false) {
   const h = hoeren.value;
   if (h && h.key === key && el && opts.ab === undefined) {
     if (h.laeuft) el.pause(); else void el.play().catch(() => undefined);
@@ -192,7 +195,15 @@ export async function spiele(key: string, laden: () => Promise<Blob | ByteSource
       if (el !== a) return;
       const n = opts.weiter?.();
       stoppe();
-      if (n) void spiele(n.key, n.laden, n.opts);
+      if (n) void spiele(n.key, n.laden, n.opts, true);
+    });
+    // Eine kaputte Datei hält die Reihe nicht auf (Prüfung 23.12., regal 3). Den Text des Browsers sieht niemand.
+    a.addEventListener('error', () => {
+      if (el !== a) return;
+      const n = ausReihe || a.currentTime > (opts.ab ?? 0) ? opts.weiter?.() : null;
+      stoppe();
+      meldung(`„${kurz(opts.titel ?? opts.name ?? 'Der Titel')}“ lässt sich nicht abspielen. Datei beschädigt?`);
+      if (n) void spiele(n.key, n.laden, n.opts, true);
     });
     if (a instanceof HTMLMediaElement) a.src = url;
     if (opts.ab) a.currentTime = opts.ab;
@@ -212,7 +223,8 @@ export async function spiele(key: string, laden: () => Promise<Blob | ByteSource
     await a.play();
     if (key.startsWith('fach|')) stilleSagen();
   } catch (e) {
-    if (mein !== lauf) return;
+    // NotSupportedError: das Ereignis „error“ meldet es, manchmal erst danach.
+    if (mein !== lauf || (e as any)?.name === 'NotSupportedError') return;
     stoppe();
     if ((e as any)?.name !== 'AbortError') meldung(`Anhören geht gerade nicht: ${messageOf(e)}`);
   }
@@ -339,13 +351,14 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
 
   /**
    * A new choice starts: whatever still loads no longer counts, and „Übernehmen“ waits for the new picture. So only what
-   * the preview shows is saved, also when a slow hit would finish after an own picture (Audit 1b C2, CG4).
+   * the preview shows is saved, also when a slow hit would finish after an own picture (Audit 1b C2, CG4). An own picture
+   * (no `id`) takes the place of the chosen one only once it is there: a link without a picture leaves that as it is.
    */
   const neueWahl = (id: string | null) => {
     laden.current?.abort();
     laden.current = null;
     setGewaehlt(id);
-    setKandidat(null);
+    if (id) setKandidat(null);
     setProblem(null);
     setDreht(true);
     return ++wie.current;
@@ -523,6 +536,8 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
     document.addEventListener('paste', f);
     return () => document.removeEventListener('paste', f);
   }, [weg]);
+  // Ein Bild oder Link lässt sich überall auf den Dialog ziehen, auch im Reiter „Internet“. Was von hier selbst kommt
+  // (ein Treffer, markierter Text), zählt nicht.
   const [drueber, setDrueber] = useState(false);
   // Desktop-App: ein hineingezogenes Bild kommt über die Plattform, im Dialog egal wohin.
   useEffect(() => ablegen({
@@ -530,6 +545,28 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
     dateien: (q) => { const f = q.find((x) => BILDER.includes(extensionOf(x.name))); setWeg('datei'); if (f) void ausQuelle(f); else setLinkFehler('Das ist kein Bild.'); },
     drueber: setDrueber,
   }), []);
+  const fallenlassen = useRef(ausDaten);
+  fallenlassen.current = ausDaten;
+  // Desktop-App: ein hineingezogenes Bild kommt über die Plattform, sonst über das Dokument.
+  useEffect(() => {
+    if (plat().onFileDrop) return;
+    let eigenes = false;
+    const nimmt = (e: DragEvent) => !eigenes && !!e.dataTransfer?.types.some((t) => t === 'Files' || t === 'text/uri-list');
+    const los = () => { eigenes = true; };
+    const ende = () => { eigenes = false; };
+    const ueber = (e: DragEvent) => { if (!nimmt(e)) return; e.preventDefault(); setDrueber(true); };
+    const weg = (e: DragEvent) => { if (!e.relatedTarget) setDrueber(false); };
+    const fallen = (e: DragEvent) => {
+      if (!nimmt(e)) return;
+      e.preventDefault();
+      setDrueber(false);
+      setWeg('datei');
+      if (!fallenlassen.current(e.dataTransfer)) setLinkFehler('Das ist kein Bild.');
+    };
+    const an = [['dragstart', los], ['dragend', ende], ['dragover', ueber], ['dragleave', weg], ['drop', fallen]] as [string, EventListener][];
+    for (const [n, f] of an) document.addEventListener(n, f);
+    return () => { for (const [n, f] of an) document.removeEventListener(n, f); };
+  }, []);
 
   const datei = async () => {
     const [f] = await plat().pickFiles({ multiple: false, extensions: BILDER }).catch(() => []);
@@ -605,7 +642,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
         </>
       }
     >
-      <div class="cover-dialog">
+      <div class={`cover-dialog${drueber ? ' drueber' : ''}`}>
         {/* The preview stays on top while scrolling through many hits; the row „Name und Interpret“ sits next to it, so
             nothing jumps when it appears (Audit 1b CG3). */}
         <div class="cover-vorschau">
@@ -688,12 +725,10 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
             ) : null}
           </>
         ) : weg === 'datei' ? (
-          <div class={`text-center py-3 cover-eigenes${drueber ? ' drueber' : ''}`}
-            onDragOver={(e) => { e.preventDefault(); setDrueber(true); }} onDragLeave={() => setDrueber(false)}
-            onDrop={(e) => { e.preventDefault(); setDrueber(false); if (!ausDaten(e.dataTransfer)) setLinkFehler('Das ist kein Bild.'); }}>
+          <div class="text-center py-3 cover-eigenes">
             <p class="dim-label">Am besten quadratisch, mindestens 600 Pixel.</p>
             <Knopf pill onClick={datei}>Bild auswählen …</Knopf>
-            <form class="d-flex gap-2 mt-3 mx-auto" style={{ maxWidth: '32rem' }} onSubmit={(e) => { e.preventDefault(); if (linkIn(link)) void ausLink(link); }}>
+            <form noValidate class="d-flex gap-2 mt-3 mx-auto" style={{ maxWidth: '32rem' }} onSubmit={(e) => { e.preventDefault(); if (linkIn(link)) void ausLink(link); }}>
               <input class="form-control" type="url" value={link} placeholder="Link zum Bild oder zur Seite" aria-label="Link zum Bild oder zur Seite" autocomplete="off"
                 onInput={(e) => { setLink(e.currentTarget.value); setLinkFehler(null); }} />
               <button type="submit" class="btn btn-secondary" disabled={!linkIn(link)}>Holen</button>
@@ -926,7 +961,7 @@ function NamenDialog({ nr, vorschlaege, wer, zu }: { nr: number; vorschlaege: Cl
     setBusy(true);
     const ordner = folderName(nr);
     try {
-      await updateCatalog((cat) => {
+      const rueck = await aendereMitRueckgaengig([nr], (cat) => {
         const e = cat.folders[ordner] ?? (cat.folders[ordner] = emptyEntry(nr));
         for (const v of l) {
           const t = e.tracks.find((x) => x.file.toLowerCase() === v.file.toLowerCase());
@@ -936,7 +971,7 @@ function NamenDialog({ nr, vorschlaege, wer, zu }: { nr: number; vorschlaege: Cl
         e.updatedAt = Date.now();
       }, { touchFolders: [nr], key });
       zu();
-      meldung(`${plural(l.length, 'Name', 'Namen')} aufgeräumt`);
+      meldung(`${plural(l.length, 'Name', 'Namen')} aufgeräumt`, rueck ?? undefined, rueck ? 10 : undefined);
     } catch (e) { setBusy(false); setProblem(`Speichern hat nicht geklappt: ${messageOf(e)}`); }
   };
   const alle = an.size === vorschlaege.length;
@@ -960,6 +995,9 @@ export function tonDialog(nr: number, job: 'level' | 'shrink', rows: TrackRow[])
   if (!darfAendern()) return;
   void dialog((zu) => <TonDialog nr={nr} job={job} rows={rows} zu={zu} />, { karte: true });
 }
+
+/** Nach „Kleiner machen“: wie groß der Ordner vorher war, bis er geschlossen wird. */
+export const vorherGross = signal<{ nr: number; bytes: number } | null>(null);
 
 function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink'; rows: TrackRow[]; zu: () => void }) {
   useKarte();
@@ -1034,10 +1072,15 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
     }
     const n = result.written.length, later = verpackt() ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : '';
     if (job === 'level' && (n || !c.signal.aborted)) await merke(p.offsetDb);
+    // Der ganze Ordner, auch die Titel, die so bleiben.
+    const vorher = before.totalBytes, jetzt = vorher + result.written.reduce((a, w) => a + w.size - w.oldSize, 0);
+    const zuTun = p.actions.filter((a: any) => a.kind !== 'keep').length;
+    if (job === 'shrink' && jetzt < vorher) vorherGross.value = { nr, bytes: vorherGross.peek()?.nr === nr ? vorherGross.peek()!.bytes : vorher };
     if (!n) meldung(`Nichts geändert. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : 'Kein Titel ließ sich ändern.'}${left}`);
+    else if (c.signal.aborted && n < zuTun) meldung(`Angehalten: ${n} von ${zuTun} Titeln fertig.${later}${left}`);
     else if (p.each) meldung(`Lautstärke angeglichen: ${plural(n, 'Titel', 'Titel')} geändert.${later}${left}`);
     else if (job === 'level') { const ch = p.gain?.convertDb ?? 0; meldung(`${p.offsetDb === 0 ? 'Lautstärke angeglichen' : p.offsetDb < 0 ? 'Ordner ist leiser gestellt' : 'Ordner ist lauter gestellt'}: ${plural(n, 'Titel ist', 'Titel sind')} jetzt ${db(ch)} ${ch > 0 ? 'lauter' : 'leiser'}.${later}${left}`); }
-    else { const v = result.written.reduce((a, w) => a + w.oldSize, 0), d = result.written.reduce((a, w) => a + w.size, 0); meldung(`${d < v ? `Ordner ist kleiner: vorher ${formatBytes(v)}, jetzt ${formatBytes(d)}` : `Kein Platz gespart: ${formatBytes(d)}`}.${later}${left}`); }
+    else meldung(`${jetzt < vorher ? `Ordner ist kleiner: vorher ${formatBytes(vorher)}, jetzt ${formatBytes(jetzt)}` : `Kein Platz gespart: ${formatBytes(jetzt)}`}.${later}${left}`);
     zu();
   };
 
@@ -1729,7 +1772,7 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
       const dir = await root.dir(name);
       for (const e of eintraege) {
         const blob = await vorherLesen(e);
-        if (!blob) continue;
+        if (!blob) throw new Error('Das Original ist nicht mehr im Browser.');
         const alt = await dir.source(e.name).catch(() => null);
         const durationSec = (await scanMp3(fileSource(blob, e.name))).durationSec;
         await dir.write(e.name, blob);
@@ -1770,12 +1813,11 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
               const blob = await writeTrimEdit(src, ix, ed);
               const durationSec = (await scanMp3(fileSource(blob, f))).durationSec;
               // Erst das Original sichern; geht das nicht (Speicher voll), wird nicht geschnitten.
-              const orig = src.blob ?? new Blob([(await src.read(0, src.size)) as BlobPart], { type: 'audio/mpeg' });
-              abgelegt.push(await vorherAblegen(name, f, orig, blob.size));
+              abgelegt.push(await vorherAblegen(name, f, await src.read(0, src.size), blob.size));
               await dir.write(f, blob);
               written.push({ file: f, oldSize: src.size, size: blob.size, durationSec });
             }
-          } catch (err) { if (isWriteDenied(err) || isAccessLost(err) || isCardGone(err)) { failure = err; break; } skipped.push(f); }
+          } catch (err) { if (err instanceof NichtGesichert || isWriteDenied(err) || isAccessLost(err) || isCardGone(err)) { failure = err; break; } skipped.push(f); }
           setLauf({ text: `Zuschneiden … ${i + 1} von ${targets.length}. ${bleibDran()}`, wert: (i + 1) / targets.length });
         }
         if (!isCardGone(failure)) await afterRewrite(dir, nr, before, written, key);
@@ -1826,7 +1868,8 @@ async function mikrofon(block: (ch: Float32Array[], rate: number) => void): Prom
   const ctx = new AudioContext();
   const aus = () => { for (const t of stream.getTracks()) t.stop(); void ctx.close().catch(() => undefined); };
   try {
-    if (ctx.state === 'suspended') await ctx.resume();
+    // Ohne Tonausgabe am Computer kommt resume() nie zurück.
+    if (ctx.state === 'suspended') await Promise.race([ctx.resume(), new Promise((_, nein) => setTimeout(() => nein(new Error('Kein Tongerät am Computer.')), 5000))]);
     const src = ctx.createMediaStreamSource(stream);
     const still = ctx.createGain();
     still.gain.value = 0;
@@ -1914,7 +1957,7 @@ function AufnahmeDialog({ nr, zu }: { nr?: number; zu: () => void }) {
     stoppe(); setProblem(null); setNimmtAn(true);
     const hash = location.hash;
     try {
-      await takeRecording(stufe.wav, recordingFileName(name.trim() || 'Aufnahme'), nr);
+      await takeRecording(stufe.wav, recordingFileName(name.trim() || 'Aufnahme'), nr, name);
       if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
       zu();
       hinzufuegen(nr);

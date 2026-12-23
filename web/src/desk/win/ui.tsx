@@ -3,6 +3,7 @@
 // Was hier nicht steht (ZoomBild, Befehl, useKontext …), kommt unverändert von dort; dessen Knöpfe und Symbole macht roh.tsx
 // zu Fluent-Bausteinen, ebenso die übrigen <button class="btn">, <select class="form-select"> … der Seiten.
 import { createContext, type ComponentChildren, type VNode } from 'preact';
+import { effect } from '@preact/signals';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   Accordion, AccordionHeader, AccordionItem, AccordionPanel, Button, Checkbox, Dialog as FDialog, DialogActions, DialogContent, DialogSurface, DialogTitle, Input, Menu as FMenu,
@@ -13,6 +14,7 @@ import { PROBEN } from '../../bs/foto';
 import {
   kontextMenue, type DialogGroesse, type KnopfProps, type MenuItem, type Option, type RowProps,
 } from '../../bs/ui';
+import { card } from '../../app/state';
 import { EbenenKontext, ebeneGeoeffnet, menueOffen, pop, seiten, setzeFrageDialog, useSchliesser, type FrageArgs } from '../../bs/fenster';
 import { SYMBOLE } from './symbole';
 
@@ -55,7 +57,7 @@ export function Knopf({ art = 'default', pill: _pill, circular: _rund, icon, lab
   const knopf = (
     <Button
       type="button" className={c} title={grau ? title as string : undefined} disabled={(disabled as boolean) || busy} aria-busy={busy || undefined} aria-label={nurSymbol ? label : undefined}
-      appearance={art === 'suggested' || art === 'destructive' ? 'primary' : art === 'flat' && nurSymbol ? 'subtle' : 'secondary'}
+      appearance={art === 'suggested' || art === 'destructive' ? 'primary' : art === 'flat' && (nurSymbol || String(cls ?? '').startsWith('btn-icon')) ? 'subtle' : 'secondary'}
       icon={busy ? <FSpinner size="tiny" aria-hidden /> as any : icon ? <Icon name={icon} /> as any : undefined}
       {...(rest as any)}
     >
@@ -80,15 +82,15 @@ export function HeaderBar({ start, title, end, flat, class: cls }: { start?: Com
 /** Zusätzliche Befehle im Kopf einer Seite, nach ihrem Titel (system.tsx: Tastenkürzel auf „Hilfe“). */
 export const seitenBefehle: Record<string, () => VNode> = {};
 
-export function Page({ titel, children, end, zurueck = pop, breit, zweispaltig, voll, ohneScroll, unten }: { titel: string; children: ComponentChildren; end?: ComponentChildren; zurueck?: () => void; breit?: boolean; zweispaltig?: boolean; voll?: boolean; ohneScroll?: boolean; unten?: ComponentChildren; ohneMenue?: boolean }) {
-  useSchliesser(zurueck);
+export function Page({ titel, children, end, zurueck = pop, fest, breit, zweispaltig, voll, ohneScroll, unten }: { titel: string; children: ComponentChildren; end?: ComponentChildren; zurueck?: () => void; /** lässt sich gerade nicht verlassen */ fest?: boolean; breit?: boolean; zweispaltig?: boolean; voll?: boolean; ohneScroll?: boolean; unten?: ComponentChildren; ohneMenue?: boolean }) {
+  useSchliesser(zurueck, fest);
   const Mehr = seitenBefehle[titel];
   // „Hilfe“ und „Einstellungen“ sind Punkte der Leiste: dorthin und zurück geht es über sie, wie bei den Reitern.
   const e = useContext(EbenenKontext);
   const punkt = e?.art === 'seite' && (e.tag === 'hilfe' || e.tag === 'einstellungen') && seiten.value[0]?.id === e.id;
   return (
     <>
-      <HeaderBar class={klassen('seiten-kopf', (voll || ohneScroll) && 'voll')} start={punkt ? undefined : <Knopf art="flat" icon="arrow-left" label="Zurück" onClick={zurueck} />} title={titel} end={<>{end}{Mehr ? <Mehr /> : null}</>} />
+      <HeaderBar class={klassen('seiten-kopf', (voll || ohneScroll) && 'voll')} start={punkt ? undefined : <Knopf art="flat" icon="arrow-left" label="Zurück" disabled={fest} onClick={zurueck} />} title={titel} end={<>{end}{Mehr ? <Mehr /> : null}</>} />
       {ohneScroll ? children : (
         <div class="scroller">
           <div class={klassen('clamp', breit && 'wide', zweispaltig && 'zweispaltig', voll && 'full')}>{children}</div>
@@ -191,7 +193,10 @@ export function SpinRow({ title, subtitle, value, min, max, step = 1, onChange, 
   // Getipptes kommt als displayValue; was keine Zahl ist, lässt den Wert, wie er war.
   const setze = (d: { value?: number | null; displayValue?: string }) => {
     const v = d.value ?? Number(String(d.displayValue ?? '').replace(',', '.').trim() || NaN);
-    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+    if (!Number.isFinite(v)) return value;
+    const n = Math.min(max, Math.max(min, Math.round(v / step) * step));
+    onChange(n);
+    return n;
   };
   return (
     <div class={klassen('list-group-item row-item', disabled && 'disabled-row')}>
@@ -347,6 +352,15 @@ export function KontextMenue() {
   const k = kontextMenue.value;
   const zu = (fokus: boolean) => { const z = kontextMenue.peek()?.zurueck; kontextMenue.value = null; if (fokus) z?.focus(); };
   useLayoutEffect(() => { if (!k) return; ebeneGeoeffnet(); return menueOffen(() => zu(false)); }, [k]);
+  // Seine Punkte meinen, was beim Öffnen da war: Wer weggeht oder die SD-Karte neu einliest, öffnet es neu.
+  useEffect(() => {
+    if (!k) return;
+    const weg = () => { if (kontextMenue.peek() === k) kontextMenue.value = null; };
+    window.addEventListener('blur', weg);
+    document.addEventListener('visibilitychange', weg);
+    const folgen = effect(() => { if (card.value?.scan !== k.scan) weg(); });
+    return () => { folgen(); window.removeEventListener('blur', weg); document.removeEventListener('visibilitychange', weg); };
+  }, [k]);
   if (!k) return null;
   const punkt = { getBoundingClientRect: () => ({ x: k.x, y: k.y, left: k.x, top: k.y, right: k.x, bottom: k.y, width: 0, height: 0, toJSON: () => null }) };
   return (
@@ -400,8 +414,11 @@ function Fenster({ children, klasse, art, name, anfang }: { children: ComponentC
   const ref = useRef<HTMLDivElement>(null);
   const auf = useRef(Date.now());
   const ziel = useRef<HTMLElement | null>(null);
+  const ebene = useContext(EbenenKontext);
   useLayoutEffect(() => {
-    const vorher = document.activeElement as HTMLElement | null;
+    // Tritt dieser Dialog an die Stelle eines anderen, gilt, was vor dem ersten war (wie im Original).
+    const vorher = ebene?.davor ?? (document.activeElement as HTMLElement | null);
+    if (ebene) ebene.davor = vorher;
     // Fluent nimmt alles außer dem Dialog den Vorlesern weg; „Rückgängig“ in einer Meldung muss erreichbar bleiben.
     document.querySelector('.toast-stack')?.setAttribute('data-tabster-never-hide', '');
     const el = ref.current;

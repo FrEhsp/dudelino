@@ -9,10 +9,11 @@ import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './adwaita.css';
 import './mobil.css';
 import { boot, card, catalog, settings } from '../app/state';
-import { startServiceWorker } from '../app/pwa';
+import { runsInstalled, startServiceWorker } from '../app/pwa';
 import { createWebPlatform } from '../platform/web';
 import type { AudioBackend } from '../platform/types';
 import { App } from './app';
+import { seiten, tab } from './fenster';
 
 // Hell oder dunkel: wie die Einstellung sagt, sonst wie das System. Die Browserleiste (installiert, am Handy) folgt
 // der Einstellung mit (Audit 2, Nr. 57): beide theme-color-Zeilen aus scripts/bs/pwa.ts bekommen dieselbe Farbe.
@@ -59,6 +60,28 @@ function startFehler(e: unknown) {
   app.append(box);
 }
 
+/**
+ * Für ohne Netz holt der Worker im Hintergrund nach (scripts/bs/sw.js), was zu einem Bereich gehört, sobald er einmal
+ * offen war: Schriften und Logos für „Sticker drucken“, die Grundpläne (4 MB) für den Lötplan. Installiert: alles. Die
+ * Bereiche bleiben gemerkt, damit nach einer neuen Version deren Dateien nachkommen (fable-web-2312b, T3).
+ */
+function vorratOhneNetz() {
+  if (!navigator.serviceWorker) return;
+  const KEY = 'dudelino-ohne-netz';
+  let teile = new Set<string>();
+  try { teile = new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]); } catch { /* ohne Speicher gilt es für diesen Besuch */ }
+  const hole = (...neu: string[]) => {
+    for (const t of neu) teile.add(t);
+    try { if (neu.length) localStorage.setItem(KEY, JSON.stringify([...teile])); } catch { /* wie oben */ }
+    void navigator.serviceWorker.ready.then((r) => setTimeout(() => r.active?.postMessage({ type: 'extras', teile: [...teile], geladen: performance.getEntriesByType('resource').map((e) => e.name) }), 4000)).catch(() => undefined);
+  };
+  if (runsInstalled()) hole('app', 'sticker', 'loetplan');
+  else hole();
+  window.addEventListener('appinstalled', () => hole('app', 'sticker', 'loetplan'));
+  effect(() => { if (tab.value === 'sticker' && !teile.has('sticker')) hole('sticker'); });
+  effect(() => { if (seiten.value.some((s) => s.tag === 'loetplan') && !teile.has('loetplan')) hole('loetplan'); });
+}
+
 function starte() {
   boot({ ...createWebPlatform(audio), coverJsonp: async (url, signal) => (await import('./coverdienst')).frageCoverdienst(url, signal) });
   const app = document.getElementById('app')!;
@@ -69,8 +92,7 @@ function starte() {
   void import('virtual:bs-symbole-rest.css').catch(() => undefined);
   // Installierbar und ohne Netz zu starten; meldet eine neue Version (Banner in regalextras.tsx).
   startServiceWorker();
-  // Danach holt der Worker Schriften, Logos und Lötpläne im Hintergrund, für den Betrieb ohne Netz (scripts/bs/sw.js).
-  try { void navigator.serviceWorker?.ready.then((r) => setTimeout(() => r.active?.postMessage({ type: 'extras' }), 4000)).catch(() => undefined); } catch { /* ohne Service Worker */ }
+  vorratOhneNetz();
   // Fehlende Cover von selbst im Hintergrund, und welches bekannte Werk jeder Ordner ist (wie 0.7.4). Beides braucht
   // eine SD-Karte (das zweite auch eine gemerkte Box): vorher laden sie nicht.
   const einmal = (da: () => boolean, lade: () => Promise<unknown>) => {

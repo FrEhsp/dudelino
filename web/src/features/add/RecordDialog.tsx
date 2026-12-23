@@ -238,7 +238,7 @@ export function useRecorder(folder: number | undefined) {
     setProblem(null);
     setSaving(true);
     try {
-      await takeRecording(phase.wav, recordingFileName(name), folder);
+      await takeRecording(phase.wav, recordingFileName(name), folder, name);
       onDone();
     } catch (e) {
       setProblem(messageOf(e));

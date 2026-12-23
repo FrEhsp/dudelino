@@ -179,12 +179,16 @@ describe('S5: round labels look alike in every style', () => {
     }
   });
   it('writes no title strip on a round one, where the circle cuts it off, and one on a square one', () => {
-    const item = { key: 'f1', title: 'Da lachen ja die Hunde', icon: Music, flatColor: '#fdd459' };
+    const item = { key: 'f1', title: 'Da lachen ja die Hunde', number: '01', folder: 1, icon: Music, flatColor: '#fdd459' };
     const square = customTemplate({ labelWidthMm: 60, labelHeightMm: 60, shape: 'rect' });
     for (const style of ['tape', 'blur', 'bild', 'full'] as const) {
       expect(titleStripOn(item, { design: { ...DEFAULT_DESIGN, style }, template })).toBe(false);
       expect(titleStripOn(item, { design: { ...DEFAULT_DESIGN, style }, template: square })).toBe(true);
     }
+  });
+  it('always writes the name of a special card on its cover', () => {
+    const item = { key: 'm3', title: 'Feuer, Wasser, Luft', icon: Music, flatColor: '#e5483b' };
+    for (const style of ['tape', 'blur', 'bild', 'full'] as const) expect(titleStripOn(item, { design: { ...DEFAULT_DESIGN, style }, template })).toBe(true);
   });
   it('keeps the word of a word card, also when the cards show no title', () => {
     const word = { key: 'l:w1', title: 'Hund', icon: Music, flatColor: '#fdd459', loose: true, pictogram: 7202, pictogramCover: true };

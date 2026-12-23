@@ -272,6 +272,8 @@ const STREIFEN = 'dudelo-drucker-streifen';
 const streifenGemerkt = (): Record<string, FitAnswer> => { try { return JSON.parse(localStorage.getItem(STREIFEN) ?? '{}') ?? {}; } catch { return {}; } };
 const streifenMerken = (v: Record<string, FitAnswer>) => { try { localStorage.setItem(STREIFEN, JSON.stringify(v)); } catch { /* gilt dann nur die Korrektur */ } };
 
+const SCHRAEG = { 'top-left': 'arrow-up-left', 'top-right': 'arrow-up-right', 'bottom-left': 'arrow-down-left', 'bottom-right': 'arrow-down-right' } as const;
+
 /** „Drucker einrichten“ (PrinterSetupDialog in 0.7.4): wo am gedruckten Sticker ein weißer Streifen ist. */
 export function druckerEinrichten() {
   return dialog((zu) => <DruckerEinrichten zu={zu} />);
@@ -316,8 +318,8 @@ function DruckerEinrichten({ zu }: { zu: () => void }) {
     : movesPrint(netto) ? describeShift(netto)
       : etwas ? 'Passt. Nichts zu verschieben.' : 'Kein Streifen. Nichts zu verschieben.';
   const vs = netto.vertical?.mm ? netto.vertical.side : null, hs = netto.horizontal?.mm ? netto.horizontal.side : null;
-  // Pfeil: wohin der Druck rückt (oben/unten zuerst; beides steht im Satz daneben).
-  const pfeil = zuWeit ? null : vs === 'top' ? 'arrow-up' : vs === 'bottom' ? 'arrow-down' : hs === 'left' ? 'arrow-left' : hs === 'right' ? 'arrow-right' : null;
+  // Pfeil: wohin der Druck rückt, bei zwei Richtungen schräg.
+  const pfeil = zuWeit ? null : vs && hs ? SCHRAEG[`${vs}-${hs}`] : vs === 'top' ? 'arrow-up' : vs === 'bottom' ? 'arrow-down' : hs === 'left' ? 'arrow-left' : hs === 'right' ? 'arrow-right' : null;
   const name = activePrinter.value !== ANY_PRINTER ? printerLabel(activePrinter.value) : null;
   const speichern = () => {
     saveCalibration(t.id, calibrationFromStrip(gemerkt, antwort, rand));

@@ -228,6 +228,8 @@ const PROBEN = process.env.BS_PROBEN === 'on' || (process.env.BS_PROBEN !== 'off
 const MAPS = process.env.BS_MAPS === 'on' ? 'hidden' : false;
 
 export default defineConfig(async (env) => {
+  // Der Link „Desktop-App für Linux herunterladen“ in der Hilfe (src/features/help/desktopapp.ts).
+  process.env.VITE_DESKTOP_DOWNLOAD_URL ??= 'https://github.com/FrEhsp/dudelino/releases/latest';
   const c = (await (base as any)(env)) as UserConfig;
   const flat = (c.plugins ?? []).flat(Infinity as 1) as any[];
   // Nicht der Service Worker der alten App (der hängt an index.html) und keine zweite Startseite: nur bootstrap.html.

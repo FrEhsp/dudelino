@@ -2,7 +2,7 @@
  * Der Service Worker der Web-Version mit Bootstrap (scripts/bs/sw.js, gefüllt von scripts/bs/pwa.ts), in einer
  * Sandbox mit erfundenem Speicher und Netz wie tests/app/pwa.test.ts für die alte App. Geprüft wird, was Audit 2
  * fand: Teile, die erst bei Bedarf laden, kommen aus der Kopie, auch wenn der Server sie nicht mehr hat (Nr. 4);
- * Schriften und Bilder holt er im Hintergrund (Nr. 5), lizenzen.json erst, wenn sie gezeigt wird (22.12.2026, M5);
+ * Schriften und Bilder holt er im Hintergrund, sobald ihr Bereich offen war (Nr. 5, T3), lizenzen.json erst, wenn sie gezeigt wird (22.12.2026, M5);
  * ein zweiter Versuch mit Anhang ist dieselbe Datei (Nr. 24); gezeigte Lötpläne bleiben für ohne Netz (Nr. 36); Listen und Grundpläne des Lötplans holt er vorab
  * und behält sie für immer (Audit echt-1 P2, P5).
  */
@@ -147,7 +147,7 @@ describe('der Service Worker der Web-Version', () => {
     const w = worker('v1', BAU);
     await w.lifecycle('install');
     await w.lifecycle('activate');
-    await w.message({ type: 'extras' });
+    await w.message({ type: 'extras', teile: ['sticker'] });
     w.net.online = false;
     w.net.asked.length = 0;
     expect((await w.request('assets/Nunito-c.ttf'))?.status).toBe(200);
@@ -156,8 +156,34 @@ describe('der Service Worker der Web-Version', () => {
     // Ein zweites Mal holt er nichts doppelt.
     w.net.online = true;
     w.net.asked.length = 0;
-    await w.message({ type: 'extras' });
+    await w.message({ type: 'extras', teile: ['sticker'] });
     expect(w.net.asked).toEqual([]);
+  });
+
+  it('lädt nach dem ersten Besuch nichts ungefragt nach, nur was die Seite schon hatte (T3)', async () => {
+    const w = worker('v1', { ...BAU, loetplan: ['bs-loetplan/quellen.json'] });
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    w.net.asked.length = 0;
+    await w.message({ type: 'extras', teile: [], geladen: [`${SCOPE}assets/karte-e.js`, `${SCOPE}assets/hilfe-b.js`, 'https://anderswo.example/x.js'] });
+    expect(w.net.asked).toEqual([`${SCOPE}assets/karte-e.js`]);
+    w.net.online = false;
+    expect((await w.request('assets/karte-e.js'))?.status).toBe(200);
+  });
+
+  it('holt am Handy und an langsamer Leitung beim Einrichten nur die Startdateien, installiert am Handy dann alles (T3)', async () => {
+    const start = ['bootstrap.html', 'favicon.svg', 'assets/bootstrap-a.js', 'assets/bootstrap-a.css'].map((p) => `${SCOPE}${p}`);
+    const alles = { type: 'extras', teile: ['app', 'sticker', 'loetplan'] };
+    const langsam = worker('v1', BAU, undefined, { connection: { effectiveType: '3g' } });
+    await langsam.lifecycle('install');
+    await langsam.message(alles);
+    expect(langsam.net.asked).toEqual(start);
+    const handy = worker('v1', BAU, undefined, { connection: { effectiveType: '4g' }, userAgentData: { mobile: true } });
+    await handy.lifecycle('install');
+    expect(handy.net.asked).toEqual(start);
+    await handy.message(alles);
+    handy.net.online = false;
+    for (const datei of ['assets/hilfe-b.js', 'assets/Nunito-c.ttf']) expect((await handy.request(datei))?.status, datei).toBe(200);
   });
 
   it('behält gezeigte Lötpläne für ohne Netz, aber keine Anmeldeseite eines WLANs (Nr. 36)', async () => {
@@ -179,8 +205,8 @@ describe('der Service Worker der Web-Version', () => {
     const w = worker('v1', { ...BAU, loetplan: basis });
     await w.lifecycle('install');
     await w.lifecycle('activate');
-    await w.message({ type: 'extras' });
-    // The Lötplan was never open: without network the lists and base plans are there.
+    await w.message({ type: 'extras', teile: ['loetplan'] });
+    // The full plans were never open: without network the lists and base plans are there.
     w.net.online = false;
     for (const p of basis) expect((await w.request(p))?.text, p).toBe(`net:${SCOPE}${p}`);
     // Many full plans shown later push out older copies, never the lists.
@@ -269,7 +295,7 @@ describe('der Service Worker der Web-Version', () => {
     const w = worker('v1', BAU);
     await w.lifecycle('install');
     await w.lifecycle('activate');
-    await w.message({ type: 'extras' });
+    await w.message({ type: 'extras', teile: ['app', 'sticker', 'loetplan'] });
     expect(w.net.asked).not.toContain(`${SCOPE}lizenzen.json`);
     await w.request('lizenzen.json');
     w.net.online = false;
@@ -288,7 +314,7 @@ describe('der Service Worker der Web-Version', () => {
     const w = worker('v1', BAU);
     await w.lifecycle('install');
     await w.lifecycle('activate');
-    await w.message({ type: 'extras' });
+    await w.message({ type: 'extras', teile: ['app', 'sticker', 'loetplan'] });
     for (const datei of ['karte.py', 'starten.sh', 'LIESMICH.txt', '.htaccess']) {
       expect(await w.request(datei)).toBeUndefined();
       expect(await w.request(datei, { mode: 'navigate' })).toBeUndefined();
@@ -300,7 +326,7 @@ describe('der Service Worker der Web-Version', () => {
     const w = worker('v1', BAU, undefined, { connection: { saveData: true } });
     await w.lifecycle('install');
     await w.lifecycle('activate');
-    await w.message({ type: 'extras' });
+    await w.message({ type: 'extras', teile: ['app', 'sticker', 'loetplan'] });
     expect(w.net.asked).toEqual(['bootstrap.html', 'favicon.svg', 'assets/bootstrap-a.js', 'assets/bootstrap-a.css'].map((p) => `${SCOPE}${p}`));
     await w.request('assets/hilfe-b.js');
     w.net.online = false;

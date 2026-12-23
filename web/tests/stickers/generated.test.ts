@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Music } from 'lucide-preact';
 import { contrast, fromHex } from '../../src/core/stickers/color';
 import { COVER_COLORS } from '../../src/ui/components/Cover';
-import { GENERATED_EDGE, generatedKey, measureTitleStrip, symbolBox, type GeneratedLook, type StickerItem } from '../../src/features/stickers/content';
+import { GENERATED_EDGE, generatedKey, measureTitleStrip, symbolBox, type GeneratedLook, type StickerItem, isSpecialCard } from '../../src/features/stickers/content';
 import { DEFAULT_DESIGN } from '../../src/features/stickers/design';
 import { badgeText, stickerZoom } from '../../src/features/stickers/render';
 
@@ -95,5 +95,14 @@ describe('the symbol of a special card', () => {
 
   it('is bigger and in the middle without a strip', () => {
     expect(symbolBox(size)).toEqual({ x: size * 0.24, y: size * 0.24, side: size * 0.52 });
+  });
+});
+
+describe('a special card', () => {
+  it('is a card without folder, number and picture of its own', () => {
+    expect(isSpecialCard({})).toBe(true);
+    expect(isSpecialCard({ number: '05', folder: 5 })).toBe(false);
+    expect(isSpecialCard({ picture: { kind: 'url', url: 'x' } })).toBe(false);
+    expect(isSpecialCard({ loose: true })).toBe(false);
   });
 });

@@ -670,6 +670,7 @@ export function drawImageHQ(
   if (sw > deviceW * 2 || sh > deviceH * 2) {
     const small = resizeImage(img, deviceW, deviceH, { x: sx, y: sy, width: sw, height: sh });
     ctx.drawImage(small, 0, 0, small.width, small.height, dx, dy, dw, dh);
+    freeCanvas(small);
     return;
   }
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
@@ -692,6 +693,7 @@ export function resizeImage(img: DrawableImage, width: number, height: number, c
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     g.drawImage(current, cx, cy, cw, ch, 0, 0, step.width, step.height);
+    if (current !== img) freeCanvas(current as CanvasLike);
     current = c;
     cx = 0;
     cy = 0;
@@ -703,7 +705,14 @@ export function resizeImage(img: DrawableImage, width: number, height: number, c
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
   g.drawImage(current, cx, cy, cw, ch, 0, 0, tw, th);
+  if (current !== img) freeCanvas(current as CanvasLike);
   return out;
+}
+
+/** Gives the memory of a canvas nobody needs any more back at once instead of waiting for the garbage collector. */
+function freeCanvas(c: CanvasLike): void {
+  c.width = 0;
+  c.height = 0;
 }
 
 /** Fills the box with the image, cropping what does not fit. Returns the source rectangle used. */

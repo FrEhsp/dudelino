@@ -26,7 +26,7 @@ import { encodeFromReader } from './encode';
 import { AudioError, checkAborted, isAbortError } from './errors';
 import { buildSmallId3, type SmallTags } from './id3';
 import { buildXingFrame, gatherReservoir, LAME_ENCODER, mainDataBegin, mainDataSize, maxReservoir } from './mp3cut';
-import { MP3_SAMPLE_RATE } from './mp3encoder';
+import { bitrateFor, MP3_SAMPLE_RATE } from './mp3encoder';
 import { bitrateTable, decodeHeader, frameLengthFor, readU32, scanMp3, sideInfoSizeFor, versionBitsOf, type FrameHeader, type Mp3Index } from './mp3frames';
 import { downmix, withSampleRate } from './pcm';
 import { BlobCollector, CHUNK_SIZE, readRange } from './source';
@@ -249,7 +249,7 @@ export class ChainedPcmReader implements PcmReader {
 export interface MergeOptions {
   /** Tag of the new file (title of the first track, artist, album). */
   tags?: SmallTags;
-  /** Bitrate when the files have to be converted. */
+  /** Bitrate when the files have to be converted (default 128; half when all of them are mono, see bitrateFor). */
   bitrateKbps?: number;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
@@ -304,6 +304,6 @@ export async function mergeMp3Files(backend: AudioBackend, sources: readonly Byt
     MP3_SAMPLE_RATE,
     duration,
   );
-  const blob = await encodeFromReader(chain, { bitrateKbps: opts.bitrateKbps, tags: opts.tags, signal, onProgress: later, useWorker: opts.useWorker });
+  const blob = await encodeFromReader(chain, { bitrateKbps: bitrateFor(opts.bitrateKbps ?? 128, mono ? 1 : 2), tags: opts.tags, signal, onProgress: later, useWorker: opts.useWorker });
   return { blob, lossless: false };
 }

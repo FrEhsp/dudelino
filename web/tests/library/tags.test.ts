@@ -69,6 +69,11 @@ describe('readTrackInfo', () => {
     expect(info.durationSec).toBeCloseTo(1, 1);
   });
 
+  it('goes by the bytes, not by a wrong file ending', async () => {
+    const data = new Uint8Array(readFileSync(new URL('../fixtures/library/song.flac', import.meta.url)));
+    expect(await readTrackInfo(memSource('song.mp3', data))).toMatchObject({ title: 'Lied', codec: 'flac' });
+  });
+
   it('knows audio file names', () => {
     expect(isAudioFile('01 Intro.MP3')).toBe(true);
     expect(isAudioFile('book.m4b')).toBe(true);

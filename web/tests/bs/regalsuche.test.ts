@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShelfItem } from '../../src/core/tonuino/catalog';
 import { artUndSpiel, sortiere, sucheTrifft } from '../../src/bs/regalsuche';
 
@@ -22,6 +22,11 @@ describe('Suche im Regal', () => {
     expect(sucheTrifft('17', lieder)).toBe(true);
     expect(sucheTrifft('3', bibi)).toBe(false);
   });
+  it('findet Umlaute und ß auch anders geschrieben', () => {
+    const b = ordner(3, 'Räuber Bär', { artist: 'Otfried Preußler' });
+    for (const q of ['PREUSSLER', 'preußler', 'raeuber', 'bar preussler']) expect(sucheTrifft(q, b)).toBe(true);
+    expect(sucheTrifft('raeuber preussler', lieder)).toBe(false);
+  });
   it('findet Art und Spielweise', () => {
     const [art] = artUndSpiel(bibi);
     expect(art).toBeTruthy();
@@ -38,4 +43,21 @@ describe('Sortieren im Regal', () => {
     expect(nr(sortiere(alle, 'name'))).toBe('3,2,1');
     expect(nr(sortiere(alle, 'neu'))).toBe('2,3,1');
   });
+});
+
+describe('Sortierung merken', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+  it('bleibt über einen neuen Start; Unbekanntes und gesperrter Speicher heißen „nach Nummer“', async () => {
+    const m = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) });
+    const start = async () => { vi.resetModules(); return import('../../src/bs/regalsuche'); };
+    (await start()).sortiereNach('name');
+    expect((await start()).sortierung.value).toBe('name');
+    for (const k of m.keys()) m.set(k, 'quatsch');
+    expect((await start()).sortierung.value).toBe('nummer');
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('zu'); }, setItem: () => { throw new Error('zu'); } });
+    const zu = await start();
+    zu.sortiereNach('neu');
+    expect(zu.sortierung.value).toBe('neu');
+  }, 60000);
 });

@@ -13,7 +13,8 @@
  *   readers from web pages, only the desktop app reaches them.
  * - The phone's own NFC (Web NFC, Chrome on Android): NDEF only. It cannot
  *   write the 16 bytes at the place where the box reads them, and it would
- *   reformat a MIFARE Classic card. So never offered; the Android app can.
+ *   reformat a MIFARE Classic card. So never offered; an Android phone writes
+ *   cards with the app "TonUINO NFC Tools" from our QR code (androidapp.ts).
  * - iPhone and iPad: no browser there reaches card, USB or NFC.
  *
  * Pure: the sentences are tested for every kind of device.
@@ -67,29 +68,20 @@ export interface AbilityLine {
 
 /** The overview for the settings: everything the app can do, and for this browser whether it works. */
 export function abilityLines(a: WebAbilities): AbilityLine[] {
-  const elsewhere = a.device === 'android' ? 'Mit der Android-App.' : a.device === 'apple' ? 'Nur am Computer.' : undefined;
+  const elsewhere = a.device === 'computer' ? undefined : 'Nur am Computer.';
   const sdNote =
     a.sd === 'package'
       ? 'Über ein Paket. Direkt auf die SD-Karte geht in Chrome, Edge oder mit der Desktop-App.'
       : a.sd === 'none'
-        ? a.device === 'android'
-          ? 'Mit der Android-App und einem SD-Kartenleser am Handy.'
-          : a.device === 'apple'
-            ? 'Nur am Computer.'
-            : 'In Chrome, Edge, Firefox oder Safari am Computer.'
+        ? (elsewhere ?? 'In Chrome, Edge, Firefox oder Safari am Computer.')
         : undefined;
   return [
     { what: 'SD-Karte', here: a.sd !== 'none', note: sdNote },
     { what: 'Box per USB', here: a.box, note: a.box ? 'Firmware, Box testen, Logbuch und Karten über die Box.' : (elsewhere ?? 'In Chrome, Edge, Firefox ab Version 151 oder mit der Desktop-App.') },
     {
-      what: 'Karten mit dem NFC des Handys',
-      here: false,
-      note:
-        a.device === 'android'
-          ? 'Mit der Android-App. Der Browser kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest.'
-          : a.device === 'apple'
-            ? 'Am iPhone und iPad geht das nicht.'
-            : 'Mit der Android-App auf einem Android-Handy.',
+      what: 'NFC-Karten mit einem Android-Handy beschreiben',
+      here: a.device !== 'apple',
+      note: a.device === 'apple' ? 'Am iPhone und iPad geht das nicht.' : 'Über den QR-Code fürs Handy und die App „TonUINO NFC Tools“.',
     },
     { what: 'NFC-Leser am USB, z. B. ACR122U', here: false, note: 'In keinem Browser, nur mit der Desktop-App.' },
     { what: 'Sticker gestalten und drucken', here: true },
@@ -110,5 +102,5 @@ export function cardWaysElsewhere(a: WebAbilities): string {
 export function handheldLead(device: Exclude<Device, 'computer'>): string {
   return device === 'apple'
     ? 'Am iPhone und iPad kommt kein Browser an die SD-Karte, an die Box oder an NFC-Karten. Eine App dafür gibt es nicht.'
-    : 'Im Browser kommt das Handy nicht an die SD-Karte, an die Box oder an NFC-Karten. Der Browser kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest. Das alles kann Dudelino als Android-App.';
+    : 'Im Browser kommt das Handy nicht an die SD-Karte und an die Box. NFC-Karten kann der Browser nur als Web-Link beschreiben, nicht so, wie die Box sie liest.';
 }

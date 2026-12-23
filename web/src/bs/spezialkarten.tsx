@@ -1,6 +1,6 @@
 // Spezialkarten (Modifikationskarten, Admin-Karte, „Nochmal“) wie spezialkarten.ts der GTK-App und SpecialCardDialog.tsx
 // in 0.7.4: eine Seite mit den Karten, die schon in der Liste stehen (einrichten, entfernen), und „Spezialkarte hinzufügen“.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { profile, releaseDecision } from '../app/state';
 import type { CardData } from '../core/tonuino/card';
 import { adminCard, DANCE_PAUSES, MODIFIER_HOWTO, modeByCode, modifierCard, modifierNeeds, modifiersFor, modifierUnsupportedFor, SLEEP_MINUTES, sleepMaxMinutes, type ModifierSymbol } from '../core/tonuino/modes';
@@ -46,11 +46,15 @@ function optionen(prof: 'tng' | 'classic21', release: TngRelease) {
 const gross = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const wasSieTut = (it: CardItem) => gross(it.description.replace(/^[^:]+:\s*/, ''));
 
+/** Ohne SD-Karte hinzugefügte Karten behält der Browser, bis eine offen ist: wie „Sticker drucken“ (sheetStore.ts), auch wenn das nie offen war. */
+export const behalteOhneKarte = () => void import('../features/stickers/sheetStore').then((m) => m.restoreSheet()).catch(() => undefined);
+
 // ====================================================================== die Seite
 
 function SpezialSeite() {
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
+  useEffect(behalteOhneKarte, []);
   const items = cardItems.value.filter((it) => it.extra && !isFolderExtra(it.data));
   // Noch keine: ein Bild mit Symbol und der Knopf darunter (wie die GTK-App). Sonst ohne Gruppentitel: „Spezialkarten“
   // steht schon oben. Ein Symbol je Sache, kein Funkeln (Audit Web 1, Nr. 67).
@@ -102,6 +106,7 @@ export function spezialkarteDialog(danach?: (k: Gewaehlt) => void) {
 function SpezialDialog({ zu, danach }: { zu: () => void; danach?: (k: Gewaehlt) => void }) {
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
+  useEffect(behalteOhneKarte, []);
   const prof = profile.value;
   const { mods, extra } = optionen(prof, releaseDecision.value.release);
   const [pick, setPick] = useState<Option>(mods[0] ?? extra[0]);

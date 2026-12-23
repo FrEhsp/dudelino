@@ -237,7 +237,8 @@ fotoModus('startcover', async (arg) => {
 let naechsteId = 0;
 
 /** Das Dudelino-Zeichen in denselben Maßen (bilder/dudelo-icon.svg). */
-const ZEICHEN = (
+// Als Funktion: ein fest gemerktes Bild hielte über seine Eltern jede frühere Fassung der Seite im Speicher.
+const zeichen = () => (
   <>
     <path d="M3.2 0H13V54H3.2Q0 54 0 50.8V3.2Q0 0 3.2 0Z" fill="#9c5d98" />
     <rect x="1.82" y="4.16" width="9.36" height="6.24" rx="3.12" fill="#fffef9" />
@@ -261,7 +262,7 @@ function KartenTeile({ c }: { c: StartCover | null | undefined }) {
   if (gleich && c) return <CoverTeile c={c} id={id} />;
   return (
     <>
-      <g class={`startcover-zeichen${c ? ' weg' : ''}`}>{ZEICHEN}</g>
+      <g class={`startcover-zeichen${c ? ' weg' : ''}`}>{zeichen()}</g>
       {c ? <g class="startcover-ein"><CoverTeile c={c} id={id} /></g> : null}
     </>
   );

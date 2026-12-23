@@ -15,7 +15,7 @@ export interface TodoItem {
 }
 
 export interface TodoGroup {
-  /** 'changed', 'missing', 'unknown', 'interrupted', else the kind of issue ('gap', 'temp' …). */
+  /** 'changed', 'missing', 'unknown', 'interrupted', 'empty', 'no-audio', else the kind of issue ('gap', 'temp' …). */
   kind: string;
   severity: 'error' | 'warning';
   title: string;
@@ -60,7 +60,8 @@ export function folderChangeText(folder: SdFolder, entry: CatalogFolder): string
 /**
  * The groups of „Noch zu tun“, the worst first: broken things, a transfer cut off, folders that are gone, changed
  * elsewhere, copied by another program. A folder stands in one place only, except when several things in it are broken.
- * Left out: missing announcements (a banner of their own), `busy` folders (their files get new numbers right now), and
+ * Left out: missing announcements (a banner of their own), `busy` folders (their files get new numbers right now, or wait
+ * in a helper folder after an interrupted change, which is one finding for all of them), and
  * unnamed folders while the list of names is unreadable (`namesUnreadable`; that has a banner too).
  */
 export function todoGroups(
@@ -86,15 +87,23 @@ export function todoGroups(
     g.title = MIXED_TITLES[g.kind] ?? g.title;
   }
   const seen = new Set(errors.map((i) => i.folder));
+  // An empty folder is not „copied“: it says so, like „SD-Karte prüfen“, and has a repair there.
+  const empty = new Map((report?.issues ?? []).filter((i) => i.id.startsWith('empty:')).map((i) => [i.folder, i]));
   const kindOf = (s: ShelfItem): keyof typeof TODO_TITLES | null => {
     if (opts.interrupted?.includes(s.number)) return 'interrupted';
+    if (opts.busy?.has(s.number)) return null;
     if (s.state === 'missing') return 'missing';
-    if (s.state === 'changed' && s.folder && s.entry && !opts.busy?.has(s.number)) return 'changed';
+    if (s.state === 'changed' && s.folder && s.entry) return 'changed';
     return s.state === 'unknown' && !opts.namesUnreadable ? 'unknown' : null;
   };
   const rest = shelf.filter((s) => !seen.has(s.number)).map((s) => [s, kindOf(s)] as const);
   for (const kind of ['interrupted', 'missing', 'changed', 'unknown'] as const) {
-    for (const [s, k] of rest) if (k === kind) add(kind, 'warning', TODO_TITLES[kind], { folder: s.number, detail: kind === 'changed' ? folderChangeText(s.folder!, s.entry!) : '' });
+    for (const [s, k] of rest) {
+      const issue = k === 'unknown' ? empty.get(s.number) : undefined;
+      if (k !== kind) continue;
+      if (issue) add(issue.fix ? 'empty' : 'no-audio', 'warning', issueTitle(issue), { folder: s.number, detail: '', issue });
+      else add(kind, 'warning', TODO_TITLES[kind], { folder: s.number, detail: kind === 'changed' ? folderChangeText(s.folder!, s.entry!) : '' });
+    }
   }
   return [...groups.values()];
 }

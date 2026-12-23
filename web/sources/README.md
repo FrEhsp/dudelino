@@ -111,7 +111,8 @@ Aus der Wochenrunde vom 27.10.2026 (0.6), alles nur als Link:
   die Zauberlaterne“ (ab 4), Player und Ablauf von ihren Seiten.
 - Krümelgeschichten (MDR SACHSEN) wartet als `check`: Der MDR nennt kein Alter, vorher anhören.
 - In `snapshot/index-v1.json` stehen die neuen Titel so, wie `buildIndex` sie aus dem Katalog baut
-  (ohne Netz); der nächste Lauf ersetzt die Datei.
+  (ohne Netz); der nächste Lauf ersetzt die Datei. `generatedAt` auf den Tag setzen, `staleAfter` lassen:
+  Die alten Folgen sind dabei nicht neu geprüft.
 
 ## Altersangaben
 

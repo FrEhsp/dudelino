@@ -60,6 +60,7 @@ export const coverAendern = ({ number, title, entry: e }: ShelfItem) => void mit
 export const ohneCover = async (nur?: readonly number[]) => mit((m) => m.coverlessOnCard(nur));
 export const reihePacken = (...a: Parameters<Teil['reihePacken']>) => void mit((m) => m.reihePacken(...a));
 export const infosNeuSuchen = (nr: number) => void mit((m) => { if (m.darfAendern()) void m.infosNeuSuchen(nr); });
+export const ordnerBenennen = async (nummern: readonly number[]) => void (await mit((m) => m.ordnerBenennen(nummern)));
 export const ordnerLoeschen = async (...a: Parameters<Teil['ordnerLoeschen']>): Promise<boolean> => (await mit((m) => m.ordnerLoeschen(...a))) ?? false;
 export const ordnerLoeschenMehrere = async (...a: Parameters<Teil['ordnerLoeschenMehrere']>): Promise<boolean> => (await mit((m) => m.ordnerLoeschenMehrere(...a))) ?? false;
 

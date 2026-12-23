@@ -59,15 +59,17 @@ const schichtenVon = (e: Gesamtplan) => `gesamt/schichten/${e.bild.split('/').po
  *  sagt die Seite es, und das nächste Öffnen fragt neu (Audit 2, Nr. 37). */
 interface Quelle { url: string; titel: string; art: string; hinweis?: string }
 type Daten = { gesamt: Record<string, Gesamtplan>; einzel: Record<string, string>; quellen: Record<string, Quelle[]>; belege: Record<string, string[]>; fehler?: string };
+/** Listen heißen in jeder Version gleich: beim Server nachfragen, sonst liefe eine neue Version tagelang mit alten (T5). */
+const FRISCH: RequestInit = { cache: 'no-cache' };
 let daten: Promise<Daten> | null = null;
 function ladeDaten(): Promise<Daten> {
   return (daten ??= (async (): Promise<Daten> => {
     // The three lists at the same time (Audit P6): einzel plans per extra, sources per plan, the full plans.
-    const einzelP = fetch(`${BASIS}extras/zuordnung.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<Record<string, string>>;
-    const quellenP = fetch(`${BASIS}quellen.json`).then((r) => (r.ok ? r.json() : {})).then((j: { plaene?: Record<string, Quelle[]>; belege?: Record<string, string[]> }) => ({ plaene: j?.plaene ?? {}, belege: j?.belege ?? {} })).catch(() => ({ plaene: {}, belege: {} })) as Promise<{ plaene: Record<string, Quelle[]>; belege: Record<string, string[]> }>;
+    const einzelP = fetch(`${BASIS}extras/zuordnung.json`, FRISCH).then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<Record<string, string>>;
+    const quellenP = fetch(`${BASIS}quellen.json`, FRISCH).then((r) => (r.ok ? r.json() : {})).then((j: { plaene?: Record<string, Quelle[]>; belege?: Record<string, string[]> }) => ({ plaene: j?.plaene ?? {}, belege: j?.belege ?? {} })).catch(() => ({ plaene: {}, belege: {} })) as Promise<{ plaene: Record<string, Quelle[]>; belege: Record<string, string[]> }>;
     const gesamtP = (async (): Promise<{ gesamt: Record<string, Gesamtplan>; fehler?: string }> => {
       try {
-        const r = await fetch(`${BASIS}gesamt/gesamtplaene.json`);
+        const r = await fetch(`${BASIS}gesamt/gesamtplaene.json`, FRISCH);
         if (r.status === 404) return { gesamt: {} };
         if (!r.ok) throw new Error(`Server meldet Fehler ${r.status}.`);
         const j = await r.json().catch(() => { throw new Error('Antwort des Servers ist kein Lötplan.'); });
@@ -272,7 +274,7 @@ function LoetplanSeite({ start }: { start: Start }) {
   const plan = useMemo(() => {
     const gk = grundSchluessel(p, t, ton);
     const da = Object.keys(gesamt).filter((k) => k.startsWith(`${gk}|`)).map((k) => k.split('|')[1].split('+'));
-    const nachMenge = new Map(Object.keys(gesamt).filter((k) => k.startsWith(`${gk}|`)).map((k) => [menge(k.split('|')[1].split('+')), gesamt[k]]));
+    const nachMenge = new Map(Object.keys(gesamt).filter((k) => k.startsWith(`${gk}|`)).map((k) => { const x = k.split('|')[1].split('+'); return [menge(x), { ...gesamt[k], extras: x }]; }));
     const imGesamt = (k: ExtraId) => (d?.fehler ? MIT_PLAN.includes(k) : da.some((l) => l.includes(k)));
     // The switch's plan only once the legs are known (Audit L8).
     const einzelVon = (k: ExtraId) => (k === 'schalter' ? (pins ? d?.einzel[`schalter|${pins}`] : undefined) : d?.einzel[`${k}|${p}|${t}`]);
@@ -300,7 +302,7 @@ function LoetplanSeite({ start }: { start: Start }) {
     });
     // Chosen elsewhere (saved, „Firmware aufspielen“) but not on this page: said in one line (Audit LG4, L6).
     const nichtImPlan = lw.extras.filter((k) => !jetzt.includes(k)).map(name);
-    const eintrag: Gesamtplan | null = !ohneDaten && jetztPlan.length ? nachMenge.get(menge(jetztPlan)) ?? null : null;
+    const eintrag: (Gesamtplan & { extras: string[] }) | null = !ohneDaten && jetztPlan.length ? nachMenge.get(menge(jetztPlan)) ?? null : null;
     const datei = eintrag ? `gesamt/${eintrag.bild}` : `${grundplan(p, t, ton)}.png`;
     const vektor = eintrag ? schichtenVon(eintrag) : `${grundplan(p, t, ton)}.svgz`;
     const fzz = eintrag ? (eintrag.fritzing ? `gesamt/${eintrag.fritzing}` : '') : `${grundplan(p, t, ton)}.fzz`;
@@ -345,7 +347,11 @@ function LoetplanSeite({ start }: { start: Start }) {
       let grundBild: Bild | null = null;
       try { grundBild = bildVon(wahlVon(p, t, ton, [], pins)); } catch (e) { console.error('loetplan', e); }
       const grundText = (grundBild?.schritte ?? []).filter((s) => !s.extra).map((s): LpSchritt => ({ art: 'schicht', titel: s.titel, k: 1, kopf: s.kurz, zeilen: textZeilen(grundBild!, s.key), grund: s.key, ...(s.achtung ? { achtung: s.achtung } : {}) }));
-      const lagen = eintrag.schritte.map((s, i): LpSchritt => ({ art: 'schicht', titel: s.titel, k: i + 1 }));
+      // Die Schichten nach dem Grundplan sind die Extras in der Reihenfolge des Schlüssels: jede mit ihren Drähten.
+      const lagen = eintrag.schritte.map((s, i): LpSchritt => {
+        const x = gewaehlt.find((g) => g.id === eintrag.extras[i - 1]);
+        return { art: 'schicht', titel: s.titel, k: i + 1, ...(x ? { kopf: x.kurz, zeilen: zeilenVonExtra(x) } : {}) };
+      });
       schritte = [...(grundText.length ? [...grundText, ...lagen.slice(1)] : lagen), ...nichtImBild.map(einzelSchritt)];
     } else if (textBild?.schritte.length) {
       schritte = textBild.schritte.map((s): LpSchritt => {
