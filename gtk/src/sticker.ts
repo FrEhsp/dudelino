@@ -15,6 +15,7 @@ import { catalog, plat, selection, coverUrlFor } from '../../src/app/state';
 import { cardItems, extraSelection, isSelected, selectAll } from '../../src/features/cards/items';
 import { IMAGE_EXTENSIONS, addLooseStickers, baseKey, looseIdOf, imageBlobOf, isWordSticker, looseStickers, measurePictures, releasePictures, pictureSizes, removeLooseSticker, setLooseSelected, stickerFromCard, stickerItems } from '../../src/features/stickers/content';
 import { coverlessOnCard } from '../../src/features/stickers/coverless';
+import { cropMarkSegments, gapMarkSegments } from '../../src/core/stickers/pdf';
 import { calibration, changedDesign, design, designFor, loadLogoImage, logoImage, ownTemplate, printOptions, printSetup, setLogoImage, setMargin, template, updateDesign, updatePrint, usedSlots, wholeOnCompact } from '../../src/features/stickers/design';
 import { backMode } from '../../src/features/stickers/backside';
 import { settings } from '../../src/app/state';
@@ -1695,7 +1696,8 @@ export class StickerSeite {
     if (nr !== this.zeichnung) return;
     const gone = this.blatt === 0 ? new Set(usedSlots.value) : new Set();
     // Schon so gezeichnet? Dann bleibt das Bild (die einzelnen Sticker merkt sich renderPreview).
-    const schluessel = JSON.stringify([t.id, k, this.blatt, setup.back, [...gone], felder.map((r) => (seite[r.index] ? renderKey(seite[r.index], setup, k) : ''))]);
+    const { cutMarks, cutLines, bleedMm } = printOptions.value;
+    const schluessel = JSON.stringify([t.id, k, this.blatt, setup.back, bleedMm, !!cutMarks, !!cutLines, [...gone], felder.map((r) => (seite[r.index] ? renderKey(seite[r.index], setup, k) : ''))]);
     if (schluessel === this.bogenSchluessel && this.bild.paintable) { this.bogenFehlt = false; this.blattDrehen(false); if (this.stilFehlt) void this.stilVorschau(); return; }
     // Kommt etwas anderes aufs Blatt und dauert das Zeichnen, dreht sich der Kreisel; das alte Blatt sähe aus wie das neue.
     const drauf = JSON.stringify([t.id, this.blatt, seite.map((it) => it?.key ?? null)]);
@@ -1738,6 +1740,23 @@ export class StickerSeite {
       } else {
         form(); c.setLineDash([2 * k, 1.5 * k]); c.lineWidth = Math.max(1, 0.3 * k); c.strokeStyle = '#a1a1aa'; c.stroke(); c.setLineDash([]);
       }
+    }
+    // Schnittmarken und Kreise, wie sie gedruckt werden (Kern: core/stickers/pdf.ts), so dünn, wie der Bildschirm es kann.
+    const bedruckt = felder.filter((r) => seite[r.index]);
+    c.lineWidth = Math.max(1, k * 0.09);
+    if (cutLines) {
+      c.strokeStyle = '#6e6e6e';
+      for (const r of bedruckt) {
+        c.beginPath();
+        if (rund) c.arc((r.x + r.width / 2) * k, (r.y + r.height / 2) * k, (Math.min(r.width, r.height) / 2) * k, 0, Math.PI * 2); else c.roundRect(r.x * k, r.y * k, r.width * k, r.height * k, t.label.cornerRadiusMm * k);
+        c.stroke();
+      }
+    }
+    if (cutMarks) {
+      const nummern = bedruckt.map((r) => r.index);
+      c.strokeStyle = '#000000'; c.beginPath();
+      for (const m of [...cropMarkSegments(t, nummern, bleedMm), ...gapMarkSegments(t, nummern, bleedMm)]) { c.moveTo(m.x1 * k, m.y1 * k); c.lineTo(m.x2 * k, m.y2 * k); }
+      c.stroke();
     }
     if (nr !== this.zeichnung) { lw.freigeben(); return; }
     this.bild.set_paintable(textur(lw));

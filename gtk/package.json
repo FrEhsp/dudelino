@@ -1,6 +1,6 @@
 {
   "name": "dudelino-gtk",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "Dudelino: Linux-Oberfläche mit GTK 4 und Adwaita (GJS)",
   "license": "GPL-3.0-or-later",

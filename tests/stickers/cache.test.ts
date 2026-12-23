@@ -69,6 +69,17 @@ describe('LeaseCache', () => {
     cache.drop('unknown');
   });
 
+  it('frees everything with clear, a leased value after its last lease', async () => {
+    const { cache, freed, load } = setup(100);
+    (await cache.lease('a', load('a', 10))).release();
+    const b = await cache.lease('b', load('b', 10));
+    cache.clear();
+    expect(freed).toEqual(['a']);
+    expect(cache.usage).toBe(0);
+    b.release();
+    expect(freed).toEqual(['a', 'b']);
+  });
+
   it('frees a value that was dropped while it was still loading', async () => {
     const { cache, freed } = setup(100);
     let finish: (p: Pic) => void = () => undefined;

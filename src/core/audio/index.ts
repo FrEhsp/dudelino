@@ -107,6 +107,7 @@ export {
   loadMp3Encoder,
   Mp3StreamEncoder,
   PeakLimiter,
+  bitrateFor,
   effectiveBitrate,
   MP3_SAMPLE_RATE,
   LAME_ENCODER_DELAY,

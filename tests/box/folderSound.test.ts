@@ -67,6 +67,10 @@ describe('planLevel', () => {
     const plan = planLevel(files, { boostQuietMp3: true, bitrateKbps: 96 });
     expect(plan.gain?.boosted).toBe(true);
     expect(plan.actions).toEqual([{ kind: 'convert', gainDb: 12, bitrateKbps: 128, mono: false }]);
+    // Mono needs half of it, and keeps what it had when that is more.
+    const mono = (avgBitrateKbps: number) => planLevel(files.map((m) => ({ ...m, index: { ...m.index!, channels: 1 as const, avgBitrateKbps } })), { boostQuietMp3: true, bitrateKbps: 128 }).actions;
+    expect(mono(64)).toEqual([{ kind: 'convert', gainDb: 12, bitrateKbps: 64, mono: true }]);
+    expect(mono(96)).toEqual([{ kind: 'convert', gainDb: 12, bitrateKbps: 96, mono: true }]);
   });
 });
 

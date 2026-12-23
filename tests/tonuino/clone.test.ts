@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newCatalog, parseCatalog, type Catalog } from '../../src/core/tonuino/catalog';
+import { loadCatalog, newCatalog, parseCatalog, saveCatalog, type Catalog } from '../../src/core/tonuino/catalog';
 import { cloneCatalog, cloneCovers, cloneSpace, DEFAULT_CLUSTER, executeClone, planClone, prepareExportFolder, soundsFit, takenText, type CloneInput } from '../../src/core/tonuino/clone';
 import { loadCovers } from '../../src/core/tonuino/covers';
 import { entryPath } from '../../src/core/tonuino/rebuild';
@@ -180,13 +180,55 @@ describe('executeClone', () => {
 
   it('replaces a taken folder only when the plan says so', async () => {
     const target = targetCard();
-    const i = await input({ target: await scanSd(target), decisions: new Map([[5, 'replace']]) });
+    await saveCatalog(target, targetCatalog());
+    const i = await input({ target: await scanSd(target), targetCatalog: await loadCatalog(target), decisions: new Map([[5, 'replace']]) });
     const plan = planClone(i);
     const rec = new WrapDir(target, [], { noRemove: false });
     await executeClone(new WrapDir(sourceCard()), rec, plan, { catalog: cloneCatalog(i.targetCatalog, i.sourceCatalog, plan), covers: new Map() });
     expect(dec.decode(await (await target.dir('05')).read('001.mp3'))).toBe('b1');
     // The other card's announcements were not replaced.
     expect(dec.decode(await (await target.dir('mp3')).read('0001.mp3'))).toBe('alte ansage');
+  });
+
+  /** The plan for one card, with what it would write; then another card, or the same one changed, is in the reader. */
+  const planned = async (target: Dir, over: Partial<CloneInput> = {}) => {
+    const i = await input({ target: await scanSd(target), targetCatalog: await loadCatalog(target), decisions: new Map([[5, 'replace']]), ...over });
+    const plan = planClone(i);
+    return { plan, opts: { catalog: cloneCatalog(i.targetCatalog, i.sourceCatalog, plan), covers: new Map() } };
+  };
+
+  it('writes nothing onto another card than the one the plan was made for', async () => {
+    const x = targetCard();
+    await saveCatalog(x, targetCatalog());
+    const { plan, opts } = await planned(x);
+    // The same folder and file names, with and without a list of its own.
+    for (const id of ['andere', null]) {
+      const w = memDir({ '05': { '001.mp3': id ? 'benjamin' : 'wal' }, mp3: { '0001.mp3': 'alte ansage' } }, 'OMA');
+      if (id) await saveCatalog(w, { ...targetCatalog(), id });
+      const rec = new WrapDir(w);
+      await expect(executeClone(sourceCard(), rec, plan, opts)).rejects.toThrow('Das Ziel hat sich inzwischen geändert. Nichts kopiert.');
+      expect(rec.log).toEqual([]);
+      expect(await w.exists('05')).toBe(true);
+    }
+  });
+
+  it('knows two cards without a list by their files', async () => {
+    const { plan, opts } = await planned(memDir({ '05': { '001.mp3': 'benjamin' } }, 'OMA'));
+    const w = memDir({ '05': { '001.mp3': 'wal' } }, 'OMA');
+    await expect(executeClone(sourceCard(), w, plan, opts)).rejects.toThrow('Nichts kopiert.');
+    expect(dec.decode(await (await w.dir('05')).read('001.mp3'))).toBe('wal');
+  });
+
+  it('keeps the names of a card that came into the reader while copying', async () => {
+    const x = memDir({}, 'OMA');
+    const { plan, opts } = await planned(x);
+    const rec = new WrapDir(x, [], { onWrite: (path) => {
+      if (path === '07/001.mp3') void saveCatalog(x, { ...targetCatalog(), id: 'andere' });
+      return undefined;
+    } });
+    await expect(executeClone(sourceCard(), rec, plan, opts)).rejects.toThrow('Namen und Cover wurden nicht geschrieben.');
+    expect((await loadCatalog(x))!.id).toBe('andere');
+    expect(await x.exists(COVERS_FILE)).toBe(false);
   });
 });
 

@@ -286,6 +286,7 @@ describe('notes after the transfer', SLOW, () => {
         help: 'uebersteuert',
       },
     ]);
+    expect(doneNotes({ ...base, notes: [{ kind: 'silent', file: 'CD/02 Stille.mp3', folder: 3 }] })).toEqual([{ text: '„CD/02 Stille.mp3“ ist von Anfang bis Ende still. Vermutlich ist die Datei kaputt.', files: undefined }]);
     const two = doneNotes({ ...base, notes: [{ kind: 'clipped', file: 'a.flac', folder: 3 }, { kind: 'clipped', file: 'b.flac', folder: 4 }] });
     expect(two[0].text).toMatch(/^2 Dateien sind schon übersteuert\. /);
     expect(two[0].files).toEqual(['a.flac', 'b.flac']);
@@ -331,8 +332,8 @@ describe('notes after the transfer', SLOW, () => {
 describe('space on the card', SLOW, () => {
   it('stops an album that grows past the free space before writing it, and keeps it for „Rest übertragen“', async () => {
     const clicky = encodeMp3([synth(SR, [{ sec: 6, freq: 440, amp: 0.03 }, { sec: 0.05, freq: 1000, amp: 0.98 }])], SR, 64);
-    settings.value = { ...defaults, normalizeLoudness: true, boostQuietMp3: true };
-    // The review counts the MP3 at its size; made louder, it is converted and grows.
+    // The review counts the MP3 at its size; made louder, it is converted and grows (a mono file gets half of the bitrate set).
+    settings.value = { ...defaults, normalizeLoudness: true, boostQuietMp3: true, bitrateKbps: 192 };
     const info: VolumeInfo = { totalBytes: 1 << 30 };
     const root = await useCard({}, info);
     await addSources([memSource('Leise.mp3', clicky)]);

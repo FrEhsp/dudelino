@@ -87,6 +87,11 @@ export function phoneAppSteps(several: boolean, paper = false): string[] {
   ];
 }
 
+/** The same on the phone that writes the cards: its own screen it cannot scan, so the copied list is pasted. After the step that copies it. */
+export function phoneAppStepsHere(): string[] {
+  return ['In der App „Liste eingeben“ öffnen und die Liste einfügen. „Abarbeiten starten“.', ...phoneAppSteps(false).slice(2)];
+}
+
 /** One line for the printed sheet, under the marked titles. */
 export const READ_CRASH_SHEET_NOTE = '* Diese Karten kann die App schreiben, aber nicht auslesen. Nicht zum Prüfen ans Handy halten, sonst stürzt die App ab.';
 

@@ -60,6 +60,8 @@ export interface Dir {
    * when `paths` is empty. Resolves with how many entries changed.
    */
   makeWritable?(paths: string[]): Promise<number>;
+  /** Browser: the same place for a new job, whichever card is in it by now. This one stays with the card it was picked for. */
+  anew?(): Dir;
 }
 
 export interface VolumeInfo {

@@ -18,7 +18,6 @@ import { writeGuard } from '../../src/app/writeguard';
 import { card, changeCovers, needCard, openCardKey, profile, recordingOffered, runRepair, selection, settings, updateCatalog } from '../../src/app/state';
 import { isCard, keyOf } from '../../src/app/cardkey';
 import { zurKarte } from './kartenwechsel';
-import { aufgabe } from './hintergrund';
 import { kopierStand, prozent, trotzdemLoeschen, warumEndgueltig, zurueckholen } from './papierkorb';
 import { keepTracks, onlyTrashFailed } from '../../src/features/box/trashRun';
 import { CONTENT_KINDS, folderChanges, folderFingerprint, forgetFolder } from '../../src/core/tonuino/catalog';
@@ -27,7 +26,9 @@ import { modeByCode, modesFor, QUIZ_VARIANTS } from '../../src/core/tonuino/mode
 import { isAutoFixable, planFix, planReorder } from '../../src/core/tonuino/repair';
 import { folderName, helperFolders } from '../../src/core/tonuino/sd';
 import { readTrackInfo } from '../../src/core/library/tags';
-import { discoverFolder } from '../../src/features/box/discover';
+import { discoverFolder, nameFromTags, type Discovered } from '../../src/features/box/discover';
+import { cardAfterDelete } from '../../src/core/tonuino/movetracks';
+import { aufgabe } from './hintergrund';
 import { artistInFront, cleanTitles } from '../../src/core/library/cleantitles';
 import { checkedArtist, tidyName } from '../../src/core/library/tidy';
 import { addExtraCards, applyFolderCard, extraSelection, extras, keepsFolderCard, newCards, partialDuplicateNote, sameCard } from '../../src/features/cards/items';
@@ -188,6 +189,37 @@ export async function listenAnpassen(fe: Fenster, nummern: readonly number[], ke
     fe.meldung(neu.length === 1 ? 'Titelliste angepasst' : `${neu.length} Titellisten angepasst`);
     return true;
   } catch (e) { fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); return false; }
+}
+
+/**
+ * „Alle benennen“ in „Noch zu tun“: Ordner ohne Namen (mit einem anderen Programm kopiert) bekommen Name, Interpret und
+ * Titelnamen aus den Titel-Infos ihrer Dateien. Was schon eingetragen ist, bleibt. An den Dateien ändert sich nichts.
+ */
+export async function ordnerBenennen(fe: Fenster, nummern: readonly number[]): Promise<boolean> {
+  const c = card.value, key = openCardKey();
+  if (!c?.scan) return false;
+  const stop = new AbortController();
+  const hinten = aufgabe('Titel-Infos werden gelesen', { anhalten: () => stop.abort() });
+  const gefunden: Discovered[] = [];
+  try {
+    for (const [i, n] of nummern.entries()) {
+      hinten.stand(i / nummern.length, `Ordner ${i + 1} von ${nummern.length}`);
+      const v = await discoverFolder(c.volume.root, c.scan, n, stop.signal);
+      if (key) needCard(key);
+      if (v && v.entry.title !== `Ordner ${folderName(n)}`) gefunden.push(v);
+    }
+    stop.signal.throwIfAborted();
+    if (!gefunden.length) { fe.meldung('In den Titel-Infos stehen keine Namen'); return false; }
+    let n = 0;
+    await updateCatalog((cat) => { n = gefunden.filter((v) => nameFromTags(cat, folderName(v.folder), v.entry)).length; }, { touchFolders: gefunden.map((v) => v.folder), key });
+    const rest = nummern.length - n;
+    fe.meldung(`${n} Ordner benannt${rest ? `, bei ${rest} ${rest === 1 ? 'steht' : 'stehen'} kein Name in den Titel-Infos` : ''}`);
+    return true;
+  } catch (e) {
+    if (stop.signal.aborted) fe.meldung('Angehalten, nichts geändert');
+    else fe.meldung(`Benennen hat nicht geklappt: ${fehlerText(e)}`, { fehler: true });
+    return false;
+  } finally { hinten.fertig(); }
 }
 
 /** Titel aus den Titel-Infos der Dateien je Ordner (für „Reihe packen“, sonst heißen sie danach „Titel 3“; Klicktest 17.11.). */
@@ -521,8 +553,10 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   };
   const woanders = !!entry?.fingerprint && entry.fingerprint !== folderFingerprint(f);
   const wartet = !!c.scan?.tempDirs.some((t) => helperFolders(t).includes(nr));
-  const luecke = c.report?.issues.find((i) => i.id === `gap:${name}` && i.fix);
-  const andere = (c.report?.issues ?? []).filter((i) => i.folder === nr && i.severity === 'error' && i.fix && i !== luecke && isAutoFixable(i)); // wie 0.7.4: nur Fehler
+  // Erst Nummern vergeben, dann Lücken schließen: sonst rücken die anderen Titel an die Stelle dieser Datei (regal 5).
+  const ohneNummer = c.report?.issues.find((i) => i.id === `unnumbered:${name}` && i.fix);
+  const luecke = ohneNummer ? undefined : c.report?.issues.find((i) => i.id === `gap:${name}` && i.fix);
+  const andere = (c.report?.issues ?? []).filter((i) => i.folder === nr && i.severity === 'error' && i.fix && i.id !== `gap:${name}` && isAutoFixable(i)); // wie 0.7.4: nur Fehler
   const lueckenSchliessen = async (issue, ch, b) => {
     const sc = card.value;
     if (!sc?.scan || !darf()) return;
@@ -560,7 +594,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       // Mit Lücke ein Knopf für beides: erst „Übernehmen“ ließe die Box an der Lücke stehen (wie 0.7.4).
       // Texte (Audit 0.5.4, M3): erst die Tatsache, der Knopf sagt, was er tut.
       zeile(ch ? TODO_TITLES.changed : issueTitle(luecke), ch ? [was, issueTitle(luecke)].filter(Boolean).join(' · ') : '', 'Lücken schließen', (b) => void lueckenSchliessen(luecke, ch, b));
-    } else if (ch) {
+    } else if (ch && !ohneNummer) {
       // „Liste anpassen“: die Titelliste von Dudelino nimmt den Stand der SD-Karte (fehlende Titel raus, neue dazu); an den Dateien ändert sich nichts.
       zeile(TODO_TITLES.changed, was, 'Liste anpassen', (b) => {
         b.sensitive = false;
@@ -568,7 +602,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
         void listenAnpassen(fe, [nr], key).then((ok) => { if (!ok) b.sensitive = true; else if (zurueckZurListe && fe.offenesFach === nr && !ungespeichert()) fe.fachZu(true); });
       });
     }
-    for (const i of andere) zeile(issueTitle(i), '', 'Reparieren', () => gesundheit(fe, i));
+    for (const i of andere) zeile(issueTitle(i), '', i === ohneNummer ? i.fixLabel : 'Reparieren', () => gesundheit(fe, i));
     seite.add(g);
   }
 
@@ -1216,23 +1250,30 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     const zeiger = liste.indexOf(zeileMit(tv.get_root()?.get_focus())?._datei);
     const schritteVorher = schritte.splice(0); setzeModus('');
     const behalten = liste.map((x) => alle.find((r) => r.file === x)).filter(Boolean);
+    // Die Karte des Ordners folgt den Titeln, die bleiben: „von 5 bis 12“ gibt es nach dem Löschen vielleicht nicht mehr.
+    const kv = aktuell()?.card, kvNeu = kv && weg.length ? cardAfterDelete(kv, liste) : kv;
+    const spieltWie = (a, b) => !!a && !!b && a.mode === b.mode && (a.special ?? 0) === (b.special ?? 0) && (a.special2 ?? 0) === (b.special2 ?? 0);
     let ok = false, unveraendert = false;
     try {
       amSpeichern = true;
-      const run = await runRepair(plan, { kind: 'order', key, prepare: (cat) => applyShownRows(cat, nr, behalten, { fill: true }), folders: () => [nr] });
+      const run = await runRepair(plan, { kind: 'order', key, prepare: (cat) => { applyShownRows(cat, nr, behalten, { fill: true }); const e = cat.folders[name]; if (e && kvNeu !== kv && spieltWie(e.card, kv)) e.card = kvNeu; }, folders: () => [nr] });
       // Noch nichts geändert (keine Schreibrechte): das Vorgemerkte bleibt stehen. Sonst gleich weg damit, bevor hier wieder
       // etwas dauert: mit Vorgemerktem baute sich die Leiste nach dem Einlesen nicht neu und zeigte alte Zahlen.
       unveraendert = !!run.result.error && !o.zusammen && !run.done.length && !veraltet();
       if (!unveraendert) reihe = null;
       const geloescht = await kopie?.removed();
-      const rueck = geloescht?.length ? { aktion: { label: 'Rückgängig', run: () => void zurueckholen(fe, geloescht) } } : {};
+      const rueck = geloescht?.length ? { aktion: { label: 'Rückgängig', run: () => void zurueckholen(fe, geloescht).then(async () => {
+        // Sind alle Titel wieder da, spielt auch die Karte wieder, was sie davor spielte.
+        if (kvNeu === kv || !isCard(card.value, key) || card.value?.scan?.folders.find((x) => x.number === nr)?.tracks.length !== alle.length) return;
+        await updateCatalog((cat) => { const e = cat.folders[name]; if (e && spieltWie(e.card, kvNeu)) e.card = kv; }, { key });
+      }).catch((e) => fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true })) } } : {};
       if (run.result.error) {
         if (unveraendert) schritte.push(...schritteVorher);
         fe.meldung(`${unveraendert ? 'Speichern hat nicht geklappt' : 'Nicht alles wurde gespeichert'}: ${run.result.error.message}${o.zusammen ? ' Der zusammengefügte Titel steht schon an der Stelle des ersten.' : ''}`, { fehler: true, ...rueck });
       } else {
         ok = true;
         const paket = card.value?.volume.access === 'snapshot' ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : '';
-        fe.meldung(o.zusammen ? `${plural(o.zusammen.anzahl, 'Titel', 'Titel')} zusammengefügt. ${o.zusammen.lossless ? 'Ohne Umwandeln.' : 'Neu umgewandelt.'}${paket}` : weg.length ? `${plural(weg.length, 'Titel', 'Titel')} gelöscht` : 'Neue Reihenfolge gespeichert', rueck);
+        fe.meldung(o.zusammen ? `${plural(o.zusammen.anzahl, 'Titel', 'Titel')} zusammengefügt. ${o.zusammen.lossless ? 'Ohne Umwandeln.' : 'Neu umgewandelt.'}${paket}` : weg.length ? `${plural(weg.length, 'Titel', 'Titel')} gelöscht${kvNeu === kv ? '' : `. Neue Karten spielen ${kvNeu.special2 && kvNeu.special2 !== kvNeu.special ? `Titel ${kvNeu.special} bis ${kvNeu.special2}` : `Titel ${kvNeu.special}`}.`}` : 'Neue Reihenfolge gespeichert', rueck);
       }
     } catch (e) { fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); }
     amSpeichern = false;

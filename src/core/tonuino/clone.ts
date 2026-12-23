@@ -1,9 +1,9 @@
 import type { Dir } from '../../platform/types';
 import type { FirmwareProfile } from './card';
-import { newCatalog, newId, saveCatalog, type Catalog } from './catalog';
+import { catalogContent, loadCatalog, newCatalog, newId, saveCatalog, type Catalog } from './catalog';
 import { saveCovers, type CoverMap } from './covers';
 import { bytesOnCard, copyEntries, folderFiles, systemFiles, totalBytes, type BackupEntry, type CopyProgress } from './rebuild';
-import { folderName, scanSd, type SdScan, type SystemDirName } from './sd';
+import { CATALOG_FILE, folderName, scanSd, type SdScan, type SystemDirName } from './sd';
 import { forgetUnreadable } from './unreadable';
 
 /**
@@ -54,6 +54,8 @@ export interface ClonePlan {
   remove: string[];
   files: number;
   bytes: number;
+  /** What was on the other card when the plan was made (cloneTarget): executeClone writes on nothing else. */
+  target: string;
 }
 
 export interface CloneInput {
@@ -120,7 +122,13 @@ export function planClone(i: CloneInput): ClonePlan {
     if (f.action === 'replace' && f.targetName) remove.push(f.targetName);
     entries.push(...folderFiles(i.source.folders.find((x) => x.number === f.number)!));
   }
-  return { system, folders, entries, remove, files: entries.length, bytes: totalBytes(entries) };
+  return { system, folders, entries, remove, files: entries.length, bytes: totalBytes(entries), target: cloneTarget(i.target, i.targetCatalog) };
+}
+
+/** The other card as the plan sees it: its list and its folders with their files. Another card, or the same one changed meanwhile, gives another text. */
+function cloneTarget(scan: SdScan, catalog: Catalog | null): string {
+  const system = Object.values(scan.system).map((s) => s && [s.dirName, systemFiles(s)]);
+  return JSON.stringify([catalog && catalogContent(catalog), scan.folders.map((f) => [f.name, folderFiles(f)]), system]);
 }
 
 /** Cluster size of a FAT32 card from 8 to 32 GB, when the platform does not say. */
@@ -268,9 +276,14 @@ export interface CloneOptions {
  * Carries out a plan: removes the folders the user chose to replace on the
  * other card, copies mp3, advert and the folders in order (each file
  * checked by its size and CRC), then writes the other card's catalog and covers.
- * This card is only read.
+ * This card is only read. Another card in the place of the one the plan was
+ * made for gets nothing: looked at before the first change, and once more
+ * before its names, which would replace the ones on it.
  */
 export async function executeClone(source: Dir, target: Dir, plan: ClonePlan, opts: CloneOptions): Promise<void> {
+  const list = async () => ((await target.exists(CATALOG_FILE)) ? new TextDecoder().decode(await target.read(CATALOG_FILE)) : null);
+  const before = await list();
+  if (cloneTarget(await scanSd(target), await loadCatalog(target).catch(() => null)) !== plan.target) throw new Error('Das Ziel hat sich inzwischen geändert. Nichts kopiert.');
   for (const name of plan.remove) {
     opts.signal?.throwIfAborted();
     await target.remove(name, { recursive: true });
@@ -278,6 +291,7 @@ export async function executeClone(source: Dir, target: Dir, plan: ClonePlan, op
   // Every file checked like in a backup: a card that loses data shows here, not in the box.
   await copyEntries(source, target, plan.entries, { signal: opts.signal, onProgress: opts.onProgress, verify: true });
   opts.signal?.throwIfAborted();
+  if ((await list()) !== before) throw new Error('Das Ziel hat sich während des Kopierens geändert. Namen und Cover wurden nicht geschrieben.');
   // The plan replaces the other card's names and covers on purpose, broken files there included.
   forgetUnreadable(target);
   await saveCatalog(target, opts.catalog);

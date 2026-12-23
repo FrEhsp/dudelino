@@ -58,6 +58,20 @@ describe('„Noch zu tun“ in groups (Prüfung 22.12. B6)', () => {
     expect(todoGroups(shelf, undefined, { interrupted: [2] }).map((g) => g.kind)).toEqual(['interrupted', 'changed', 'unknown']);
   });
 
+  it('says nothing about folders whose files wait in a helper folder, also when they are gone from the card', async () => {
+    const { shelf, report } = await box({ '01': album(3), '02': album(2), '03': album(2) }, { '01': { '001.mp3': 1000 }, '03': album(2) });
+    expect(todoGroups(shelf, report, { busy: new Set([1, 2]) }).map((g) => g.kind)).toEqual(['system-outdated']);
+  });
+
+  it('calls an empty folder empty and brings its repair', async () => {
+    const { shelf, report } = await box({}, { '04': album(1), '11': {}, '12': { 'bild.jpg': 5 } });
+    expect(todoGroups(shelf, report).slice(1).map((g) => [g.kind, g.title, g.items.map((i) => [i.folder, i.issue?.fix?.kind])])).toEqual([
+      ['unknown', 'Mit einem anderen Programm kopiert', [[4, undefined]]],
+      ['empty', 'Ist leer', [[11, 'remove-empty-folder']]],
+      ['no-audio', 'Enthält keine Audiodateien', [[12, undefined]]],
+    ]);
+  });
+
   it('takes the folder off an issue title', () => {
     expect(issueTitle({ title: 'Ordner 05: Titelnummern fehlen', folder: 5 })).toBe('Titelnummern fehlen');
     expect(issueTitle({ title: 'Ordner 05 hat mehr als 255 Titel', folder: 5 })).toBe('Hat mehr als 255 Titel');

@@ -18,6 +18,8 @@ function leadingNumber(name: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+const folderAndName = (path: string): [string, string] => [path.slice(0, path.lastIndexOf('/') + 1), path.slice(path.lastIndexOf('/') + 1)];
+
 export interface Gap {
   /** The CD, when the album has more than one. */
   disc?: number;
@@ -28,19 +30,22 @@ export interface Gap {
  * Numbers missing between 1 and the highest one (or the count the tags give,
  * "3/12"). Only when every title has a number and none twice: else the
  * numbering says nothing. And only when few are missing: someone who picked
- * three songs of an album meant to.
+ * three songs of an album meant to. `unusable`: files picked with them that
+ * cannot go to the card (path as picked). They are not missing, the review
+ * lists them with the reason.
  */
-export function numberGaps(tracks: readonly DraftTrack[]): Gap[] {
+export function numberGaps(tracks: readonly DraftTrack[], unusable: readonly string[] = []): Gap[] {
   if (tracks.length < 2) return [];
   // Songs from several albums keep the numbers they had there.
   const albums = new Set(tracks.map((t) => t.info?.album?.trim().toLowerCase()).filter(Boolean));
   const fromTags = albums.size <= 1 && tracks.every((t) => t.info?.trackNo);
   const fromNames = !fromTags && tracks.every((t) => leadingNumber(t.source.name) !== undefined);
   if (!fromTags && !fromNames) return [];
-  const discs = new Map<number, { nos: number[]; of: Set<number | undefined> }>();
+  const discs = new Map<number, { nos: number[]; of: Set<number | undefined>; dirs: Set<string> }>();
   for (const t of tracks) {
     const disc = fromTags ? (t.info?.discNo ?? 1) : 1;
-    const d = discs.get(disc) ?? { nos: [], of: new Set() };
+    const d = discs.get(disc) ?? { nos: [], of: new Set(), dirs: new Set() };
+    d.dirs.add(folderAndName(t.source.relativePath ?? t.source.name)[0]);
     d.nos.push(fromTags ? t.info!.trackNo! : leadingNumber(t.source.name)!);
     d.of.add(fromTags ? t.info?.trackOf : undefined);
     discs.set(disc, d);
@@ -49,6 +54,7 @@ export function numberGaps(tracks: readonly DraftTrack[]): Gap[] {
   for (const [disc, d] of discs) {
     const have = new Set(d.nos);
     if (have.size !== d.nos.length) return [];
+    for (const [dir, name] of unusable.map(folderAndName)) if (d.dirs.has(dir)) have.add(leadingNumber(name) ?? 0);
     const of = d.of.size === 1 ? [...d.of][0] : undefined;
     const top = Math.max(...d.nos, of && of <= 255 ? of : 0);
     const missing: number[] = [];

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { card, platform, rescan } from '../../src/app/state';
 import { loadCatalog, newCatalog, type Catalog, type ExtraCard } from '../../src/core/tonuino/catalog';
-import { cardsAfterMove, moveTargets, newMoveTarget, planMove } from '../../src/core/tonuino/movetracks';
+import { cardAfterDelete, cardsAfterMove, moveTargets, newMoveTarget, planMove } from '../../src/core/tonuino/movetracks';
 import { executePlan, planFix } from '../../src/core/tonuino/repair';
 import { isOutOfOrder, scanSd } from '../../src/core/tonuino/sd';
 import { moveOnCard } from '../../src/features/box/moveRun';
@@ -178,5 +178,24 @@ describe('a move cut off', () => {
     }
     expect(steps).toBeGreaterThan(25);
     expect(steps).toBeLessThan(200);
+  });
+});
+
+describe('cardAfterDelete', () => {
+  const files = (...n: number[]) => n.map((x) => `${String(x).padStart(3, '0')}.mp3`);
+  const range = { mode: 8, special: 5, special2: 12 };
+  it('keeps to the tracks that are left', () => {
+    expect(cardAfterDelete(range, files(1, 2, 3, 4, 5, 6))).toEqual({ mode: 8, special: 5, special2: 6 });
+    expect(cardAfterDelete({ mode: 4, special: 8, special2: 0 }, files(2, 3, 4, 5, 6, 7, 8))).toEqual({ mode: 4, special: 7, special2: 0 });
+  });
+  it('all of its tracks gone: a place that exists', () => {
+    expect(cardAfterDelete({ mode: 4, special: 6 }, files(1, 2, 3, 4))).toEqual({ mode: 4, special: 4 });
+    expect(cardAfterDelete(range, files(1, 2, 3))).toEqual({ mode: 8, special: 3, special2: 3 });
+  });
+  it('leaves everything else alone', () => {
+    const album = { mode: 2 };
+    expect(cardAfterDelete(album, files(1))).toBe(album);
+    expect(cardAfterDelete(range, [])).toBe(range);
+    expect(cardAfterDelete(range, files(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12))).toBe(range);
   });
 });

@@ -187,6 +187,25 @@ describe('a card without a list', () => {
     await expect(t.st.upToDate(t.key)).rejects.toMatchObject({ name: 'OtherCardError' });
   });
 
+  it('gets neither names nor covers meant for another one, and does not pass for it afterwards', async () => {
+    const name = (c: { folders: Record<string, unknown> }) => void (c.folders['01'] = { title: 'A 01', tracks: [], addedAt: 1, updatedAt: 1 });
+    type App = Awaited<ReturnType<typeof app>>;
+    for (const write of [
+      (t: App) => t.st.updateCatalog(name, { key: t.key }),
+      (t: App) => t.st.changeCovers((c) => void c.set('01.jpg', new Uint8Array(5)), t.key),
+      (t: App) => t.st.setCover(1, new Uint8Array(5), 'image/jpeg', 'Datei', undefined, t.key),
+    ]) {
+      const t = await app(bare(A));
+      const b = bare({ '01': [71], '02': [81] });
+      const before = memTreeNames(b);
+      t.slot.inside = b;
+      await expect(write(t)).rejects.toMatchObject({ name: 'OtherCardError' });
+      await settle();
+      await expect(t.st.workOnCard(t.key, remove('02'))).rejects.toMatchObject({ name: 'OtherCardError' });
+      expect(memTreeNames(b)).toEqual(before);
+    }
+  });
+
   it('that was pulled is no other one', async () => {
     const t = await app(bare(A));
     t.slot.inside = new Proxy(t.slot.inside, { get: (d, p) => (typeof Reflect.get(d, p, d) === 'function' && p !== 'exists' ? async () => { throw new Error('weg'); } : Reflect.get(d, p, d)) });

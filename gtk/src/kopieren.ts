@@ -124,7 +124,9 @@ export function aufAndereKarte(f: Fenster) {
       const lines = isAbort(e)
         ? ['Angehalten. Nur ein Teil ist angekommen. Noch einmal kopieren, bei belegten Nummern „Ersetzen“.']
         : copyErrorText(e, t.kind);
-      await lesen(t.picked ?? t.dir, t.picked ? (t.picked.path ?? t.picked.name) : t.label, { volume: t.volume, kind: t.kind });
+      // Steckt inzwischen eine andere SD-Karte, kommt der Plan für diese.
+      const volume = volumes.peek().find((v) => v.id === t.volume?.id) ?? t.volume;
+      await lesen(t.picked ?? volume?.root ?? t.dir, t.picked ? (t.picked.path ?? t.picked.name) : t.label, { volume, kind: t.kind });
       set({ error: lines });
     } finally { ctrl = null; }
   }

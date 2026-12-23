@@ -126,6 +126,39 @@ describe('„Neu einlesen“ begins in the middle of a change', () => {
     expect([c?.name, c?.folders['01'].title]).toEqual(['Neu', 'Eins']);
   });
 
+  /** A card without a list; its first look at its three folders waits until `go`. */
+  async function halted() {
+    const inner = await makeCard(null);
+    const t = await app(inner);
+    const dir = inner.dir.bind(inner), halt = gate();
+    let looks = 0;
+    inner.dir = async (n) => {
+      if (looks++ < 3) await halt.open;
+      return dir(n);
+    };
+    return { t, halt };
+  }
+
+  it('while the titles of a card without a list are compared: it waits and goes through', async () => {
+    const { t, halt } = await halted();
+    const job = said(t.st.workOnCard(t.key, async (root) => { await root.exists('01'); }));
+    await wait(5);
+    const reading = t.st.openVolume(t.volume);
+    halt.go();
+    await reading;
+    expect(await job).toBe('ok');
+  });
+
+  it('the app itself deletes the titles meanwhile: the card is no other one', async () => {
+    const { t, halt } = await halted();
+    const compared = said(t.st.upToDate(t.key));
+    await wait(5);
+    await t.st.workOnCard(t.key, async (root) => { for (const n of ['01', '02', '03']) await root.remove(n, { recursive: true }); });
+    halt.go();
+    expect(await compared).toBe('ok');
+    expect(t.st.card.value?.scan?.folders).toEqual([]);
+  });
+
   for (const id of ['A', null]) it(`many jobs in a jumble: none hangs, none is lost, none names another card (list on the card: ${id !== null})`, { timeout: 30_000 }, async () => {
     const wrong: string[] = [];
     for (let seed = 1; seed <= 12; seed++) {

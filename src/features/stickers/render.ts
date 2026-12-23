@@ -7,7 +7,7 @@
 import { isCompact, pictureFrame, placementBox, safeInset, stickerLayout, type Box, type Slot, type StickerGeometry, type StickerLayout } from '../../core/stickers/layout';
 import { ellipsize, fitLine, fitMark, fitText, MARK_LEAD, MARK_TWO, type Measure } from '../../core/stickers/text';
 import { BLACK, bestTextColor, contrast, fromHex, oklabToRgb, panelColor, rgbToOklab, paperOf, darkeningFor, ensureContrast, inkOnPhoto, lightestCell, luminance, mix, toCss, WHITE, type Palette, type RGB } from '../../core/stickers/color';
-import { DEFAULT_FOCUS_Y, atPrintQuality, blurredBackground, createCanvas, drawContain, drawImageHQ, fitContain, get2d, imageSize, placePicture, type CanvasLike, type Context2D, type DrawableImage, type RectPx } from '../../core/stickers/image';
+import { DEFAULT_FOCUS_Y, atPrintQuality, blurredBackground, createCanvas, drawImageHQ, fitContain, get2d, imageSize, placePicture, resizeImage, type CanvasLike, type Context2D, type DrawableImage, type RectPx } from '../../core/stickers/image';
 import { EDGE_STRIP, flatness } from '../../core/covers/analyse';
 import { fontCss, textMeasure, wordmarkFont, type StickerFont } from './fonts';
 import type { StickerItem, PreparedPicture } from './content';
@@ -836,7 +836,16 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     // Lettering or drawing of the cover under the title (Fable 17.11.2026: cover titles shone through ours):
     // the busier it is there, the more the darkening covers it.
     const busy = Math.min(1, Math.max(0, (busyRegion(ctx, X(t.x), Y(top), (right - t.x) * k, (t.y + t.height - top) * k) - 0.03) / 0.05));
-    if (picture.generated) {
+    if (picture.coverInk) {
+      // A flat colour reads without darkening: the symbol whole in the room above the title.
+      const head = Math.max(1, top - inset.y - 1.5);
+      const side = Math.min(head, (W - 2 * inset.x) * 0.6);
+      ctx.fillStyle = toCss(picture.base);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // The cover's own margins (loadSpecialCover) are cut off: the title keeps its distance here.
+      const m = 0.18;
+      drawImageHQ(ctx, picture.image, source.width * m, source.height * m, source.width * (1 - 2 * m), source.height * (1 - 2 * m), X((W - side) / 2), Y(inset.y + (head - side) / 2), side * k, side * k);
+    } else if (picture.generated) {
       layout = layoutFor(item, design, g, logoOn, source.width / source.height, undefined, true);
       // The band takes the foot, in the flat colour and with writing that reads on it: the picture again, in the room above
       // it, so its number does not lie under the title (S3, 22.12.2026).
@@ -891,9 +900,9 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     soft = text;
     accent = text;
   } else {
-    text = WHITE;
-    soft = WHITE;
-    accent = WHITE;
+    text = picture.coverInk ?? WHITE;
+    soft = text;
+    accent = text;
   }
 
   if (plain && tape) {
@@ -912,7 +921,11 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const v = { x: p.x + place.dest.x, y: p.y + place.dest.y, width: place.dest.width, height: place.dest.height };
     const r = p.radius * k;
     // The cassette's cover fills its window; shown whole, flat edges run on around it, else the panel colour.
-    if (layout.tape && leavesRoom(v, layout.picture)) edgeFill(ctx, picture.image, place.src, v, layout.picture, X, Y, k, tape?.field ?? base);
+    // A special card's colour lies under it all, else the picture's soft edge shows as a line.
+    if (layout.tape && picture.coverInk) {
+      ctx.fillStyle = toCss(picture.base);
+      ctx.fillRect(X(layout.picture.x), Y(layout.picture.y), layout.picture.width * k, layout.picture.height * k);
+    } else if (layout.tape && leavesRoom(v, layout.picture)) edgeFill(ctx, picture.image, place.src, v, layout.picture, X, Y, k, tape?.field ?? base);
     if (p.shadow && !picture.generated) {
       ctx.save();
       // On the blur a little stronger, so a cover in the same tones as its ground stands out (Fable 17.11.2026).
@@ -976,7 +989,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
 
   const onPicture = layout.surface === 'picture';
   // Title and number on the band are not on the photo: no shadow there.
-  const textOnPicture = onPicture && !band;
+  const textOnPicture = onPicture && !band && !picture.coverInk;
 
   // Number or detail first: the logo in the same row must leave room for it.
   let badgeLeft = Infinity;
@@ -1263,7 +1276,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       // On a band or panel the logo takes the colour of the text there; straight on the photo the picture at that spot decides.
       const onFoot = !!(layout.tape?.foot && inside(l, layout.tape.foot));
       const onBand = !!(layout.band && inside(l, { ...layout.band, y: layout.band.y - 0.01 }));
-      const photo = onPicture && !onBand;
+      const photo = onPicture && !onBand && !(picture.coverInk && layout.text);
       const inkAt = (spot: Box): RGB =>
         photo ? inkOnPhoto(averageRegion(ctx, X(spot.x), Y(spot.y), spot.width * k, spot.height * k)) : tape ? (onFoot && !flat ? tape.onBand : tape.onPaper) : text;
       // The official logo is black on transparent: always in the colour of the writing around it.
@@ -1294,20 +1307,19 @@ export function renderSticker(o: RenderOptions): CanvasLike {
         ctx.fillStyle = 'rgb(255 255 255 / 0.94)';
         ctx.fill();
         ctx.restore();
-        drawContain(ctx, tint ? tinted(o.logo, PILL_TEXT) : o.logo, X(x + pad), Y(y + (h - lhh) / 2), lw * k, lhh * k, { alignX: 0.5, alignY: 0.5 });
+        drawLogo(ctx, k, o.logo, tint ? PILL_TEXT : undefined, X(x + pad), Y(y + (h - lhh) / 2), lw * k, lhh * k, { alignX: 0.5, alignY: 0.5 });
       } else if (o.logo) {
         const h = Math.min(l.height * 0.8, 7.5);
         const box = { x: l.align === 'right' ? l.x + l.width - avail : l.x, y: l.valign === 'top' ? l.y : l.valign === 'middle' ? l.y + (l.height - h) / 2 : l.y + l.height - h, width: avail, height: h };
         const align = { alignX: l.align === 'center' ? 0.5 : l.align === 'right' ? 1 : 0, alignY: l.valign === 'top' ? 0 : l.valign === 'middle' ? 0.5 : 1 };
-        let img = o.logo;
+        const logo = o.logo;
         let ink: RGB | undefined;
-        if (tint && hasClearBackground(img)) {
-          const size = imageSize(img);
+        if (tint && hasClearBackground(logo)) {
+          const size = imageSize(logo);
           const r = fitContain(size.width, size.height, box.width, box.height, align.alignX, align.alignY);
           ink = inkAt({ x: box.x + r.x, y: box.y + r.y, width: r.width, height: r.height });
-          img = tinted(img, ink);
         }
-        withShadow(ctx, photo, k, () => drawContain(ctx, img, X(box.x), Y(box.y), box.width * k, box.height * k, align), ink);
+        withShadow(ctx, photo, k, () => drawLogo(ctx, k, logo, ink, X(box.x), Y(box.y), box.width * k, box.height * k, align), ink);
       }
     }
   }
@@ -1573,6 +1585,28 @@ export function tinted(img: DrawableImage, color: RGB): DrawableImage {
   if (byColor.size >= TINTS_PER_LOGO) byColor.delete(byColor.keys().next().value!);
   byColor.set(key, c);
   return c;
+}
+
+/** Below this resolution a sticker is a preview; print colours the logo in full size, as it always did. */
+const LOGO_PREVIEW_PX_PER_MM = 8;
+/** The size each logo was last scaled down to: the same on every sticker of a preview. */
+const smallLogos = new WeakMap<object, { width: number; height: number; image: CanvasLike }>();
+
+/**
+ * The logo in its box, in `ink` when it takes a colour. For a preview it is scaled down once and only then coloured:
+ * scaling a wide logo anew for every sticker took a third of the time of a sheet (fable-web-2312b, T9).
+ */
+function drawLogo(ctx: Context2D, k: number, logo: DrawableImage, ink: RGB | undefined, x: number, y: number, w: number, h: number, align: { alignX: number; alignY: number }): void {
+  const size = imageSize(logo);
+  const r = fitContain(size.width, size.height, w, h, align.alignX, align.alignY);
+  let img = logo;
+  if (k < LOGO_PREVIEW_PX_PER_MM && r.width > 0 && r.height > 0 && size.width > r.width * 2) {
+    const width = Math.round(r.width), height = Math.round(r.height);
+    let small = smallLogos.get(logo);
+    if (small?.width !== width || small.height !== height) smallLogos.set(logo, (small = { width, height, image: resizeImage(logo, width, height) }));
+    img = small.image;
+  }
+  drawImageHQ(ctx, ink ? tinted(img, ink) : img, 0, 0, imageSize(img).width, imageSize(img).height, x + r.x, y + r.y, r.width, r.height);
 }
 
 /** The wordmark stands straight, like the TonUINO lettering (0.3 tried a tilt; the owner disliked it). */

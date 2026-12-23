@@ -1850,7 +1850,7 @@ export function aufnahmeDialog(fe, nr?: number) {
       const wav = new Blob([bytes as BlobPart], { type: 'audio/wav' });
       const file = recordingFileName(name.text.trim() || 'Aufnahme');
       // Erst zu, wenn sie wirklich übernommen ist: beim Schließen wird die Datei gelöscht.
-      await takeRecording(wav, file, ziel);
+      await takeRecording(wav, file, ziel, name.text);
       k.beschaeftigt(false); k.zu();
       hinzufuegen(fe, ziel);
     } catch (e) {

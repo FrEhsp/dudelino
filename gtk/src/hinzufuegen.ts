@@ -18,7 +18,7 @@ import { CATALOG_FILE, folderName, freeFolderNumbers } from '../../src/core/tonu
 import { isCuttable, isLongTrack } from '../../src/core/library/grouping';
 import {
   session, addSources, resetImport, runImport, cancelImport, cancelReading, resumeImport, restFits, problems, doubles, updateAlbum, removeAlbum, totalBytes, albumBytesOf, shownTitle, trackCountOf,
-  resultNotes, doneNotes, unorderedNote, foldersWords, packAlbums, packOffer, refillTargets, unpackAlbums, waitingFolders, setCoverFor, dropTracks, keepDoubles, albumsToSplit, splitIntoAlbums, canJoinAgain, joinAgain, type ImportAlbum,
+  resultNotes, doneNotes, unorderedNote, foldersWords, packAlbums, packOffer, refillTargets, unpackAlbums, waitingFolders, setCoverFor, dropTracks, keepDoubles, albumsToSplit, splitIntoAlbums, canJoinAgain, joinAgain, canJoinAlbums, joinAlbums, type ImportAlbum,
 } from '../../src/features/add/session';
 import { shopAnswers } from '../../src/features/add/wholeAlbum';
 import { lookForVoice, voice, voiceLabel } from '../../src/features/box/voice';
@@ -29,7 +29,7 @@ import { karteEinrichten } from './karte';
 import { vieleKarten } from './viele';
 import { beimWeg, menueMitTipp, schliessFrage } from './weg';
 import { pfadVon } from './dienst';
-import { anDieStelle, coverSuchen, fehlerText, folgenGruppe, hoerAufraeumen, namenZeile, nr2, packDialog, schnittZeilen, suchenStoppen, willNamen, zusammenfuegen } from './hinzuteile';
+import { anDieStelle, coverSuchen, fehlerText, folgenGruppe, hoerAufraeumen, hoerKnopf, namenZeile, nr2, packDialog, schnittZeilen, suchenStoppen, willNamen, zusammenfuegen } from './hinzuteile';
 import { textur } from './bilder';
 import { titelListen } from './hinzuliste';
 import type { SplitMode } from '../../src/core/library/grouping';
@@ -330,7 +330,7 @@ export function hinzufuegen(f: Fenster, zuOrdner?: number, pfade?: string[]) {
       const schluessel = JSON.stringify([
         s.albums.map((a) => [a.id, a.target, a.append, a.kind, a.split, a.splitMinutes, a.unchanged, !!a.resume, !!a.cover, a.coverFrom?.source, a.noCover, !!a.announce,
           a.tracks.map((t) => [t.source.relativePath ?? t.source.name, t.title, !!t.trimmed, t.albumCuts?.tracks.length ?? 0, !!t.titleAuto]), shopAnswers.value.get(a.tracks[0]?.source)?.state]),
-        stelle.value, s.rejected.length, s.packed ?? [], fehler.map((p) => p.text), hinweise.map((p) => [p.text, p.detail]), !!s.taken,
+        stelle.value, s.rejected.length, s.packed ?? [], fehler.map((p) => p.text), hinweise.map((p) => [p.text, p.detail, p.join, !!p.cutOff]), !!s.taken,
         settings.value.announceTitles, settings.value.joinTracks, settings.value.episodePlanner, settings.value.findCovers, voice.value?.kind,
       ]);
       if (schluessel !== zuletztAlben) { zuletztAlben = schluessel; gruppen = neuBauen(() => baueAnsicht(ansSeite, s, fehler, hinweise, f, packOffer(s, k.scan, k.catalog), titel)); }
@@ -544,8 +544,8 @@ function baueAnsicht(seite: Adw.PreferencesPage, sess, fehler, hinweise, f: Fens
       const g = g0;
       g.title = a.append ? shownTitle(a) : a.title;
       g.description = 'Nichts Neues';
-      if (a.append && !sess.forFolder) g.add(zielZeile(a, sess));
-      for (const p of hinweise.filter((x) => x.album === a.id)) g.add(hinweisZeile(a, p));
+      if (a.append && !sess.forFolder) g.add(zielZeile(f, a, sess));
+      for (const p of hinweise.filter((x) => x.album === a.id)) g.add(hinweisZeile(f, a, p));
       continue;
     }
     // Ganze Alben nebeneinander in einem Ordner: bleiben ein Ordner auf der SD-Karte (Frank 20.12.), lassen sich aber aufteilen.
@@ -580,7 +580,7 @@ function baueAnsicht(seite: Adw.PreferencesPage, sess, fehler, hinweise, f: Fens
       wahlen.push(art);
     }
     // Zielordner: neuer Ordner, an einen vorhandenen anhängen, andere freie Nummer (TargetSelect in 0.7.4, B4/L3).
-    if (!sess.forFolder && !a.resume) wahlen.push(zielZeile(a, sess));
+    if (!sess.forFolder && !a.resume) wahlen.push(zielZeile(f, a, sess));
     // Stelle beim Anhängen an einen Ordner mit Titeln (PlaceQuestion in 0.7.4).
     const da = a.append ? k?.scan?.folders.find((x) => x.number === a.target) : undefined;
     if (da?.tracks.length && einzeln && !a.resume && !folge) wahlen.push(stelleZeile(a, da));
@@ -633,7 +633,7 @@ function baueAnsicht(seite: Adw.PreferencesPage, sess, fehler, hinweise, f: Fens
     for (const z of schnittZeilen(f, a)) g.add(z);
     if (willNamen(a)) g.add(namenZeile(f, a));
     // Hinweise je Album (doppelt, Lücken, sehr kurze Titel), wie die gelben Kästen in 0.7.4.
-    for (const p of hinweise.filter((x) => x.album === a.id)) g.add(hinweisZeile(a, p));
+    for (const p of hinweise.filter((x) => x.album === a.id)) g.add(hinweisZeile(f, a, p));
     // Die Titel: anhören, umbenennen, verschieben, zuschneiden, weglassen, bevor sie auf die Karte kommen (wie 0.7.4).
     const st = stelle.value?.folder === a.target && einzeln ? stelle.value.at : null;
     const start = st !== null ? st + 1 : da ? Math.max(0, ...da.tracks.map((t) => t.number)) + 1 : 1;
@@ -656,11 +656,24 @@ function baueAnsicht(seite: Adw.PreferencesPage, sess, fehler, hinweise, f: Fens
   return ids;
 }
 
+/** Die Titel des Albums kommen in den neuen Ordner eines anderen Albums der Auswahl. */
+function legeZusammen(f: Fenster, a: ImportAlbum, in_: string) {
+  const zurueck = joinAlbums(a.id, in_);
+  const ziel = session.peek().albums.find((x) => x.id === in_);
+  if (zurueck && ziel) f.meldung(`${plural(a.tracks.length, 'Titel', 'Titel')} zu ${ziel.target ? `Ordner ${nr2(ziel.target)}` : `„${kurz(shownTitle(ziel), 40)}“`} gelegt`, { aktion: { label: 'Rückgängig', run: zurueck } });
+}
+
 /** Ein Hinweis zum Album (session.ts doubles): was schon da ist und wegblieb, was doppelt sein kann, Lücken, zu kurze Titel. */
-function hinweisZeile(a: ImportAlbum, p) {
+function hinweisZeile(f: Fenster, a: ImportAlbum, p) {
   const r = new Adw.ActionRow({ title: p.text, subtitle: p.detail ?? '', title_lines: 0, subtitle_lines: 0, use_markup: false });
   r.add_prefix(new Gtk.Image({ icon_name: p.back || p.note ? 'dialog-information-symbolic' : 'dialog-warning-symbolic', css_classes: p.back || p.note ? [] : ['warning'] }));
   const knopf = (label: string, tun: () => void) => { const b = new Gtk.Button({ label, valign: Gtk.Align.CENTER }); b.connect('clicked', tun); r.add_suffix(b); };
+  // Bricht ein Titel vor dem Ende ab: seine letzten Sekunden anhören.
+  const bricht = p.cutOff ? a.tracks.find((t) => t.source === p.cutOff) : undefined;
+  if (bricht) r.add_suffix(hoerKnopf(f, bricht.source, 'Ende anhören', () => Math.max(0, (bricht.info?.durationSec ?? 0) - 5)));
+  // „CD 2“ nach „CD 1“: beides in einen Ordner.
+  const zu = p.join ? session.value.albums.find((x) => x.id === p.join) : undefined;
+  if (zu) knopf(zu.target ? `Zu Ordner ${nr2(zu.target)} dazu` : 'Zusammenlegen', () => legeZusammen(f, a, zu.id));
   // Der Ordner auf der SD-Karte, der das schon hat: das Neue auch gleich dort anhängen (Audit R2 Titel 8).
   if (p.folder && a.tracks.length && card.value?.scan?.folders.some((x) => x.number === p.folder)) knopf(`An Ordner ${nr2(p.folder)} anhängen`, () => { stelle.value = null; updateAlbum(a.id, { target: p.folder, append: true }); });
   if (p.back) knopf('Trotzdem dazu', () => keepDoubles(a.id, p.back));
@@ -670,26 +683,29 @@ function hinweisZeile(a: ImportAlbum, p) {
 }
 
 /** „Kommt in“: der nächste neue Ordner zuerst, dann vorhandene Ordner mit Namen, andere freie Nummern zuletzt. */
-function zielZeile(a: ImportAlbum, sess) {
+function zielZeile(f: Fenster, a: ImportAlbum, sess) {
   const k = card.value, scan = k.scan;
   const used = new Set(sess.albums.filter((x) => x.id !== a.id && !x.append).map((x) => x.target));
   const waiting = waitingFolders(scan);
   const free = freeFolderNumbers(scan).filter((n) => (!used.has(n) && !waiting.has(n)) || n === a.target);
   const fresh = !a.append && a.target ? a.target : (free[0] ?? 0);
   const titleOf = (n: number) => k.catalog?.folders[folderName(n)]?.title ?? `Ordner ${nr2(n)}`;
-  const wahl: { label: string; target: number; append: boolean }[] = [];
+  const wahl: { label: string; target: number; append: boolean; zu?: string }[] = [];
   if (!a.target) wahl.push({ label: 'Kein Ordner frei', target: 0, append: false });
   if (fresh) wahl.push({ label: `Neuer Ordner ${nr2(fresh)}`, target: fresh, append: false });
+  // Ein anderer neuer Ordner der Auswahl: CD 2 zu CD 1, lose Dateien dazu.
+  for (const x of sess.albums) if (x.target && canJoinAlbums(a, x)) wahl.push({ label: `Zu Ordner ${nr2(x.target)} (neu) · ${kurz(shownTitle(x), 40)}`, target: x.target, append: false, zu: x.id });
   // Hinten an einen Ordner, den ein Album davor in derselben Übertragung anlegt (Folgen).
   if (a.append && !scan.folders.some((x) => x.number === a.target)) wahl.push({ label: `Ordner ${nr2(a.target)} (neu)`, target: a.target, append: true });
   for (const x of scan.folders) if (!waiting.has(x.number) || (a.append && a.target === x.number)) wahl.push({ label: `Anhängen an ${x.name} · ${kurz(titleOf(x.number), 44)}`, target: x.number, append: true });
   for (const n of free) if (n !== fresh) wahl.push({ label: `Neuer Ordner ${nr2(n)}`, target: n, append: false });
   const r = new Adw.ComboRow({ title: 'Kommt in', use_subtitle: true, model: Gtk.StringList.new(wahl.map((w) => w.label)), expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string'), enable_search: wahl.length > 12 });
   breiteListe(r);
-  r.selected = Math.max(0, wahl.findIndex((w) => w.target === a.target && w.append === a.append));
+  r.selected = Math.max(0, wahl.findIndex((w) => !w.zu && w.target === a.target && w.append === a.append));
   r.connect('notify::selected', () => {
     const w = wahl[r.selected];
-    if (w && (w.target !== a.target || w.append !== a.append)) { stelle.value = null; updateAlbum(a.id, { target: w.target, append: w.append }); }
+    if (w?.zu) legeZusammen(f, a, w.zu);
+    else if (w && (w.target !== a.target || w.append !== a.append)) { stelle.value = null; updateAlbum(a.id, { target: w.target, append: w.append }); }
   });
   return r;
 }

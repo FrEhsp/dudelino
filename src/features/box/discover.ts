@@ -88,6 +88,28 @@ export function entryFromTags(folder: SdFolder, infos: readonly TrackInfo[]): Ca
   };
 }
 
+/**
+ * Names a folder from its tags (`found`, see discoverFolder), but only where nothing is noted yet: a name, artist, title
+ * or cover someone entered stays. False when the tags know no name for it, or it has one; then nothing changes.
+ */
+export function nameFromTags(c: Catalog, name: string, found: CatalogFolder): boolean {
+  const plain = `Ordner ${name}`;
+  const known = c.folders[name];
+  if (found.title === plain || (known?.title.trim() && known.title.trim() !== plain)) return false;
+  if (!known) { c.folders[name] = structuredClone(found); return true; }
+  known.title = found.title;
+  known.artist ||= found.artist;
+  known.kind ??= found.kind;
+  known.card ??= found.card;
+  for (const t of found.tracks) {
+    const mine = known.tracks.find((x) => x.file.toLowerCase() === t.file.toLowerCase());
+    if (!mine) known.tracks.push({ ...t });
+    else if (!mine.title && t.title) { mine.title = t.title; if (t.titleAuto) mine.titleAuto = true; }
+  }
+  known.updatedAt = Date.now();
+  return true;
+}
+
 export function unknownFolders(scan: SdScan, catalog: Catalog | null): number[] {
   return scan.folders.filter((f) => !catalog?.folders[f.name] && f.tracks.length).map((f) => f.number);
 }

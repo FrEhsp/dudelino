@@ -80,12 +80,15 @@ export function mimeTypeOf(name: string): string | undefined {
   return MIME[extensionOf(name)];
 }
 
-/** A WAV or AIFF named ".mp3": the parser goes by the name and would look for MP3 frames in it. */
+/** Another format named ".mp3": the parser goes by the name and would look for MP3 frames in it (and find "AAC" in a FLAC). */
 async function mimeOf(source: ByteSource): Promise<string | undefined> {
   if (extensionOf(source.name) === 'mp3' && source.size >= 12) {
     const head = String.fromCharCode(...(await source.read(0, 12)));
     if (/^(?:RIFF|RF64|BW64)[^]{4}WAVE/.test(head)) return MIME.wav;
     if (/^FORM[^]{4}AIF[FC]/.test(head)) return MIME.aiff;
+    if (head.startsWith('fLaC')) return MIME.flac;
+    if (head.startsWith('OggS')) return MIME.ogg;
+    if (head.startsWith('ftyp', 4)) return MIME.m4a;
   }
   return mimeTypeOf(source.name);
 }

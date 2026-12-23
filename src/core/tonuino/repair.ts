@@ -567,20 +567,28 @@ function byTrackName(a: string, b: string): number {
 }
 
 function planNumberUnnumbered(folder: SdFolder, opts: PlanOptions): RepairPlan {
-  let next = folder.tracks.reduce((m, t) => Math.max(m, t.number), 0) + 1;
   const steps: PlanStep[] = [];
   const leftovers: string[] = [];
   const files = [...folder.unnumbered].sort((a, b) => collator.compare(a.name, b.name));
   const pure = opts.pureNumbers ?? true;
+  const there = new Set([...folder.tracks, ...folder.wrongDigits].map((t) => t.number));
+  // A title renamed elsewhere („001.mp3“ → „lied.mp3“) goes back to its place: the only missing one of the list with that size.
+  const lost = (opts.catalog?.folders[folder.name]?.tracks ?? []).map((t) => ({ size: t.size, n: parseNumberedAudio(t.file)?.number ?? 0 })).filter((t) => t.size && t.n && !there.has(t.n));
+  const back = new Map(files.map((e) => {
+    const same = lost.filter((t) => t.size === e.size);
+    return [e, same.length === 1 && files.filter((x) => x.size === e.size).length === 1 ? same[0].n : 0] as const;
+  }));
+  let next = Math.max(0, ...folder.tracks.map((t) => t.number), ...back.values()) + 1;
   for (const e of files) {
     const ext = (/\.(mp3|wav)$/i.exec(e.name)?.[1] ?? 'mp3').toLowerCase();
-    if (next > MAX_TRACKS) {
+    const was = back.get(e);
+    if (!was && next > MAX_TRACKS) {
       leftovers.push(`${folder.name}/${e.name}: kein Platz mehr im Ordner.`);
       continue;
     }
     const parsed = parseNumberedAudio(e.name);
     const suffix = pure || parsed ? '' : ` ${e.name.replace(/\.(mp3|wav)$/i, '').replace(/^\d+\s*[-_.]?\s*/, '')}`.trimEnd();
-    const to = `${String(next++).padStart(3, '0')}${suffix}.${ext}`;
+    const to = `${String(was || next++).padStart(3, '0')}${suffix}.${ext}`;
     steps.push({ op: 'rename', dir: [folder.name], from: e.name, to });
   }
   if (leftovers.length) leftovers.push(fullHint(folder, 'Nummern vergeben'));

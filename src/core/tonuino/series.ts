@@ -48,8 +48,8 @@ export function seriesKey(name: string): string {
 /** An episode number, alone or after "Folge", "Teil" …, between separators. */
 const NUMBER = /(^|[\s\-–—:,(/_#.])((?:folge|teil|episode|band|fall|nr\.?|no\.?|vol\.?)\s*)?(\d{1,4})(?=$|[\s\-–—:,)./_!?])/giu;
 
-/** What may stand between the series and its number, cut off the end of the series. */
-const TRAIL = /[\s\-–—:,(/_#.]+$/u;
+/** What may stand between the series and its number, cut off the end of the series, also „(CD“ of „Die Reise (CD 1)“. */
+const TRAIL = /(\s*[([]\s*cd)?[\s\-–—:,(/_#.]*$/iu;
 
 /**
  * The series of a title with an episode number, as written: the text before

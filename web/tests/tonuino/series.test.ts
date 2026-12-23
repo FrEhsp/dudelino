@@ -15,6 +15,7 @@ describe('the series of a title', () => {
     expect(seriesOfTitle('TKKG - 200 - Gefährliche Diamanten')).toBe('TKKG');
     expect(seriesOfTitle('Benjamin Blümchen: Folge 145, Das Zoo-Fest')).toBe('Benjamin Blümchen');
     expect(seriesOfTitle('Der Räuber Hotzenplotz 1–3')).toBe('Der Räuber Hotzenplotz');
+    expect(seriesOfTitle('Die Reise (CD 1)')).toBe('Die Reise');
   });
 
   it('skips a number that is part of the name', () => {

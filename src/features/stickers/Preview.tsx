@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { isCompact, orientGeometry, type Orientation } from '../../core/stickers/layout';
 import { slotRects, type SlotRect } from '../../core/stickers/slots';
 import type { CanvasLike } from '../../core/stickers/image';
+import { cropMarkSegments, gapMarkSegments } from '../../core/stickers/pdf';
 import type { LabelTemplate } from '../../core/stickers/templates';
 import type { Spot } from '../../core/stickers/placement';
 import type { StickerItem } from './content';
@@ -127,6 +128,8 @@ export function SheetPreview({
   onPlace,
   onSheet,
   onCarry,
+  cutMarks,
+  cutLines,
   maxHeight = Infinity,
   zoom = 1,
 }: {
@@ -149,6 +152,9 @@ export function SheetPreview({
   onPlace?: (from: Spot, to: Spot) => boolean;
   onSheet?: (sheet: number) => void;
   onCarry?: (via: CarryVia | null) => void;
+  /** Printed for the scissors as well: marks at the corners, circles around the labels. */
+  cutMarks?: boolean;
+  cutLines?: boolean;
   /** Without it the sheet takes the whole width of its box (the page scrolls). */
   maxHeight?: number;
   /** How far in (ZoomBox): the sheet draws itself that much larger and stays sharp. */
@@ -217,6 +223,7 @@ export function SheetPreview({
         if (sticker) drawSticker(ctx, sticker, slot, template, setup, s, k);
         else drawEmpty(ctx, slot, template, s, usedSet.has(i));
       });
+      drawCuts(ctx, rects.filter((_, i) => page[i]), template, setup.bleedMm, s, cutMarks, cutLines);
     };
     // Outlines first, stickers as soon as they are ready. Moved stickers come
     // from the cache: nothing is rendered anew for a drop.
@@ -227,7 +234,7 @@ export function SheetPreview({
     return () => {
       alive = false;
     };
-  }, [keys, usedKey, cssW, sheetKey, canvasEpoch.value]);
+  }, [keys, usedKey, cssW, sheetKey, canvasEpoch.value, cutMarks, cutLines]);
 
   const slotStyle = (slot: SlotRect) => ({
     left: `${(slot.x / pw) * 100}%`,
@@ -403,6 +410,27 @@ function drawSticker(ctx: Ctx, sticker: CanvasLike, slot: SlotRect, template: La
   labelPath(ctx, slot, template, s);
   ctx.strokeStyle = 'rgb(0 0 0 / 0.12)';
   ctx.lineWidth = Math.max(1, s * 0.15);
+  ctx.stroke();
+}
+
+/** The marks and circles of the print (core/stickers/pdf.ts), as thin as the screen allows. */
+function drawCuts(ctx: Ctx, slots: SlotRect[], template: LabelTemplate, bleedMm: number, s: number, marks?: boolean, lines?: boolean) {
+  ctx.lineWidth = Math.max(1, s * 0.09);
+  if (lines) {
+    ctx.strokeStyle = 'rgb(110 110 110)';
+    for (const slot of slots) {
+      labelPath(ctx, slot, template, s);
+      ctx.stroke();
+    }
+  }
+  if (!marks) return;
+  const printed = slots.map((slot) => slot.index);
+  ctx.strokeStyle = '#000000';
+  ctx.beginPath();
+  for (const m of [...cropMarkSegments(template, printed, bleedMm), ...gapMarkSegments(template, printed, bleedMm)]) {
+    ctx.moveTo(m.x1 * s, m.y1 * s);
+    ctx.lineTo(m.x2 * s, m.y2 * s);
+  }
   ctx.stroke();
 }
 

@@ -113,6 +113,12 @@ describe('drawing', () => {
     expect(new Set(keys).size).toBe(6);
   });
 
+  it('draws the preview anew for every text on the sticker, the spine too (fable-web-2312b, Sticker 1)', () => {
+    const keys = [item(), item({ spine: 'NEUE SEITE' }), item({ spineAuto: 'Zaches' }), item({ byline: 'Lingen' }), item({ kindWord: 'Musik' }), item({ pictogramCover: true }), item({ episode: 'Teil 2' })].map((i) => renderKey(i, setup, 4));
+    expect(new Set(keys).size).toBe(7);
+    expect(renderKey(item({ key: 'f5#2', copyOf: 'f5' }), setup, 4)).toBe(keys[0]);
+  });
+
   it('leaves the setup alone for a sticker without its own look', () => {
     expect(setupFor(item(), setup)).toBe(setup);
     expect(setupFor(item({ design: { style: 'full' } }), setup).design.style).toBe('full');

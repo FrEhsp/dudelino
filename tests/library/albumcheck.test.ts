@@ -33,6 +33,16 @@ describe('numberGaps', () => {
   });
 });
 
+describe('numberGaps with files that cannot be used (Prüfung 23.12., musik 4)', () => {
+  const at = (...n: number[]) => n.map((x) => ({ ...track(`${String(x).padStart(2, '0')} T.mp3`), source: memSource(`${x}`.padStart(2, '0') + ' T.mp3', new Uint8Array(1), `Buch/${String(x).padStart(2, '0')} T.mp3`) }));
+  it('does not call them missing: they are listed with the reason', () => {
+    expect(numberGaps(at(1, 2, 4, 5, 7, 8, 9), ['Buch/03 T.wma', 'Buch/06 leer.mp3'])).toEqual([]);
+    expect(numberGaps(at(1, 2, 4, 5, 7, 8, 9), ['Buch/03 T.wma', 'Buch/cover.txt'])).toEqual([{ disc: undefined, missing: [6] }]);
+    // Of another folder: no word about this one.
+    expect(numberGaps(at(1, 2, 4, 5), ['Anderes/03 T.wma'])).toEqual([{ disc: undefined, missing: [3] }]);
+  });
+});
+
 describe('tooShort', () => {
   it('finds a title of a second among long ones, not among jingles', () => {
     const broken = track('b.mp3', { durationSec: 0.4 });

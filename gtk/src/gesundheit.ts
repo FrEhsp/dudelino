@@ -5,7 +5,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk?version=4.0';
-import { card, cardError, catalogAfterRepair, CoverNamesError, healthContext, needCard, rescan, runRepair, saveAfterRepair, setCover, settings, updateCatalog, watchCard } from '../../src/app/state';
+import { card, cardError, catalogAfterRepair, CoverNamesError, healthContext, needCard, rescan, runRepair, saveAfterRepair, setCover, settings, updateCatalog, watchCard, workOnCard } from '../../src/app/state';
 import { grundFuer, kartePruefen, zurKarte } from './kartenwechsel';
 import { CLOSE_RISKS, writeGuard } from '../../src/app/writeguard';
 import { checkHealth } from '../../src/core/tonuino/health';
@@ -300,15 +300,15 @@ export function gesundheit(f: Fenster, fix?, mehrere?) {
     try {
       const touched = new Set<number>(), renamed = [];
       const result = await writeGuard.during('repair', () =>
-        repairAll(sc.volume.root, pruefe, {
-          planOptions: { pureNumbers: settings.value.pureNumbers, catalog: sc.catalog }, check: wache.check,
+        workOnCard(key, (root) => repairAll(root, pruefe, {
+          planOptions: { pureNumbers: settings.value.pureNumbers, catalog: sc.catalog },
           onExecuted: async (_i, plan, done) => {
             await catalogAfterRepair(plan, done, (c) => noteNewFolder(c, plan, done), key);
             for (const n of touchedFolders(done)) touched.add(n);
             if (plan.newTitle && done.length) renamed.push(plan.newTitle.folder);
           },
           onProgress: (p) => laufend(sd(p.issue.title), p.done, p.total),
-        }).then(async (r) => { const scan = await rescan(key).catch(() => undefined); await saveAfterRepair([...touched], scan, key).catch((e) => { if (e instanceof CoverNamesError) cover = e.message; }); return { ...r, fresh: scan }; }));
+        })).then(async (r) => { const scan = await rescan(key).catch(() => undefined); await saveAfterRepair([...touched], scan, key).catch((e) => { if (e instanceof CoverNamesError) cover = e.message; }); return { ...r, fresh: scan }; }));
       if (result.fresh) for (const n of renamed) await completeNewFolder(result.fresh, n, key);
       const skipped = result.steps.flatMap((st) => st.skipped);
       const lines = result.steps.map((st) => (st.error ? `✗ ${sd(st.issue.title)}: ${st.error}` : st.skipped.length ? `✗ ${sd(st.issue.title)} (nur zum Teil)` : `✓ ${sd(st.issue.title)}`));

@@ -235,6 +235,22 @@ export function cardsAfterMove(c: Pick<Catalog, 'folders' | 'extraCards'>, plan:
   return changed;
 }
 
+/**
+ * What a folder's own card plays once tracks were deleted: the tracks it played, under their new numbers, else (all of
+ * them gone, or in another order now) as many as are left. `list`: the files that stay, track 1 first. The same object
+ * when nothing changes, also for an empty folder.
+ */
+export function cardAfterDelete<T extends { mode: number; special?: number; special2?: number }>(card: T, list: readonly string[]): T {
+  const params = modeByCode(card.mode)?.params;
+  if ((params !== 'track' && params !== 'range') || !list.length || card.special === undefined) return card;
+  const a = card.special, b = params === 'range' ? (card.special2 ?? a) : a;
+  const now = list.flatMap((f, i) => { const old = Number(/^\d+/.exec(f)?.[0] ?? 0); return old >= a && old <= b ? [i + 1] : []; });
+  const inRow = now.length > 0 && now[now.length - 1] - now[0] === now.length - 1;
+  const first = inRow ? now[0] : Math.min(a, list.length), last = inRow ? now[now.length - 1] : Math.min(b, list.length);
+  if (first === a && (params === 'track' || last === b)) return card;
+  return { ...card, special: first, ...(params === 'range' ? { special2: last } : {}) };
+}
+
 /** The tracks of a folder with a gap in their numbers, or that lie in another order on the card: their order for planReorder, else null. */
 export function tidyList(folder: SdFolder): string[] | null {
   if (!missingTrackNumbers(folder).length && !isOutOfOrder(folder.tracks)) return null;

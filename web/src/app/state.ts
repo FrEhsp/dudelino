@@ -746,6 +746,14 @@ async function freshCard(key: CardKey, change = true): Promise<boolean> {
   return true;
 }
 
+/**
+ * Before names or covers are written: a card without a list is told by its titles. Else the first name noted would put
+ * the list of the card before on it, and from then on it would pass for that card in every job (Gegenlesen 0.6.3).
+ */
+async function freshForWrite(key: CardKey): Promise<void> {
+  if (!(await freshCard(key))) await unlistedChanged(key);
+}
+
 /** freshCard once more when the reading that began meanwhile is done. */
 async function freshAfter(key: CardKey, change: boolean): Promise<boolean> {
   await readAgain(key);
@@ -1002,7 +1010,7 @@ function inOrder<T>(task: () => Promise<T>): Promise<T> {
 
 /** One catalog change, made to the catalog as it is now. Runs in `inOrder`. False when another card is open by now: the change was meant for the one before. */
 async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: { touchFolders?: number[]; gone?: number[] } = {}): Promise<boolean> {
-  if (isCard(card.value, key)) await freshCard(key);
+  if (isCard(card.value, key)) await freshForWrite(key);
   const s = card.value;
   if (!isCard(s, key)) return false;
   const c: Catalog = structuredClone(s.catalog);
@@ -1372,7 +1380,7 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
   const say = opts.key || card.value?.status === 'scanning';
   return inOrder(async () => {
     await readAgain(key);
-    if (isCard(card.value, key)) await freshCard(key);
+    if (isCard(card.value, key)) await freshForWrite(key);
     // Taken only now, so changes saved while this waited stay.
     const s = card.value;
     if (!isCard(s, key)) {
@@ -1458,7 +1466,7 @@ async function nameCovers(key = keyForChange()): Promise<void> {
   if (!key) return;
   await inOrder(async () => {
     await readAgain(key);
-    if (isCard(card.value, key)) await freshCard(key);
+    if (isCard(card.value, key)) await freshForWrite(key);
     const s = card.value;
     if (!isCard(s, key)) throw new OtherCardError(s);
     const moves = coverMoves(s.catalog, s.covers);
@@ -1508,7 +1516,7 @@ export async function changeCovers(change: (covers: CoverMap) => void, key = key
   if (!key) return false;
   return inOrder(async () => {
     await readAgain(key);
-    if (isCard(card.value, key)) await freshCard(key);
+    if (isCard(card.value, key)) await freshForWrite(key);
     const s = card.value;
     if (!isCard(s, key)) return false;
     const covers: CoverMap = new Map(s.covers);

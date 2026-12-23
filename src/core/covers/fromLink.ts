@@ -30,12 +30,12 @@ function withoutTail(link: string): string {
   }
 }
 
-/** The first https link in a text (a pasted line may carry more). */
+/** The first link in a text (a pasted line may carry more); "http://" and "www." are asked over https. */
 export function linkIn(text: string): string | null {
-  const m = /https:\/\/[^\s<>"']+/i.exec(text.trim());
+  const m = /(?:https?:\/\/|\bwww\.)[^\s<>"']+/i.exec(text);
   if (!m) return null;
   try {
-    return new URL(withoutTail(m[0])).href;
+    return new URL(withoutTail(m[0]).replace(/^(?:https?:\/\/)?/i, 'https://')).href;
   } catch {
     return null;
   }

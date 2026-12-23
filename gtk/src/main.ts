@@ -29,6 +29,7 @@ import { compoundPoints, hyphenPoints } from '../../src/core/stickers/text';
 import { CATALOG_FILE, COVERS_FILE, folderName } from '../../src/core/tonuino/sd';
 import { fehlerMeldung, fehlerRegel } from '../../src/core/fehlertext';
 import { isAutoFixable } from '../../src/core/tonuino/repair';
+import { matchesSearch } from '../../src/features/stickers/summary';
 import { todoGroups, type TodoGroup, type TodoItem } from '../../src/core/tonuino/todo';
 import { sdWords } from '../../src/core/tonuino/sdwords';
 import { unreadableNotice } from '../../src/core/tonuino/unreadable';
@@ -50,7 +51,7 @@ import { vieleKarten } from './viele';
 import { FONT_NOTICES, PACKAGE_NOTICES } from '../../src/features/help/notices';
 import { karteEinrichten } from './karte';
 import { tastenzettel, tastenSticker } from './zettel';
-import { fachSeite, interpretenPruefen, listenAnpassen } from './fach';
+import { fachSeite, interpretenPruefen, listenAnpassen, ordnerBenennen } from './fach';
 import { logbuch } from './bastler';
 import { kartenleser } from './leser';
 import { teileTesten } from './teile';
@@ -103,7 +104,7 @@ import { karteTon } from './hinzuteile';
   });
 }
 
-export const VERSION = '0.6.2';
+export const VERSION = '0.6.3';
 (globalThis as any).__VERSION = VERSION;
 
 /** Diese Befehle arbeiten auf der ganzen SD-Karte: nicht, solange ein Ordner neu nummeriert wird (wartet). */
@@ -222,7 +223,7 @@ const zahlenIn = (t: string) => (t.match(/\d+/g) ?? []).map((z) => z.replace(/^0
  * und trifft den Anfang einer Zahl („7“ findet Ordner 07 und „Folge 7“, nicht 17 und nicht jeden Ordner mit sieben Titeln).
  */
 function sucheTrifft(q: string, kind: any): boolean {
-  return q.toLocaleLowerCase('de').split(/\s+/).every((w) => (/^\d+$/.test(w) ? nr2(kind._nr).startsWith(w) || kind._zahlen.some((z) => (w[0] === '0' ? z === zahlenIn(w)[0] : z.startsWith(w))) : kind._suche.includes(w)));
+  return q.toLocaleLowerCase('de').split(/\s+/).every((w) => (/^\d+$/.test(w) ? nr2(kind._nr).startsWith(w) || kind._zahlen.some((z) => (w[0] === '0' ? z === zahlenIn(w)[0] : z.startsWith(w))) : matchesSearch(w, kind._suche)));
 }
 
 /** Abspiel-Knopf: Symbol und Tooltip passen zusammen (Audit R1 K7). */
@@ -718,6 +719,7 @@ export class Fenster {
       r.add_prefix(zeichen());
       const reparieren = gr.items.map((i) => i.issue).filter((i) => i && isAutoFixable(i));
       const alle: [string, (b) => void] | null = gr.kind === 'changed' ? ['Alle anpassen', (b) => { b.sensitive = false; void listenAnpassen(this, gr.items.map((i) => i.folder)).then((ok) => { if (!ok) b.sensitive = true; }); }]
+        : gr.kind === 'unknown' ? ['Alle benennen', (b) => { b.sensitive = false; void ordnerBenennen(this, gr.items.map((i) => i.folder)).then((ok) => { if (!ok) b.sensitive = true; }); }]
         : reparieren.length > 1 ? ['Alle reparieren', () => gesundheit(this, undefined, reparieren)] : null;
       if (alle) { const b = new Gtk.Button({ label: alle[0], valign: Gtk.Align.CENTER }); b.connect('clicked', () => alle[1](b)); r.add_suffix(b); }
       for (const i of gr.items) r.add_row(zeile(ordnerTitel(i.folder), i.detail, i));

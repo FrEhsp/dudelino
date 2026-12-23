@@ -4,7 +4,7 @@ import { card, platform, settings } from '../../src/app/state';
 import { createBrowserAudioBackend } from '../../src/core/audio';
 import { newCatalog } from '../../src/core/tonuino/catalog';
 import { scanSd } from '../../src/core/tonuino/sd';
-import { addSources, albumsToSplit, canJoinAgain, doubles, dropTracks, joinAgain, keepDoubles, problems, resetImport, runImport, session, splitIntoAlbums, updateAlbum } from '../../src/features/add/session';
+import { addSources, albumsToSplit, canJoinAgain, canJoinAlbums, doubles, dropTracks, joinAgain, joinAlbums, keepDoubles, problems, resetImport, runImport, session, splitIntoAlbums, updateAlbum } from '../../src/features/add/session';
 import { memDir, memSource } from '../../src/platform/memory';
 import type { ByteSource, Platform } from '../../src/platform/types';
 import type { TrackInfo } from '../../src/core/library/tags';
@@ -149,5 +149,54 @@ describe('whole albums in one folder', { timeout: 60_000 }, () => {
     expect(canJoinAgain(session.value)).toBe(true);
     joinAgain();
     expect(session.value.albums.map((a) => [a.title, a.target, a.tracks.length])).toEqual([['Musik', 1, 6]]);
+  });
+});
+
+describe('CD 1 and CD 2 picked one after the other (Prüfung 23.12., musik 1)', { timeout: 60_000 }, () => {
+  beforeEach(() => useCard());
+  const cd = (disc: number, ...which: number[]) => {
+    const files = which.map((i, n) => memSource(`0${n + 1} Lied.mp3`, songs[i], `CD${disc}/0${n + 1} Lied.mp3`));
+    return addSources(files, { hints: new Map(files.map((f, n) => [f, { title: NAMES[which[n]], artist: 'Band', trackNo: n + 1, discNo: disc } as Partial<TrackInfo>])) }).then(() => {
+      const a = session.value.albums.find((x) => x.tracks.some((t) => t.source === files[0]))!;
+      updateAlbum(a.id, { title: 'Doppel', artist: 'Band' });
+      return a.id;
+    });
+  };
+
+  it('are offered as one folder, in the order of the discs, and come apart again', async () => {
+    const second = await cd(2, 3, 4, 5);
+    const first = await cd(1, 0, 1, 2);
+    expect(session.value.albums.map((a) => a.target)).toEqual([1, 2]);
+    expect(doubles(session.value, undefined)).toEqual([{ album: first, note: true, inside: true, join: second, text: 'Nr. 01 heißt genauso und hat andere Titel' }]);
+    const undo = joinAlbums(first, second)!;
+    expect(session.value.albums).toMatchObject([{ id: second, title: 'Doppel', target: 1 }]);
+    expect(titles()).toEqual([NAMES]);
+    expect(notes()).toEqual([]);
+    undo();
+    expect(session.value.albums.map((a) => [a.id, a.target, a.tracks.length])).toEqual([[second, 1, 3], [first, 2, 3]]);
+    joinAlbums(first, second);
+    await runImport();
+    expect(session.value.result?.folders).toEqual([1]);
+    expect(card.value!.scan!.folders.map((f) => f.tracks.length)).toEqual([6]);
+    expect(card.value!.catalog!.folders['01'].tracks.map((t) => t.title)).toEqual(NAMES);
+  });
+
+  it('the same titles under one name are still „zweimal ausgewählt“', async () => {
+    await cd(1, 0, 1, 2);
+    // The same songs from another source: another sound, the same names and playing times.
+    const files = [0, 1, 2].map((i) => memSource(`${i}.mp3`, encodeMp3([synth(SR, [{ sec: 31 + i, freq: 350 + i, amp: 0.1 }])], SR, 32), `Kopie/${i}.mp3`));
+    await addSources(files);
+    updateAlbum(session.value.albums[1].id, { title: 'Doppel', artist: 'Band' });
+    expect(notes()).toEqual([['„Doppel“ ist zweimal ausgewählt.', undefined]]);
+  });
+
+  it('never more than 255 titles, never into a folder that is on the card already', async () => {
+    const one = await cd(1, 0), two = await cd(2, 1);
+    const [x, y] = session.value.albums;
+    expect(canJoinAlbums(y, x)).toBe(true);
+    expect(canJoinAlbums(y, { ...x, tracks: Array.from({ length: 255 }, () => x.tracks[0]) })).toBe(false);
+    expect(canJoinAlbums(y, { ...x, append: true })).toBe(false);
+    expect(joinAlbums(one, one)).toBeUndefined();
+    expect(two).toBe(y.id);
   });
 });
