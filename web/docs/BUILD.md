@@ -476,7 +476,7 @@ die Adressen unten (`endpoints`, `VITE_RELEASES_URL`) auf dieses Repository
 Der Hinweis in den Apps bleibt abschaltbar und ist aus, bis man ihn in den
 Einstellungen einschaltet („Auf neue Versionen hinweisen“). Er erscheint nur
 in Builds mit `VITE_RELEASES_URL`, zum Beispiel
-`VITE_RELEASES_URL=https://api.github.com/repos/FrEhsp/tonuino-studio/releases/latest`.
+`VITE_RELEASES_URL=https://api.github.com/repos/FrEhsp/dudelino/releases/latest`.
 Aus der Antwort von GitHub nimmt die App die Datei für ihr System (Endung
 `.exe`, `.dmg`, `.AppImage`, `.deb`, `.apk`), sonst die Release-Seite.
 
@@ -570,7 +570,7 @@ keinem echten Mac und keinem echten Windows durchgespielt.
 
    ```sh
    node scripts/updater-latest.mjs --version 0.6.0 \
-     --base https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.0/ \
+     --base https://github.com/FrEhsp/dudelino/releases/download/v0.6.0/ \
      --notes "Was neu ist" \
      "…/TonUINO Studio_0.6.0_amd64.AppImage" "…/TonUINO Studio_0.6.0_x64-setup.exe" "…/TonUINO Studio.app.tar.gz"
    ```

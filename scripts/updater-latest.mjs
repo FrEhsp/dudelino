@@ -7,7 +7,7 @@
  * „Automatische Updates“).
  *
  *   node scripts/updater-latest.mjs --version 0.6.0 \
- *     --base https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.0/ \
+ *     --base https://github.com/FrEhsp/dudelino/releases/download/v0.6.0/ \
  *     [--notes "Was neu ist"] [--out latest.json] DATEI…
  *
  * DATEI: das AppImage, das Windows-Setup (…-setup.exe) und die gepackte

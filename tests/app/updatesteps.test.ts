@@ -6,7 +6,7 @@ import { installNewest, type DownloadEvent } from '../../src/platform/tauri/upda
 /** A GitHub release as api.github.com answers, with the files the build scripts and mac.yml make. */
 const GITHUB = {
   tag_name: 'v0.6.0',
-  html_url: 'https://github.com/FrEhsp/tonuino-studio/releases/tag/v0.6.0',
+  html_url: 'https://github.com/FrEhsp/dudelino/releases/tag/v0.6.0',
   assets: [
     'TonUINO Studio_0.6.0_amd64.deb',
     'TonUINO Studio_0.6.0_amd64.AppImage',
@@ -18,7 +18,7 @@ const GITHUB = {
     'TonUINO Studio_universal.app.tar.gz.sig',
     'TonUINO-Studio_0.6.0.apk',
     'latest.json',
-  ].map((name) => ({ name, browser_download_url: `https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.0/${encodeURIComponent(name)}` })),
+  ].map((name) => ({ name, browser_download_url: `https://github.com/FrEhsp/dudelino/releases/download/v0.6.0/${encodeURIComponent(name)}` })),
 };
 
 describe('what to do with a new version', () => {

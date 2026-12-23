@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error: a plain script without types (scripts/updater-latest.mjs)
 import { githubName, latestJson, platformsOf } from '../../scripts/updater-latest.mjs';
 
-const BASE = 'https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.0/';
+const BASE = 'https://github.com/FrEhsp/dudelino/releases/download/v0.6.0/';
 
 describe('latest.json for the updater', () => {
   it('names the systems each file updates', () => {
@@ -42,7 +42,7 @@ describe('latest.json for the updater', () => {
   it('matches the endpoint the app asks', () => {
     const conf = JSON.parse(readFileSync(new URL('../../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
     const updater = conf.plugins.updater;
-    expect(updater.endpoints).toEqual(['https://github.com/FrEhsp/tonuino-studio/releases/latest/download/latest.json']);
+    expect(updater.endpoints).toEqual(['https://github.com/FrEhsp/dudelino/releases/latest/download/latest.json']);
     // The key itself is made by the owner (docs/BUILD.md); never a private key in the repository.
     expect(updater.pubkey).toMatch(/^PLATZHALTER|^dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk/);
     expect(JSON.stringify(conf)).not.toMatch(/secret key|PRIVATE KEY/i);

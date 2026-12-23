@@ -41,7 +41,7 @@ pub const COVER_HOSTS: &[(&str, bool)] = &[
 
 /// Who asks, with a way to reach the maker, as MusicBrainz asks for.
 pub fn user_agent() -> String {
-    format!("TonUINO-Studio/{} ( https://github.com/FrEhsp/tonuino-studio )", env!("CARGO_PKG_VERSION"))
+    format!("TonUINO-Studio/{} ( https://github.com/FrEhsp/dudelino )", env!("CARGO_PKG_VERSION"))
 }
 
 /// Per request, connection and TLS handshake included (the caller has its own, shorter limit).
@@ -139,7 +139,7 @@ mod tests {
         let ua = user_agent();
         assert!(ua.starts_with("TonUINO-Studio/"), "{ua}");
         assert!(ua.contains(env!("CARGO_PKG_VERSION")), "{ua}");
-        assert!(ua.ends_with("( https://github.com/FrEhsp/tonuino-studio )"), "{ua}");
+        assert!(ua.ends_with("( https://github.com/FrEhsp/dudelino )"), "{ua}");
         // No address of a person in it.
         assert!(!ua.contains('@'), "{ua}");
         let headers = request_headers(true);

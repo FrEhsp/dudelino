@@ -4,18 +4,18 @@ Dudelino gibt es jetzt auch für Windows und für den Mac. Alle Fassungen haben 
 
 | Rechner | Datei |
 |---|---|
-| Linux (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [Dudelino-Linux.deb](https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.1/Dudelino-Linux.deb) |
-| Windows 10 und 11 (64 Bit) | [Dudelino-Windows.exe](https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.1/Dudelino-Windows.exe) |
-| Mac (Apple-Chip und Intel) | [Dudelino-Mac.dmg](https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.1/Dudelino-Mac.dmg) |
-| Web-Version für den Browser oder den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/tonuino-studio/releases/download/v0.6.1/Dudelino-Web.zip) |
+| Linux (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [Dudelino-Linux.deb](https://github.com/FrEhsp/dudelino/releases/download/v0.6.1/Dudelino-Linux.deb) |
+| Windows 10 und 11 (64 Bit) | [Dudelino-Windows.exe](https://github.com/FrEhsp/dudelino/releases/download/v0.6.1/Dudelino-Windows.exe) |
+| Mac (Apple-Chip und Intel) | [Dudelino-Mac.dmg](https://github.com/FrEhsp/dudelino/releases/download/v0.6.1/Dudelino-Mac.dmg) |
+| Web-Version für den Browser oder den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/dudelino/releases/download/v0.6.1/Dudelino-Web.zip) |
 
 Wie man die Dateien installiert und was Windows und macOS beim ersten Start fragen, steht in der
-[Anleitung](https://github.com/FrEhsp/tonuino-studio#herunterladen).
+[Anleitung](https://github.com/FrEhsp/dudelino#herunterladen).
 
 Die Fassungen für Windows und Mac sind neu. Sie wurden auf Rechnern mit Windows 11, Windows Server, macOS 15 und macOS 26
 installiert und durchgeklickt, aber noch nicht mit echtem Kartenleser, NFC-Leser, Drucker und einer Box am USB-Kabel.
 Vor dem ersten Schreiben bitte die SD-Karte sichern. Fehler gern als
-[Issue](https://github.com/FrEhsp/tonuino-studio/issues) melden.
+[Issue](https://github.com/FrEhsp/dudelino/issues) melden.
 
 ## Neu seit 0.5.10
 

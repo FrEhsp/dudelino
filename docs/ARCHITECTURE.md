@@ -1,6 +1,6 @@
-# TonUINO Studio: Architektur und Konventionen
+# Dudelino: Architektur und Konventionen
 
-TonUINO Studio ist eine App für TonUINO-Boxen: SD-Karte verwalten, Hörspiele
+Dudelino ist eine App für TonUINO-Boxen: SD-Karte verwalten, Hörspiele
 hinzufügen, Sticker drucken, RFID-Karten beschreiben, Firmware aufspielen.
 Sie läuft als Web-App (Chrome, Chromium, Edge; Firefox und Safari über Pakete,
 siehe unten) und als Desktop-App (Tauri 2) aus demselben Code. Zielgruppe

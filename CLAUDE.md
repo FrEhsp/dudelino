@@ -1,4 +1,4 @@
-# TonUINO Studio: notes for working on the code
+# Dudelino: notes for working on the code
 
 Preact + TypeScript + Vite; desktop and Android through Tauri 2 (`src-tauri/`). UI text is German, code and comments English.
 
