@@ -78,6 +78,40 @@ fn open_marker(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Brings the entries of `dir` (new, renamed and removed files) to the device. Flushing a file
+/// does not: without this a card pulled right after "done" may still show the old names.
+/// Windows writes the entries of a removable FAT drive at once and flushes no folders.
+pub fn sync_dir(dir: &Path) -> CmdResult<()> {
+    #[cfg(unix)]
+    {
+        let synced = File::open(dir).and_then(|d| match d.sync_all() {
+            // macOS: not every filesystem knows F_FULLFSYNC, which sync_all asks for.
+            #[cfg(target_os = "macos")]
+            Err(_) => {
+                use std::os::unix::io::AsRawFd;
+                // SAFETY: plain syscall on a valid descriptor.
+                if unsafe { libc::fsync(d.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+            }
+            r => r,
+        });
+        match synced {
+            // Folders that cannot be read or flushed at all (some FUSE and network drives): nothing to do about it.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS | libc::EACCES | libc::EPERM | libc::EBADF)) => Ok(()),
+            r => r.map_err(|e| CmdError::io(&e, dir.display())),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/// `sync_dir` of the folder `path` lies in.
+fn sync_parent(path: &Path) -> CmdResult<()> {
+    path.parent().map_or(Ok(()), sync_dir)
+}
+
 /// A file being written. A new file is written in place, so it keeps its spot
 /// in the FAT directory order; an empty marker made right after it (so it
 /// comes later in the order) says it is not complete yet. An existing file is
@@ -131,7 +165,8 @@ impl Upload {
         }
         // Complete or gone: no marker either way. A file written anew also drops one an earlier, cut-off write left.
         let _ = fs::remove_file(marker.unwrap_or_else(|| open_marker(&target)));
-        result
+        // Once per file, after the last change of the folder: its entry, its size and the marker's end.
+        result.and_then(|()| sync_parent(&target))
     }
 
     /// Gives up: removes what this upload wrote, never the old file.
@@ -208,11 +243,26 @@ impl WriteSessions {
         }
     }
 
-    /// Like `discard`; without an open upload only a left-over partial file
-    /// goes. The file itself is never touched: it may be the old content.
+    /// Like `discard`; without an open upload (the service was started again
+    /// in the middle) only what the cut-off one left behind goes: its partial
+    /// file, or a new file that still has its marker. A file without a marker
+    /// is never touched: it may be the old content.
     pub fn abort(&self, path: &Path) {
         if !self.discard(path) {
             let _ = fs::remove_file(partial_path(path));
+            let marker = open_marker(path);
+            if marker.is_file() {
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_file(marker);
+            }
+        }
+    }
+
+    /// Ends every upload (the app is gone): nobody can finish them any more.
+    pub fn discard_all(&self) {
+        let keys: Vec<PathBuf> = self.open.lock().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        for k in keys {
+            self.discard(&k);
         }
     }
 
@@ -234,6 +284,12 @@ impl WriteSessions {
 #[derive(Default)]
 pub struct CopyJobs {
     jobs: CancelFlags,
+}
+
+impl CopyJobs {
+    pub fn cancel_all(&self) {
+        self.jobs.cancel_all();
+    }
 }
 
 fn millis(t: std::io::Result<SystemTime>) -> Option<u64> {
@@ -327,7 +383,37 @@ pub fn rename_no_clobber(from: &Path, to: &Path) -> CmdResult<()> {
     if fs::symlink_metadata(to).is_ok() && !same_file(from, to) {
         return Err(CmdError::new("exists", format!("{} already exists", to.display())));
     }
-    fs::rename(from, to).map_err(|e| CmdError::io(&e, format!("{} -> {}", from.display(), to.display())))
+    fs::rename(from, to).map_err(|e| CmdError::io(&e, format!("{} -> {}", from.display(), to.display())))?;
+    // On the card before "done": what comes next may delete the file this one takes the place of.
+    sync_parent(to)?;
+    if from.parent() != to.parent() {
+        sync_parent(from)?;
+    }
+    Ok(())
+}
+
+/// Creates a folder (with `recursive` also those above it) and brings its entry to the device.
+/// An existing folder is fine.
+fn make_dir(p: &Path, recursive: bool) -> CmdResult<()> {
+    let missing: Vec<&Path> = p.ancestors().take_while(|a| !a.exists()).collect();
+    let result = if recursive { fs::create_dir_all(p) } else { fs::create_dir(p) };
+    match result {
+        Ok(()) => missing.into_iter().try_for_each(sync_parent),
+        Err(_) if p.is_dir() => Ok(()),
+        Err(_) if p.exists() => Err(CmdError::new("not-a-directory", format!("{} is a file", p.display()))),
+        Err(e) => Err(CmdError::io(&e, p.display())),
+    }
+}
+
+/// Removes a file or folder, and brings that to the device.
+fn remove(p: &Path, is_dir: bool, recursive: bool) -> CmdResult<()> {
+    let result = match (is_dir, recursive) {
+        (true, true) => fs::remove_dir_all(p),
+        (true, false) => fs::remove_dir(p),
+        (false, _) => fs::remove_file(p),
+    };
+    result.map_err(|e| CmdError::io(&e, p.display()))?;
+    sync_parent(p)
 }
 
 fn copy_file(
@@ -448,14 +534,7 @@ pub async fn fs_write_abort(state: State<'_, SharedState>, path: String) -> CmdR
 pub async fn fs_mkdir(state: State<'_, SharedState>, path: String, recursive: Option<bool>) -> CmdResult<()> {
     let st = state.inner().clone();
     blocking(move || {
-        let p = st.access.check(&path, Access::Write)?;
-        let result = if recursive.unwrap_or(false) { fs::create_dir_all(&p) } else { fs::create_dir(&p) };
-        match result {
-            Ok(()) => Ok(()),
-            Err(_) if p.is_dir() => Ok(()),
-            Err(_) if p.exists() => Err(CmdError::new("not-a-directory", format!("{path} is a file"))),
-            Err(e) => Err(CmdError::io(&e, &path)),
-        }
+        make_dir(&st.access.check(&path, Access::Write)?, recursive.unwrap_or(false))
     })
     .await
 }
@@ -474,12 +553,7 @@ pub async fn fs_remove(state: State<'_, SharedState>, path: String, recursive: O
             Err(e) if had_upload && e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             meta => meta.map_err(|e| CmdError::io(&e, &path))?,
         };
-        let result = if meta.is_dir() {
-            if recursive.unwrap_or(false) { fs::remove_dir_all(&p) } else { fs::remove_dir(&p) }
-        } else {
-            fs::remove_file(&p)
-        };
-        result.map_err(|e| CmdError::io(&e, &path))
+        remove(&p, meta.is_dir(), recursive.unwrap_or(false))
     })
     .await
 }
@@ -930,6 +1004,49 @@ mod tests {
         sessions.chunk(&m, 0, b"half").unwrap();
         sessions.abort(&m);
         assert!(!m.exists() && !open_marker(&m).exists());
+    }
+
+    #[test]
+    fn an_abort_after_a_restart_removes_only_what_was_cut_off() {
+        let tmp = TempDir::new("abort-restart");
+        // Left by the service before: a new file with its marker, a replacement next to the old file.
+        let n = tmp.0.join("002.mp3");
+        fs::write(&n, b"half").unwrap();
+        fs::write(open_marker(&n), b"").unwrap();
+        let old = tmp.0.join("001.mp3");
+        fs::write(&old, b"old").unwrap();
+        fs::write(partial_path(&old), b"half").unwrap();
+        let sessions = WriteSessions::default();
+        sessions.abort(&n);
+        sessions.abort(&old);
+        assert_eq!(list_dir(&tmp.0).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["001.mp3"]);
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+    }
+
+    #[test]
+    fn uploads_nobody_can_finish_leave_nothing_behind() {
+        let tmp = TempDir::new("discard-all");
+        let sessions = WriteSessions::default();
+        sessions.chunk(&tmp.0.join("a.mp3"), 0, b"half").unwrap();
+        sessions.chunk(&tmp.0.join("b.mp3"), 0, b"half").unwrap();
+        sessions.discard_all();
+        assert!(list_dir(&tmp.0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn makes_and_removes_folders() {
+        let tmp = TempDir::new("mkdir");
+        let deep = tmp.0.join("a/b/c");
+        assert_eq!(make_dir(&deep, false).unwrap_err().code, "not-found");
+        make_dir(&deep, true).unwrap();
+        make_dir(&deep, false).unwrap();
+        fs::write(deep.join("x"), b"x").unwrap();
+        assert_eq!(make_dir(&deep.join("x"), false).unwrap_err().code, "not-a-directory");
+        assert_eq!(remove(&tmp.0.join("a"), true, false).unwrap_err().code, "not-empty");
+        remove(&tmp.0.join("a"), true, true).unwrap();
+        assert!(list_dir(&tmp.0).unwrap().is_empty());
+        // Folders that are gone (card pulled) are an error, not "done".
+        assert_eq!(sync_dir(&tmp.0.join("a")).unwrap_err().code, "not-found");
     }
 
     #[test]

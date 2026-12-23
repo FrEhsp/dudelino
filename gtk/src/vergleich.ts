@@ -1,6 +1,5 @@
 // Zeichnet einige Sticker ohne Karte (ohne Cover) in allen Looks. Läuft in GJS (mit Leinwand) und im Browser;
 // beide Ergebnisse nebeneinander zeigen, ob die Leinwand wie ein echtes Canvas zeichnet.
-// @ts-nocheck
 import { folderSticker } from '../../src/features/stickers/content';
 import { DEFAULT_DESIGN } from '../../src/features/stickers/design';
 import { BUILTIN_TEMPLATES } from '../../src/core/stickers/templates';
@@ -12,7 +11,7 @@ import { getTemplate } from '../../src/core/stickers/templates';
 export async function vergleich(): Promise<string[]> {
   if ((globalThis as any).__nurTasten || (globalThis as any).ARGV?.includes?.('tasten')) {
     const t = getTemplate('round-30'); const out = [];
-    for (const s of [...keyStickers(3, { marks: 'both', shortPressVolume: true }), ...keyStickers(5, { marks: 'both', shortPressVolume: true })]) {
+    for (const s of [...keyStickers(3, { marks: 'both', shortPressVolume: true }), ...keyStickers(5, { marks: 'both' })]) {
       const b = await renderKeySticker(s.mark, t, 'white', 6, 0).convertToBlob({ type: 'image/png' });
       const u = new Uint8Array(await b.arrayBuffer()); let x = ''; for (let i = 0; i < u.length; i += 0x8000) x += String.fromCharCode(...u.subarray(i, i + 0x8000)); out.push(btoa(x));
     }

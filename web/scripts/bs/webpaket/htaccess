@@ -1,0 +1,40 @@
+# Dudelino auf einem Webserver mit Apache: schneller laden, richtig aktualisieren.
+# Diese Datei liegt als .htaccess neben bootstrap.html. starten.sh und karte.py brauchen sie nicht.
+# Alles steht in <IfModule>: fehlt dem Server etwas, gilt nur dieser Teil nicht. Nötig ist AllowOverride FileInfo.
+
+# Dateiarten, die nicht jeder Server kennt.
+<IfModule mod_mime.c>
+  AddType text/javascript .js
+  AddType application/manifest+json .webmanifest
+  AddType font/woff2 .woff2
+  AddType image/svg+xml .svg .svgz
+</IfModule>
+
+# Gepackt schicken: rund ein Drittel der Größe. Schriften (woff2) und Bilder sind schon gepackt.
+<IfModule mod_setenvif.c>
+  SetEnvIf Request_URI "\.(svgz|fzz|zip|png|jpe?g|webp|woff2|hex|bin)$" no-gzip no-brotli
+  SetEnvIf Request_URI "/assets/[^/]+$" DAUERHAFT
+</IfModule>
+<IfModule mod_filter.c>
+  <IfModule mod_brotli.c>
+    AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml font/ttf
+  </IfModule>
+  <IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml font/ttf
+  </IfModule>
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Jede Datei nur als das nehmen, was sie ist.
+  Header set X-Content-Type-Options "nosniff"
+  # In assets/ steht der Inhalt im Namen: eine neue Fassung heißt anders, die alte bleibt ein Jahr gültig.
+  Header set Cache-Control "public, max-age=31536000, immutable" env=DAUERHAFT
+  # Die Seite, der Service Worker und das Manifest: jedes Mal nachfragen, sonst käme eine neue Version zu spät an.
+  <FilesMatch "^(bootstrap\.html|index\.html|sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # Hilfsdateien für den eigenen Rechner: nirgends aufheben.
+  <FilesMatch "^(karte\.py|starten\.sh|LIESMICH\.txt)$">
+    Header set Cache-Control "no-store"
+  </FilesMatch>
+</IfModule>

@@ -122,6 +122,11 @@ export async function drucken(a: DruckAuftrag): Promise<boolean> {
     const liste = await (gemerkt ?? p.printer!.list());
     if (gemerkt) druckerVorladen(true); // fürs nächste Mal frisch
     if (liste.way === 'open') {
+      // Windows: Der Druckdialog des Fensters kennt alle Drucker und druckt die Blätter in echter Größe, wie Edge.
+      if (p.os === 'windows' && a.bilder && kannDruckdialog()) {
+        a.bereit?.();
+        return (await dialog<boolean>((zu) => <WieDrucken a={a} zu={zu} />)) === true;
+      }
       const pdf = await a.pdf();
       a.bereit?.();
       await p.printer!.print({ name: a.name, page: a.page, twoSided: !!a.twoSided, pdf, open: true });
@@ -152,6 +157,35 @@ export async function druckDialog(a: DruckAuftrag & { arbeit?: (f: (fortschritt:
   };
   if (a.arbeit) await a.arbeit(() => los());
   else await los();
+}
+
+const kannDruckdialog = () => typeof window !== 'undefined' && typeof window.print === 'function';
+/** Windows: über den Druckdialog von Windows oder mit dem PDF-Programm. */
+function WieDrucken({ a, zu }: { a: DruckAuftrag; zu: (w?: boolean) => void }) {
+  const p = plat();
+  const [busy, setBusy] = useState<'print' | 'open' | null>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const los = async (was: 'print' | 'open') => {
+    setBusy(was); setFehler(null);
+    try {
+      if (was === 'print') await printSheets(await a.bilder!(), a.page);
+      else {
+        await p.printer!.print({ name: a.name, page: a.page, twoSided: !!a.twoSided, pdf: await a.pdf(), open: true });
+        meldung('PDF im PDF-Programm geöffnet. Druckgröße: „Tatsächliche Größe“ (100 %).');
+      }
+      zu(true);
+    } catch (e) { setFehler(fehlerText(e)); setBusy(null); }
+  };
+  return (
+    <Dialog titel="Drucken" zu={() => zu(false)} fest={!!busy} groesse="sm"
+      footer={<>
+        <Knopf busy={busy === 'open'} disabled={!!busy} onClick={() => void los('open')}>Im PDF-Programm öffnen</Knopf>
+        <Knopf art="suggested" icon="printer" busy={busy === 'print'} disabled={!!busy} onClick={() => void los('print')}>Drucker wählen …</Knopf>
+      </>}>
+      <p class="mb-0">{a.pages ? (a.pages === 1 ? '1 Seite, ' : `${a.pages} Seiten, `) : ''}in echter Größe: Skalierung 100 %.{a.twoSided ? ' Beidseitig, an der langen Kante gewendet.' : ''}</p>
+      {fehler ? <Callout tone="danger">{fehler}</Callout> : null}
+    </Dialog>
+  );
 }
 
 const LOOK_KEY = 'tonuino-studio:druck-art';
@@ -231,7 +265,7 @@ export function druckerZeile(): string {
     vertical: c.offsetYMm ? { side: c.offsetYMm < 0 ? 'top' : 'bottom', mm: Math.abs(c.offsetYMm) } : undefined,
     horizontal: c.offsetXMm ? { side: c.offsetXMm < 0 ? 'left' : 'right', mm: Math.abs(c.offsetXMm) } : undefined,
   });
-  return `${name}${shift.replace(/^Der Druck rückt /, '').replace(/\.$/, '') || 'passt so'}`;
+  return `${name}${shift.replace(/^Der Druck rückt /, '').replace(/\.$/, '') || 'eingerichtet'}`;
 }
 
 const STREIFEN = 'dudelo-drucker-streifen';

@@ -8,7 +8,10 @@
  * The key table is TNG 3.3.3, src/commands.cpp (columns adm, idle/pause,
  * play, play with IB:1). TonUINO 2.1 is close to it, but Play/Pause long
  * without music starts Kurzwahl 1, there is no "zum ersten Titel", and it does
- * not switch off with a key.
+ * not switch off with a key. With 5 keys invertVolumeButtons swaps Vor/Zurück
+ * with Lauter/Leiser: on TNG from 26.10.2026 while music plays (off from the
+ * factory), on 2.1 always (on from the factory; Tonuino.ino loop(), FIVEBUTTONS),
+ * and there Kurzwahl 2 and 3 are Lauter and Leiser.
  */
 import type { AdminAccess } from './boxguide';
 import type { CardData, FirmwareProfile } from './card';
@@ -19,7 +22,7 @@ import { modifiersFor, specialSummary } from './modes';
 export interface ManualBox {
   profile: FirmwareProfile;
   buttons: 3 | 5;
-  /** 3 keys: short press changes the volume (IB:1, from the factory). */
+  /** Vor/Zurück short change the volume (IB:1; with 3 keys from the factory). With 5 keys Lauter/Leiser then skip. */
   shortPressVolume: boolean;
   /** Minutes without music until the box goes off; 0: never; undefined: not known. */
   standby?: number;
@@ -57,7 +60,17 @@ function keyRows(box: ManualBox): ManualRow[] {
     what: 'Play/Pause lang',
     does: tng ? 'Beim Hören: sagt die Nummer des Titels. In der Pause: ausschalten' : 'Beim Hören: sagt die Nummer des Titels',
   });
-  if (box.buttons === 5) {
+  if (box.buttons === 5 && box.shortPressVolume) {
+    const when = tng ? 'Beim Hören: ' : '';
+    rows.push({ what: 'Vor kurz', does: when ? `${when}lauter` : 'Lauter' });
+    rows.push({ what: 'Zurück kurz', does: when ? `${when}leiser` : 'Leiser' });
+    rows.push({ what: 'Lauter kurz', does: 'Beim Hören: nächster Titel' });
+    rows.push({ what: 'Leiser kurz', does: 'Beim Hören: voriger Titel' });
+    if (tng) {
+      rows.push({ what: 'Lauter lang', does: 'Beim Hören: 10 Titel weiter' });
+      rows.push({ what: 'Leiser lang', does: 'Beim Hören: 10 Titel zurück' });
+    }
+  } else if (box.buttons === 5) {
     rows.push({ what: 'Vor kurz', does: 'Nächster Titel' });
     rows.push({ what: 'Zurück kurz', does: 'Voriger Titel' });
     if (tng) {
@@ -95,7 +108,9 @@ function adminText(lock: AdminAccess | undefined): string {
 }
 
 /** Where each Kurzwahl starts, for this firmware and number of keys. */
-export function shortcutKeys(profile: FirmwareProfile): Record<1 | 2 | 3 | 4, string> {
+export function shortcutKeys(profile: FirmwareProfile, buttons: 3 | 5 = 3): Record<1 | 2 | 3 | 4, string> {
+  // 2.1 with FIVEBUTTONS: a long press on Vor or Zurück does nothing there.
+  if (profile === 'classic21' && buttons === 5) return { 1: 'Play/Pause lang', 2: 'Lauter kurz', 3: 'Leiser kurz', 4: 'Beim Einschalten' };
   return {
     1: profile === 'tng' ? 'Vor + Zurück lang' : 'Play/Pause lang',
     2: 'Vor lang',
@@ -106,7 +121,7 @@ export function shortcutKeys(profile: FirmwareProfile): Record<1 | 2 | 3 | 4, st
 
 function shortcutRows(box: ManualBox): ManualRow[] {
   const set = box.shortcuts ?? {};
-  const keys = shortcutKeys(box.profile);
+  const keys = shortcutKeys(box.profile, box.buttons);
   return ([1, 2, 3, 4] as const)
     .filter((slot) => set[slot]?.trim())
     .map((slot) => ({ what: slot === 4 ? keys[4] : `${keys[slot]}, wenn nichts läuft`, does: set[slot]!.trim() }));

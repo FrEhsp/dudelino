@@ -1,13 +1,31 @@
 {
   "name": "dudelino-gtk",
-  "version": "0.5.10",
+  "version": "0.6.1",
   "private": true,
   "description": "Dudelino: Linux-Oberfläche mit GTK 4 und Adwaita (GJS)",
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "bauen": "node baue.mjs"
+    "bauen": "node baue.mjs",
+    "test": "./check.sh"
   },
   "devDependencies": {
+    "@girs/adw-1": "1.5.0-4.0.0-beta.5",
+    "@girs/cairo-1.0": "1.0.0-4.0.0-beta.5",
+    "@girs/freetype2-2.0": "2.0.0-4.0.0-beta.5",
+    "@girs/gdk-4.0": "4.0.0-4.0.0-beta.5",
+    "@girs/gdkpixbuf-2.0": "2.0.0-4.0.0-beta.5",
+    "@girs/gio-2.0": "2.80.0-4.0.0-beta.5",
+    "@girs/gjs": "4.0.0-beta.5",
+    "@girs/glib-2.0": "2.80.0-4.0.0-beta.5",
+    "@girs/gmodule-2.0": "2.0.0-4.0.0-beta.5",
+    "@girs/gobject-2.0": "2.80.0-4.0.0-beta.5",
+    "@girs/graphene-1.0": "1.0.0-4.0.0-beta.5",
+    "@girs/gsk-4.0": "4.0.0-4.0.0-beta.5",
+    "@girs/gtk-4.0": "4.14.3-4.0.0-beta.5",
+    "@girs/harfbuzz-0.0": "8.3.1-4.0.0-beta.5",
+    "@girs/pango-1.0": "1.52.2-4.0.0-beta.5",
+    "@girs/pangocairo-1.0": "1.0.0-4.0.0-beta.5",
+    "@girs/soup-3.0": "3.4.4-4.0.0-beta.5",
     "esbuild": "^0.24.2"
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKED_TNG, standTitle } from '../../src/core/firmware/tngstands';
-import { afterBoxReport, boxDisagrees, decideProfile, profileFromBox, profileFromSounds, tngReleaseOf, tngStandOf } from '../../src/core/tonuino/firmwaredetect';
+import { afterBoxReport, boxDisagrees, decideProfile, decideRelease, firmwareKnown, profileFromBox, profileFromSounds, tngReleaseOf, tngStandOf } from '../../src/core/tonuino/firmwaredetect';
 import type { SdScan, SdSystemDir, SdTrack } from '../../src/core/tonuino/sd';
 
 function dir(name: 'mp3' | 'advert', numbers: number[], size = 5000): SdSystemDir {
@@ -129,5 +129,30 @@ describe('TNG release from the version the box names', () => {
     expect(tngReleaseOf({ version: '3.3.4', date: '2026-10-26' })).toBe('newer');
     expect(tngStandOf({ version: '3.4.0', date: '2027-01-01' })?.note).toContain('Neuer als');
     expect(tngStandOf({ version: '3.3.2', date: '2025-12-28' })?.note).toContain('Älter als die Firmware');
+  });
+});
+
+describe('firmwareKnown', () => {
+  it('takes a choice by hand, the start of the box and the announcements of TNG, not those of 2.1 (may be a fork of it)', () => {
+    expect(firmwareKnown(decideProfile({ profile: 'tng', from: 'manual' }, undefined, 'tng'))).toBe(true);
+    expect(firmwareKnown(decideProfile({ profile: 'classic21', from: 'box' }, undefined, 'tng'))).toBe(true);
+    expect(firmwareKnown(decideProfile(undefined, scan([1, 262]), 'tng'))).toBe(true);
+    expect(firmwareKnown(decideProfile(undefined, scan(CLASSIC21_MP3), 'tng'))).toBe(false);
+    expect(firmwareKnown(decideProfile(undefined, undefined, 'tng'))).toBe(false);
+  });
+});
+
+describe('decideRelease', () => {
+  const feb = { version: '3.3.3', date: '2026-02-25' };
+  const dec = { version: '3.4.0', date: '2026-12-14' };
+  it('goes by the card, else by what the box said over USB (the SD card is in the box then)', () => {
+    expect(decideRelease(dec, undefined, 'unknown')).toEqual({ release: 'newer', detected: true });
+    expect(decideRelease(undefined, feb, 'unknown')).toEqual({ release: 'older', detected: true });
+    expect(decideRelease(undefined, dec, 'older')).toEqual({ release: 'newer', detected: true });
+  });
+  it('does not decide between two answers: the setting counts, and "unknown" shows the step both boxes can follow', () => {
+    expect(decideRelease(feb, dec, 'unknown')).toEqual({ release: 'unknown', detected: false });
+    expect(decideRelease(undefined, { version: '3.3.3', date: '2026-06-11' }, 'unknown')).toEqual({ release: 'unknown', detected: false });
+    expect(decideRelease(undefined, undefined, 'newer')).toEqual({ release: 'newer', detected: false });
   });
 });

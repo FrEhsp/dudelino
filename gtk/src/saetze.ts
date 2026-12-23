@@ -1,6 +1,5 @@
 // „So soll sich meine Box verhalten“ in Sätzen (wie VerhaltenSaetze.tsx in 0.7.4), für „Box einstellen“
 // und den Schritt „Verhalten“ beim Firmware-Aufspielen. Jeder Satz sagt, wo die Antwort hingeht.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -50,7 +49,22 @@ export function woMarke(wo: 'firmware' | 'box') {
 const text = (t, klassen = []) => new Gtk.Label({ label: t, xalign: 0, wrap: true, max_width_chars: 70, css_classes: klassen });
 
 /**
- * Eine Reihe Antworten. Gedrückt (blau) ist die gewählte Antwort, solange keine gewählt ist die jetzige
+ * Knopf für eine Antwort: gewählt mit Haken und gedrückt, farbig nur, was sich ändert. Vorher waren alle geltenden
+ * Antworten farbig, auf „Box einstellen“ neun auf einmal (Bewertung 21.12. Nr. 7).
+ */
+export function antwortKnopf(label: string, an: boolean, farbig: boolean) {
+  const b = new Gtk.ToggleButton({ active: an });
+  const inhalt = new Gtk.Box({ spacing: 6, halign: Gtk.Align.CENTER });
+  const haken = new Gtk.Image({ icon_name: 'object-select-symbolic', visible: an });
+  inhalt.append(haken); inhalt.append(new Gtk.Label({ label }));
+  b.set_child(inhalt);
+  if (an && farbig) b.add_css_class('suggested-action');
+  b.connect('toggled', () => { haken.visible = b.active; });
+  return b;
+}
+
+/**
+ * Eine Reihe Antworten. Gedrückt mit Haken ist die gewählte Antwort (farbig), solange keine gewählt ist die jetzige
  * Einstellung (jetzt): so ist immer zu sehen, was gilt (Audit 0.4.95: „nicht zu sehen, was gewählt ist“).
  * jetzt kommt aus den Werten der Box, nicht aus dem Entwurf: nach „nicht ändern“ zeigt der Satz wieder,
  * was gilt (Audit 0.5.4, W1).
@@ -60,10 +74,9 @@ function wahl(werte, wert, onChange, jetzt = undefined) {
   const gilt = wert !== undefined ? wert : jetzt;
   let erste = null;
   for (const [v, label] of werte) {
-    const b = new Gtk.ToggleButton({ label, active: gilt !== undefined && v === gilt });
-    if (b.active) b.add_css_class('suggested-action');
+    const b = antwortKnopf(label, gilt !== undefined && v === gilt, wert !== undefined);
     if (erste) b.set_group(erste); else erste = b;
-    b.connect('toggled', () => { if (b.active) b.add_css_class('suggested-action'); else b.remove_css_class('suggested-action'); if (b.active && v !== gilt) onChange(v); });
+    b.connect('toggled', () => { if (b.active && v !== gilt) onChange(v); });
     fb.append(b);
   }
   return fb;
@@ -82,7 +95,7 @@ export function saetze(p) {
   const jetzt = (known, t) => (known ? `Jetzt: ${t}` : `Ab Werk: ${t}`);
   const buttonChoices = buttonsOptions(p.keys === 5 ? p.invert : undefined);
 
-  const satz = ({ wenn, ort, an, jetzt: j, hinweis, onLassen, folge, link, inhalt }) => {
+  const satz = ({ wenn, ort, an, jetzt: j, hinweis, onLassen, folge, link, inhalt }: { wenn: string; ort: any; an: any; jetzt?: string; hinweis?: string; onLassen: () => any; folge?: any; link?: any; inhalt?: Gtk.Widget }) => {
     const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 8, margin_top: 12, margin_bottom: 12, margin_start: 12, margin_end: 12 });
     box.append(new Gtk.Label({ label: wenn, use_markup: true, xalign: 0, wrap: true }));
     if (inhalt) box.append(inhalt);
@@ -202,7 +215,7 @@ export function saetze(p) {
   }));
   const scFolge = [];
   if (d.on.shortcut) {
-    const sc = d.shortcut, slots = shortcutSlots(prof);
+    const sc = d.shortcut, slots = shortcutSlots(prof, p.keys);
     const reihe = new Gtk.Box({ spacing: 12 });
     const feld = (label, w) => { const v = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 }); v.append(text(label, ['caption', 'dim-label'])); v.append(w); reihe.append(v); };
     const wann = Gtk.DropDown.new_from_strings(slots.map((s) => s.label));

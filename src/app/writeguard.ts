@@ -11,7 +11,7 @@ import { effect, signal } from '@preact/signals';
 import type { Platform } from '../platform/types';
 
 /** Writes that leave something broken when they stop half-way, and downloads that would be lost. */
-export type WriteKind = 'firmware' | 'sounds' | 'repair' | 'order' | 'tracks' | 'tags' | 'downloads' | 'covers' | 'selection';
+export type WriteKind = 'firmware' | 'sounds' | 'repair' | 'order' | 'tracks' | 'delete' | 'tags' | 'downloads' | 'covers' | 'selection';
 
 /** What closing in the middle of a write would do, most serious first. */
 export const CLOSE_RISKS: Readonly<Record<WriteKind, string>> = {
@@ -20,6 +20,7 @@ export const CLOSE_RISKS: Readonly<Record<WriteKind, string>> = {
   repair: 'Gerade wird die SD-Karte repariert. Beim Schließen bleibt die Reparatur halb fertig.',
   order: 'Gerade werden Titel neu sortiert. Beim Schließen fehlen danach Titel.',
   tracks: 'Gerade werden Titel auf die SD-Karte geschrieben. Beim Schließen ist nur ein Teil davon auf der Karte.',
+  delete: 'Gerade wird etwas von der SD-Karte gelöscht. Beim Schließen bleibt ein Teil davon liegen.',
   tags: 'Gerade werden Titel-Infos in die Dateien auf der SD-Karte geschrieben. Beim Schließen haben nur manche Titel die neuen Infos.',
   downloads: 'Titel aus „Entdecken“ laden noch oder warten auf die SD-Karte. Beim Schließen sind sie weg.',
   covers: 'Gerade werden Cover auf die SD-Karte geschrieben. Beim Schließen fehlen die neuen Cover.',

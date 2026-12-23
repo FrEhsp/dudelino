@@ -1,6 +1,7 @@
 // „Computer findet die Box nicht“ (wie UsbHelpTool.tsx in 0.7.4): was der Computer gerade sieht,
 // was die App am System findet, und die üblichen Gründe, die einfachen zuerst.
-// @ts-nocheck
+import type { Fenster } from './main';
+import { linkOeffnen } from './links';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -23,7 +24,7 @@ function befehl(cmd: string) {
   return r;
 }
 
-export function usbHilfe(f) {
+export function usbHilfe(f: Fenster) {
   const p = plat();
   const desktop = desktopSerial(p.serial);
   const help = usbHelp({ os: p.os, kind: p.kind, serialSupported: p.capabilities.serial, canSetupAccess: !!desktop && p.os === 'linux', mayAskForAddon: false, phone: false });
@@ -74,7 +75,7 @@ export function usbHilfe(f) {
       g.add(ex);
     });
     const a = section.action;
-    if (a?.kind === 'link') { const b = new Gtk.Button({ label: a.label, halign: Gtk.Align.START, margin_top: 10 }); b.connect('clicked', () => void plat().openExternal(a.url)); g.add(b); }
+    if (a?.kind === 'link') { const b = new Gtk.Button({ label: a.label, halign: Gtk.Align.START, margin_top: 10 }); b.connect('clicked', () => linkOeffnen(f, a.url)); g.add(b); }
     else if (a?.kind === 'setup-access' && desktop) { const b = new Gtk.Button({ label: a.label, css_classes: ['suggested-action', 'pill'], halign: Gtk.Align.START, margin_top: 10 }); b.connect('clicked', () => einrichten(b)); g.add(b); }
     ziel.add(g);
   };

@@ -2,7 +2,6 @@
 // ganz oder Schritt für Schritt. Zweigeteilt wie die Sticker-Seite (Audit 2, 3.2): links die Wahl, die Drähte
 // und was vor dem Löten nachzusehen ist; rechts der Plan, so groß wie Platz ist, mit Zoom.
 // Die Drähte und ihre Belege kommen aus 0.7.4 (loetplanVerdrahtung, loetplanBelege): Unbelegtes steht nie als sicher da.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Graphene from 'gi://Graphene';
 import Adw from 'gi://Adw?version=1';
@@ -14,9 +13,10 @@ import { bild, HIER } from './pfade';
 import { beimWeg, mitMerken, trenne } from './weg';
 import { seiteAbbauen } from './bastler';
 import { druckDialog } from './druck';
+import { linkOeffnen } from './links';
 import { plat } from '../../src/app/state';
 import { extras as alleExtras, schema, type ExtraPlan } from '../../src/features/workshop/loetplanVerdrahtung';
-import { SCHLIESST_AUS } from '../../src/features/workshop/loetplan';
+import { SCHLIESST_AUS, type LoetplanWahl } from '../../src/features/workshop/loetplan';
 import { WOZU } from '../../src/features/workshop/loetplanWozu';
 import { waehle } from '../../src/features/workshop/loetplan';
 import { BELEGE, begruendungVon, stufeVon, STUFE_TEXT } from '../../src/features/workshop/loetplanBelege';
@@ -37,7 +37,7 @@ const EINZELN = json('loetplan/extras-zuordnung.json');
 const ENTFERNT = json('loetplan/entfernt.json');
 /** Feste Hinweise zu Extras (Lötplan-Thread 17.11., gleicher Wortlaut wie im Web): extra|platine oder extra. */
 const HINWEISE = json('loetplan/hinweise.json');
-const KH = { Lautsprecher: 'keine', Kopfhoererplatine: 'platine', Buchse: 'buchse' };
+const KH: Record<string, LoetplanWahl['kh']> = { Lautsprecher: 'keine', Kopfhoererplatine: 'platine', Buchse: 'buchse' };
 /** Warum zwei Extras nicht zusammen gehen (SCHLIESST_AUS im Kern), kurz. */
 const STROM = ['schalter', 'pololu', 'akku', 'usbc'];
 const paarGrund = (a: string, b: string, aio: boolean) => {
@@ -60,9 +60,9 @@ function grundplan(p: string, tasten: string, ton: string): string {
   return `loetplan/TonUINO-${p === 'aio' ? 'AiO' : 'AiOplus'}-${tasten}Tasten`;
 }
 /** Die Wahl dieser Seite als LoetplanWahl von 0.7.4. */
-function wahlVon(p: string, t: string, ton: string, extras: string[], schalterPins?: number) {
+function wahlVon(p: string, t: string, ton: string, extras: string[], schalterPins?: number): LoetplanWahl {
   const frei = p === 'frei-nano' || p === 'frei-every';
-  return { platine: frei ? 'frei' : p, tasten: Number(t), kh: KH[ton], ansicht: 'oben', nano: p === 'frei-every' ? 'every' : 'nano', extras, ...(schalterPins ? { schalter: schalterPins } : {}) };
+  return { platine: (frei ? 'frei' : p) as LoetplanWahl['platine'], tasten: Number(t) as LoetplanWahl['tasten'], kh: KH[ton], ansicht: 'oben', nano: p === 'frei-every' ? 'every' : 'nano', extras: extras as LoetplanWahl['extras'], ...(schalterPins ? { schalter: schalterPins as LoetplanWahl['schalter'] } : {}) };
 }
 const esc = (s: string) => GLib.markup_escape_text(s, -1);
 
@@ -204,7 +204,7 @@ function loetplanBauen(start?: string, f?: any) {
       const titel = q.thema ? `${q.titel} (#${q.beitrag})` : q.titel;
       const zeile = new Adw.ActionRow({ title: titel, subtitle: q.hinweis ?? (q.art === 'vergleich-tng' ? 'Schaltplan im TNG-Quelltext' : ''), subtitle_lines: 0, title_lines: 0, use_markup: false, activatable: true, tooltip_text: q.url });
       zeile.add_suffix(new Gtk.Image({ icon_name: 'adw-external-link-symbolic' }));
-      zeile.connect('activated', () => { quellenPop.popdown(); new Gtk.UriLauncher({ uri: q.url }).launch(zeile.get_root(), null, null); });
+      zeile.connect('activated', () => { quellenPop.popdown(); linkOeffnen(f, q.url); });
       quellenListe.append(zeile);
     }
     quellenKnopf.visible = alle.length > 0;
@@ -298,7 +298,7 @@ function loetplanBauen(start?: string, f?: any) {
     split.show_sidebar = true;
     // Die Gruppe steht jetzt unter den Extras: dorthin rollen.
     GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-      const sc = pruef.get_ancestor(Gtk.ScrolledWindow.$gtype);
+      const sc = pruef.get_ancestor(Gtk.ScrolledWindow.$gtype) as Gtk.ScrolledWindow;
       const [ok, p] = sc ? pruef.compute_point(sc.get_child(), new Graphene.Point({ x: 0, y: 0 })) : [false, null];
       if (ok) sc.vadjustment.value = Math.max(0, p.y - 12); else links.scroll_to_top();
       return GLib.SOURCE_REMOVE;
@@ -537,7 +537,7 @@ function loetplanBauen(start?: string, f?: any) {
   let gemerkteExtras: Set<string> | null = new Set(Array.isArray(gemerkt.extras) ? gemerkt.extras : []);
   if ([2, 3, 4].includes(gemerkt.pins)) pins = gemerkt.pins;
   /** Die Extras mit eigenem Plan, die zum Gesamtplan dazukommen: als weitere Schritte. */
-  let einzeln: { id: string; titel: string; pfad: string; fzz: string }[] = [];
+  let einzeln: { id: string; titel: string; pfad: string; fzz: string; quelle: string }[] = [];
   /** Für das PDF: Kopf, Drähte, Hinweise der jetzigen Wahl. */
   let pdfKopf: string[] = [], pdfKabel: any[] = [], pdfHinweise: string[] = [], pdfFest: string[] = [];
   let titelVon = (k: string) => k;
@@ -597,12 +597,12 @@ function loetplanBauen(start?: string, f?: any) {
     const ab = nGrund;
     const lsText = lsExtra ? lsHinweis() : '';
     if (ganz.active) {
-      eigene.title = esc([lsText, ...einzeln.filter((e) => !lsExtra || e.titel !== lsExtra.titel).map((e) => `${e.titel}: siehe Schritt ${ab + einzeln.indexOf(e) + 1}.`)].filter(Boolean).join(' · '));
+      eigene.title = [lsText, ...einzeln.filter((e) => !lsExtra || e.titel !== lsExtra.titel).map((e) => `${e.titel}: siehe Schritt ${ab + einzeln.indexOf(e) + 1}.`)].filter(Boolean).join(' · ');
       eigene.revealed = einzeln.length > 0;
       eigeneZiel = lsExtra ? lsExtra.schritt : ab;
     } else {
       // Auch Schritt für Schritt: Im Grundplan fehlt der Lautsprecher-Anschluss mit Absicht.
-      eigene.title = esc(lsText);
+      eigene.title = lsText;
       eigene.revealed = !!lsText && imGrund && bildSchritte().length > 0;
       eigeneZiel = lsExtra?.schritt ?? 0;
     }
@@ -682,7 +682,7 @@ function loetplanBauen(start?: string, f?: any) {
         }
       }
       r.sensitive = !grund;
-      r.subtitle = esc(grund);
+      r.subtitle = grund;
     }
     const jetzt = sw();
     if (beinchen) beinchen.visible = jetzt.includes('schalter');
@@ -719,7 +719,7 @@ function loetplanBauen(start?: string, f?: any) {
     const w = wahlVon(p, t, tn, jetzt, pins);
     const gewaehlt = alleExtras(w).filter((x) => jetzt.includes(x.id) && !x.gesperrt);
     // Drähte des Grundplans: ohne Platine und AiO aus dem Schema, Classic aus dem Bild von 0.7.4 (Audit R1, Werkstatt 7).
-    let grund = (schema(w)?.kabel ?? []).map((k) => ({ ...k, teil: 'Grundplan' }));
+    let grund: { text: string; farbe?: string; belege?: any; teil: string; von?: any; nach?: any }[] = (schema(w)?.kabel ?? []).map((k) => ({ ...k, teil: 'Grundplan' }));
     if (!grund.length && p === 'classic') {
       try {
         const gb = bildVon(wahlVon(p, t, tn, [], pins));
@@ -740,7 +740,7 @@ function loetplanBauen(start?: string, f?: any) {
     // Pololu: Das zweite Beinchen von Play/Pause geht an Pololu A, nicht an GND.
     const pololuAn = ids.includes('pololu');
     // Pololu, Akku, USB-C: Der Strom kommt über 5V, kein Kabel mehr im Nano (Kern: „Kein Kabel im Nano“).
-    const stromNeu = !aio && ['pololu', 'akku', 'usbc'].some((x) => ids.includes(x));
+    const stromNeu = !aio && (['pololu', 'akku', 'usbc'] as const).some((x) => ids.includes(x));
     grund = grund.flatMap((k) => {
       if (stromNeu && (k.von?.[0] === 'strom' || /^Netzteil → USB-Buchse am Nano$/.test(k.text))) return [];
       if (lsNeu && (k.nach?.[0] === 'ls' || / → Lautsprecher\b/.test(k.text))) return [];
@@ -764,11 +764,11 @@ function loetplanBauen(start?: string, f?: any) {
       if (!nachGrund.get(sub).includes(k.text)) nachGrund.get(sub).push(k.text);
     }
     for (const [sub, texte] of nachGrund) {
-      const r = dazu(pruef, new Adw.ActionRow({ title: esc(texte.join('\n')), subtitle: esc(sub), subtitle_lines: 0, title_lines: 0 }));
+      const r = dazu(pruef, new Adw.ActionRow({ title: texte.join('\n'), subtitle: sub, subtitle_lines: 0, title_lines: 0 }));
       r.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic', css_classes: ['warning'] }));
     }
     for (const x of gewaehlt) if (x.fehlt) {
-      const r = dazu(pruef, new Adw.ActionRow({ title: esc(`${x.titel}: ${x.fehlt.warum}`), subtitle: esc(x.fehlt.beweis), subtitle_lines: 0, title_lines: 0 }));
+      const r = dazu(pruef, new Adw.ActionRow({ title: `${x.titel}: ${x.fehlt.warum}`, subtitle: x.fehlt.beweis, subtitle_lines: 0, title_lines: 0 }));
       r.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic', css_classes: ['warning'] }));
     }
     const nOffen = [...nachGrund.values()].reduce((a, t) => a + t.length, 0) + gewaehlt.filter((x) => x.fehlt).length;
@@ -776,16 +776,16 @@ function loetplanBauen(start?: string, f?: any) {
     achtung.title = nOffen === 1 ? 'Eine Stelle ist nicht sicher belegt.' : `${nOffen} Stellen sind nicht sicher belegt.`;
     achtung.revealed = nOffen > 0;
     for (const x of gewaehlt) {
-      const ex = dazu(was, new Adw.ExpanderRow({ title: esc(x.titel), subtitle: esc(x.kurz), expanded: offen.has(x.id) }));
+      const ex = dazu(was, new Adw.ExpanderRow({ title: x.titel, subtitle: x.kurz, expanded: offen.has(x.id) }));
       ex.connect('notify::expanded', () => { if (ex.expanded) offen.add(x.id); else offen.delete(x.id); });
-      for (const z of x.text) if (!(x.id === 'schalter' && !pins && /^Beinchen am Schalter zählen/.test(z))) ex.add_row(new Adw.ActionRow({ title: esc(z), title_lines: 0, css_classes: ['property'] }));
-      if (x.teile?.length) ex.add_row(new Adw.ActionRow({ title: 'Teile', subtitle: esc(x.teile.join(', ')), subtitle_lines: 0, css_classes: ['property'] }));
+      for (const z of x.text) if (!(x.id === 'schalter' && !pins && /^Beinchen am Schalter zählen/.test(z))) ex.add_row(new Adw.ActionRow({ title: z, title_lines: 0, css_classes: ['property'] }));
+      if (x.teile?.length) ex.add_row(new Adw.ActionRow({ title: 'Teile', subtitle: x.teile.join(', '), subtitle_lines: 0, css_classes: ['property'] }));
       const hinweis: string | undefined = HINWEISE[`${x.id}|${p}`] ?? HINWEISE[x.id];
       const fwHinweis = !!hinweis && /Firmware/.test(hinweis);
-      if (x.firmware || fwHinweis) ex.add_row(new Adw.ActionRow({ title: 'Firmware', subtitle: esc(fwHinweis ? hinweis : x.firmware), subtitle_lines: 0, css_classes: ['property'] }));
-      if (hinweis && !fwHinweis) ex.add_row(new Adw.ActionRow({ title: esc(hinweis), title_lines: 0 }));
-      if (x.warnung) { const r = new Adw.ActionRow({ title: esc(x.warnung), title_lines: 0 }); r.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic', css_classes: ['warning'] })); ex.add_row(r); }
-      if (x.tabelle) for (const [a, bb] of x.tabelle.zeilen) ex.add_row(new Adw.ActionRow({ title: esc(a), subtitle: esc(bb), css_classes: ['property'] }));
+      if (x.firmware || fwHinweis) ex.add_row(new Adw.ActionRow({ title: 'Firmware', subtitle: fwHinweis ? hinweis : x.firmware, subtitle_lines: 0, css_classes: ['property'] }));
+      if (hinweis && !fwHinweis) ex.add_row(new Adw.ActionRow({ title: hinweis, title_lines: 0 }));
+      if (x.warnung) { const r = new Adw.ActionRow({ title: x.warnung, title_lines: 0 }); r.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic', css_classes: ['warning'] })); ex.add_row(r); }
+      if (x.tabelle) for (const [a, bb] of x.tabelle.zeilen) ex.add_row(new Adw.ActionRow({ title: a, subtitle: bb, css_classes: ['property'] }));
       const nr = einzeln.findIndex((e) => e.id === x.id);
       if (nr >= 0) {
         const zeig = new Adw.ActionRow({ title: 'Plan zeigen', activatable: true });
@@ -797,7 +797,7 @@ function loetplanBauen(start?: string, f?: any) {
     was.visible = gewaehlt.length > 0;
     const liste = dazu(draehte, new Adw.ExpanderRow({ title: `Alle Drähte (${kabel.length})` }));
     for (const k of kabel) {
-      const r = new Adw.ActionRow({ title: esc(k.text), subtitle: esc(`${k.teil} · ${STUFE_TEXT[stufeVon(k.belege)]}`), title_lines: 0 });
+      const r = new Adw.ActionRow({ title: k.text, subtitle: `${k.teil} · ${STUFE_TEXT[stufeVon(k.belege)]}`, title_lines: 0 });
       if (k.farbe) r.add_prefix(new Gtk.Label({ label: `<span foreground="${esc(k.farbe)}" size="x-large">●</span>`, use_markup: true }));
       liste.add_row(r);
     }

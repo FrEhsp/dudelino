@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeCard, encodeCard, type CardData } from '../../src/core/tonuino/card';
-import { holdsOther, newRunMemory, writeCards, type ReaderPort, type RunEvents, type RunMemory } from '../../src/features/cards/readerRun';
+import { holdsOther, newRunMemory, withoutTheirCard, writeCards, type ReaderPort, type RunEvents, type RunMemory } from '../../src/features/cards/readerRun';
 
 const folder = (n: number): CardData => ({ folder: n, mode: 5, special: 0, special2: 0 });
 const ITEMS = [7, 8, 9].map((n) => ({ key: `f${n}`, data: folder(n) }));
@@ -84,6 +84,8 @@ describe('writing cards with the reader', () => {
     expect(await run(r.port, memory, events, 1, 'A')).toEqual({ kind: 'done' });
     expect(log).toEqual(['waiting f8', 'written f8, f7 has no card', 'waiting f9', 'written f9']);
     expect([...memory.done].sort()).toEqual(['f8', 'f9']);
+    // The run is over, but not every card is there: „Alle Karten sind beschrieben“ would be wrong.
+    expect(withoutTheirCard(ITEMS, memory).map((i) => i.key)).toEqual(['f7']);
     // The permission was for one write: A put back again is refused.
     const again = reader(['A', 'B'], cards);
     const rec = recorder();

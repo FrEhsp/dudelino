@@ -1,7 +1,7 @@
 // „Wort + Piktogramm“ (wie WordCardDialog.tsx in 0.7.4): ein Wort schreiben, ein ARASAAC-Bild wählen, kommt als Sticker auf den Bogen.
 // Dieselbe Suche gibt es als Teil für den Cover-Dialog: „Piktogramm als Cover“ (wie PictogramCoverSearch.tsx in 0.7.4).
 // Ins Netz geht erst etwas, wenn „Suchen“ gedrückt ist.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -86,7 +86,7 @@ function suchTeil(opt: { wort?: string; tipp: (h, wort: string) => string; gewae
     inn.append(bild); inn.append(name); b.set_child(inn);
     // Lädt das Vorschaubild nicht, steht dort ein Symbol (nicht einfach nichts).
     const ohneBild = () => { const i = Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).lookup_icon('image-missing-symbolic', null, 48, 1, Gtk.TextDirection.NONE, 0); bild.paintable = i; bild.add_css_class('dim-label'); };
-    holen(h.thumbUrl).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((ab) => { bild.paintable = Gdk.Texture.new_from_bytes(new GLib.Bytes(new Uint8Array(ab))); })
+    holen(h.thumbUrl, { maxBytes: 30_000_000 } as any).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((ab) => { bild.paintable = Gdk.Texture.new_from_bytes(new GLib.Bytes(new Uint8Array(ab))); })
       .catch((e) => { printerr('piktogramm: Vorschaubild: ' + (e?.message ?? e)); ohneBild(); });
     b.connect('clicked', async () => {
       const w = gesucht;
@@ -119,7 +119,7 @@ export function piktogrammCoverSuche(titel: string, nimm: (blob: Blob, quelle: s
   return { widget: s.box, abbrechen: s.abbrechen };
 }
 
-export function wortkarteDialog(f) {
+export function wortkarteDialog(f: Fenster) {
   const d = new Adw.Dialog({ title: 'Wort + Piktogramm', content_width: 620, content_height: 640 });
   const tv = new Adw.ToolbarView();
   tv.add_top_bar(new Adw.HeaderBar());

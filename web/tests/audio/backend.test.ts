@@ -141,8 +141,7 @@ describe('browser audio backend', SLOW, () => {
     const big = backendWith(undefined, { decodeInMemory, probeDuration: async () => 5 * 60, maxInMemoryBytes: webm.length - 1 }).backend;
     const err = await big.check!(blobSource(webm, 'Video.mkv')).catch((e: unknown) => e);
     expect(err).toMatchObject({ name: 'AudioError', code: 'too-big' });
-    // The desktop app does not read WebM either: no word about it.
-    expect((err as Error).message).toBe('Diese Datei ist zu groß für den Browser (über 1\u00a0GB).');
+    expect((err as Error).message).toBe('Diese Datei ist zu groß für den Browser (über 1\u00a0GB). Die Desktop-App kann sie öffnen.');
     await expect(big.analyze(blobSource(webm, 'Video.mkv'))).rejects.toMatchObject({ code: 'too-big' });
     await expect(big.openPcm(blobSource(webm, 'Video.mkv'))).rejects.toMatchObject({ code: 'too-big' });
     expect(decoded).toBe(0);
@@ -347,19 +346,19 @@ describe('browser audio backend', SLOW, () => {
       expect(err).toMatchObject({ code });
       return (err as Error).message;
     };
-    // Too long for the page's decoder (a browser without WebCodecs): the desktop app reads M4B, but no WebM or Opus.
+    // Too long for the page's decoder (a browser without WebCodecs): the desktop app reads M4B, WebM and Opus.
     const long = backendWith({ webCodecs: null }, { decodeInMemory: never, probeDuration: async () => 46 * 60, canPlayType: () => true }).backend;
     const book = buildMp4({ sampleRate: SR, channels: 2, packets: [new Uint8Array(400), new Uint8Array(400)], frameSamples: 23 * 60 * SR });
     expect(await reason(long, 'too-long', book, 'buch.m4b')).toContain('Desktop-App');
-    expect(await reason(long, 'too-long', webm, 'lang.webm')).not.toContain('Desktop-App');
-    expect(await reason(long, 'too-long', opusFile(1, 0.1, 46 * 60 * 48000), 'lang.opus')).not.toContain('Desktop-App');
-    // Formats the page's decoder cannot open: the desktop app reads ALAC, but no Opus, AC-3, WMA or unknown files.
+    expect(await reason(long, 'too-long', webm, 'lang.webm')).toContain('Desktop-App');
+    expect(await reason(long, 'too-long', opusFile(1, 0.1, 46 * 60 * 48000), 'lang.opus')).toContain('Desktop-App');
+    // Formats the page's decoder cannot open: the desktop app reads ALAC and Opus, but no AC-3, WMA or unknown files.
     const canPlayType = (mime: string) => !/codecs="(alac|ac-3|opus)"/.test(mime);
     const none = backendWith({ webCodecs: null }, { decodeInMemory: never, probeDuration: async () => 30, canPlayType }).backend;
     const mp4 = (entryType: string) => buildMp4({ sampleRate: SR, channels: 2, packets: [new Uint8Array(4096)], frameSamples: 1024, entryType, entryChildren: [] });
     const refused = (bytes: Uint8Array, name: string) => reason(none, 'unsupported-format', bytes, name);
     expect(await refused(mp4('alac'), 'cd.m4a')).toContain('Desktop-App');
-    expect(await refused(opusFile(1, 2), 'a.opus')).not.toContain('Desktop-App');
+    expect(await refused(opusFile(1, 2), 'a.opus')).toContain('Desktop-App');
     expect(await refused(mp4('ac-3'), 'film.m4a')).not.toContain('Desktop-App');
     expect(await refused(Uint8Array.from([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, ...new Array<number>(60).fill(0)]), 'a.wma')).not.toContain('Desktop-App');
     expect(await refused(new Uint8Array(3000).fill(0x42), 'komisch.aac')).not.toContain('Desktop-App');

@@ -32,12 +32,70 @@ const NOISE_PIECE = new RegExp(
 );
 
 /** A video id at the end, as "[Xq7Lm2Pz9Rt]" or "-Xq7Lm2Pz9Rt": eleven letters, as download tools add them. */
-const VIDEO_ID_BRACKETS = /\s*\[[A-Za-z0-9_-]{11}\]/g;
 const VIDEO_ID_TAIL = /-([A-Za-z0-9_-]{11})$/;
 
 /** A tail of eleven letters is a video id only with digits and capitals in it; "-Weihnachten" is a word. */
 function looksLikeVideoId(s: string): boolean {
   return /\d/.test(s) && /[A-Z]/.test(s) && /[a-z]/.test(s);
+}
+
+/** A word as people write it: "Weihnachten", "CD1", "2024", "MP3". */
+const WORDY = /^(?:\p{Lu}?\p{Ll}*|\p{Lu}+)\d*$|^\d+\p{L}?$/u;
+
+/**
+ * "[LM_Ov1lXGtU]" is a video id, also as "[LM Ov1lXGtU]" (a "_" shown as a
+ * space); "[Weihnachten]" and "[Teil 2 CD 1]" have eleven letters as well,
+ * but are made of words.
+ */
+function isVideoId(inner: string): boolean {
+  return /^[A-Za-z0-9_ -]{11}$/.test(inner) && inner.split(/[\s_-]+/).some((w) => w && !WORDY.test(w));
+}
+
+/** A name without the video id that download tools put behind it. */
+export function stripVideoIds(s: string): string {
+  let t = s.replace(/\s*\[([^[\]]*)\]/g, (all, inner: string) => (isVideoId(inner) ? '' : all));
+  const tail = VIDEO_ID_TAIL.exec(t.trim());
+  if (tail && looksLikeVideoId(tail[1]) && isVideoId(tail[1])) t = t.trim().slice(0, -tail[0].length);
+  return t.trim();
+}
+
+/** A title without the video id behind it; keeps the title when nothing else is left. */
+export function withoutVideoId(title: string): string {
+  return stripVideoIds(title) || title;
+}
+
+/** Brackets a video site's name has and a song's name never: "(Official Video)", "[Lyrics]", "(HQ)". */
+const VIDEO_NOISE = /^(?:(?:official|offizielles?) (?:audio|video|music video|musikvideo|lyric video|visualizer|hoerspiel)|lyrics?|(?:with|mit) lyrics|lyric video|musikvideo|music video|full album|hq|hd|4k)$/;
+
+/** "128kbps", "(320 kbit/s)", "- 192 kbit": how the file was made, never part of a name. */
+const BITRATE = /\s*(?:[-–—_|]\s*)?(?:[([]\s*)?(?<![\p{L}\p{N}])\d{2,3}\s?(?:kbps|kbit(?:\/s|s)?|kb\/s)(?![\p{L}\p{N}])(?:\s*[)\]])?/giu;
+
+/**
+ * A title without what downloads add: a bitrate, a video id, "(Official Video)" and the
+ * like. Only a name with a video id is cleaned like one of a video site
+ * (cleanDownloadName); others keep "(Deutsch)", "[Teil 2]", "(Remastered)".
+ */
+export function cleanTrackTitle(title: string): string {
+  const whole = stripDownloaderNoise(title);
+  const name = whole.replace(BITRATE, '').trim() || whole;
+  const t = stripVideoIds(name);
+  if (t && t !== name.trim()) return copyMark(t) ? t.replace(/_/g, ' ') : cleanDownloadName(t);
+  const out = t.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, inner: string) => (VIDEO_NOISE.test(normalizeForMatch(inner)) ? '' : all)).trim();
+  return out || name;
+}
+
+/** "(Remastered 2011)", "- 2011 Remaster": the same song. "(Live)" and "(Teil 2)" say which one it is and stay. */
+const REMASTER = /\s*(?:[([]|\s[–—-]\s)\s*(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+(?:in\s+)?\d{4})?(?:\s+version)?\s*[)\]]?\s*$/iu;
+
+/** A title without "(Remastered 2011)" behind it; keeps the title when nothing else is left. */
+export function withoutRemaster(title: string): string {
+  return title.replace(REMASTER, '').trim() || title;
+}
+
+/** "Lied (1)": the number a second download gets, and the name in front of it. */
+export function copyMark(title: string): { base: string; no: number } | undefined {
+  const m = /^(.*\S)\s*\((\d)\)$/.exec(title.trim());
+  return m && Number(m[2]) ? { base: m[1], no: Number(m[2]) } : undefined;
 }
 
 function isNoise(piece: string): boolean {
@@ -53,11 +111,8 @@ function isNoise(piece: string): boolean {
  * Keeps the name when nothing else would be left.
  */
 export function cleanDownloadName(s: string): string {
-  let t = stripDownloaderNoise(s).replace(/_/g, ' ');
-  t = t.replace(VIDEO_ID_BRACKETS, '');
-  const tail = VIDEO_ID_TAIL.exec(t.trim());
-  if (tail && looksLikeVideoId(tail[1])) t = t.trim().slice(0, -tail[0].length);
-  t = t
+  const t = stripVideoIds(stripDownloaderNoise(s))
+    .replace(/_/g, ' ')
     .replace(/\p{Extended_Pictographic}|️/gu, ' ')
     .replace(/(^|\s)#[\p{L}_][\p{L}\p{N}_]*/gu, ' ')
     // Brackets that only say what it is.

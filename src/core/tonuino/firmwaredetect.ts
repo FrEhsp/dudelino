@@ -79,6 +79,20 @@ export function tngReleaseOf(fw: { version?: string; date?: string } | undefined
   return fw.date <= TNG_FEBRUARY_DATE ? 'older' : undefined;
 }
 
+/**
+ * The TNG release the guides go by: what the box named at its start, kept in
+ * the catalog of its card (`stored`) or said over USB in this session
+ * (`reported`). The SD card is in the box then, so that one is often all there
+ * is. When both say something else (a new firmware since, or another box) or
+ * the box named none, the setting counts.
+ */
+export function decideRelease(stored: { version?: string; date?: string } | undefined, reported: { version?: string; date?: string } | undefined, fallback: TngRelease): { release: TngRelease; detected: boolean } {
+  const a = tngReleaseOf(stored);
+  const b = tngReleaseOf(reported);
+  const release = a && b && a !== b ? undefined : (a ?? b);
+  return release ? { release, detected: true } : { release: fallback, detected: false };
+}
+
 /** The release tag of TNG 3.3.3 ("V3.3.3 25.02.26"). */
 export const TNG_FEBRUARY_DATE = '2026-02-25';
 /** The release of 17.09.2026 (TNG_SEPTEMBER_2026). */
@@ -142,6 +156,15 @@ export interface ProfileDecision {
   source: ProfileSource;
   /** For 'sounds': the files that decided it. */
   files?: string[];
+}
+
+/**
+ * Whether the firmware of the box is known well enough to read a foreign card by it: chosen by hand, said by the box,
+ * or announcements only TNG has. Announcements like those of 2.1 may be of a fork of it that numbers the modes from 6 on
+ * differently (modes.ts describeReadCard).
+ */
+export function firmwareKnown(d: ProfileDecision): boolean {
+  return d.source === 'manual' || d.source === 'box' || (d.source === 'sounds' && d.profile === 'tng');
 }
 
 /**

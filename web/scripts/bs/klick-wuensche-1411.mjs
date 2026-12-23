@@ -1,5 +1,5 @@
 // Wünsche vom 14.11. (GTK 0.4.26): Doppelklick auf einen Ordner in „Meine Box“ spielt ihn ab dem ersten Titel,
-// „Welche Sticker?“ öffnet beim zuletzt hinzugefügten Ordner, „Keine“ nimmt alle Haken und leert das Blatt.
+// „Keine“ nimmt alle Haken und leert das Blatt.
 //   LOETPLAN_GESAMT=off SOURCES_RELEASE_CHECK=off npx vite build --config vite.bs.config.ts --outDir /tmp/bs-st --emptyOutDir
 //   DIST=/tmp/bs-st BENCH_CARD=mia node scripts/bs/klick-wuensche-1411.mjs
 import { chromium } from 'playwright';
@@ -23,17 +23,18 @@ async function neu(groesse = [1366, 768], touch = false) {
   // The page's own file chooser (an <input>), so that Playwright can answer it.
   await ctx.addInitScript(() => { for (const o of [window, Window.prototype]) { delete o.showOpenFilePicker; delete o.showSaveFilePicker; } });
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+  // Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+  p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
   if (touch) {
     await p.goto(`${server.url}bootstrap.html`);
     await p.waitForFunction(() => window.__bsFoto, null, { timeout: 20000 });
-    await p.getByRole('button', { name: 'Ohne SD-Karte Sticker drucken' }).tap();
+    await p.locator('.start-gross, .start-knoepfe .btn:has(.bi-printer)').first().tap();
     await p.waitForSelector('.sticker-fuss');
     await warte(p, 800);
     const farben = ['#c0392b', '#2e86c1', '#27ae60', '#8e44ad', '#d35400', '#16a085', '#2c3e50', '#f39c12', '#7f8c8d', '#e84393', '#00b894', '#6c5ce7'];
     const bilder = [];
     for (const [i, f] of farben.entries()) bilder.push(await bild(p, `Bild ${String(i + 1).padStart(2, '0')}.png`, f));
-    const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder hinzufügen …').first().tap()]);
+    const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder …').first().tap()]);
     await wahl.setFiles(bilder);
   } else {
     await p.goto(`${server.url}__bench/blank.html`);
@@ -53,16 +54,12 @@ async function neu(groesse = [1366, 768], touch = false) {
 
 await teil('sticker', async () => {
   const { p, ctx } = await neu([1366, 768], false);
-  await p.locator('.sticker-leiste').getByText('Aussuchen …').click(); await warte(p, 1200);
-  const neuste = await p.evaluate(() => { const e = document.querySelector('.modal [data-neuster]'); if (!e) return null; const r = e.getBoundingClientRect(), b = document.querySelector('.modal .modal-body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
-  ok(neuste === true, 'Der zuletzt hinzugefügte Ordner ist in der Liste zu sehen');
-  await p.locator('.modal').getByRole('button', { name: 'Keine', exact: true }).click(); await warte(p, 800);
-  ok(await p.locator('.modal input[type=checkbox]:checked').count() === 0, '„Keine“ nimmt alle Haken');
-  await p.locator('.modal').getByRole('button', { name: 'Fertig' }).click(); await warte(p, 1200);
+  const haken = () => p.locator('.auswahl-zeile input[type=checkbox]:checked').count();
+  await p.locator('.sticker-kopf').getByRole('button', { name: 'Keine', exact: true }).click(); await warte(p, 1200);
+  ok(await haken() === 0, '„Keine“ nimmt alle Haken');
   ok(await p.locator('.sheet-hit').count() === 0, 'Das Blatt ist leer');
-  await p.locator('.sticker-leiste').getByText('Aussuchen …').click(); await warte(p, 1000);
-  ok(await p.locator('.modal input[type=checkbox]:checked').count() === 0, 'Beim Wiederöffnen keine Haken');
-  await p.keyboard.press('Escape'); await warte(p, 600);
+  await p.locator('#sticker-teil-papier').click(); await warte(p, 300); await p.locator('#sticker-teil-sticker').click(); await warte(p, 600);
+  ok(await haken() === 0, 'Nach dem Blick auf „Papier“ weiter keine Haken');
   await ctx.close();
 });
 
@@ -70,7 +67,7 @@ await teil('doppelklick', async () => {
   const { p, ctx } = await neu([1366, 768], false);
   await p.locator('nav.view-switcher, nav.view-switcher-bar').first().getByText('Meine Box').first().click(); await warte(p, 1500);
   const kachel = p.locator('.shelf-card').nth(2);
-  const name = (await kachel.getAttribute('aria-label')).replace(/^\d+ /, '');
+  const name = (await kachel.locator('.name').innerText()).trim();
   await kachel.dblclick(); await warte(p, 2500);
   const knopf = p.locator('button[aria-label$="anhalten"]');
   ok(await knopf.count() === 1 && (await knopf.getAttribute('aria-label')).includes(name), `Doppelklick spielt den Ordner (${await knopf.first().getAttribute('aria-label').catch(() => 'nichts')})`);

@@ -13,7 +13,7 @@ import { HEADPHONE_PRESETS, hasHeadphoneDetection, headphoneGuide, type Headphon
 import { logSession } from '../features/workshop/logsession';
 import { fehlerText, mittel, push, meldeFehler } from './fenster';
 import { fotoModus } from './foto';
-import { ComboRow, Group, Knopf, Page, Row, SpinRow, SwitchRow } from './ui';
+import { ComboRow, Group, Knopf, Page, Row, SchrittNr, SpinRow, SwitchRow } from './ui';
 import { Umschalter } from './druck';
 import { Saetze } from './saetze';
 import './bastler.css';
@@ -35,7 +35,7 @@ export function SchrittZeilen({ steps }: { steps: BoxStep[] }) {
     <>
       {steps.map((st, i) => {
         const unter = [st.optional ? 'Nur falls die Box fragt' : '', st.hear ? `Die Box sagt: ${st.hear}` : ''].filter(Boolean).join('\n');
-        return <Row key={i} prefix={<span class={`schritt-nr title-3 ${st.optional ? 'dim-label' : 'text-accent'}`}>{st.optional ? '?' : String(++n)}</span>} title={st.text} subtitle={unter ? <span class="text-pre">{unter}</span> : undefined} />;
+        return <Row key={i} prefix={st.optional ? <span class="zeilen-nr title-3 dim-label">?</span> : <SchrittNr n={++n} />} title={st.text} subtitle={unter ? <span class="text-pre">{unter}</span> : undefined} />;
       })}
     </>
   );
@@ -101,7 +101,7 @@ function BoxEinstellenSeite() {
   if (!ohneWunsch && result.ok && result.guide.steps.length) anleitungDesc = `${result.guide.steps.length} Schritte. ${prof === 'tng' ? 'Die Box bleibt bis zum Verlassen im Admin-Menü.' : 'Die Box verlässt das Admin-Menü nach jeder Einstellung.'}`;
 
   const schritte = !ohneWunsch && result.ok ? result.guide.steps.length : 0;
-  // Ab 1100 px stehen die Schritte rechts neben der Wahl: eine Wahl links zeigt ihre Schritte gleich daneben. Schmaler führt ein Knopf in der Fußzeile zu ihnen (Audit 1, E6).
+  // Ab 1100 px stehen die Schritte rechts neben der Wahl und bleiben beim Rollen im Bild, auch bei den unteren Fragen. Schmaler führt ein Knopf in der Fußzeile zu ihnen (Audit 1, E6).
   const breit = !mittel.value;
   const schritteRef = useRef<HTMLDivElement>(null);
   const zuDenSchritten = () => {
@@ -112,7 +112,7 @@ function BoxEinstellenSeite() {
   const links = (
     <>
       <Group title="Box">
-        <Row title="Firmware" suffix={<Umschalter betont label="Firmware der Box" wert={prof} optionen={[{ value: 'tng', label: 'TonUINO TNG' }, { value: 'classic21', label: 'TonUINO 2.1' }]} onWahl={(v) => { if (v !== profile.value) setProfile(v).catch((e) => meldeFehler(`Speichern fehlgeschlagen: ${fehlerText(e)}`)); }} />} />
+        <Row title="Firmware" suffix={<Umschalter label="Firmware der Box" wert={prof} optionen={[{ value: 'tng', label: 'TonUINO TNG' }, { value: 'classic21', label: 'TonUINO 2.1' }]} onWahl={(v) => { if (v !== profile.value) setProfile(v).catch((e) => meldeFehler(`Speichern fehlgeschlagen: ${fehlerText(e)}`)); }} />} />
         {box.firmware && box.firmware !== prof ? <Row icon="exclamation-triangle" iconTone="warning" title={`Laut Box-Logbuch läuft ${box.firmware === 'tng' ? 'TonUINO TNG' : 'TonUINO 2.1'} auf der Box.`} /> : null}
         {box.fromLog ? <Row title="Einstellungen aus dem Box-Logbuch." titleClass="dim-label" />
           : box.fileName ? <Row title={`Das Box-Logbuch zeigt die Datei „${box.fileName}“. Hier stehen die Werte ab Werk.`} titleClass="dim-label" chevron onClick={logbuch} />
@@ -134,13 +134,14 @@ function BoxEinstellenSeite() {
       {mitKopfhoerer ? <Kopfhoerer prof={prof} access={access} cardOnly={box.cardOnly} keys={keys} /> : null}
     </>
   );
-  const rechts = (
-    <div ref={schritteRef} tabIndex={-1} class="be-schritte">
-      <Group title="Schritte an der Box" desc={anleitungDesc}>
+  // Ohne geänderte Antwort gibt es keine Schritte: dann steht die Wahl allein da.
+  const rechts = ohneWunsch && !doneNote.value ? null : (
+    <div ref={schritteRef} tabIndex={-1} class={`be-schritte${breit ? ' daneben' : ''}`}>
+      <Group title="So geht’s an der Box" desc={anleitungDesc}>
         {doneNote.value ? <Row icon="check-circle" iconTone="success" title={doneNote.value} /> : null}
-        {ohneWunsch ? (doneNote.value ? null : <Row title="Noch nichts gewählt." titleClass="dim-label" />)
+        {ohneWunsch ? null
           : !result.ok ? <Row icon="x-circle" iconTone="danger" title={result.reason} />
-          : !result.guide.steps.length ? <Row icon="check-circle" iconTone="success" title="Die Box ist schon so eingestellt." />
+          : !result.guide.steps.length ? <Row icon="check-circle" iconTone="success" title="Schon so eingestellt." />
           : (
             <>
               <SchrittZeilen steps={result.guide.steps} />
@@ -162,9 +163,9 @@ function BoxEinstellenSeite() {
       </div>
     ) : undefined}>
       {breit ? (
-        <div class="row g-5 mx-auto" style={{ maxWidth: 1400 }}>
-          <div class="col-6">{links}</div>
-          <div class="col-6">{rechts}</div>
+        <div class="row g-5 mx-auto" style={{ maxWidth: rechts ? 1400 : 800 }}>
+          <div class={rechts ? 'col-6' : 'col-12'}>{links}</div>
+          {rechts ? <div class="col-6">{rechts}</div> : null}
         </div>
       ) : <>{links}{rechts}</>}
     </Page>

@@ -90,6 +90,33 @@ Optionale Umgebungsvariablen:
 Der erste Build dauert lange, weil das Release-Profil mit LTO und
 `codegen-units = 1` baut.
 
+### Dienst ohne Fenster (`tonuino-dienst`)
+
+Die Fassungen mit eigener Oberfläche (GTK, später Windows und macOS) starten
+denselben Rust-Kern als Hintergrundprogramm und reden mit ihm über Ein- und
+Ausgabe (Zeilen mit JSON, Regeln oben in `src-tauri/src/dienst.rs`).
+
+```bash
+scripts/build-dienst.sh [Zieldatei]      # DIENST_TARGET für ein anderes System
+```
+
+Nicht mit bloßem `cargo build` ausliefern: Ohne `custom-protocol` und
+`tauri.dienst.conf.json` sucht der Dienst seine leere Seite unter
+`localhost:5173`. Das Skript prüft das.
+
+Was die Oberfläche selbst mitbringen muss:
+
+- **Neustart:** Endet der Dienst, startet sie ihn neu, übergibt noch gebrauchte
+  Zwischendateien mit `dienst_temp` und schickt offene Befehle mit derselben
+  Nummer noch einmal. Vorbild: `src/dienst.ts` der GTK-Fassung.
+- **Schließen:** die Eingabe des Dienstes schließen und nicht hart beenden; er
+  schreibt Angefangenes zu Ende (höchstens 30 s).
+- **macOS:** Die Texte `NSRemovableVolumesUsageDescription`,
+  `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`,
+  `NSDesktopFolderUsageDescription` und `NSMicrophoneUsageDescription` aus
+  `src-tauri/Info.plist` gehören auch in die `Info.plist` der neuen App. macOS
+  fragt im Namen der App, die den Dienst startet.
+
 ## Entdecken
 
 „Entdecken“ (freie Hörspiele, Hörbücher und Lieder, `src/features/sources`)

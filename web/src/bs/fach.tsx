@@ -3,18 +3,22 @@
 // zuschneiden, zusammenfügen), Folgen einer Reihe und das Menü „…“ (Cover, Sticker, Lautstärke, Kleiner machen,
 // Titelansagen, Reihe packen, Nummer ändern, Ordner löschen). Die Dialoge liegen in fachdialoge.tsx.
 import './fach.css';
-import { effect, signal } from '@preact/signals';
+import { effect } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { card, changeCovers, coverUrlFor, healthContext, plat, profile, recordingOffered, rescan, runRepair, settings, stickerToEdit, updateCatalog, selection, revealPicked } from '../app/state';
+import { card, coverUrlFor, healthContext, openCardKey, plat, profile, recordingOffered, runRepair, settings, stickerToEdit, updateCatalog, selection, revealPicked } from '../app/state';
+import type { CardKey } from '../app/cardkey';
 import { canChangeCard } from '../app/pending';
 import { formatBytes, plural } from '../app/format';
-import { CONTENT_KINDS, folderChanges, folderFingerprint, forgetFolder, type CatalogFolder, type FolderCard, type FolderOrigin, type ShelfItem } from '../core/tonuino/catalog';
+import { folderChangeText, issueTitle, TODO_TITLES } from '../core/tonuino/todo';
+import { CONTENT_KINDS, folderChanges, folderFingerprint, trackRows, type CatalogFolder, type FolderCard, type FolderOrigin, type ShelfItem } from '../core/tonuino/catalog';
 import { formatDay, privateOnly, sourcesListText } from '../core/sources/origin';
 import { originsIntro } from '../features/sources/labels';
 import { foldersInRowAfter, modeByCode, modesFor, QUIZ_VARIANTS } from '../core/tonuino/modes';
 import { planReorder } from '../core/tonuino/repair';
 import { folderName, helperFolders, MAX_TRACKS, type SdFolder } from '../core/tonuino/sd';
 import { detectEpisodes, episodeCards, episodeLabels, episodeModeFor, episodeModesFor, episodeProblems, folderRoom, mergeWithPrevious, moveStart, rangeName, renameEpisode, sameEpisodes, splitEpisode, splitPoint, type Episode, type EpisodeTrack } from '../core/tonuino/episodes';
+import { artistInFront, cleanTitles, type CleanTitle } from '../core/library/cleantitles';
 import { looksBrokenTitleCase, recase, tidyName } from '../core/library/tidy';
 import { lookupAlbumTracks, titlesFromMatch } from '../core/library/tracklookup';
 import { buildFolderQuery, lookupFailureMessage, OFFLINE_MESSAGE } from '../core/stickers/bulkcover';
@@ -27,19 +31,21 @@ import { isMp3, readFolderTags } from '../features/box/tagWrite';
 import { levelNote, levelOffsetOf, formatOffset } from '../features/box/levelOffset';
 import { planJoin } from '../features/box/trackEdit';
 import { coverFetch } from '../features/box/CoverSearch';
-import { dialog, fachZu, frage, KARTE_WEG, meldeFehler, meldung, minuten, nachladen, nr2, offenesFach, schreibe, seiten, stickerFuer, tab, zeigeFach, zeigeKarteEinrichten, zeit, fehlerText, popZu, setzeFachWaechter, setzeVorNeuladen } from './fenster';
+import { abStartSpielen, angabenAuf, gesundheit, titelAuf } from './kartenteil';
+import { ausListe, dialog, fachFertig, fachZu, fest, flach, frage, KARTE_WEG, meldeFehler, meldung, minuten, nachladen, nr2, offenesFach, zeigeZuTun, schmal, schreibe, seiten, stickerFuer, tab, zeigeFach, zeigeKarteEinrichten, zeit, fehlerText, popZu, setzeFachTasten, setzeFachWaechter, setzeVorNeuladen, useNeuladenFrage } from './fenster';
 import { fotoModus } from './foto';
 import { infosNeuSuchen, interpretPruefen } from './infosneu';
-import { Callout, CheckRow, ComboRow, Dialog, EntryRow, Group, HeaderBar, Icon, Knopf, Menu, Progress, Row, SpinRow, StatusPage, type MenuItem } from './ui';
-import { kantenFarbe, regalVon } from './regal';
+import { Callout, CheckRow, ComboRow, Dialog, EntryRow, ExpanderRow, Group, HeaderBar, Icon, Knopf, Menu, Progress, Row, SpinRow, StatusPage, useKontext, zeigeKontextMenue, type MenuItem, type RowProps } from './ui';
+import { useKey } from './kartenwechsel';
+import { keepTracks, onlyTrashFailed } from '../features/box/trashRun';
+import { kopierLauf, ordnerWeg, trotzdemLoeschen, warumEndgueltig, zurueckholen } from './papierkorb';
+import { kantenFarbe, regalVon, schriftAuf } from './regal';
 import { hinzufuegen } from './hinzufuegen';
-import { gesundheit } from './gesundheit';
 import {
-  ansageDialog, aufnahmeDialog, coverDialog, darfAendern, hoeren, infoDialog, kannAufnehmen, lueckenDialog, nummerDialog, reihePacken, schnittDialog,
-  SpielKnopf, SpielRegler, spiele, spieltGerade, stoppe, stoppeWenn, imOrdner, tonDialog, verpackt, zusammenfuegenDialog,
+  ansageDialog, aufnahmeDialog, coverDialog, darfAendern, hoeren, infoDialog, kannAufnehmen, lueckenDialog, namenDialog, nummerDialog, reihePacken, schnittDialog,
+  SpielKnopf, SpielRegler, spiele, spieltGerade, stoppe, stoppeWenn, imOrdner, tonDialog, verpackt, verschiebeDialog, zusammenfuegenDialog,
 } from './fachdialoge';
 
-const PAKET_NOTE = 'Rückgängig nur vor dem Herunterladen: SD-Karte neu einlesen.';
 // Fehler bleiben stehen, auch wenn der Text nicht nach Fehler klingt (Audit 2, Nr. 20).
 // SD-Karte weg: one message with the state and what did not happen, not a second one beside „SD-Karte nicht mehr da.“
 // (audit 1, P10).
@@ -47,16 +53,12 @@ const fehlerMeldung = (was: string, sonst = 'Nicht gespeichert.') => (e: unknown
   const t = fehlerText(e);
   meldeFehler(t === KARTE_WEG ? `${KARTE_WEG} ${sonst}` : `${was}: ${t}`);
 };
-/** „1 Std. 24 Min.“ und „2,1 MB“ bleiben in einer Zeile; umbrechen nur am „·“ (Audit 2, Nr. 49). */
-export const fest = (t: string) => t.replace(/ /g, '\u00a0');
 /** Die ersten Namen in Anführungszeichen und wie viele es noch sind. */
 function einigeNamen(n: string[]): string {
   const vorn = n.slice(0, 3).map((x) => `„${x}“`).join(', ');
   return n.length > 3 ? `${vorn} und ${n.length - 3} weitere` : vorn;
 }
 const spielKey = (nr: number, file: string) => `fach|${nr}|${file}`;
-/** Doppelklick auf einen Ordner in „Meine Box“: das Fach spielt ihn ab dem ersten Titel, dann Titel für Titel (Frank 14.11., GTK 0.4.26). */
-export const abStartSpielen = signal<number | null>(null);
 /** Welche Dateien mit welcher Größe im Ordner liegen, ohne Reihenfolge: ändert sich das, passt eine gemerkte Reihe nicht mehr. */
 export const dateiStand = (rows: readonly { file: string; size?: number }[]) => rows.map((r) => `${r.file.toLowerCase()}:${r.size ?? ''}`).sort().join('|');
 
@@ -76,6 +78,7 @@ const zahlen = (a: number, b: number) => Array.from({ length: Math.max(0, b - a 
 export async function nameAendern(s: ShelfItem) {
   let titel = s.entry?.title ?? s.title;
   let wer = s.entry?.artist ?? '';
+  const key = openCardKey();
   const Felder = () => {
     const [t, setT] = useState(titel);
     const [w, setW] = useState(wer);
@@ -92,35 +95,19 @@ export async function nameAendern(s: ShelfItem) {
     e.title = titel.trim();
     e.artist = wer.trim() || undefined;
     e.updatedAt = Date.now();
-  }, { touchFolders: s.entry ? [] : [s.number] }));
+  }, { touchFolders: s.entry ? [] : [s.number], key }));
 }
 
-/** Ordner mit allen Titeln löschen, wie DeleteFolder in 0.7.4. */
-export async function ordnerLoeschen(s: ShelfItem) {
-  if (!darfAendern()) return;
-  const name = folderName(s.number);
-  const paket = verpackt();
-  const ok = await frage({
-    titel: `„${s.title}“ löschen?`,
-    text: paket
-      ? `Ordner ${name} mit allen Titeln kommt mit dem nächsten Paket von der SD-Karte. ${PAKET_NOTE}\n\nKarten für diesen Ordner spielen danach nichts mehr. Die anderen Ordner behalten ihre Nummern.`
-      : `Ordner ${name} mit allen Titeln wird von der SD-Karte gelöscht. Das lässt sich nicht rückgängig machen.\n\nKarten für diesen Ordner spielen danach nichts mehr. Die anderen Ordner behalten ihre Nummern.`,
-    ja: paket ? 'Löschen' : 'Endgültig löschen',
-    art: 'destructive',
-  }, { karte: true });
-  if (!ok) return;
-  const c = card.value;
-  if (c?.status !== 'ready') return;
-  stoppe();
-  const geklappt = await schreibe(async () => {
-    await c.volume.root.remove(name, { recursive: true });
-    let bilder: string[] = [];
-    await updateCatalog((k) => { bilder = forgetFolder(k, s.number, card.value?.covers.keys()); });
-    if (bilder.length) await changeCovers((cv) => { for (const e of bilder) cv.delete(e); }).catch(() => undefined);
-    await rescan();
-  });
-  if (geklappt) { verlassenFrage = null; fachZu(); meldung(paket ? `„${s.title}“ kommt mit dem nächsten Paket weg` : `„${s.title}“ gelöscht`); }
+/** Ordner mit allen Titeln löschen (papierkorb.tsx). Das offene Fach dazu geht zu, sobald er von der SD-Karte geht.
+ *  `key`: die Karte, von der `was` stammt, wenn seitdem schon etwas offen war (ein Menü): eine andere bleibt unberührt. */
+export async function ordnerLoeschenMehrere(was: readonly ShelfItem[], key = openCardKey()): Promise<boolean> {
+  if (!darfAendern()) return false;
+  return ordnerWeg(was, () => {
+    for (const s of was) stoppeWenn(imOrdner(s.number));
+    if (was.some((s) => s.number === offenesFach.peek())) { verlassenFrage = null; fachZu(); }
+  }, key);
 }
+export const ordnerLoeschen = (s: ShelfItem, key?: CardKey): Promise<boolean> => ordnerLoeschenMehrere([s], key);
 
 // ====================================================================== Fach wechseln und schließen
 
@@ -141,10 +128,14 @@ export async function ordnerLoeschen(s: ShelfItem) {
 let verlassenFrage: ((weiter: () => void) => boolean) | null = null;
 setzeFachWaechter((weiter) => !!verlassenFrage?.(weiter));
 
-/** Ein anderes Fach zeigen; steht im offenen Fach noch etwas Ungespeichertes, kommt erst die Frage (Audit 1, Nr. 43). */
-export function fachWechseln(nr: number) {
-  if (offenesFach.peek() !== nr && verlassenFrage?.(() => zeigeFach(nr))) return;
-  zeigeFach(nr);
+/**
+ * Ein anderes Fach zeigen, danach `dann` (z. B. der Punkt aus seinem Menü); steht im offenen Fach noch etwas
+ * Ungespeichertes, kommt erst die Frage, und beides nach der Antwort (Audit 1, Nr. 43; Prüfung 22.12.2026, R3).
+ */
+export function fachWechseln(nr: number, dann?: () => void) {
+  const hin = () => { if (!dann || offenesFach.peek() !== nr) zeigeFach(nr); if (dann) setTimeout(dann, 0); };
+  if (offenesFach.peek() !== nr && verlassenFrage?.(hin)) return;
+  hin();
 }
 /** Das Fach schließen (Knopf, Klick daneben, „Noch zu tun“), mit derselben Frage; danach `dann`. */
 export function fachSchliessen(dann?: () => void) {
@@ -152,6 +143,9 @@ export function fachSchliessen(dann?: () => void) {
   if (offenesFach.peek() !== null && verlassenFrage?.(weiter)) return;
   weiter();
 }
+
+/** Ein Schritt für Strg+Z im Ordner: die vorgemerkte Reihenfolge davor und danach, oder ein Name in der Liste der SD-Karte. */
+type Schritt = { reihe: [string[] | null, string[] | null] } | { /** `zurueck`: der alte Name, sonst wieder der neue. false: inzwischen anders, nichts getan */ name: (zurueck: boolean) => Promise<boolean> };
 
 /** Name und Interpret im offenen Fach, noch nicht gespeichert: jetzt speichern. */
 let offeneDaten: (() => Promise<void>) | null = null;
@@ -167,10 +161,19 @@ export async function vorDemNeuladen(): Promise<void> {
 // Jedes „Neu laden“ (neue Version, ein Teil ließ sich nicht laden) geht über neuLaden() in fenster.tsx und damit hierüber.
 setzeVorNeuladen(vorDemNeuladen);
 
+/** Geänderte Folgen im offenen Fach speichern (Strg+S). */
+let offeneFolgen: (() => Promise<unknown>) | null = null;
+/** Am Mac heißt die Entf-Taste Backspace. */
+const istEntf = (e: KeyboardEvent) => e.key === 'Delete' || (e.key === 'Backspace' && /Mac|iPhone|iPad/.test(navigator.platform));
+/** In einem Textfeld gehören Entf, Strg+A und Pfeile dem Feld. */
+const imTextfeld = (t: EventTarget | null) => t instanceof Element && t.matches('input:not([type=range], [type=checkbox], [type=radio]), textarea, select');
+const strgName = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Strg';
+const tippen = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 /** Speichern, Verwerfen oder im Fach bleiben. */
-function verlassenDialog(text: string): Promise<'speichern' | 'verwerfen' | undefined> {
+function verlassenDialog(text: string, ja?: string): Promise<'speichern' | 'verwerfen' | undefined> {
   return dialog<'speichern' | 'verwerfen'>((zu) => (
-    <Dialog titel="Nicht gespeichert" groesse="sm" zu={() => zu()} footer={<><Knopf onClick={() => zu()}>Zurück</Knopf><Knopf art="destructive" onClick={() => zu('verwerfen')}>Verwerfen</Knopf><Knopf art="suggested" onClick={() => zu('speichern')}>Speichern</Knopf></>}>
+    <Dialog titel="Nicht gespeichert" groesse="sm" zu={() => zu()} footer={<><Knopf onClick={() => zu()}>Zurück</Knopf><Knopf art={ja ? 'default' : 'destructive'} onClick={() => zu('verwerfen')}>Verwerfen</Knopf><Knopf art={ja ? 'destructive' : 'suggested'} onClick={() => zu('speichern')}>{ja ?? 'Speichern'}</Knopf></>}>
       <p class="mb-0">{text}</p>
     </Dialog>
   ), { karte: true });
@@ -179,7 +182,7 @@ function verlassenDialog(text: string): Promise<'speichern' | 'verwerfen' | unde
 // ====================================================================== Was die Dateien sagen
 
 /** Merkt im Katalog, was die Dateien über einen bekannten Ordner sagen (useNoteFindings in TitleLookup.tsx). */
-function useBefunde(name: string, f: SdFolder | undefined, entry: CatalogFolder | undefined, rows: TrackRow[], done: boolean, artist: string | undefined) {
+function useBefunde(name: string, f: SdFolder | undefined, entry: CatalogFolder | undefined, rows: TrackRow[], done: boolean, artist: string | undefined, karte: CardKey | undefined) {
   const gemerkt = useRef<string | null>(null);
   useEffect(() => {
     const s = card.value;
@@ -212,13 +215,14 @@ function useBefunde(name: string, f: SdFolder | undefined, entry: CatalogFolder 
       }
       if (neuerWer) e.artist = neuerWer;
       if (werWeg) delete e.artist;
-    }).catch(() => undefined);
+    }, { key: karte }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done, rows, artist]);
 }
 
 /** Titelnamen aus dem Internet (TitleLookup.tsx): bei iTunes und MusicBrainz nach dem Album suchen. */
 function Nachschlagen({ name, title, artist, rows }: { name: string; title: string; artist?: string; rows: TrackRow[] }) {
+  const karte = useKey();
   const [busy, setBusy] = useState(false);
   const ctrl = useRef<AbortController | null>(null);
   useEffect(() => () => ctrl.current?.abort(), []);
@@ -245,7 +249,7 @@ function Nachschlagen({ name, title, artist, rows }: { name: string; title: stri
         if (album !== e.title) e.title = album;
         if (!e.artist && found.artist) e.artist = tidyName(found.artist);
         e.updatedAt = Date.now();
-      });
+      }, { key: karte });
       meldung(namen.length ? `${namen.length === 1 ? 'Ein Titelname' : `${namen.length} Titelnamen`} von ${found.source} übernommen` : album !== title ? `Der Ordner heißt jetzt „${album}“` : 'Die Namen passen schon');
     } catch (e) {
       if (c.signal.aborted || isAbortError(e)) return;
@@ -266,16 +270,32 @@ function Nachschlagen({ name, title, artist, rows }: { name: string; title: stri
 
 // ====================================================================== Das Fach
 
+/** Eine Titelzeile mit Menü bei Rechtsklick; langes Drücken am Finger ruft `beiLang` (wie an den Kacheln in „Meine Box“). */
+function TitelZeile({ menue, beiLang, attrs, ...rest }: RowProps & { menue: (x: number, y: number, el: HTMLElement) => void; beiLang: () => void }) {
+  const k = useKontext(menue, beiLang);
+  return <Row {...rest} attrs={{ ...attrs, ...k, onPointerDown: (e) => { if (!(e.target as Element).closest('button, input, a, .zieh-griff')) k.onPointerDown(e); } }} />;
+}
+
 export function FachSeite({ s }: { s: ShelfItem }) {
+  const karte = useKey();
   const c = card.value;
   const nr = s.number, name = folderName(nr);
   const f = c?.scan?.folders.find((x) => x.number === nr);
   const entry = c?.catalog?.folders[name];
   const { rows, done, artist } = useTrackInfo(f, entry);
-  useBefunde(name, f, entry, rows, done, artist);
+  useBefunde(name, f, entry, rows, done, artist, karte);
   const [reihe, setReiheRoh] = useState<string[] | null>(null);
   const [speichert, setSpeichert] = useState<number | null>(null);
   const [wahl, setWahl] = useState<Set<string> | null>(null);
+  // Gewählte Titel wie in Musikprogrammen: Klick, Strg- und Umschalt-Klick, Strg+A. `auswaehlen`: mit Kästchen vor
+  // jeder Zeile, ein Klick wählt dazu (am Finger gibt es weder Strg noch Umschalt). `anker`: von hier an wählt Umschalt.
+  const [gewaehlt, setGewaehlt] = useState<ReadonlySet<string>>(new Set());
+  const [auswaehlen, setAuswaehlen] = useState(false);
+  const anker = useRef<string | null>(null);
+  const auswahlWeg = () => { setGewaehlt(new Set()); setAuswaehlen(false); };
+  // Andere Dateien (gespeichert, hinzugefügt, von außen geändert): die Namen der Auswahl meinen vielleicht andere Titel.
+  const dateien = dateiStand(rows);
+  useEffect(() => { auswahlWeg(); anker.current = null; schritteWeg(); }, [dateien]);
   // Stand der Dateien, aus dem die ungespeicherte Reihenfolge gebaut ist (wie basisNamen in fach.ts der GTK-App).
   const basis = useRef<string | null>(null);
   const amSpeichern = useRef(false);
@@ -284,25 +304,44 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     if (!l) basis.current = null;
     setReiheRoh(l);
   };
+  // Strg+Z und Strg+Umschalt+Z: was sich sicher zurücknehmen lässt. Die Reihenfolge und das Entfernen vor dem Speichern,
+  // dazu Namen (sie stehen nur in der Liste der SD-Karte). Nach dem Speichern heißen die Dateien anders: dann ist alles davor weg.
+  const zurueckSchritte = useRef<Schritt[]>([]);
+  const vorSchritte = useRef<Schritt[]>([]);
+  const schritteWeg = () => { zurueckSchritte.current = []; vorSchritte.current = []; };
+  const merkeSchritt = (s: Schritt) => { zurueckSchritte.current = [...zurueckSchritte.current, s].slice(-100); vorSchritte.current = []; };
+  const reiheJetzt = useRef(reihe);
+  reiheJetzt.current = reihe;
+  /** Neue Reihenfolge vormerken (null: verwerfen), mit einem Schritt für Strg+Z. */
+  const aendereReihe = (l: string[] | null) => { merkeSchritt({ reihe: [reiheJetzt.current, l] }); setReihe(l); };
   // Dateien inzwischen anders (Titel hinzugefügt, umbenannt, von außen kopiert): eine alte Reihenfolge würde Titel
   // löschen, die niemand entfernt hat. Sie wird verworfen, mit Meldung wie in der GTK-App (Audit 2, Nr. 1).
   useEffect(() => {
     if (!reihe || amSpeichern.current || basis.current === null || dateiStand(rows) === basis.current) return;
     setReihe(null);
     stand.current = null;
-    meldeFehler(`Nr. ${name} hat sich geändert. Ungespeicherte Änderungen verworfen.`);
+    meldeFehler(`Ordner ${name} hat sich geändert. Ungespeicherte Änderungen verworfen.`);
   }, [rows]);
+  // Warum sich das zum Löschen Vorgemerkte nicht zurückholen lässt (papierkorb.tsx), null: es geht.
+  const [endgueltig, setEndgueltig] = useState<string | null>(null);
+  const wegGroesse = reihe ? rows.filter((r) => !reihe.includes(r.file)).reduce((n, r) => n + r.size, 0) : 0;
+  useEffect(() => {
+    if (!wegGroesse || verpackt()) { setEndgueltig(null); return; }
+    let an = true;
+    void warumEndgueltig(wegGroesse).then((g) => { if (an) setEndgueltig(g); });
+    return () => { an = false; };
+  }, [wegGroesse]);
   // Ein anderes Fach: was spielt, hört auf.
   useEffect(() => () => { if (hoeren.peek()?.key.startsWith(`fach|${nr}|`)) stoppe(); }, []);
   // Wechsel in ein anderes Fach oder Schließen mit ungespeicherter Reihenfolge: erst fragen (fachWechseln, fachSchliessen).
-  const stand = useRef<{ text: string; speichern: () => Promise<boolean> } | null>(null);
+  const stand = useRef<{ text: string; ja?: string; speichern: (gefragt?: boolean) => Promise<boolean> } | null>(null);
   useEffect(() => {
     const f = (weiter: () => void) => {
       const st = stand.current;
       if (!st) return false;
-      void verlassenDialog(st.text).then(async (w) => {
-        if (w === 'verwerfen') { stand.current = null; setReihe(null); weiter(); }
-        else if (w === 'speichern' && (await st.speichern())) weiter();
+      void verlassenDialog(st.text, st.ja).then(async (w) => {
+        if (w === 'verwerfen') { stand.current = null; aendereReihe(null); weiter(); }
+        else if (w === 'speichern' && (await st.speichern(true))) weiter();
       });
       return true;
     };
@@ -310,9 +349,19 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     return () => { if (verlassenFrage === f) verlassenFrage = null; };
   }, []);
 
+  // Neu laden mit ungespeicherter Reihenfolge oder mitten im Speichern: der Browser fragt nach.
+  useNeuladenFrage(() => !!stand.current || amSpeichern.current);
+
+  // Vor dem ersten return: der Hook gilt auch, solange der Ordner auf der SD-Karte fehlt.
+  const tasten = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => tasten.current(e);
+    setzeFachTasten(f);
+    return () => setzeFachTasten(null);
+  }, []);
   const scroller = useRef<HTMLDivElement>(null);
   // Arrow buttons: the focus stays on the moved title (on the other arrow at the end of the list).
-  const fokusNach = useRef<{ stelle: number; pfeil: 'hoch' | 'runter' } | null>(null);
+  const fokusNach = useRef<{ stelle: number; pfeil?: 'hoch' | 'runter' } | null>(null);
   // Picking titles to join: the list keeps the clicked title where it was (audit 1b, MG1).
   const wahlAnker = useRef<{ stelle: number; top: number } | null>(null);
   const zeileAn = (i: number) => scroller.current?.querySelectorAll<HTMLElement>('.titel-liste > .list-group > .list-group-item')[i];
@@ -322,8 +371,9 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     if (sc && f) {
       fokusNach.current = null;
       const zeile = zeileAn(f.stelle);
+      if (!f.pfeil) { zeile?.focus({ preventScroll: true }); zeile?.scrollIntoView({ block: 'nearest' }); }
       const knopf = (n: string) => zeile?.querySelector<HTMLButtonElement>(`.zeilen-pfeile button[aria-label="${n}"]:not(:disabled)`);
-      const k = f.pfeil === 'hoch' ? knopf('Nach oben') ?? knopf('Nach unten') : knopf('Nach unten') ?? knopf('Nach oben');
+      const k = !f.pfeil ? null : f.pfeil === 'hoch' ? knopf('Nach oben') ?? knopf('Nach unten') : knopf('Nach unten') ?? knopf('Nach oben');
       k?.focus({ preventScroll: true });
       k?.scrollIntoView({ block: 'nearest' });
     }
@@ -349,10 +399,26 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     if (zeile) wahlAnker.current = { stelle: i, top: zeile.getBoundingClientRect().top };
   };
 
-  const kopf = (items: MenuItem[] | null) => (
+  // Der Name des Ordners steht im Kopf, auch wenn die Liste gerollt ist; darunter die Nummer, wenn der Name sie nicht schon nennt.
+  const title = entry?.title ?? `Ordner ${name}`;
+  // Handy hochkant: Cover, Name und Zahlen in der Kopfzeile, die Angaben zugeklappt, damit die Titel zu sehen sind.
+  const kompakt = schmal.value && !flach.value;
+  useEffect(() => () => { if (angabenAuf.peek() === nr) angabenAuf.value = null; }, []);
+  // Aus „Noch zu tun“ geöffnet: von hier geht es zur Liste zurück (B6).
+  const zurListe = ausListe.value === nr ? <Knopf art="flat" icon="arrow-left" label="Zurück zu „Noch zu tun“" onClick={() => fachSchliessen(zeigeZuTun)} /> : null;
+  const kopf = (items: MenuItem[] | null, vorn?: { bild: ComponentChildren; zahlen: ComponentChildren }) => vorn ? (
     <HeaderBar
       flat
-      title={`Nr. ${name}`}
+      class="fach-titel fach-kompakt"
+      start={<>{zurListe}{vorn.bild}<span class="titel-zwei"><span class="window-title">{title}</span><span class="caption dim-label numeric">{vorn.zahlen}</span></span></>}
+      end={<>{items ? <Menu icon="three-dots" label="Mehr für diesen Ordner" items={items} /> : null}<Knopf art="flat" icon="x-lg" label="Schließen" onClick={() => fachSchliessen()} /></>}
+    />
+  ) : (
+    <HeaderBar
+      flat
+      class="fach-titel"
+      start={zurListe}
+      title={<span class="titel-zwei"><span class="window-title">{title}</span>{title === `Ordner ${name}` ? null : <span class="caption dim-label numeric">Ordner {name}</span>}</span>}
       end={
         <>
           {items ? <Menu icon="three-dots" label="Mehr für diesen Ordner" items={items} /> : null}
@@ -364,25 +430,26 @@ export function FachSeite({ s }: { s: ShelfItem }) {
 
   if (!c || !f) {
     stand.current = null;
+    tasten.current = () => false;
     return (
       <>
         {kopf(null)}
         <div class="scroller d-flex flex-column">
           <StatusPage compact icon="exclamation-triangle" title={entry ? `„${entry.title}“ fehlt auf der SD-Karte` : `Ordner ${name} gibt es nicht`} desc={entry ? 'Gelöscht oder umbenannt. Karten dafür spielen nichts mehr.' : undefined}>
-            {entry ? <Knopf art="destructive" pill onClick={() => void schreibe(async () => { await updateCatalog((k) => { delete k.folders[name]; }); fachZu(); meldung(`„${entry.title}“ aus der Übersicht entfernt`); })}>Aus der Übersicht entfernen</Knopf> : null}
+            {entry ? <Knopf art="destructive" pill onClick={() => void schreibe(async () => { await updateCatalog((k) => { delete k.folders[name]; }, { key: karte }); fachFertig(nr); meldung(`„${entry.title}“ aus der Übersicht entfernt`); })}>Aus der Übersicht entfernen</Knopf> : null}
           </StatusPage>
         </div>
       </>
     );
   }
 
-  const title = entry?.title ?? `Ordner ${name}`;
   const byFile = new Map(rows.map((r) => [r.file, r]));
   const gezeigt = reihe ? reihe.map((x) => byFile.get(x)).filter((r): r is TrackRow => !!r) : rows;
   const geaendert = !!reihe && (reihe.length !== rows.length || reihe.some((x, i) => x !== rows[i]?.file));
   const weg = reihe ? rows.filter((r) => !reihe.includes(r.file)) : [];
-  const leisteText = weg.length ? `${plural(weg.length, 'Titel wird', 'Titel werden')} beim Speichern gelöscht` : 'Neue Reihenfolge noch nicht gespeichert';
-  stand.current = geaendert && speichert === null ? { text: weg.length ? `${plural(weg.length, 'Titel wird', 'Titel werden')} erst beim Speichern gelöscht.` : 'Neue Reihenfolge noch nicht gespeichert.', speichern: () => fragUndSpeichere() } : null;
+  const leisteText = weg.length ? `${plural(weg.length, 'Titel', 'Titel')} löschen?` : 'Neue Reihenfolge noch nicht gespeichert';
+  // Nur gelöscht oder auch umgeordnet? Danach heißt der Knopf (Bewertung 22.12.2026, D).
+  const umgeordnet = !!reihe && reihe.join('\n') !== rows.filter((r) => reihe.includes(r.file)).map((r) => r.file).join('\n');
   const gesamt = rows.length && rows.every((r) => r.durationSec !== undefined) ? rows.reduce((a, r) => a + (r.durationSec ?? 0), 0) : undefined;
   const mp3 = rows.some((r) => isMp3(r.file));
   const cover = coverUrlFor(nr);
@@ -412,6 +479,29 @@ export function FachSeite({ s }: { s: ShelfItem }) {
   const ohneNamen = !entry?.title?.trim() || entry.title.trim() === `Ordner ${name}`;
   const coverAuf = () => void coverDialog(nr, buildFolderQuery({ title, artist, series: entry?.series, episode: entry?.episode }) || (ohneNamen ? '' : title));
   const zeilen = () => rows;
+  const aufraeumen = useMemo(() => cleanTitles(rows, entry?.artist ?? artist), [rows, entry?.artist, artist]);
+  // Der Name vor den Titeln fällt beim Aufräumen weg: ohne eingetragenen Interpret geht er sonst ganz verloren.
+  const namenAuf = (l: CleanTitle[]) => { if (darf()) namenDialog(nr, l, nochOhne(entry, rows)); };
+  /**
+   * Was die Dateien `files` ändert: steht noch eine neue Reihenfolge aus, erst fragen (Speichern oder Verwerfen), dann
+   * `tun`. Nach dem Speichern heißen die Dateien nach ihrer neuen Stelle.
+   */
+  const mitGespeichertem = (files: string[], tun: (files: string[], rows: TrackRow[]) => void) => {
+    const st = stand.current;
+    if (speichert !== null || (!geaendert && !darfAendern())) return;
+    if (!geaendert || !reihe || !st) { tun(files, rows); return; }
+    const stellen = files.map((x) => reihe.indexOf(x));
+    void verlassenDialog(st.text, st.ja).then(async (w) => {
+      if (w === 'verwerfen') { stand.current = null; aendereReihe(null); tun(files, rows); }
+      else if (w === 'speichern' && (await st.speichern(true))) {
+        const k = card.peek(), neu = k?.scan?.folders.find((x) => x.number === nr);
+        const zeilen: TrackRow[] = neu ? trackRows(neu, k!.catalog?.folders[name]) : [];
+        if (stellen.every((i) => zeilen[i])) tun(stellen.map((i) => zeilen[i].file), zeilen);
+      }
+    });
+  };
+  const inOrdner = (files: string[]) => { if (files.length) mitGespeichertem(files, (l, r) => verschiebeDialog(nr, l, r)); };
+  const infos = (r?: TrackRow) => mitGespeichertem(r ? [r.file] : [], ([file], zeilen) => { stoppeWenn(imOrdner(nr)); infoDialog(nr, file, zeilen); });
 
   // Wie fach.ts der GTK-App 0.4.9: „Aufnehmen“ als Knopf über der Liste, Lautstärke und Kleiner machen als Gruppe
   // „Ton“ unten, nicht nur im Menü (Audit 2, Nr. 42).
@@ -427,17 +517,46 @@ export function FachSeite({ s }: { s: ShelfItem }) {
       ...(plat().speech ? [{ label: 'Titelansagen hinzufügen …', onClick: () => darf() && ansageDialog(nr, 'add', zeilen()) }] : []),
       { label: 'Titelansagen entfernen …', onClick: () => darf() && ansageDialog(nr, 'remove', zeilen()) },
     ] : []),
+    ...(aufraeumen.length ? [{ divider: true }, { label: 'Namen aufräumen …', onClick: () => namenAuf(aufraeumen) }] : []),
     { divider: true },
     { label: 'Nummer ändern oder tauschen …', onClick: () => darf() && nummerDialog(nr) },
-    { label: 'Ordner löschen', danger: true, onClick: () => { if (speichert === null) void ordnerLoeschen(s); } },
+    { label: 'Ordner löschen …', danger: true, onClick: () => { if (speichert === null) void ordnerLoeschen(s, karte); } },
   ];
 
   const speichere = (mutate: (e: CatalogFolder) => void) =>
-    updateCatalog((k) => { const e = k.folders[name] ?? (k.folders[name] = emptyEntry(nr)); mutate(e); e.updatedAt = Date.now(); }, { touchFolders: entry ? [] : [nr] }).catch(fehlerMeldung('Speichern hat nicht geklappt'));
+    updateCatalog((k) => { const e = k.folders[name] ?? (k.folders[name] = emptyEntry(nr)); mutate(e); e.updatedAt = Date.now(); }, { touchFolders: entry ? [] : [nr], key: karte }).catch(fehlerMeldung('Speichern hat nicht geklappt'));
+
+  /** Name oder Interpret des Ordners aus den Feldern, mit einem Schritt für Strg+Z. */
+  const speichereDaten = (neuT: string, neuW: string) => {
+    const alt = [entry?.title, entry?.artist] as const, neuD = [neuT, neuW || undefined] as const;
+    const setze = ([t, w]: readonly [string | undefined, string | undefined]) => speichere((e) => { e.title = t ?? `Ordner ${name}`; e.artist = w; });
+    merkeSchritt({ name: async (z) => {
+      const e = card.peek()?.catalog?.folders[name], [t, w] = z ? neuD : alt;
+      if (!e || e.title !== (t ?? `Ordner ${name}`) || (e.artist || undefined) !== (w || undefined)) return false;
+      await setze(z ? alt : neuD);
+      return true;
+    } });
+    return setze(neuD);
+  };
 
   const uebernehmen = () =>
-    updateCatalog((k) => { if (k.folders[name]?.tracks.length) applyShownRows(k, nr, rows, { replaced: aenderung?.replaced }); }, { touchFolders: [nr] })
-      .then(() => meldung('Änderungen übernommen'), fehlerMeldung('Speichern hat nicht geklappt'));
+    updateCatalog((k) => { if (k.folders[name]?.tracks.length) applyShownRows(k, nr, rows, { replaced: aenderung?.replaced }); }, { touchFolders: [nr], key: karte })
+      .then(() => { meldung('Titelliste angepasst'); if (ausListe.peek() === nr && !geaendert) fachFertig(nr); }, fehlerMeldung('Speichern hat nicht geklappt'));
+
+  /** Titel vor dem Löschen in den Speicher des Browsers kopieren. null: nicht löschen; ohne `kopie`: endgültig, so gewollt. */
+  const aufheben = async (fort: TrackRow[]): Promise<{ kopie: Awaited<ReturnType<typeof keepTracks>> | null } | null> => {
+    const wer = fort.length === 1 ? `„${fort[0].title}“` : `${fort.length} Titel`;
+    const lauf = kopierLauf(`${wer} löschen`);
+    try {
+      return { kopie: await keepTracks(nr, fort.map((r) => r.file), { key: karte, rows: fort, signal: lauf.signal, onProgress: lauf.onProgress }) };
+    } catch (e) {
+      lauf.ende();
+      if (lauf.signal.aborted) { meldung('Nichts gelöscht'); return null; }
+      if (onlyTrashFailed(e)) return (await trotzdemLoeschen(wer, e)) ? { kopie: null } : null;
+      fehlerMeldung('Speichern hat nicht geklappt')(e);
+      return null;
+    } finally { lauf.ende(); }
+  };
 
   /** Speichert `liste` als neue Reihenfolge; was fehlt, wird gelöscht. Nach dem Zusammenfügen: `zusammen`. */
   const speichereReihe = async (liste: string[] | null = reihe, zusammen?: { anzahl: number; ohneUmwandeln: boolean }): Promise<boolean> => {
@@ -452,15 +571,28 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     stoppe();
     setSpeichert(0);
     amSpeichern.current = true;
+    // Erst die Kopie zum Zurückholen, dann das Löschen. Beim Zusammenfügen steckt der Ton schon im neuen Titel.
+    let kopie: Awaited<ReturnType<typeof keepTracks>> | null = null;
+    if (fort.length && !zusammen && !verpackt() && !(await warumEndgueltig(fort.reduce((n, r) => n + r.size, 0)))) {
+      const k = await aufheben(fort);
+      if (!k) { amSpeichern.current = false; setSpeichert(null); return false; }
+      kopie = k.kopie;
+    }
     try {
-      const run = await runRepair(plan, { kind: 'order', onProgress: (p) => setSpeichert(p.total ? p.done / p.total : 0), prepare: (k) => applyShownRows(k, nr, bleibt, { fill: true }), folders: () => [nr] });
+      const run = await runRepair(plan, { kind: 'order', key: karte, onProgress: (p) => setSpeichert(p.total ? p.done / p.total : 0), prepare: (k) => applyShownRows(k, nr, bleibt, { fill: true }), folders: () => [nr] });
       amSpeichern.current = false;
       setSpeichert(null);
-      setReihe(null);
+      // Noch nichts geändert (keine Schreibrechte, SD-Karte voll): das Vorgemerkte bleibt stehen (GTK 0.5.10).
+      const unveraendert = !!run.result.error && !zusammen && !run.done.length;
+      if (!unveraendert) { setReihe(null); schritteWeg(); }
+      const zurueck = await kopie?.removed();
+      const rueck = zurueck?.length ? { label: 'Rückgängig', tun: () => void zurueckholen(zurueck, { key: karte }) } : undefined;
+      if (unveraendert) { meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(run.result.error)}`); return false; }
       const paket = verpackt();
+      if (run.coverError) meldeFehler(`Die Cover ließen sich nicht neu ablegen: ${run.coverError}`);
       if (!run.result.error) {
         if (zusammen) meldung(`${plural(zusammen.anzahl, 'Titel', 'Titel')} zusammengefügt${zusammen.ohneUmwandeln ? ', ohne Umwandeln' : ''}`);
-        else if (fort.length) meldung(paket ? `${einigeNamen(fort.map((r) => r.title))} ${fort.length === 1 ? 'kommt' : 'kommen'} mit dem nächsten Paket weg` : `${einigeNamen(fort.map((r) => r.title))} gelöscht`);
+        else if (fort.length) meldung(paket ? `${einigeNamen(fort.map((r) => r.title))} ${fort.length === 1 ? 'kommt' : 'kommen'} mit dem nächsten Paket weg` : `${einigeNamen(fort.map((r) => r.title))} gelöscht`, rueck, rueck ? 10 : undefined);
         else meldung(paket ? 'Neue Reihenfolge kommt mit dem nächsten Paket' : 'Neue Reihenfolge gespeichert');
         return true;
       }
@@ -470,20 +602,28 @@ export function FachSeite({ s }: { s: ShelfItem }) {
       else if (!run.result.completed) z.push('Auf der SD-Karte hat sich nichts geändert.');
       if (geloescht) z.push(`${plural(geloescht, 'Titel ist', 'Titel sind')} schon gelöscht.`);
       if (run.scan?.tempDirs.some((t: any) => t.folder === nr)) z.push('Die übrigen Dateien liegen im Hilfsordner.');
-      meldung(`Nicht alles wurde gespeichert. ${z.join(' ')}`, undefined, 0);
+      meldung(`Nicht alles wurde gespeichert. ${z.join(' ')}`, rueck, 0);
       return false;
     } catch (e) { amSpeichern.current = false; setSpeichert(null); fehlerMeldung('Speichern hat nicht geklappt')(e); return false; }
   };
-  const fragUndSpeichere = async (): Promise<boolean> => {
+  /** Was das Löschen bedeutet: steht in der Leiste und in der Frage beim Verlassen, statt noch einmal in einem Dialog. */
+  function wegHinweis(): string {
+    const karten = !gezeigt.length ? 'Danach ist der Ordner leer. Karten für diesen Ordner spielen danach nichts.' : nummernKarten ? 'Karten mit bestimmten Titelnummern dieses Ordners danach neu einrichten.' : gezeigt.some((r, i) => r.file !== rows[i]?.file) ? 'Karten für einzelne Titel spielen danach vielleicht etwas anderes.' : '';
+    return `${verpackt() ? `${weg.length === 1 ? 'Er kommt' : 'Sie kommen'} mit dem nächsten Paket von der SD-Karte.` : endgueltig ?? ''} ${karten}`.trim();
+  }
+  function wegKnopf(): string { return umgeordnet ? 'Löschen und speichern' : endgueltig ? 'Endgültig löschen' : 'Löschen'; }
+  stand.current = geaendert && speichert === null ? { text: weg.length ? `${plural(weg.length, 'Titel ist', 'Titel sind')} zum Löschen vorgemerkt. ${wegHinweis()}` : 'Neue Reihenfolge noch nicht gespeichert.', ja: weg.length ? wegKnopf() : undefined, speichern: (gefragt = false) => fragUndSpeichere(gefragt && weg.length > 0) } : null;
+  /** `gefragt`: der Knopf hieß schon „Endgültig löschen“, der Hinweis stand daneben. Strg+S fragt, wenn es kein Zurück gibt. */
+  const fragUndSpeichere = async (gefragt = false): Promise<boolean> => {
     if (!darfAendern()) return false;
-    if (weg.length || nummernKarten) {
+    if (!gefragt && (weg.length ? verpackt() || endgueltig : nummernKarten)) {
       const n = gezeigt.length;
       const nummern = n === 0 ? 'Danach ist der Ordner leer.' : n === 1 ? 'Der übrige Titel bekommt die Nummer 001.' : `Die ${weg.length ? 'übrigen ' : ''}${n} Titel bekommen die Nummern 001 bis ${String(n).padStart(3, '0')}.`;
       // An empty folder has no other titles to point at (audit 1b, M7).
       const karten = n === 0 ? 'Karten für diesen Ordner spielen danach nichts.' : nummernKarten ? 'Karten mit bestimmten Titelnummern dieses Ordners danach neu einrichten.' : 'Karten für einzelne Titel oder „von … bis …“ zeigen danach vielleicht auf andere Titel.';
       const ok = await frage({
         titel: weg.length ? (weg.length === 1 ? `„${weg[0].title}“ löschen?` : `${weg.length} Titel löschen?`) : 'Neue Reihenfolge speichern?',
-        text: `${weg.length ? `${weg.length === 1 ? 'Er' : einigeNamen(weg.map((r) => r.title))} ${verpackt() ? (weg.length === 1 ? 'kommt' : 'kommen') + ' mit dem nächsten Paket von der SD-Karte.' : (weg.length === 1 ? 'wird' : 'werden') + ' von der SD-Karte gelöscht. Das lässt sich nicht rückgängig machen.'}\n\n` : ''}${nummern} ${karten}`,
+        text: `${weg.length ? `${weg.length === 1 ? 'Er' : einigeNamen(weg.map((r) => r.title))} ${verpackt() ? (weg.length === 1 ? 'kommt' : 'kommen') + ' mit dem nächsten Paket von der SD-Karte.' : (weg.length === 1 ? 'wird' : 'werden') + ` von der SD-Karte gelöscht. ${endgueltig}`}\n\n` : ''}${nummern} ${karten}`,
         ja: weg.length ? (verpackt() ? 'Löschen' : 'Endgültig löschen') : 'Speichern',
         art: weg.length ? 'destructive' : 'suggested',
       }, { karte: true });
@@ -499,7 +639,123 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     const ziel = Math.max(0, Math.min(l.length, nach));
     l.splice(ziel, 0, x);
     if (pfeil) fokusNach.current = { stelle: ziel, pfeil };
-    setReihe(l);
+    aendereReihe(l);
+  };
+  // ---------- Gewählte Titel ----------
+  const auswahl = gezeigt.filter((r) => gewaehlt.has(r.file)).map((r) => r.file);
+  /** Klick auf Zeile `i`: nur sie; mit Strg (oder beim Auswählen) dazu oder weg; mit Umschalt alles vom Anker bis hier. */
+  const waehle = (i: number, dazu: boolean, bis: boolean) => {
+    const l = gezeigt.map((r) => r.file);
+    const file = l[i];
+    const von = anker.current ? l.indexOf(anker.current) : -1;
+    if (bis && von >= 0) {
+      const n = new Set(dazu ? gewaehlt : []);
+      for (const x of l.slice(Math.min(von, i), Math.max(von, i) + 1)) n.add(x);
+      setGewaehlt(n);
+      return;
+    }
+    anker.current = file;
+    const n = new Set(dazu ? gewaehlt : []);
+    if (dazu && n.has(file)) n.delete(file); else n.add(file);
+    setGewaehlt(n);
+  };
+  const alleWaehlen = () => setGewaehlt(new Set(gezeigt.map((r) => r.file)));
+  /** Neue Reihenfolge: die Titel `files` stehen zusammen vor der Zeile `linie` der jetzigen Liste. */
+  const lege = (files: string[], linie: number) => {
+    const l = gezeigt.map((r) => r.file);
+    const rest = l.filter((x) => !files.includes(x));
+    rest.splice(l.slice(0, linie).filter((x) => !files.includes(x)).length, 0, ...files);
+    aendereReihe(rest);
+  };
+  /** Alle gewählten Titel eine Stelle nach oben oder unten; am Rand rücken sie zusammen. */
+  const geschoben = (d: -1 | 1): string[] => {
+    const l = gezeigt.map((r) => r.file);
+    const stellen = d < 0 ? l.map((_, i) => i) : l.map((_, i) => l.length - 1 - i);
+    for (const i of stellen) {
+      const j = i + d;
+      if (gewaehlt.has(l[i]) && j >= 0 && j < l.length && !gewaehlt.has(l[j])) [l[i], l[j]] = [l[j], l[i]];
+    }
+    return l;
+  };
+  const gehtNoch = (d: -1 | 1) => geschoben(d).some((x, i) => x !== gezeigt[i].file);
+  const blickAuf = useRef<string | null>(null);
+  const schiebeAuswahl = (d: -1 | 1) => {
+    if (speichert !== null || !gehtNoch(d)) return;
+    blickAuf.current = d < 0 ? auswahl[0] : auswahl[auswahl.length - 1];
+    aendereReihe(geschoben(d));
+  };
+  useLayoutEffect(() => {
+    const f = blickAuf.current;
+    blickAuf.current = null;
+    if (f) zeileAn(gezeigt.findIndex((r) => r.file === f))?.scrollIntoView({ block: 'nearest' });
+  }, [reihe]);
+  /** Merkt die Titel zum Löschen vor: weg sind sie erst nach „Speichern“. */
+  const vormerken = (files: string[]) => {
+    if (speichert !== null || !files.length) return;
+    if (files.some((x) => spieltGerade(spielKey(nr, x)))) stoppe();
+    const bleibt = gezeigt.map((r) => r.file).filter((x) => !files.includes(x));
+    // Der Fokus geht auf den Titel, der nachrückt, wenn er in der Liste stand.
+    const erste = gezeigt.findIndex((r) => files.includes(r.file));
+    if (document.activeElement?.closest('.titel-zeile') && bleibt.length) fokusNach.current = { stelle: Math.min(erste, bleibt.length - 1) };
+    anker.current = bleibt[Math.min(erste, bleibt.length - 1)] ?? null;
+    auswahlWeg();
+    aendereReihe(bleibt);
+  };
+  /** Strg+Z (`zurueck`) oder Strg+Umschalt+Z: einen Schritt zurück oder wieder vor; der Titel, um den es ging, rollt ins Bild. */
+  const nimmtZurueck = useRef(false);
+  const schritt = async (zurueck: boolean) => {
+    const von = zurueck ? zurueckSchritte : vorSchritte, nach = zurueck ? vorSchritte : zurueckSchritte;
+    const s = von.current.at(-1);
+    if (!s || speichert !== null || nimmtZurueck.current) return;
+    von.current = von.current.slice(0, -1);
+    if ('reihe' in s) {
+      const l = s.reihe[zurueck ? 0 : 1], jetzt = gezeigt.map((r) => r.file), neu = l ?? rows.map((r) => r.file);
+      blickAuf.current = neu.find((x) => !jetzt.includes(x)) ?? neu.find((x, i) => jetzt[i] !== x) ?? null;
+      setReihe(l);
+    } else {
+      nimmtZurueck.current = true;
+      try { if (!(await s.name(zurueck))) return; } finally { nimmtZurueck.current = false; }
+    }
+    nach.current = [...nach.current, s];
+  };
+  /** Pfeile, Pos1/Ende, Leertaste und Eingabe auf einer Zeile. */
+  const zeilenTaste = (i: number, spielen: () => void) => (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || e.altKey) return;
+    const letzte = gezeigt.length - 1;
+    const strgAn = e.ctrlKey || e.metaKey;
+    const ziel = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: letzte }[e.key];
+    if (ziel !== undefined) {
+      e.preventDefault();
+      const z = Math.max(0, Math.min(letzte, ziel));
+      const zeile = zeileAn(z);
+      zeile?.focus({ preventScroll: true });
+      zeile?.scrollIntoView({ block: 'nearest' });
+      if (e.shiftKey) { anker.current ??= gezeigt[i].file; waehle(z, false, true); }
+      else if (!strgAn && !auswaehlen) waehle(z, false, false);
+    } else if (e.key === ' ') { e.preventDefault(); waehle(i, true, e.shiftKey); }
+    else if (e.key === 'Enter' && !strgAn && !auswaehlen) { e.preventDefault(); spielen(); }
+  };
+  tasten.current = (e) => {
+    const strgAn = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+    if (strgAn && e.key.toLowerCase() === 's') {
+      // Alles, was hier noch offen ist: getippter Name, Folgen, dann die Reihenfolge und das Löschen (mit ihrer Frage).
+      if (!e.repeat) void (async () => { await offeneDaten?.(); await offeneFolgen?.(); await stand.current?.speichern(); })().catch(() => undefined);
+      return true;
+    }
+    if (e.key === 'Escape') {
+      if (wahl) { merkeOben(); setWahl(null); return true; }
+      if (!auswahl.length && !auswaehlen) return false;
+      auswahlWeg();
+      return true;
+    }
+    const ziel = e.target as Element | null;
+    // Auch ohne Schritt: der Browser nähme sonst Getipptes in einem Feld zurück, das gar nicht mehr den Fokus hat.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !wahl && !imTextfeld(ziel)) { void schritt(!e.shiftKey); return true; }
+    // Eine Kachel im Regal daneben hat den Fokus: die Tasten gelten nicht den Titeln.
+    if (wahl || imTextfeld(ziel) || ziel?.closest('.split-content')) return false;
+    if (strgAn && e.key.toLowerCase() === 'a' && gezeigt.length) { alleWaehlen(); return true; }
+    if (istEntf(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && auswahl.length) { vormerken(auswahl); return true; }
+    return false;
   };
   // Ziehen zum Umsortieren, zusätzlich zu den Pfeilen (Frank 14.11., wie GTK 0.4.38): am Griff mit Maus oder Finger.
   // `linie`: vor welcher Zeile der Titel landet (gezeigt.length = ans Ende).
@@ -511,6 +767,8 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     const zeilen = [...(griff.closest('.list-group')?.querySelectorAll<HTMLElement>('.titel-zeile') ?? [])];
     const roller = griff.closest<HTMLElement>('.scroller');
     griff.setPointerCapture(e.pointerId);
+    // Einer der gewählten Titel gezogen: alle gewählten kommen mit.
+    const mit = gewaehlt.has(gezeigt[i].file) && auswahl.length > 1 ? auswahl : null;
     let linie = i;
     setZieht({ von: i, linie });
     const bewegt = (ev: PointerEvent) => {
@@ -526,7 +784,8 @@ export function FachSeite({ s }: { s: ShelfItem }) {
       griff.removeEventListener('pointercancel', ab);
       setZieht(null);
       const nach = linie > i ? linie - 1 : linie;
-      if (ok && nach !== i) schiebe(i, nach);
+      if (ok && mit) { if (linie !== i && linie !== i + 1) lege(mit, linie); }
+      else if (ok && nach !== i) schiebe(i, nach);
     };
     const los = ende(true), ab = ende(false);
     griff.addEventListener('pointermove', bewegt);
@@ -544,11 +803,18 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     if (!(await frage({ titel: 'Titel umbenennen', ja: 'Speichern', extra: () => <Feld /> }, { karte: true }))) return;
     const neuT = t.trim();
     if (neuT === r.title) return;
-    await updateCatalog((k) => {
+    const eintrag = (k?: { folders: Record<string, CatalogFolder> } | null) => k?.folders[name]?.tracks.find((x) => x.file.toLowerCase() === r.file.toLowerCase());
+    const alt = eintrag(card.peek()?.catalog), altT = alt?.title, altAuto = alt?.titleAuto;
+    const setze = (titel: string | undefined, auto?: boolean) => updateCatalog((k) => {
       const e = k.folders[name] ?? (k.folders[name] = emptyEntry(nr));
-      const tr = e.tracks.find((x) => x.file.toLowerCase() === r.file.toLowerCase());
-      if (tr) { tr.title = neuT || undefined; delete tr.titleAuto; } else e.tracks.push({ file: r.file, title: neuT || undefined });
-    }, { touchFolders: [nr] }).catch(fehlerMeldung('Speichern hat nicht geklappt'));
+      const tr = eintrag(k);
+      if (tr) { tr.title = titel; if (auto) tr.titleAuto = true; else delete tr.titleAuto; } else e.tracks.push({ file: r.file, title: titel });
+    }, { touchFolders: [nr], key: karte }).then(() => true, (e) => { fehlerMeldung('Speichern hat nicht geklappt')(e); return false; });
+    if (await setze(neuT || undefined)) merkeSchritt({ name: async (z) => {
+      if (eintrag(card.peek()?.catalog)?.title !== (z ? neuT || undefined : altT)) return false;
+      blickAuf.current = r.file;
+      return z ? setze(altT, altAuto) : setze(neuT || undefined);
+    } });
   };
   const zusammenfuegen = async () => {
     if (!wahl) return;
@@ -563,7 +829,6 @@ export function FachSeite({ s }: { s: ShelfItem }) {
 
   // Die Liste spielt im nächsten Titel weiter, in der Reihenfolge, die sie zeigt.
   const gezeigtRef = useRef(gezeigt);
-  const [gewaehlt, setGewaehlt] = useState('');
   gezeigtRef.current = gezeigt;
   const laden = (file: string) => async () => (await c.volume.root.dir(name)).source(file);
   const spielOpts = (r: TrackRow): any => ({
@@ -581,31 +846,90 @@ export function FachSeite({ s }: { s: ShelfItem }) {
     const r = gezeigt[0];
     void spiele(spielKey(nr, r.file), laden(r.file), spielOpts(r));
   }, [abStartSpielen.value, nr, gezeigt.length]);
+  useEffect(() => {
+    const z = titelAuf.value;
+    if (z?.nr !== nr || !gezeigt.length) return;
+    titelAuf.value = null;
+    const i = gezeigt.findIndex((r) => r.file.toLowerCase() === z.file.toLowerCase());
+    if (i < 0) return;
+    setGewaehlt(new Set([gezeigt[i].file]));
+    anker.current = gezeigt[i].file;
+    requestAnimationFrame(() => zeileAn(i)?.scrollIntoView({ block: 'center' }));
+  }, [titelAuf.value, nr, gezeigt.length]);
+
+  /** Das Menü einer Titelzeile (⋮ und Rechtsklick). */
+  const titelMenue = (r: TrackRow, i: number): MenuItem[] => [
+    { label: 'Umbenennen …', disabled: speichert !== null, onClick: () => void umbenennen(r) },
+    ...(gezeigt.length > 1 ? [
+      { label: 'Nach oben', disabled: i === 0 || speichert !== null, onClick: () => schiebe(i, i - 1) },
+      { label: 'Nach unten', disabled: i === gezeigt.length - 1 || speichert !== null, onClick: () => schiebe(i, i + 1) },
+      ...(gezeigt.length > 3 ? [{ label: 'An eine andere Stelle …', disabled: speichert !== null, onClick: () => void anStelle(i, r) }] : []),
+    ] : []),
+    { divider: true },
+    { label: 'Titel-Infos bearbeiten …', disabled: speichert !== null, onClick: () => infos(r) },
+    { label: 'Zuschneiden …', disabled: speichert !== null, onClick: () => mitGespeichertem([r.file], ([file], zeilen) => schnittDialog(nr, file, zeilen)) },
+    { label: 'In anderen Ordner …', disabled: speichert !== null, onClick: () => inOrdner([r.file]) },
+    ...(extra.joinTracks && gezeigt.length > 1 ? [{ label: 'Mit anderen zusammenfügen …', disabled: speichert !== null, onClick: () => mitGespeichertem([r.file], (l) => { merkeStelle(i); auswahlWeg(); setWahl(new Set(l)); }) }] : []),
+    { divider: true },
+    { label: 'Löschen', kuerzel: 'Entf', danger: true, disabled: speichert !== null, onClick: () => vormerken([r.file]) },
+  ];
+  /** Rechtsklick auf einen von mehreren gewählten Titeln: was die Leiste unten kann, für alle. */
+  const auswahlMenue = (): MenuItem[] => [
+    { label: 'Nach oben', disabled: !gehtNoch(-1), onClick: () => schiebeAuswahl(-1) },
+    { label: 'Nach unten', disabled: !gehtNoch(1), onClick: () => schiebeAuswahl(1) },
+    { divider: true },
+    { label: 'In anderen Ordner …', onClick: () => inOrdner(auswahl) },
+    { divider: true },
+    { label: `${auswahl.length} Titel löschen`, kuerzel: 'Entf', danger: true, onClick: () => vormerken(auswahl) },
+  ];
+  /** Rechtsklick auf Zeile `i`: gehört sie zu mehreren gewählten, gilt das Menü für alle; sonst wählt er sie allein. */
+  const zeilenKontext = (r: TrackRow, i: number) => (x: number, y: number, el: HTMLElement) => {
+    if (speichert !== null) return;
+    if (gewaehlt.has(r.file) && auswahl.length > 1) { zeigeKontextMenue(x, y, auswahlMenue(), el); return; }
+    if (!auswaehlen) waehle(i, false, false);
+    zeigeKontextMenue(x, y, titelMenue(r, i), el);
+  };
+  /** Langes Drücken: dieser Titel ist gewählt, ab jetzt wählt jedes Tippen. */
+  const zeileLang = (r: TrackRow, i: number) => () => { if (speichert !== null || wahl || gezeigt.length < 2) return; if (!auswaehlen) merkeOben(); setAuswaehlen(true); if (!gewaehlt.has(r.file)) waehle(i, auswaehlen, false); };
+
+  // Diese Zeile bekommt den Tab-Halt der Liste.
+  const tabZeile = gezeigt.some((r) => r.file === anker.current) ? anker.current : gezeigt[0]?.file;
+
+  const coverKnopf = (
+    <button type="button" class="btn fach-cover" onClick={coverAuf} title={cover ? 'Cover ändern' : 'Cover hinzufügen'} aria-label={cover ? 'Cover ändern' : 'Cover hinzufügen'}>
+      {cover ? <img src={cover} alt="" /> : <span class="leer" style={{ background: kantenFarbe(s), color: schriftAuf(kantenFarbe(s)) }}><Icon name="image" />{kompakt ? null : <span class="caption-heading">Cover hinzufügen</span>}</span>}
+    </button>
+  );
+  const knoepfe = (
+    <div class="fach-knoepfe">
+      <Knopf pill onClick={() => zeigeKarteEinrichten(nr)}>Karte einrichten</Knopf>
+      <Knopf pill onClick={() => stickerFuer(nr)}>Sticker drucken</Knopf>
+    </div>
+  );
+  const art = entry?.kind ?? 'hoerspiel', wer = entry?.artist ?? artist ?? '';
+  const daten = <Daten nr={nr} title={title} artist={wer} kind={art} speichere={speichere} speichereNamen={speichereDaten} eingeklappt={kompakt} />;
+  // Mit Absicht leiser oder lauter gestellt: der Hinweis öffnet, wo man es eingestellt hat (wie 0.7.4).
+  const hinweisTon = !levelNote(offset) ? null : mp3 ? (
+    <button type="button" class="btn btn-link p-0 stufe-hinweis" title={`${formatOffset(offset)} gegenüber den anderen Titeln`} onClick={() => darf() && tonDialog(nr, 'level', zeilen())}>{levelNote(offset)}</button>
+  ) : <span title={`${formatOffset(offset)} gegenüber den anderen Titeln`}>{levelNote(offset)}</span>;
 
   return (
     <>
-      {kopf(items)}
+      {kopf(items, kompakt ? { bild: coverKnopf, zahlen: [`Ordner ${name}`, plural(rows.length, 'Titel', 'Titel'), minuten(gesamt)].filter(Boolean).map((x) => fest(x!)).join(' · ') } : undefined)}
       <div class="scroller" ref={scroller}>
         <div class="px-3 pt-2 pb-4">
-          <div class="fach-kopf">
-            <button type="button" class="btn fach-cover" onClick={coverAuf} title={cover ? 'Cover ändern' : 'Cover hinzufügen'} aria-label={cover ? 'Cover ändern' : 'Cover hinzufügen'}>
-              {cover ? <img src={cover} alt="" /> : <span class="leer" style={{ background: kantenFarbe(s) }}><Icon name="image" /><span class="caption-heading">Cover hinzufügen</span></span>}
-            </button>
+          {kompakt ? <>{knoepfe}{hinweisTon ? <p class="caption dim-label text-center mb-2">Ordner {hinweisTon}</p> : null}</> : <div class="fach-kopf">
+            {coverKnopf}
             <div class="fach-zahlen">
               <span class="caption dim-label">
                 {[plural(rows.length, 'Titel', 'Titel'), minuten(gesamt), formatBytes(f.totalBytes)].filter(Boolean).map(fest).join(' · ')}
-                {/* Mit Absicht leiser oder lauter gestellt: der Hinweis öffnet, wo man es eingestellt hat (wie 0.7.4). */}
-                {levelNote(offset) ? <> · {mp3 ? (
-                  <button type="button" class="btn btn-link p-0 stufe-hinweis" title={`${formatOffset(offset)} gegenüber den anderen Titeln`} onClick={() => darf() && tonDialog(nr, 'level', zeilen())}>{levelNote(offset)}</button>
-                ) : <span title={`${formatOffset(offset)} gegenüber den anderen Titeln`}>{levelNote(offset)}</span>}</> : null}
+                {hinweisTon ? <> · {hinweisTon}</> : null}
               </span>
+              {/* Neben dem Cover statt darunter: die Titel fangen weiter oben an (Bewertung 22.12. Nr. 12). Beide grau; lila ist
+                  nur „Titel hinzufügen“ (Audit 1, Nr. 20). */}
+              {knoepfe}
             </div>
-          </div>
-          {/* Wie fach.ts der GTK-App: zwei gleich breite graue Knöpfe; lila ist nur „Titel hinzufügen“ (Audit 1, Nr. 20). */}
-          <div class="fach-knoepfe">
-            <Knopf pill onClick={() => zeigeKarteEinrichten(nr)}>Karte einrichten</Knopf>
-            <Knopf pill onClick={() => stickerFuer(nr)}>Sticker drucken</Knopf>
-          </div>
+          </div>}
 
           {wartet ? (
             <Callout tone="warning">
@@ -618,29 +942,42 @@ export function FachSeite({ s }: { s: ShelfItem }) {
             <Callout tone="warning">
               <div class="d-flex flex-wrap gap-2 align-items-center">
                 <span class="flex-grow-1 min-w-0">
-                  {aenderung ? <b>Mit einem anderen Programm geändert.</b> : <b>Titelnummern fehlen.</b>}{' '}
-                  {aenderung ? [aenderung.added.length ? `${plural(aenderung.added.length, 'Titel ist', 'Titel sind')} neu` : '', aenderung.missing.length === 1 ? `„${aenderung.missing[0].title || aenderung.missing[0].file}“ fehlt` : aenderung.missing.length ? `${aenderung.missing.length} Titel fehlen` : '', aenderung.replaced.length ? `${plural(aenderung.replaced.length, 'Titel wurde', 'Titel wurden')} ausgetauscht` : ''].filter(Boolean).join(', ') + '.' : luecke?.detail}
+                  {/* Dieselben Wörter wie in „Noch zu tun“ (Kern: todo.ts). */}
+                  <b>{aenderung ? TODO_TITLES.changed : issueTitle(luecke!)}</b><br />
+                  {aenderung ? [folderChangeText(f, entry!), luecke ? issueTitle(luecke) : ''].filter(Boolean).join(' · ') : luecke?.detail}
                 </span>
-                {luecke ? <Knopf onClick={() => lueckenDialog(nr, rows, luecke, aenderung?.replaced)}>Lücken schließen</Knopf> : <Knopf onClick={() => void uebernehmen()}>Übernehmen</Knopf>}
+                {luecke ? <Knopf onClick={() => lueckenDialog(nr, rows, luecke, aenderung?.replaced)}>Lücken schließen</Knopf> : <Knopf onClick={() => void uebernehmen()}>Liste anpassen</Knopf>}
               </div>
             </Callout>
           ) : null}
 
-          <Daten nr={nr} title={title} artist={entry?.artist ?? artist ?? ''} kind={entry?.kind ?? 'hoerspiel'} speichere={speichere} />
-
-          <SoSpielt nr={nr} entry={entry} rows={rows} speichere={speichere} />
+          {kompakt ? (
+            <Group class="fach-angaben">
+              <ExpanderRow key={angabenAuf.value === nr ? 'auf' : 'zu'} offen={angabenAuf.value === nr} title="Angaben" subtitle={[wer, CONTENT_KINDS.find((k) => k.id === art)?.label].filter(Boolean).join(' · ')}>{daten}</ExpanderRow>
+            </Group>
+          ) : daten}
 
           {done && entry && rows.length && (rows.some((r) => r.untitled) || looksBrokenTitleCase(title)) && !geaendert && speichert === null ? <Nachschlagen name={name} title={title} artist={artist} rows={rows} /> : null}
 
           <Group
             title="Titel"
             class="titel-liste"
-            // Titles for this folder, flat with a plus above the list. "Titel dazu" as in fach.ts of the GTK app: the purple
-            // "Titel hinzufügen" above the shelf makes a new folder (audit 1b, M10).
-            suffix={<div class="d-flex align-items-center gap-1 flex-none">{aufnehmen ? <Knopf art="flat" icon="record-circle" label="Aufnehmen" onClick={() => darf() && aufnahmeDialog(nr)} /> : null}<Knopf art="flat" icon="plus-lg" onClick={titelDazu}>Titel dazu</Knopf>{gezeigt.length ? (
+            // Titles for this folder, flat with a plus above the list. The same words as the purple button
+            // above the shelf, both open the same dialog (Bewertung 22.12.2026, Nr. 19).
+            suffix={auswaehlen ? (
+              <div class="d-flex align-items-center gap-1 flex-none">
+                <Knopf art="flat" onClick={() => (auswahl.length === gezeigt.length ? setGewaehlt(new Set()) : alleWaehlen())}>{auswahl.length === gezeigt.length ? 'Keine' : 'Alle'}</Knopf>
+                <Knopf art="flat" onClick={() => { merkeOben(); auswahlWeg(); }}>Fertig</Knopf>
+              </div>
+            ) : <div class="d-flex align-items-center gap-1 flex-none">
+              {/* Am Finger als Wort, mit der Maus als Symbol: dort gehen auch Strg- und Umschalt-Klick. */}
+              {gezeigt.length > 1 && !wahl ? (tippen()
+                ? <Knopf art="flat" onClick={() => { merkeOben(); setAuswaehlen(true); }}>Auswählen</Knopf>
+                : <Knopf art="flat" icon="ui-checks" label="Mehrere auswählen" disabled={speichert !== null} onClick={() => { merkeOben(); setAuswaehlen(true); }} />) : null}
+              {aufnehmen ? <Knopf art="flat" icon="record-circle" label="Aufnehmen" onClick={() => darf() && aufnahmeDialog(nr)} /> : null}<Knopf art="flat" icon="plus-lg" aria-label="Titel hinzufügen" onClick={titelDazu}>{kompakt || flach.value ? 'Hinzufügen' : 'Titel hinzufügen'}</Knopf>{gezeigt.length ? (
               <Menu label="Mehr zu den Titeln" items={[
-                { label: 'Titel-Infos bearbeiten …', disabled: geaendert || !!wahl, onClick: () => { if (darf()) { stoppeWenn(imOrdner(nr)); infoDialog(nr, undefined, rows); } } },
-                ...(extra.joinTracks && gezeigt.length > 1 ? [{ label: 'Titel zusammenfügen …', disabled: geaendert || !!wahl, onClick: () => { if (darf()) { merkeOben(); setWahl(new Set()); } } }] : []),
+                { label: 'Titel-Infos bearbeiten …', disabled: !!wahl || speichert !== null, onClick: () => infos() },
+                ...(extra.joinTracks && gezeigt.length > 1 ? [{ label: 'Titel zusammenfügen …', disabled: !!wahl || speichert !== null, onClick: () => mitGespeichertem(auswahl.length > 1 ? auswahl : [], (l) => { merkeOben(); setWahl(new Set(l)); auswahlWeg(); }) }] : []),
               ]} />
             ) : null}</div>}
           >
@@ -652,7 +989,7 @@ export function FachSeite({ s }: { s: ShelfItem }) {
               const etikett = neu.has(r.file.toLowerCase()) ? <span class="badge adw accent ms-1">neu</span> : getauscht.has(r.file.toLowerCase()) ? <span class="badge adw ms-1">ausgetauscht</span> : null;
               const unter = (
                 <>
-                  <span class="numeric">{nummer}</span>{r.durationSec ? ` · ${zeit(r.durationSec)}` : ''}{r.titleAuto ? ' · automatisch erkannt' : ''}{etikett}
+                  <span class="numeric tz-nr">{nummer}</span>{r.durationSec ? <span class="numeric tz-dauer"><span class="tz-punkt"> · </span>{zeit(r.durationSec)}</span> : null}{r.titleAuto || etikett ? <span class="tz-art">{r.titleAuto ? <><span class="tz-punkt"> · </span>automatisch erkannt</> : null}{etikett}</span> : null}
                 </>
               );
               if (wahl) {
@@ -660,19 +997,31 @@ export function FachSeite({ s }: { s: ShelfItem }) {
               }
               const letzter = i === gezeigt.length - 1;
               return (
-                <Row
+                <TitelZeile
                   key={r.file}
-                  class={`titel-zeile${aktiv ? ' spielt' : ''}${gewaehlt === r.file ? ' titel-gewaehlt' : ''}${zieht?.von === i ? ' wird-gezogen' : ''}${zieht && zieht.linie === i && zieht.linie !== zieht.von && zieht.linie !== zieht.von + 1 ? ' zieh-linie-oben' : ''}${zieht && letzter && zieht.linie === gezeigt.length && zieht.von !== i ? ' zieh-linie-unten' : ''}`}
-                  prefix={<SpielKnopf k={k} laden={laden(r.file)} opts={spielOpts(r)} name={r.title} />}
-                  // Ein Klick markiert den Titel, bis ein anderer angeklickt wird (GTK 0.4.44).
-                  onRowClick={(e) => { if (!(e.target as Element).closest('button, input, a, .zieh-griff')) setGewaehlt(r.file); }}
+                  menue={zeilenKontext(r, i)}
+                  beiLang={zeileLang(r, i)}
+                  class={`titel-zeile${aktiv ? ' spielt' : ''}${gewaehlt.has(r.file) ? ' titel-gewaehlt' : ''}${auswaehlen ? ' mit-kaestchen' : ''}${zieht && (zieht.von === i || (gewaehlt.has(r.file) && gewaehlt.has(gezeigt[zieht.von]?.file))) ? ' wird-gezogen' : ''}${zieht && zieht.linie === i && zieht.linie !== zieht.von && zieht.linie !== zieht.von + 1 ? ' zieh-linie-oben' : ''}${zieht && letzter && zieht.linie === gezeigt.length && zieht.von !== i ? ' zieh-linie-unten' : ''}`}
+                  // Das Kästchen nimmt selbst keinen Klick an (fach.css): die ganze Zeile wählt, auch mit Umschalt.
+                  prefix={auswaehlen ? <input class="form-check-input" type="checkbox" tabIndex={-1} aria-hidden="true" checked={gewaehlt.has(r.file)} /> : <SpielKnopf k={k} laden={laden(r.file)} opts={spielOpts(r)} name={r.title} />}
+                  attrs={{
+                    role: 'group',
+                    'aria-label': `${nummer} ${r.title}${gewaehlt.has(r.file) ? ', gewählt' : ''}`,
+                    // Ein Halt für Tab in der Liste, Pfeile gehen von Zeile zu Zeile.
+                    tabIndex: r.file === tabZeile ? 0 : -1,
+                    onKeyDown: zeilenTaste(i, () => { if (!spieltGerade(k)) void spiele(k, laden(r.file), spielOpts(r)); }) as any,
+                    // Umschalt-Klick markierte sonst den Text der Zeilen.
+                    onMouseDown: (e) => { if (e.shiftKey && !(e.target as Element).closest('button, input, a')) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true, focusVisible: false } as FocusOptions); } },
+                  }}
+                  // Ein Klick wählt den Titel, mit Strg oder Umschalt mehrere (wie in Musikprogrammen; GTK 0.4.44).
+                  onRowClick={(e) => { if (!(e.target as Element).closest('button, input, a, .zieh-griff')) waehle(i, auswaehlen || e.ctrlKey || e.metaKey, e.shiftKey); }}
                   // Doppelklick auf die Zeile spielt den Titel, wie der Knopf; läuft er schon, bleibt er laufen (GTK 0.4.39).
                   onDblClick={(e) => {
-                    if ((e.target as Element).closest('button, input, a, .zieh-griff, .spiel-regler')) return;
+                    if (auswaehlen || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as Element).closest('button, input, a, .zieh-griff, .spiel-regler')) return;
                     getSelection()?.removeAllRanges();
                     if (!spieltGerade(k)) void spiele(k, laden(r.file), spielOpts(r));
                   }}
-                  title={r.title}
+                  title={<span title={r.title}>{r.title}</span>}
                   subtitle={
                     <>
                       {unter}
@@ -684,31 +1033,19 @@ export function FachSeite({ s }: { s: ShelfItem }) {
                       ) : null}
                     </>
                   }
-                  suffix={
+                  suffix={auswaehlen ? undefined :
                     <>
-                    {/* Sorting right at the row, as in fach.ts of the GTK app (audit 1b, M3); the menu keeps the entries. */}
+                    {/* Mit der Maus nur der Griff: hoch und runter stehen im Menü und in der Leiste, der Name braucht den Platz. */}
                     {gezeigt.length > 1 ? (
                       <span class="zeilen-pfeile">
                         <span class="zieh-griff" role="presentation" title="Zum Verschieben ziehen" onPointerDown={ziehStart(i)}><Icon name="grip-vertical" /></span>
-                        <Knopf art="flat" icon="arrow-up" label="Nach oben" disabled={i === 0 || speichert !== null} onClick={() => schiebe(i, i - 1, 'hoch')} />
-                        <Knopf art="flat" icon="arrow-down" label="Nach unten" disabled={letzter || speichert !== null} onClick={() => schiebe(i, i + 1, 'runter')} />
+                        {tippen() ? <>
+                          <Knopf art="flat" icon="arrow-up" label="Nach oben" disabled={i === 0 || speichert !== null} onClick={() => schiebe(i, i - 1, 'hoch')} />
+                          <Knopf art="flat" icon="arrow-down" label="Nach unten" disabled={letzter || speichert !== null} onClick={() => schiebe(i, i + 1, 'runter')} />
+                        </> : null}
                       </span>
                     ) : null}
-                    <Menu label={`Mehr zu „${r.title}“`} items={[
-                      { label: 'Umbenennen …', disabled: speichert !== null, onClick: () => void umbenennen(r) },
-                      ...(gezeigt.length > 1 ? [
-                        { label: 'Nach oben', disabled: i === 0, onClick: () => schiebe(i, i - 1) },
-                        { label: 'Nach unten', disabled: letzter, onClick: () => schiebe(i, i + 1) },
-                        ...(gezeigt.length > 3 ? [{ label: 'An eine andere Stelle …', onClick: () => void anStelle(i, r) }] : []),
-                      ] : []),
-                      { divider: true },
-                      // Greyed out while a change waits, like the menu above the list (audit 1b, MG4).
-                      { label: 'Titel-Infos bearbeiten …', disabled: speichert !== null || geaendert, onClick: () => { if (darf()) { stoppeWenn(imOrdner(nr)); infoDialog(nr, r.file, rows); } } },
-                      { label: 'Zuschneiden …', disabled: speichert !== null || geaendert, onClick: () => { if (darf()) { schnittDialog(nr, r.file, rows); } } },
-                      ...(extra.joinTracks && gezeigt.length > 1 ? [{ label: 'Mit anderen zusammenfügen …', disabled: speichert !== null || geaendert, onClick: () => { if (darf()) { merkeStelle(i); setWahl(new Set([r.file])); } } }] : []),
-                      { divider: true },
-                      { label: 'Löschen', danger: true, disabled: speichert !== null, onClick: () => { if (spieltGerade(k)) stoppe(); setReihe(gezeigt.map((x) => x.file).filter((x) => x !== r.file)); } },
-                    ]} />
+                    <Menu label={`Mehr zu „${r.title}“`} items={titelMenue(r, i)} />
                     </>
                   }
                 />
@@ -718,6 +1055,8 @@ export function FachSeite({ s }: { s: ShelfItem }) {
               <Row key={`fehlt-${t.file}`} class="titel-fehlt" icon="x-circle" iconTone="danger" title={t.title || t.file} subtitle={`${t.file} · fehlt`} />
             ))}
           </Group>
+
+          <SoSpielt nr={nr} entry={entry} rows={rows} speichere={speichere} />
 
           {extra.episodePlanner || new Set(entry?.tracks.map((t) => t.episode).filter(Boolean)).size > 1 ? <Folgen nr={nr} rows={rows} entry={entry} /> : null}
 
@@ -731,6 +1070,19 @@ export function FachSeite({ s }: { s: ShelfItem }) {
           {entry?.origins?.length ? <Herkunft origins={entry.origins} /> : null}
         </div>
       </div>
+      {/* Mehrere Titel gewählt: was mit allen geht, in einer schmalen Leiste unten. */}
+      {!wahl && speichert === null && (auswahl.length > 1 || (auswaehlen && auswahl.length)) ? (
+        <div class="fach-leiste auswahl-leiste" role="region" aria-label="Gewählte Titel">
+          <span class="heading flex-grow-1 min-w-0" aria-live="polite">{auswahl.length} Titel gewählt</span>
+          <div class="d-flex gap-1 ms-auto">
+            <Knopf art="flat" icon="arrow-up" label="Nach oben" disabled={!gehtNoch(-1)} onClick={() => schiebeAuswahl(-1)} />
+            <Knopf art="flat" icon="arrow-down" label="Nach unten" disabled={!gehtNoch(1)} onClick={() => schiebeAuswahl(1)} />
+            <Knopf art="flat" icon="folder-symlink" label="In anderen Ordner …" onClick={() => inOrdner(auswahl)} />
+            <Knopf art="flat" class="text-danger-adw" onClick={() => vormerken(auswahl)}>Löschen</Knopf>
+            <Knopf art="flat" icon="x-lg" label="Auswahl aufheben" onClick={auswahlWeg} />
+          </div>
+        </div>
+      ) : null}
       {/* A fixed bar at the bottom while a change waits, as in fach.ts of the GTK app: seen at title 80 too (audit 1b, M2, MG1). */}
       {speichert !== null ? (
         <div class="fach-leiste" role="region" aria-label="Speichern">
@@ -738,8 +1090,8 @@ export function FachSeite({ s }: { s: ShelfItem }) {
         </div>
       ) : geaendert ? (
         <div class="fach-leiste" role="region" aria-label="Nicht gespeichert">
-          <span class="heading flex-grow-1 min-w-0">{leisteText}</span>
-          <div class="d-flex gap-2 ms-auto"><Knopf onClick={() => setReihe(null)}>Verwerfen</Knopf><Knopf art="suggested" onClick={() => void fragUndSpeichere()}>Speichern</Knopf></div>
+          <div class="flex-grow-1 min-w-0"><div class="heading">{leisteText}</div>{weg.length ? <div class="caption dim-label">{wegHinweis()}</div> : null}</div>
+          <div class="d-flex gap-2 ms-auto"><Knopf art="flat" icon="arrow-counterclockwise" label={`Rückgängig (${strgName}+Z)`} onClick={() => void schritt(true)} /><Knopf onClick={() => aendereReihe(null)}>Verwerfen</Knopf>{weg.length ? <Knopf art="destructive" onClick={() => void fragUndSpeichere(true)}>{wegKnopf()}</Knopf> : <Knopf art="suggested" onClick={() => void fragUndSpeichere()}>Speichern</Knopf>}</div>
         </div>
       ) : wahl ? (
         <div class="fach-leiste" role="region" aria-label="Zusammenfügen">
@@ -751,11 +1103,17 @@ export function FachSeite({ s }: { s: ShelfItem }) {
   );
 }
 
+/** Der Interpret, der vor den Titeln steht und im Ordner noch fehlt. */
+function nochOhne(entry: CatalogFolder | undefined, rows: TrackRow[]): string | undefined {
+  const wer = entry?.artist ? undefined : artistInFront(rows);
+  return wer && wer !== entry?.title ? wer : undefined;
+}
+
 /**
  * Name, Interpret und was drin ist. Speichert beim Verlassen des Felds, mit Enter oder dem Haken, und wenn das Fach
- * zugeht (Zurück, Escape, anderes Fach): bis 1100 px liegt das Regal gesperrt darunter, dann kommt kein focusout (Audit 2, Nr. 6).
+ * zugeht (Zurück, Escape, anderes Fach): in schmalen Fenstern liegt das Regal gesperrt darunter, dann kommt kein focusout (Audit 2, Nr. 6).
  */
-function Daten({ nr, title, artist, kind, speichere }: { nr: number; title: string; artist: string; kind: string; speichere: (m: (e: CatalogFolder) => void) => Promise<unknown> }) {
+function Daten({ nr, title, artist, kind, speichere, speichereNamen, eingeklappt }: { /** in der Zeile „Angaben“, ohne eigene Gruppe */ eingeklappt?: boolean; speichereNamen: (title: string, artist: string) => Promise<unknown>; nr: number; title: string; artist: string; kind: string; speichere: (m: (e: CatalogFolder) => void) => Promise<unknown> }) {
   const [t, setT] = useState(title);
   const [w, setW] = useState(artist);
   const name = folderName(nr);
@@ -770,13 +1128,13 @@ function Daten({ nr, title, artist, kind, speichere }: { nr: number; title: stri
     gesichert.current = `${title}|${artist}`;
   }, [title, artist]);
   const schreibt = useRef<Promise<unknown>>(Promise.resolve());
-  const sichern = async () => {
-    const nt = t.trim() || `Ordner ${name}`;
-    const nw = w.trim();
+  const sichern = async (roh = { t, w }) => {
+    const nt = roh.t.trim() || `Ordner ${name}`;
+    const nw = roh.w.trim();
     // Schon unterwegs (focusout kurz davor): auf dasselbe Speichern warten, nicht noch einmal schreiben.
     if ((nt === title && nw === artist) || gesichert.current === `${nt}|${nw}`) { await schreibt.current; return; }
     gesichert.current = `${nt}|${nw}`;
-    await (schreibt.current = speichere((e) => { e.title = nt; e.artist = nw || undefined; }));
+    await (schreibt.current = speichereNamen(nt, nw));
   };
   const sichernJetzt = useRef(sichern);
   sichernJetzt.current = sichern;
@@ -801,14 +1159,36 @@ function Daten({ nr, title, artist, kind, speichere }: { nr: number; title: stri
       if (card.peek()?.status === 'ready') void f();
     };
   }, []);
-  const haken = (an: boolean) => (an ? <Knopf art="flat" icon="check-lg" label="Speichern" onClick={() => void sichern()} /> : null);
-  return (
-    <div onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) sichern(); }}>
-      <Group>
-        <EntryRow title="Name" value={t} onInput={setT} onEnter={sichern} suffix={haken(t.trim() !== title && !!t.trim())} />
-        <EntryRow title="Interpret oder Autor" value={w} onInput={setW} onEnter={sichern} suffix={haken(w.trim() !== artist)} />
+  // Escape beendet nur die Eingabe: alter Text zurück, nichts davon speichern, das Feld verliert den Fokus. Das Fach
+  // bleibt offen, erst das nächste Escape schließt es (wie die GTK-App).
+  const kasten = useRef<HTMLDivElement>(null);
+  const abbruch = useRef(false);
+  const taste = (e: KeyboardEvent) => {
+    const feld = e.target;
+    if (e.key !== 'Escape' || e.isComposing || !(feld instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const beimNamen = kasten.current?.querySelector('input') === feld;
+    const bleibt = beimNamen ? { t: title, w } : { t, w: artist };
+    if (beimNamen) setT(title); else setW(artist);
+    abbruch.current = true;
+    const knopf = kasten.current?.closest('.scroller')?.querySelector<HTMLElement>('.fach-knoepfe .btn');
+    if (knopf) knopf.focus({ preventScroll: true }); else feld.blur();
+    abbruch.current = false;
+    // Das andere Feld: was dort getippt war, gilt wie beim Verlassen.
+    void sichern(bleibt);
+  };
+  const haken = (an: boolean) => (an ? <Knopf art="flat" icon="check-lg" label="Speichern" tabIndex={-1} onClick={() => void sichern()} /> : null);
+  const zeilen = (
+    <>
+        <EntryRow title="Name" value={t} onInput={setT} onEnter={() => void sichern()} suffix={haken(t.trim() !== title && !!t.trim())} />
+        <EntryRow title="Interpret oder Autor" value={w} onInput={setW} onEnter={() => void sichern()} suffix={haken(w.trim() !== artist)} />
         <ComboRow title="Was ist drin?" value={kind} options={CONTENT_KINDS.map((k) => ({ value: k.id as string, label: k.label }))} onChange={(k) => { if (k !== kind) void speichere((e) => { e.kind = k as any; }); }} />
-      </Group>
+    </>
+  );
+  return (
+    <div ref={kasten} class={eingeklappt ? 'list-group list-group-flush' : 'fach-daten'} onKeyDown={taste} onFocusOut={() => { if (!abbruch.current) void sichern(); }}>
+      {eingeklappt ? zeilen : <Group>{zeilen}</Group>}
     </div>
   );
 }
@@ -863,6 +1243,7 @@ function gemerkteFolgen(rows: readonly TrackRow[], entry: CatalogFolder | undefi
 
 /** „Folgen in diesem Ordner“ (EpisodesSection.tsx): welche Titel zu welcher Folge gehören, je eine Karte „von … bis …“. */
 function Folgen({ nr, rows, entry }: { nr: number; rows: TrackRow[]; entry: CatalogFolder | undefined }) {
+  const karte = useKey();
   const name = folderName(nr);
   const title = entry?.title ?? `Ordner ${name}`;
   const gespeichert = useMemo(() => detectEpisodes(gemerkteFolgen(rows, entry), title), [rows, entry, title]);
@@ -911,27 +1292,35 @@ function Folgen({ nr, rows, entry }: { nr: number; rows: TrackRow[]; entry: Cata
           if (l) t.episode = l; else delete t.episode;
         }
         e.updatedAt = Date.now();
-      }, { touchFolders: entry ? [] : [nr] });
+      }, { touchFolders: entry ? [] : [nr], key: karte });
       angefasst.current = false;
       setRoh(entwurf.map((e) => ({ ...e, title: e.title.trim().replace(/\s+/g, ' ') })));
       return true;
     } catch (e) { fehlerMeldung('Speichern hat nicht geklappt')(e); return false; }
   };
+  const jetztSichern = useRef<() => Promise<unknown>>(async () => undefined);
+  jetztSichern.current = async () => { if (geaendert && !probleme.length && (await sichern())) meldung('Folgen gespeichert'); };
+  useEffect(() => {
+    const f = () => jetztSichern.current();
+    offeneFolgen = f;
+    return () => { if (offeneFolgen === f) offeneFolgen = null; };
+  }, []);
   const kartenDazu = async () => {
     setBusy(true);
     try {
       if (geaendert && !(await sichern())) return;
-      await addExtraCards(frisch);
+      await addExtraCards(frisch, karte);
       meldung(karten.length > frisch.length ? partialDuplicateNote(karten.length - frisch.length) : frisch.length === 1 ? 'Eine Karte steht jetzt in der Liste' : `${frisch.length} Karten stehen jetzt in der Liste`);
     } catch (e) { meldeFehler(`Die Karten ließen sich nicht hinzufügen: ${fehlerText(e)}`); } finally { setBusy(false); }
   };
   const oeffne = (wo: 'karte' | 'sticker') => {
-    selection.value = new Set();
-    extraSelection.value = new Set(gelistet.map((x) => x.id));
+    const karten = gelistet.map((x) => x.id);
     revealPicked.value = wo === 'karte';
+    if (wo === 'sticker') { stickerFuer([], karten); return; }
+    selection.value = new Set();
+    extraSelection.value = new Set(karten);
     popZu();
-    if (wo === 'sticker') tab.value = 'sticker';
-    else void nachladen(() => import('./karte')).then((m) => m?.karteFuerAuswahl());
+    void nachladen(() => import('./karte')).then((m) => m?.karteFuerAuswahl());
   };
 
   return (
@@ -1049,6 +1438,8 @@ fotoModus('dlg', async (arg) => {
   switch (akt) {
     case 'cover': return void coverDialog(nr, q);
     case 'nummer': return nummerDialog(nr);
+    case 'verschieben': return verschiebeDialog(nr, rows.slice(0, Number(arg.split('.')[2] || 2)).map((r) => r.file), rows);
+    case 'namen': return namenDialog(nr, cleanTitles(rows, entry?.artist), nochOhne(entry, rows));
     case 'lautstaerke': return tonDialog(nr, 'level', rows);
     case 'kleiner': return tonDialog(nr, 'shrink', rows);
     case 'ansagen': return ansageDialog(nr, 'add', rows);

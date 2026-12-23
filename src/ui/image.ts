@@ -1,10 +1,23 @@
 /** Browser-only image helpers for covers. */
+import { pictureSizeFromHead, readJpegOrientation, sniffImageType } from '../core/stickers/image';
 
 export const COVER_MAX_PX = 1200;
 
+/** Most pixels of a picture that is decoded: a phone's 200 megapixels as JPEG (read smaller), less for formats that unpack whole. */
+const MAX_JPEG_PIXELS = 250_000_000;
+const MAX_PIXELS = 80_000_000;
+
 /** Decodes any image the browser understands and stores it as a reasonably sized JPEG. */
 export async function normalizeCover(input: Blob | Uint8Array, mimeType = 'image/jpeg', maxPx = COVER_MAX_PX): Promise<{ data: Uint8Array; mimeType: string; width: number; height: number }> {
-  const blob = input instanceof Blob ? input : new Blob([input as BlobPart], { type: mimeType });
+  const bytes = input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input;
+  // What it is, not what the name or the server says: a PNG called .jpg is no JPEG.
+  const type = sniffImageType(bytes) ?? (input instanceof Blob ? input.type || mimeType : mimeType);
+  const size = pictureSizeFromHead(bytes);
+  // Before it is unpacked: a small file can hold a picture that fills the memory.
+  if (size && size.width * size.height > (type === 'image/jpeg' ? MAX_JPEG_PIXELS : MAX_PIXELS)) {
+    throw new Error(`Das Bild ist mit ${size.width} × ${size.height} Pixeln zu groß. Ein kleineres nehmen, 1200 Pixel reichen.`);
+  }
+  const blob = new Blob([bytes as BlobPart], { type });
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob);
@@ -14,10 +27,11 @@ export async function normalizeCover(input: Blob | Uint8Array, mimeType = 'image
   const scale = Math.min(1, maxPx / Math.max(bitmap.width, bitmap.height));
   const w = Math.max(1, Math.round(bitmap.width * scale));
   const h = Math.max(1, Math.round(bitmap.height * scale));
-  // Small JPEGs that fit already: keep the original bytes, no quality loss.
-  if (scale === 1 && blob.type === 'image/jpeg' && blob.size < 600 * 1024) {
+  // Small JPEGs that fit already: keep the original bytes, no quality loss. Not one that is turned only by a note in it
+  // (photos from a phone): not everything that shows the cover reads that note, so the turned picture is stored.
+  if (scale === 1 && sniffImageType(bytes) === 'image/jpeg' && readJpegOrientation(bytes) === 1 && bytes.length < 600 * 1024) {
     bitmap.close();
-    return { data: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/jpeg', width: w, height: h };
+    return { data: new Uint8Array(bytes), mimeType: 'image/jpeg', width: w, height: h };
   }
   const out = await drawJpeg(bitmap, w, h);
   return { data: new Uint8Array(await out.arrayBuffer()), mimeType: 'image/jpeg', width: w, height: h };

@@ -1,0 +1,112 @@
+# Alle Pakete an einer Stelle: Linux, Windows, Mac und die Web-Version. Von Hand in zwei Schritten.
+#   1. „entwurf“ baut alles und legt ein Release an, das nur sieht, wer hier schreiben darf.
+#   2. „veroeffentlichen“ macht genau diesen Entwurf für alle sichtbar. Gebaut wird dabei nichts mehr.
+# Die Dateien heißen immer gleich, ohne Fassung im Namen: So zeigen die Links in der README immer auf die neueste.
+name: Release mit allen Paketen
+
+on:
+  workflow_dispatch:
+    inputs:
+      schritt:
+        description: 'Entwurf bauen oder den fertigen Entwurf veröffentlichen'
+        type: choice
+        options: [entwurf, veroeffentlichen]
+        default: entwurf
+  # Nur zur Probe, wenn sich dieser Ablauf ändert: baut alles, legt aber nichts an.
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux
+    if: inputs.schritt != 'veroeffentlichen'
+    uses: ./.github/workflows/linux-paket.yml
+
+  windows-mac:
+    name: Windows und Mac
+    if: inputs.schritt != 'veroeffentlichen'
+    uses: ./.github/workflows/windows-mac.yml
+    # Durchgeklickt wird schon bei jedem Push auf einen Arbeitszweig.
+    with: { nur_bauen: true }
+
+  web:
+    name: Web-Version
+    if: inputs.schritt != 'veroeffentlichen'
+    runs-on: ubuntu-latest
+    env:
+      SOURCES_RELEASE_CHECK: 'off'
+      BS_PROBEN: 'off'
+      VITE_SOURCES_CONTACT: ${{ vars.SOURCES_CONTACT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build --config vite.bs.config.ts --outDir "$RUNNER_TEMP/Dudelino-Web"
+          cd scripts/bs/webpaket
+          # starten.sh öffnet index.html.
+          cp "$RUNNER_TEMP/Dudelino-Web/bootstrap.html" "$RUNNER_TEMP/Dudelino-Web/index.html"
+          cp LIESMICH.txt karte.py starten.sh "$RUNNER_TEMP/Dudelino-Web/"
+          cp htaccess "$RUNNER_TEMP/Dudelino-Web/.htaccess"
+          cd "$RUNNER_TEMP" && [ -s Dudelino-Web/bootstrap.html ] && zip -qr Dudelino-Web.zip Dudelino-Web
+      - uses: actions/upload-artifact@v4
+        with: { name: Dudelino-Web, path: '${{ runner.temp }}/Dudelino-Web.zip', compression-level: 0, if-no-files-found: error }
+
+  entwurf:
+    name: Entwurf anlegen
+    if: inputs.schritt == 'entwurf'
+    needs: [linux, windows-mac, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: teile }
+      - run: |
+          v=$(node -p "require('./gtk/package.json').version")
+          [ "$v" = "$(node -p "require('./web/package.json').version")" ] || { echo "gtk/ und web/ haben verschiedene Fassungen"; exit 1; }
+          mkdir pakete
+          mv teile/Dudelino-Linux/gtk/dudelino_"$v"_amd64.deb pakete/Dudelino-Linux.deb
+          mv teile/Dudelino-Linux/firmware-quellen-*.tar.gz pakete/
+          mv teile/Dudelino-Windows-klein/Dudelino_"$v"_Windows_klein.exe pakete/Dudelino-Windows.exe
+          mv teile/Dudelino-Mac/Dudelino_"$v"_Mac.dmg pakete/Dudelino-Mac.dmg
+          mv teile/Dudelino-Web/Dudelino-Web.zip pakete/
+          ls -l pakete
+          # Ein älterer Entwurf derselben Fassung wird ersetzt, ein veröffentlichtes Release nie.
+          if da=$(gh release view "v$v" --json isDraft -q .isDraft 2>/dev/null); then
+            [ "$da" = true ] || { echo "v$v ist schon veröffentlicht"; exit 1; }
+            gh release delete "v$v" --yes
+          fi
+          # Woraus gebaut wurde, steht in der ersten Zeile des Entwurfs. Als Ziel darf das Token hier nur einen Stand nennen,
+          # dessen Abläufe (.github/workflows) schon im Hauptzweig sind, sonst lehnt GitHub ab (403).
+          { echo "Gebaut aus $GITHUB_SHA"; echo; cat NEU.md; } > text.md
+          gh release create "v$v" --draft --title "Dudelino $v" --notes-file text.md pakete/*
+
+  veroeffentlichen:
+    name: Entwurf veröffentlichen
+    if: inputs.schritt == 'veroeffentlichen' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          v=$(node -p "require('./gtk/package.json').version")
+          [ "$(gh release view "v$v" --json isDraft -q .isDraft)" = true ] || { echo "Zu $v gibt es keinen Entwurf"; exit 1; }
+          # Der Quellcode zum Release muss der sein, aus dem die Pakete gebaut sind. Texte, Abläufe und Klick-Prüfungen dürfen sich ändern.
+          bau=$(gh release view "v$v" --json body -q .body | sed -n '1s/^Gebaut aus \([0-9a-f]\{40\}\).*/\1/p')
+          [ -n "$bau" ] || { echo "Im Entwurf steht nicht, woraus er gebaut ist"; exit 1; }
+          git fetch -q --depth 1 origin "$bau"
+          git diff --stat --exit-code "$bau" HEAD -- . ':!*.md' ':!.github' ':!web/scripts/desk'
+          gh release edit "v$v" --draft=false --latest --target "$GITHUB_SHA" --notes-file NEU.md

@@ -38,14 +38,14 @@ const titelNamen = (p) => fach(p).locator('.titel-zeile .row-title').allInnerTex
 
   // Rechtsklick-Menü
   await kachel(p, '03').click({ button: 'right' }); await warte(p);
-  const eintraege = await p.locator('.kontext-menue .dropdown-item').allInnerTexts();
-  ok(eintraege.join('|') === 'Abspielen|Name ändern|Interpret ändern|Cover ändern …|Infos neu suchen …|Karte einrichten|Sticker drucken|Löschen …', `Menü: ${eintraege.join(', ')}`);
+  const eintraege = await p.locator('.kontext-menue .dropdown-item').evaluateAll((l) => l.map((e) => (e.querySelector('.fui-MenuItem__content') ?? e).innerText.trim())); // am Windows ohne das Kürzel
+  ok(eintraege.join('|') === 'Abspielen|Umbenennen|Interpret ändern|Cover ändern …|Infos neu suchen …|Karte einrichten …|Sticker drucken|Löschen …', `Menü: ${eintraege.join(', ')}`);
   await p.keyboard.press('Escape'); await warte(p);
   ok(!(await p.locator('.kontext-menue').count()), 'Escape schließt das Menü');
   await kachel(p, '03').click({ button: 'right' }); await warte(p);
-  await p.locator('.kontext-menue .dropdown-item', { hasText: 'Name ändern' }).click(); await warte(p, 700);
+  await p.locator('.kontext-menue .dropdown-item', { hasText: 'Umbenennen' }).click(); await warte(p, 700);
   const fokus = await p.evaluate(() => { const a = document.activeElement; const l = a?.id ? document.querySelector(`label[for="${a.id}"]`) : null; return l?.textContent ?? a?.tagName; });
-  ok(fokus === 'Name', `Name ändern: Leiste offen, Fokus im Feld „${fokus}“`);
+  ok(fokus === 'Name', `Umbenennen: Leiste offen, Fokus im Feld „${fokus}“`);
   ok((await p.locator('.split.gleitet-ein, .split-sidebar.gleitet-aus').count()) === 0, 'nach dem Gleiten liegt die Leiste fest');
 
   // Leiste schließen: gleitet hinaus

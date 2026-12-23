@@ -1,4 +1,4 @@
-Dudelino – Web-Version mit Bootstrap (Testversion, 14.11.2026)
+Dudelino – Web-Version
 
 Starten: Doppelklick auf starten.sh (oder im Terminal ./starten.sh).
 Die App öffnet sich im normalen Browser, auch in Firefox. Die SD-Karte findet sie von selbst
@@ -7,3 +7,6 @@ und schreibt direkt darauf. Das erledigt der kleine Webserver aus starten.sh (br
 Solange die App läuft, das Fenster von starten.sh offen lassen.
 
 Ein Doppelklick auf index.html allein zeigt nur eine weiße Seite: die App braucht den Webserver aus starten.sh.
+
+Auf einem eigenen Webserver mit Apache: die Datei htaccess liegt als .htaccess daneben (packt die Dateien, regelt
+das Aktualisieren). Auf diesem Rechner wird sie nicht gebraucht.

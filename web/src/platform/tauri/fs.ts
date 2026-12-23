@@ -95,8 +95,10 @@ export async function writeChunks(
 ): Promise<void> {
   const { onProgress, signal, area = 'fs' } = opts;
   const header = encodeHeader(path);
+  // An answer that never comes must not hold "Abbrechen" (Frank 14.11.: the transfer hung, and so did the button).
+  const call = <T,>(p: Promise<T>) => untilAborted(p, signal);
   const piece = async (start: number, end: number) => {
-    const bytes = await readChunk(start, end);
+    const bytes = await untilAborted(readChunk(start, end), signal);
     if (bytes.byteLength !== end - start) {
       throw platformError('source-changed', area, `expected ${end - start} bytes at ${start}, got ${bytes.byteLength}`);
     }
@@ -105,10 +107,14 @@ export async function writeChunks(
   };
   if (signal?.aborted) throw abortReason(signal);
   if (size <= WRITE_CHUNK) {
+    let pending: Promise<unknown> | undefined;
     try {
       const bytes = await piece(0, size);
-      await bridge.call(area, 'fs_write', bytes, { headers: { 'x-path': header } });
+      pending = bridge.call(area, 'fs_write', bytes, { headers: { 'x-path': header } });
+      await call(pending);
     } catch (e) {
+      // Cancelled while it writes: the backend finishes this one. Whoever cleans up must not come before it.
+      if (pending && signal?.aborted) await Promise.race([pending.catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
       if (signal?.aborted) throw abortReason(signal);
       throw toPlatformError(e, area);
     }
@@ -120,18 +126,33 @@ export async function writeChunks(
     while (offset < size) {
       const end = Math.min(size, offset + WRITE_CHUNK);
       const chunk = await piece(offset, end);
-      await bridge.call(area, 'fs_write_chunk', chunk, { headers: { 'x-path': header, 'x-offset': String(offset) } });
+      await call(bridge.call(area, 'fs_write_chunk', chunk, { headers: { 'x-path': header, 'x-offset': String(offset) } }));
       offset = end;
       onProgress?.(offset);
     }
     if (signal?.aborted) throw abortReason(signal);
-    await bridge.call(area, 'fs_write_finish', { path });
+    await call(bridge.call(area, 'fs_write_finish', { path }));
   } catch (e) {
     // Never leave a half-written file behind.
-    await bridge.ipc.invoke('fs_write_abort', { path }).catch(() => undefined);
+    // Not longer than 3 s: a backend that hangs must not hold the cancel.
+    await Promise.race([bridge.ipc.invoke('fs_write_abort', { path }).catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
     if (signal?.aborted) throw abortReason(signal);
     throw toPlatformError(e, area);
   }
+}
+
+/** The promise, or its rejection with the abort reason as soon as `signal` aborts. */
+export function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((ok, fail) => {
+    const stop = () => fail(abortReason(signal));
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener('abort', stop); ok(v); },
+      (e) => { signal.removeEventListener('abort', stop); fail(e); },
+    );
+  });
 }
 
 /** Creates or replaces a file; resolves after the data is flushed to the device. */
@@ -156,9 +177,10 @@ export class PathByteSource implements ByteSource {
   constructor(bridge: Bridge, file: { path: string; name: string; size: number; relativePath?: string | null }) {
     this.bridge = bridge;
     this.path = file.path;
-    this.name = file.name;
+    // macOS hands out "ö" as o and a combining dot pair; titles, search and the PDF want one letter. `path` stays as it is.
+    this.name = file.name.normalize('NFC');
     this.size = file.size;
-    if (file.relativePath) this.relativePath = file.relativePath;
+    if (file.relativePath) this.relativePath = file.relativePath.normalize('NFC');
   }
 
   read(start: number, length: number): Promise<Uint8Array> {
@@ -266,14 +288,22 @@ export class TauriDir implements Dir {
           if (p.copyId === copyId) onProgress(p.copied);
         })
       : undefined;
-    const onAbort = () => void this.bridge.ipc.invoke('fs_copy_cancel', { copyId }).catch(() => undefined);
+    // The backend stops between two blocks and tidies up; a card that no longer answers must not hold "Abbrechen".
+    let giveUp: () => void = () => undefined;
+    const hung = new Promise<never>((_, fail) => (giveUp = () => fail(abortReason(signal))));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      void this.bridge.ipc.invoke('fs_copy_cancel', { copyId }).catch(() => undefined);
+      timer = setTimeout(giveUp, 3000);
+    };
     signal?.addEventListener('abort', onAbort);
     try {
-      await this.bridge.call('fs', 'fs_copy', { from: source.path, to, copyId });
+      await Promise.race([this.bridge.call('fs', 'fs_copy', { from: source.path, to, copyId }), hung]);
     } catch (e) {
       if (signal?.aborted) throw abortReason(signal);
       throw e;
     } finally {
+      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       unlisten?.();
     }

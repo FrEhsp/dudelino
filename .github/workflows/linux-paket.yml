@@ -1,21 +1,22 @@
-# Baut das Linux-Paket (deb) und legt damit ein Release an.
-# Start von Hand: Actions → „Linux-Paket und Release“ → Run workflow.
-name: Linux-Paket und Release
+# Baut das Linux-Paket (deb) und das Archiv mit dem Quellcode der Firmware. Beides hängt am Lauf (Artifacts).
+# Ein Release mit allen Paketen legt release.yml an und benutzt dazu diesen Bau.
+name: Linux-Paket
 
 on:
+  workflow_call:
   workflow_dispatch:
-    inputs:
-      entwurf:
-        description: 'Release erst als Entwurf anlegen'
-        type: boolean
-        default: true
+  push:
+    branches: ['claude/**']
+    paths: ['gtk/**', 'src/**', 'src-tauri/**', 'public/firmware/**', 'package-lock.json', '.github/workflows/linux-paket.yml']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bauen:
+    name: Linux bauen
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -35,19 +36,25 @@ jobs:
       - name: deb bauen
         run: gtk/deb-bauen.sh
 
+      - name: Installieren und nachsehen, ob es startet
+        run: |
+          sudo apt-get install -y ./gtk/dudelino_*_amd64.deb xvfb
+          dpkg -s dudelino | grep '^Version'
+          # Zehn Sekunden laufen lassen: 124 heißt, dass erst die Uhr das Programm beendet hat.
+          st=0; timeout 10 xvfb-run -a dbus-run-session dudelino > lauf.txt 2>&1 || st=$?
+          cat lauf.txt
+          [ "$st" = 124 ]
+
       - name: Quellcode der Firmware packen
         run: |
           fw=$(node -p "require('./public/firmware/baukasten/manifest.json').tng.version ?? 'tng'")
           scripts/firmware/quellen-archiv.sh "firmware-quellen-tng-$fw.tar.gz"
 
-      - name: Release anlegen
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENTWURF: ${{ inputs.entwurf }}
-        run: |
-          version=$(node -p "require('./gtk/package.json').version")
-          extra=""
-          [ "$ENTWURF" = "true" ] && extra="--draft"
-          gh release create "v$version" $extra --target "$GITHUB_SHA" \
-            --title "Dudelino $version" --notes-file gtk/NEU.md \
-            gtk/dudelino_"$version"_amd64.deb firmware-quellen-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dudelino-Linux
+          path: |
+            gtk/dudelino_*_amd64.deb
+            firmware-quellen-*.tar.gz
+          compression-level: 0
+          if-no-files-found: error

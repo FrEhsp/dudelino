@@ -286,7 +286,7 @@ describe('labels', () => {
   it('dates the people\'s check and the list apart', () => {
     expect(checkedLine({ checkedAt: '2026-10-05T04:00:00.000Z', reviewedAt: '2026-09-28' })).toBe('Rechte und Inhalte zuletzt geprüft am 28.09.2026 · Liste aktualisiert am 05.10.2026');
     expect(checkedLine({ checkedAt: '2026-10-05T04:00:00.000Z' })).toBe('Liste aktualisiert am 05.10.2026');
-    // No person has checked the sample's sources yet: only the list's date, never shown as a check.
+    // A source no person has checked yet: only the list's date, never shown as a check.
     expect(checkedLine(entry('radio-klops'))).toBe('Liste aktualisiert am 05.10.2026');
   });
 

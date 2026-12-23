@@ -101,6 +101,8 @@ export interface SeriesData {
   pages: Record<string, PageFacts | Error>;
   /** Title page -> the series page that linked it first. */
   from?: Record<string, string>;
+  /** At least one series page did not load: a title that is not in `links` may still be there. */
+  incomplete?: boolean;
 }
 
 export interface BuildReport {
@@ -613,7 +615,27 @@ function linkItems(entry: Extract<CatalogEntry, { type: 'link' }>, ctx: Context)
       ...(about ? { about } : {}),
     });
   }
-  if (!data || !entry.series || entry.series.noNew) return out;
+  if (!entry.series || entry.series.noNew) return out;
+  /**
+   * New titles of the last list whose page (or the series page that links
+   * them) was not read today: they stay, a page down for a moment is no
+   * reason to lose them. Not those the source says are gone.
+   */
+  const stay = () => {
+    const listed = new Set([...out.map((x) => x.key), ...entry.items.map((it) => linkKey(entry.id, it.pageUrl))]);
+    const facts = new Map(Object.entries(data?.pages ?? {}).map(([url, f]) => [linkKey(entry.id, url), f]));
+    const linked = new Set(data?.links.map((url) => linkKey(entry.id, url)) ?? []);
+    const kept = [...before.values()].filter((it) => {
+      if (listed.has(it.key) || ctx.inputs.gone?.has(it.key)) return false;
+      const f = facts.get(it.key);
+      if (f instanceof Error) return !isGone(f);
+      return !data || (linked.has(it.key) ? !f : !!data.incomplete);
+    });
+    if (kept.length) ctx.report.notes.push({ entry: entry.id, note: `Heute nicht gelesen, aus der letzten Liste behalten: ${kept.length} Titel` });
+    out.push(...kept);
+    return out;
+  };
+  if (!data) return stay();
   // New titles of the series, in page order, at most MAX_NEW_PER_RUN in a run.
   let added = 0;
   for (const url of data.links) {
@@ -670,7 +692,7 @@ function linkItems(entry: Extract<CatalogEntry, { type: 'link' }>, ctx: Context)
     ctx.report.added.push({ entry: entry.id, key, title });
     added++;
   }
-  return out;
+  return stay();
 }
 
 /**
@@ -959,7 +981,10 @@ export function publishGates(
   if (!index.entries.length) errors.push('Liste ohne Einträge.');
   const count = itemCount(index);
   if (previous && !catalog.allowShrink) {
-    const before = itemCount(previous);
+    // Sources whose review is long overdue left the list on purpose (buildIndex); that is no loss.
+    const at = new Date(index.generatedAt);
+    const left = new Set(catalog.entries.filter((e) => overdueDays(e, at) > OVERDUE_DROP_DAYS).map((e) => e.id));
+    const before = itemCount({ ...previous, entries: previous.entries.filter((e) => !left.has(e.id)) });
     if (before > 0 && count < before * (1 - MAX_SHRINK)) errors.push(`Zu viele Titel verschwunden (${before} → ${count}). Wenn das gewollt ist: "allowShrink": true im Katalog.`);
   }
   const byId = new Map(catalog.entries.map((e) => [e.id, e]));

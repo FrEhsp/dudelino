@@ -11,7 +11,7 @@ import { card, platform, settings } from '../../src/app/state';
 import { bufferSource, createBrowserAudioBackend, scanMp3 } from '../../src/core/audio';
 import { newCatalog } from '../../src/core/tonuino/catalog';
 import { scanSd } from '../../src/core/tonuino/sd';
-import { addSources, albumBytesOf, cancelImport, cleanImportJunk, doneNotes, foldersWords, levelNote, rebuildNote, resetImport, unorderedNote, resumeImport, runImport, session, updateAlbum, type ImportResult } from '../../src/features/add/session';
+import { addSources, albumBytesOf, cancelImport, cleanImportJunk, doneNotes, foldersWords, levelNote, rebuildNote, keepDoubles, resetImport, unorderedNote, resumeImport, runImport, session, updateAlbum, type ImportResult } from '../../src/features/add/session';
 import { memDir, memSource, type MemTree } from '../../src/platform/memory';
 import type { ByteSource, Dir, DirEntry, Platform, VolumeInfo, WriteOptions } from '../../src/platform/types';
 import { fakeWebCodecs } from '../audio/containers';
@@ -111,7 +111,11 @@ describe('hidden twins of the written files', SLOW, () => {
     const root = await useCard({ '01': { '001.mp3': monoMp3(), '._notes.txt': 'vom Mac' } });
     resetImport(1);
     await addSources([memSource('Zwei.mp3', stereoMp3()), memSource('Drei.mp3', stereoMp3())]);
+    const rootWrites: string[] = [];
+    const write = root.write.bind(root);
+    root.write = (name, data, opts) => (rootWrites.push(name), write(name, data, opts));
     const r = await transfer();
+    expect(rootWrites).toContain('tonuino-studio-uebertragung-01');
     expect(r.folders).toEqual([1]);
     expect(await namesIn(root, '01')).toEqual(['._notes.txt', '001.mp3', '002.mp3', '003.mp3']);
     // The catalog knows the titles, not the twins.
@@ -119,6 +123,9 @@ describe('hidden twins of the written files', SLOW, () => {
     expect(card.value!.scan!.folders[0].tracks.map((t) => t.name)).toEqual(['001.mp3', '002.mp3', '003.mp3']);
     // The file the app did not write stays until someone asks.
     expect(r.junk).toEqual(['01/._notes.txt']);
+    // The transfer marker (sd.ts TRANSFER_PREFIX) and its twin are gone again (Audit 0.4.5, L1).
+    expect((await root.list()).map((e) => e.name).filter((n) => n.includes('uebertragung'))).toEqual([]);
+    expect(card.value!.scan!.interruptedTransfers).toBeUndefined();
   });
 
   it('removes exactly the listed hidden files when asked', async () => {
@@ -238,6 +245,9 @@ describe('notes after the transfer', SLOW, () => {
     resetImport();
     settings.value = { ...defaults, normalizeLoudness: true, boostQuietMp3: true };
     await addSources([memSource('Leise.mp3', clicky)]);
+    // Known by its sound, though the first transfer made it louder.
+    expect(session.value.albums[0]).toMatchObject({ tracks: [], leftOut: [{ kind: 'card', folder: 1 }] });
+    keepDoubles(session.value.albums[0].id, 'card');
     updateAlbum(session.value.albums[0].id, { title: 'Gute Nacht' });
     const boosted = await transfer();
     expect(boosted.notes).toEqual([

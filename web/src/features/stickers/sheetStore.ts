@@ -1,30 +1,35 @@
 /**
  * The half-done sheet of the sticker page, kept on this computer so it is
  * still there after a restart (audit R2, Sticker 3 and 4):
- * - the chosen folders and special cards and the stickers moved by hand,
+ * - the chosen folders and special cards, how often each sticker is printed and
+ *   the stickers moved by hand,
  *   for each box (catalog id; without one, the page without a card),
  * - the labels already gone on the started sheet, for the paper they are on,
+ * - the last print: whether its sheet is used up, and the labels left on it,
  * - the special cards made without an SD card (looseExtras).
  * Started by restoreLooseStickers, which both apps call when the sticker page
  * is built.
  */
 import { batch, effect, signal } from '@preact/signals';
 import { catalog, selection } from '../../app/state';
-import type { Moved } from '../../core/stickers/placement';
+import type { Moved, PrintedSheet } from '../../core/stickers/placement';
 import type { ExtraCard } from '../../core/tonuino/catalog';
 import { kv } from '../../platform/web/idb';
 import { extraSelection, looseExtras } from '../cards/items';
 import { printSetup, usedByPaper, usedSlots } from './design';
-import { stickerPins } from './placement';
+import { leavePrintedSheet, printedSheet, stickerCopies, stickerPins } from './placement';
 
 const SHEET_PREFIX = 'sticker-sheet:';
 const USED_KEY = 'sticker-used';
+const PRINTED_KEY = 'sticker-last-print';
 const EXTRAS_KEY = 'cards-loose-extras';
 
 interface StoredSheet {
   folders: number[];
   extras: string[];
   pins: Moved | null;
+  /** How often a sticker is on the sheet, by its key (placement.ts stickerCopies). Missing before 22.12.2026. */
+  copies?: Record<string, number>;
 }
 
 interface StoredUsed {
@@ -51,11 +56,16 @@ function write(key: string, value: unknown): void {
 const isNumbers = (x: unknown): x is number[] => Array.isArray(x) && x.every((n) => Number.isInteger(n) && n >= 0);
 const isStrings = (x: unknown): x is string[] => Array.isArray(x) && x.every((n) => typeof n === 'string');
 
+const isCopies = (x: unknown): x is Record<string, number> => !!x && typeof x === 'object' && !Array.isArray(x) && Object.values(x).every((n) => Number.isInteger(n) && (n as number) > 1);
+
+const isPrinted = (x: unknown): x is PrintedSheet =>
+  !!x && typeof x === 'object' && typeof (x as PrintedSheet).templateId === 'string' && isStrings((x as PrintedSheet).keys) && ((x as PrintedSheet).gone === null || isNumbers((x as PrintedSheet).gone));
+
 /** Brings the sheet of the last visit back, then keeps it up to date. Runs once. */
 export function restoreSheet(): Promise<void> {
   restoring ??= (async () => {
     try {
-      const [extras, used] = await Promise.all([kv.get<ExtraCard[]>(EXTRAS_KEY), kv.get<StoredUsed>(USED_KEY)]);
+      const [extras, used, printed] = await Promise.all([kv.get<ExtraCard[]>(EXTRAS_KEY), kv.get<StoredUsed>(USED_KEY), kv.get<PrintedSheet>(PRINTED_KEY)]);
       batch(() => {
         if (Array.isArray(extras) && extras.length) {
           const now = new Set(looseExtras.value.map((x) => x.id));
@@ -71,6 +81,11 @@ export function restoreSheet(): Promise<void> {
             } else if (!usedSlots.value.length) usedSlots.value = slots;
           }
         }
+        // The started sheet printed last time is used up: after a restart a new one goes in.
+        if (isPrinted(printed) && !printedSheet.value) {
+          printedSheet.value = printed;
+          leavePrintedSheet();
+        }
       });
     } catch {
       // Without the store the page starts empty, as it did before.
@@ -82,6 +97,10 @@ export function restoreSheet(): Promise<void> {
     effect(() => {
       const value: StoredUsed = { templateId: printSetup.value.templateId, slots: usedSlots.value, others: Object.fromEntries(usedByPaper) };
       write(USED_KEY, value);
+    });
+    effect(() => {
+      const last = printedSheet.value;
+      write(PRINTED_KEY, last);
     });
     followBox();
   })();
@@ -103,7 +122,7 @@ function followBox(): void {
   let current: string | undefined;
   let ready = false;
   // What was read back for the box before: not a choice made meanwhile, so the next box's sheet replaces it.
-  let applied: { folders?: Set<number>; extras?: Set<string>; pins?: Moved | null } = {};
+  let applied: { folders?: Set<number>; extras?: Set<string>; pins?: Moved | null; copies?: Readonly<Record<string, number>> } = {};
   effect(() => {
     const id = catalog.value?.id ?? '';
     if (id === current) return;
@@ -119,12 +138,14 @@ function followBox(): void {
           // A selection made meanwhile (e.g. right after a transfer) wins over the stored one.
           const untouched = (!selection.value.size && !extraSelection.value.size) || (selection.value === applied.folders && extraSelection.value === applied.extras);
           const pinsUntouched = !stickerPins.value || stickerPins.value === applied.pins;
+          const copiesUntouched = !Object.keys(stickerCopies.value).length || stickerCopies.value === applied.copies;
           const next: typeof applied = {};
           if (untouched) {
             selection.value = next.folders = new Set(ok ? s!.folders : []);
             extraSelection.value = next.extras = new Set(ok ? s!.extras : []);
           }
           if (pinsUntouched) stickerPins.value = next.pins = (ok && s!.pins) || null;
+          if (copiesUntouched) stickerCopies.value = next.copies = ok && isCopies(s!.copies) ? s!.copies : {};
           applied = next;
           sheetRead.value = { id, found: ok && (s!.folders.length > 0 || s!.extras.length > 0 || !!s!.pins) };
         });
@@ -137,11 +158,12 @@ function followBox(): void {
     void selection.value;
     void extraSelection.value;
     void stickerPins.value;
+    void stickerCopies.value;
     if (ready && current !== undefined) save(current);
   });
 }
 
 function save(id: string): void {
-  const sheet: StoredSheet = { folders: [...selection.peek()].sort((a, b) => a - b), extras: [...extraSelection.peek()], pins: stickerPins.peek() };
+  const sheet: StoredSheet = { folders: [...selection.peek()].sort((a, b) => a - b), extras: [...extraSelection.peek()], pins: stickerPins.peek(), copies: stickerCopies.peek() };
   write(SHEET_PREFIX + id, sheet);
 }

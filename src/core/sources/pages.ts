@@ -199,9 +199,9 @@ export function ardShowEpisodes(html: string): string[] {
   return out;
 }
 
-/** "Die Schatzinsel (1/3) | ARD Sounds" → "Die Schatzinsel (1/3)". */
+/** "Podcast: Die Schatzinsel (1/3) | ARD Sounds" → "Die Schatzinsel (1/3)". */
 function withoutSiteName(title: string | undefined): string | undefined {
-  return title?.replace(/\s*[|·–-]\s*ARD\s*(?:Sounds|Audiothek)\s*$/i, '').trim() || undefined;
+  return title?.replace(/^\s*Podcast:\s+/, '').replace(/\s*[|·–-]\s*ARD\s*(?:Sounds|Audiothek)\s*$/i, '').trim() || undefined;
 }
 
 /** What an ARD Sounds episode page says about the episode. */

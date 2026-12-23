@@ -150,13 +150,15 @@ function entrySays(profile: FirmwareProfile, entry: number): string {
 }
 
 /** What starts a Kurzwahl, in the order of the box's menu (0941 to 0944). */
-export function shortcutSlots(profile: FirmwareProfile): { slot: number; label: string; says: string }[] {
+export function shortcutSlots(profile: FirmwareProfile, buttons?: KeyCount): { slot: number; label: string; says: string }[] {
+  // 2.1 with 5 keys: Lauter and Leiser start them (Tonuino.ino loop(), FIVEBUTTONS).
+  const own = profile === 'classic21' && buttons === 5;
   return [
     profile === 'tng'
       ? { slot: 1, label: 'Vor und Zurück zusammen lang drücken', says: 'Vor- und Zurücktaste' }
       : { slot: 1, label: 'Play/Pause lang drücken', says: 'Pausetaste' },
-    { slot: 2, label: 'Vor lang drücken', says: 'Vor- bzw. Lautertaste' },
-    { slot: 3, label: 'Zurück lang drücken', says: 'Zurück- bzw. Leisertaste' },
+    { slot: 2, label: own ? 'Lauter drücken' : 'Vor lang drücken', says: 'Vor- bzw. Lautertaste' },
+    { slot: 3, label: own ? 'Leiser drücken' : 'Zurück lang drücken', says: 'Zurück- bzw. Leisertaste' },
     { slot: 4, label: 'Beim Einschalten', says: 'Shortcut beim Start festlegen' },
   ];
 }

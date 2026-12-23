@@ -1,5 +1,4 @@
 // Web-Grundlagen, die GJS nicht mitbringt. Muss vor allem anderen geladen werden.
-// @ts-nocheck
 import GLib from 'gi://GLib';
 import 'core-js/actual/url';
 import 'core-js/actual/url-search-params';

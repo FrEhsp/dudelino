@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteUnreachable, resetNet, type Limiter } from '../../src/core/covers/net';
 import {
+  albumLength,
   buildDeezerUrl,
   buildItunesUrl,
   buildMusicBrainzQuery,
@@ -479,9 +480,9 @@ describe('searchCovers', () => {
     expect(result.candidates).toEqual([]);
     expect(result.failed).toEqual(['itunes', 'deezer', 'musicbrainz']);
     expect(result.warnings).toEqual([
-      'Die Suche bei iTunes hat nicht geklappt. Bei einem Filter: itunes.apple.com, is1-ssl.mzstatic.com, is2-ssl.mzstatic.com, is3-ssl.mzstatic.com, is4-ssl.mzstatic.com, is5-ssl.mzstatic.com freigeben.',
-      'Die Suche bei Deezer hat nicht geklappt. Bei einem Filter: api.deezer.com, cdn-images.dzcdn.net, e-cdns-images.dzcdn.net freigeben.',
-      'Die Suche bei MusicBrainz hat nicht geklappt. Bei einem Filter: musicbrainz.org freigeben.',
+      'Die Suche bei iTunes hat nicht geklappt. Keine Internetverbindung? Bei einem Filter: itunes.apple.com, is1-ssl.mzstatic.com, is2-ssl.mzstatic.com, is3-ssl.mzstatic.com, is4-ssl.mzstatic.com, is5-ssl.mzstatic.com freigeben.',
+      'Die Suche bei Deezer hat nicht geklappt. Keine Internetverbindung? Bei einem Filter: api.deezer.com, cdn-images.dzcdn.net, e-cdns-images.dzcdn.net freigeben.',
+      'Die Suche bei MusicBrainz hat nicht geklappt. Keine Internetverbindung? Bei einem Filter: musicbrainz.org freigeben.',
     ]);
 
     const opts = { limiters: quick(), cache: false, retries: 0 };
@@ -966,5 +967,21 @@ describe('cassette covers', () => {
     });
     expect(only.candidates).toEqual([]);
     expect(only.warnings).toEqual(['MusicBrainz ist gerade ausgelastet.']);
+  });
+});
+
+describe('length of an album (N6)', () => {
+  const songs = (n: number) => Array.from({ length: n }, (_, i) => ({ wrapperType: 'track', trackNumber: i + 1, trackTimeMillis: 60_000 }));
+  const answer = (count: number, given: number) => {
+    const asked: string[] = [];
+    const fetchFn = async (u: string) => (asked.push(u), new Response(JSON.stringify({ results: [{ wrapperType: 'collection', trackCount: count }, ...songs(given)] })));
+    return { asked, length: albumLength({ id: 'itunes:1686285551', source: 'itunes' }, { fetchFn: fetchFn as never }) };
+  };
+
+  it('asks iTunes for all songs, and gives no length when not all came', async () => {
+    const whole = answer(116, 116);
+    expect(await whole.length).toEqual({ tracks: 116, durationSec: 116 * 60 });
+    expect(whole.asked[0]).toContain('limit=200');
+    expect(await answer(240, 200).length).toEqual({ tracks: 240, durationSec: undefined });
   });
 });

@@ -26,6 +26,8 @@ const KIND_WORDS: Record<string, string> = { hoerspiel: 'Hörspiel', hoerbuch: '
 
 export interface StickerItem {
   key: string;
+  /** A further copy of the same sticker on the sheet (placement.ts sheetItems): the key of the sticker itself. */
+  copyOf?: string;
   title: string;
   /** Style "Kassette": own text on the spine in place of series or artist (StickerTweaks.spine). */
   spine?: string;
@@ -36,6 +38,11 @@ export interface StickerItem {
   subtitle?: string;
   /** Series and episode, or the artist, for the head band of the style "Kassette" (portrait); else the subtitle goes there. */
   series?: string;
+  /**
+   * "Folge 38", "Teil 5" from the folder's title, taken off it for the sticker, when no series says it: the style
+   * "Kassette" writes it beside the running time.
+   */
+  episode?: string;
   /** Folder number, "05". */
   number?: string;
   /**
@@ -142,6 +149,7 @@ export function folderSticker(folder: number, fallbackTitle: string, key = `f${f
     spineAuto: f && w && fromFiles && !f.series ? spineFor(w, f.kind === 'musik' || f.kind === 'lieder', /\s\/\s/.test(f.title) ? undefined : workColors(f)?.name) : undefined,
     subtitle: folderSubtitle(tidy),
     series: folderSeries(tidy),
+    episode: f && w && fromFiles && !f.series && !f.sticker?.title?.trim() ? (w.episodeText ?? (f.episode ? `Folge ${f.episode}` : undefined)) : undefined,
     number: pad2(folder),
     folder,
     picture: url ? { kind: 'url', url } : undefined,
@@ -411,8 +419,14 @@ export function loosePictureId(l: Pick<LooseSticker, 'id' | 'rev'>): string {
 }
 
 /** The LooseSticker id of a sticker from an own picture, else undefined. */
-export function looseIdOf(item: Pick<StickerItem, 'key' | 'loose'>): string | undefined {
-  return item.loose && item.key.startsWith('l:') ? item.key.slice(2) : undefined;
+export function looseIdOf(item: Pick<StickerItem, 'key' | 'loose' | 'copyOf'>): string | undefined {
+  const key = baseKey(item);
+  return item.loose && key.startsWith('l:') ? key.slice(2) : undefined;
+}
+
+/** The key of the sticker itself, also for a further copy of it on the sheet. */
+export function baseKey(item: Pick<StickerItem, 'key' | 'copyOf'>): string {
+  return item.copyOf ?? item.key;
 }
 
 export function updateLooseSticker(id: string, patch: Partial<Pick<LooseSticker, 'title' | 'spine' | 'color' | 'focusX' | 'focusY' | 'zoom' | 'orientation' | 'design' | 'pictogram'>>) {
@@ -448,17 +462,17 @@ function stickerFromLoose(l: LooseSticker, index: number): StickerItem {
  * chosen for printing, an own picture stays in the list but unticked.
  * Nothing on the SD card changes.
  */
-export function removeFromSheet(item: Pick<StickerItem, 'key' | 'loose'>) {
+export function removeFromSheet(item: Pick<StickerItem, 'key' | 'loose' | 'copyOf'>) {
   const loose = looseIdOf(item);
   if (loose) {
     setLooseSelected(false, loose);
     return;
   }
-  const card = cardItems.value.find((c) => c.key === item.key);
+  const card = cardItems.value.find((c) => c.key === baseKey(item));
   if (card) setSelected(card, false);
 }
 
-/** The stickers to print: the cards chosen on the cards page, then the own pictures chosen. */
+/** The stickers to print, each once: the cards chosen on the cards page, then the own pictures chosen. With their copies: placement.ts sheetItems. */
 export const stickerItems = computed<StickerItem[]>(() => [
   ...cardItems.value.filter(isSelected).map(stickerFromCard),
   // The colour by place in the whole list, so it stays when others are left out.
@@ -491,6 +505,11 @@ const PICTURE_BUDGET_PX = 48_000_000;
 const PARALLEL_DECODES = 3;
 
 const pictures = new LeaseCache<LoadedPicture>(PICTURE_BUDGET_PX, pictureCost, freePicture);
+
+/** Lets go of all decoded pictures (up to about 190 MB) while no page shows stickers; they load again when needed. */
+export function releasePictures(): void {
+  pictures.clear();
+}
 
 /**
  * How the picture of a sticker without one is drawn. `strip` writes the title
@@ -583,6 +602,9 @@ async function loadPicture(item: StickerItem, look: GeneratedLook): Promise<Load
   if (!item.picture) return loadGenerated(item, look);
   const source = item.picture.kind === 'url' ? item.picture.url : item.picture.blob;
   let image: DrawableImage = await withDecodeSlot(async () => shrink(await loadImageBitmap(source)));
+  const paper = onPaper(image);
+  if (paper !== image && 'close' in image) image.close();
+  image = paper;
   // A pictogram sits small in the middle of its white plate (pictogramCover.ts): the sticker shows only
   // the pictogram with a little white around it, so it fills the picture field (Frank 15.11.2026).
   // Own stickers from the cover search before 0.4.53 carry no mark: a plate has its own size (pictogramCover.ts PLATE_W × PLATE_H).
@@ -645,6 +667,30 @@ export function trimWhite(image: DrawableImage, plate = false): DrawableImage {
   oc.drawImage(scan as unknown as DrawableImage, x0, y0, cw, ch, Math.round((ow - cw) / 2), top, cw, ch);
   scan.width = 0;
   scan.height = 0;
+  return out as unknown as DrawableImage;
+}
+
+/**
+ * A picture with a see-through ground on white paper: a cut-out drawing otherwise vanished on "Klassisch", whose ground
+ * takes the picture's own colour, and "Kassette" ran the see-through edge on as black bars. Opaque pictures unchanged.
+ */
+export function onPaper(image: DrawableImage): DrawableImage {
+  const { width: w, height: h } = imageSize(image);
+  const s = Math.min(1, 64 / Math.max(w, h, 1));
+  const [cw, ch] = [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))];
+  const look = createCanvas(cw, ch);
+  const lc = get2d(look);
+  lc.drawImage(image, 0, 0, cw, ch);
+  const d = lc.getImageData(0, 0, cw, ch).data;
+  let see = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) see++;
+  look.width = look.height = 0;
+  if (see < cw * ch * 0.005) return image;
+  const out = createCanvas(w, h);
+  const c = get2d(out);
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, w, h);
+  c.drawImage(image, 0, 0, w, h);
   return out as unknown as DrawableImage;
 }
 
@@ -771,7 +817,8 @@ async function loadGenerated(item: StickerItem, look: GeneratedLook): Promise<Lo
     ctx.fillText(item.number, 0, 0);
     ctx.restore();
   }
-  const titleStrip = strip ? measureTitleStrip(ctx, title, size) : undefined;
+  // Measured in the size of print, so the preview breaks the title as the PDF does.
+  const titleStrip = strip ? scaledStrip(measureTitleStrip(ctx, title, GENERATED_EDGE.print), size / GENERATED_EDGE.print) : undefined;
   if (!item.number) {
     // The symbol a little smaller and higher when the title strip goes below it.
     const icon = await iconImage(item.icon, ink, 2.2);
@@ -818,6 +865,8 @@ export function measureTitleStrip(ctx: MeasureCtx, title: string, size: number):
   const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 2 * pad);
   return { lines, font, w, h: lines.length * font * 1.12 + pad * 1.3 };
 }
+
+const scaledStrip = (s: TitleStrip, f: number): TitleStrip => ({ lines: s.lines, font: s.font * f, w: s.w * f, h: s.h * f });
 
 const STRIP_TILT = (-2 * Math.PI) / 180;
 

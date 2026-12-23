@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './shim';
 import './leinwand';
 import './netz';

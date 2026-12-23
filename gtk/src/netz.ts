@@ -1,5 +1,4 @@
 // fetch() für GJS mit libsoup 3 (die App ruft damit Cover, Entdecken und Firmware ab).
-// @ts-nocheck
 import Soup from 'gi://Soup?version=3.0';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -38,6 +37,11 @@ GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 30, () => {
   for (const [st, o] of offeneStroeme) if (jetzt - o.seit > 120000) { offeneStroeme.delete(st); st.close_async(GLib.PRIORITY_LOW, null, (x, r) => { try { x.close_finish(r); } catch { /* schon zu */ } }); }
   return GLib.SOURCE_CONTINUE;
 });
+/**
+ * Mehr als das wird nie ganz in den Speicher gelesen, wenn der Dienst die Größe nicht nennt oder Text kommen soll
+ * (Listen und Suchergebnisse haben höchstens einige MB). Downloads laufen als Strom und haben diese Grenze nicht.
+ */
+const GANZ_MAX = 64 * 1024 * 1024;
 /** Bis zu dieser Größe wird eine Antwort gleich ganz gelesen und der Strom geschlossen. */
 const GLEICH_LESEN = 2 * 1024 * 1024;
 
@@ -46,10 +50,10 @@ const GLEICH_LESEN = 2 * 1024 * 1024;
  * in Stücken, so sehen Downloads ihren Fortschritt und liegen nicht zweimal ganz im Speicher.
  */
 class Antwort {
-  status: number; statusText: string; headers: Kopf; url: string; _b: Uint8Array | null; _strom: any = null; _abbruch: any = null; _quelle: any = null; _leser: any = null; bodyUsed = false; type = 'basic'; redirected = false;
+  status: number; statusText: string; headers: Kopf; url: string; _max = Infinity; _b: Uint8Array | null; _strom: any = null; _abbruch: any = null; _quelle: any = null; _leser: any = null; bodyUsed = false; type = 'basic'; redirected = false;
   constructor(body?: any, init: any = {}) {
     this.status = init.status ?? 200; this.statusText = init.statusText ?? ''; this.headers = new Kopf(init.headers); this.url = init.url ?? '';
-    if (init.strom) { this._strom = init.strom; this._abbruch = init.abbruch; this._b = null; return; }
+    if (init.strom) { this._max = init.maxBytes ?? Infinity; this._strom = init.strom; this._abbruch = init.abbruch; this._b = null; return; }
     // Ein Strom als Inhalt (ReadableStream aus dem Kern, z. B. rangedFetch): Stück für Stück weiterreichen.
     if (body && typeof body.getReader === 'function') { this._quelle = body; this._b = null; return; }
     this._b = body == null ? new Uint8Array() : body instanceof Uint8Array ? body : typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body);
@@ -80,11 +84,15 @@ class Antwort {
     const abbrechen = async () => { ich._abbruch?.cancel(); ich._zu(); const q = ich._quelle; ich._quelle = null; await (ich._leser ?? q)?.cancel?.(); };
     return { getReader: () => ({ read: async () => { ich.bodyUsed = true; const v = await ich._stueck(); return v ? { done: false, value: v } : { done: true }; }, releaseLock() {}, cancel: abbrechen }), cancel: abbrechen };
   }
-  async _alles(): Promise<Uint8Array> {
+  /** Den ganzen Inhalt; ist er größer als `max`, bricht das Lesen ab. */
+  async _alles(max = Infinity): Promise<Uint8Array> {
     if (this._b) return this._b;
+    max = Math.min(max, this._max);
+    const zuGross = () => { this._abbruch?.cancel(); this._zu(); return new TypeError(`Die Antwort ist größer als ${Math.round(max / 1024 / 1024)} MB.`); };
+    if (Number(this.headers.get('content-length') ?? 0) > max) throw zuGross();
     const teile: Uint8Array[] = [];
     let n = 0;
-    for (let t = await this._stueck(); t; t = await this._stueck()) { teile.push(t); n += t.length; }
+    for (let t = await this._stueck(); t; t = await this._stueck()) { teile.push(t); n += t.length; if (n > max) throw zuGross(); }
     const b = new Uint8Array(n);
     let o = 0;
     for (const t of teile) { b.set(t, o); o += t.length; }
@@ -93,9 +101,9 @@ class Antwort {
   }
   async arrayBuffer() { const b = await this._alles(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
   async bytes() { return this._alles(); }
-  async text() { return new TextDecoder().decode(await this._alles()); }
+  async text() { return new TextDecoder().decode(await this._alles(GANZ_MAX)); }
   async json() { return JSON.parse(await this.text()); }
-  async blob() { return new Blob([await this._alles()], { type: this.headers.get('content-type') ?? '' }); }
+  async blob() { return new Blob([await this._alles() as BlobPart], { type: this.headers.get('content-type') ?? '' }); }
   clone() {
     if (!this._b) throw new TypeError('Antwort wird noch gelesen');
     return new Antwort(this._b, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url });
@@ -146,11 +154,12 @@ export async function holen(url: string | URL, init: any = {}): Promise<Antwort>
   offeneStroeme.set(strom, { seit: Date.now(), halten: [msg, abbruch, sitzung] });
   const kopf = new Kopf();
   msg.get_response_headers().foreach((n, v) => kopf.append(n, v));
-  const antwort = new Antwort(null, { status: msg.get_status(), statusText: msg.get_reason_phrase() ?? '', headers: kopf, url: msg.get_uri().to_string(), strom, abbruch });
+  // status_code statt get_status(): 429 („zu viele Anfragen“) fehlt in der Aufzählung von libsoup, GJS wirft dort einen Fehler.
+  const antwort = new Antwort(null, { status: msg.status_code, statusText: msg.get_reason_phrase() ?? '', headers: kopf, url: msg.get_uri().to_string(), strom, abbruch, maxBytes: init.maxBytes });
   // Kleine Antworten (Listen, Suchergebnisse, Cover) gleich ganz lesen: dann bleibt kein Strom offen liegen.
   const laenge = msg.get_response_headers().get_content_length();
   const klein = laenge > 0 ? laenge <= GLEICH_LESEN : !/audio|video|octet-stream|zip/i.test(kopf.get('content-type') ?? '');
-  if (klein && !init.stream) { try { await antwort._alles(); antwort.bodyUsed = false; } catch (e) { antwort._zu(); throw e; } }
+  if (klein && !init.stream) { try { await antwort._alles(GANZ_MAX); antwort.bodyUsed = false; } catch (e) { antwort._zu(); throw e; } }
   return antwort;
 }
 

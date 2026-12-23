@@ -303,7 +303,7 @@ export function Saetze(p: SaetzeProps) {
           ort={ortVon('shortcut', kontext)}
           an={d.on.shortcut}
           onLassen={lassen('shortcut')}
-          folge={d.on.shortcut ? <ShortcutFolge d={d} set={set} prof={prof} /> : undefined}
+          folge={d.on.shortcut ? <ShortcutFolge d={d} set={set} prof={prof} keys={p.keys} /> : undefined}
         >
           <Wahl<boolean>
             label="Kurzwahl"
@@ -590,8 +590,8 @@ function LockFolge({ d, set, prof, keys }: { d: Draft; set: (patch: Partial<Draf
   );
 }
 
-function ShortcutFolge({ d, set, prof }: { d: Draft; set: (patch: Partial<Draft>) => void; prof: FirmwareProfile }) {
-  const slots = shortcutSlots(prof);
+function ShortcutFolge({ d, set, prof, keys }: { d: Draft; set: (patch: Partial<Draft>) => void; prof: FirmwareProfile; keys?: KeyCount }) {
+  const slots = shortcutSlots(prof, keys);
   const sc = d.shortcut;
   const played = SHORTCUT_MODES.find((m) => m.mode === sc.mode);
   return (

@@ -42,6 +42,13 @@ describe('ARD Sounds pages', () => {
     expect(ardEpisodeUrl('https://www.ardsounds.de/sendung/x/urn:ard:show:a98eaa600a311568/')).toBeUndefined();
   });
 
+  it('leaves out the "Podcast: " ARD Sounds puts before every title of its link preview', () => {
+    const page = (title: string) => ardEpisodePage(`<meta property="og:title" content="${title}"/>`, 'https://www.ardsounds.de/episode/urn:ard:episode:6084a32f6b42f061/').title;
+    expect(page('Podcast: Was hat ein Glas Murmeln mit Mathe zu tun?')).toBe('Was hat ein Glas Murmeln mit Mathe zu tun?');
+    expect(page('Podcast: Türchen 1 | ARD Sounds')).toBe('Türchen 1');
+    expect(page('Der Podcast: wie er entsteht')).toBe('Der Podcast: wie er entsteht');
+  });
+
   it('reads an episode page: title, description, picture, age, length, end date', () => {
     const f = ardEpisodePage(fxText('pages/ard-episode.html'), EP('02e2c3207e8a1ab4'));
     expect(f).toMatchObject({

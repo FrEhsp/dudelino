@@ -7,7 +7,10 @@ import Gtk from 'gi://Gtk?version=4.0';
  */
 
 export interface Aufgabe {
-  stand(anteil: number | null, text?: string): void;
+  /** `sofort`: gleich zeichnen, etwa als Antwort auf einen Klick. */
+  stand(anteil: number | null, text?: string, sofort?: boolean): void;
+  /** Ab jetzt lässt sie sich nicht mehr anhalten. */
+  ohneAnhalten(): void;
   fertig(): void;
 }
 
@@ -62,14 +65,15 @@ export function aufgabe(titel: string, opts: { oeffnen?: () => void; anhalten?: 
   zeichnen();
   let zuletzt = 0;
   return {
-    stand(anteil, text = '') {
+    stand(anteil, text = '', sofort = false) {
       e.anteil = anteil; e.text = text;
       // Nicht bei jeder Datei neu bauen: höchstens alle halbe Sekunde.
       const jetzt = Date.now();
-      if (jetzt - zuletzt < 500) return;
+      if (!sofort && jetzt - zuletzt < 500) return;
       zuletzt = jetzt;
       zeichnen();
     },
+    ohneAnhalten() { e.anhalten = undefined; e.anteil = null; e.text = ''; zeichnen(); },
     fertig() { laufend.delete(e); zeichnen(); },
   };
 }

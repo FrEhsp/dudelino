@@ -31,8 +31,15 @@ export function loadPrinted(): Promise<void> {
   return loading;
 }
 
+const afterPrint = new Set<() => void>();
+/** Runs `fn` after every print and every file saved for printing. */
+export function onPrinted(fn: () => void): void {
+  afterPrint.add(fn);
+}
+
 /** The folders just printed or saved for printing, with the titles they had. */
 export function markPrinted(cardId: string | undefined, folders: readonly { folder?: number; title: string }[]): void {
+  for (const fn of afterPrint) fn();
   if (!cardId) return;
   const now: PrintedRecord = { [cardId]: {} };
   for (const f of folders) if (f.folder !== undefined) now[cardId][String(f.folder)] = f.title;
@@ -58,4 +65,13 @@ export function neverPrinted<T extends { folder?: number; title: string }>(recor
   const done = cardId ? record[cardId] : undefined;
   if (!done || !Object.keys(done).length) return null;
   return folders.filter((f) => f.folder !== undefined && done[String(f.folder)] !== f.title);
+}
+
+/**
+ * The group „Neu“ of the list: folders without a printed sticker while others have one. Empty when that tells
+ * nothing: nothing printed yet, or nothing but new ones.
+ */
+export function newGroup<T extends { folder?: number; title: string }>(record: PrintedRecord, cardId: string | undefined, folders: readonly T[]): T[] {
+  const fresh = neverPrinted(record, cardId, folders) ?? [];
+  return fresh.length < folders.length ? fresh : [];
 }

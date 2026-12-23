@@ -7,8 +7,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { CircleCheck, CopyPlus, Eraser, PenLine } from 'lucide-preact';
 import { decodeCard } from '../../core/tonuino/card';
-import { RAW_FIELDS, RAW_LABELS, cardFromBytes, emptyCardBytes, type FullCard } from '../../core/tonuino/cardedit';
-import { describeCard } from '../../core/tonuino/modes';
+import { RAW_FIELDS, RAW_LABELS, cardFromBytes, copyNote, emptyCardBytes, type FullCard } from '../../core/tonuino/cardedit';
+import { describeReadCard } from '../../core/tonuino/modes';
 import { folderName } from '../../core/tonuino/sd';
 import type { NfcAccess, NfcReadResult } from '../../platform/types';
 import { Dialog } from '../../ui/components/Dialog';
@@ -16,7 +16,7 @@ import { Button, Callout, Spinner } from '../../ui/components/controls';
 import { errorText } from '../../ui/components/Hints';
 import { toastError } from '../../ui/components/Toast';
 import { playCue } from '../../ui/sound';
-import { catalog, profile } from '../../app/state';
+import { catalog, firmwareIsKnown, profile } from '../../app/state';
 import { addToList, FreeCardDialog } from './FreeCardDialog';
 import { readCardNow } from './readerRun';
 import { holdTaps } from './nfcTap';
@@ -29,7 +29,7 @@ export function readCardText(data: Uint8Array): string {
   if (d.kind === 'foreign') return 'Auf der Karte steht etwas, das keine TonUINO-Karte ist.';
   if (d.kind === 'bad-version') return `Eine TonUINO-Karte mit unbekannter Version ${d.version}.`;
   const title = d.data.folder ? catalog.value?.folders[folderName(d.data.folder)]?.title : undefined;
-  const text = describeCard(d.data, profile.value);
+  const text = describeReadCard(d.data, profile.value, firmwareIsKnown.value);
   // The folder's name inside the sentence: "Hörbuch: Ordner 04 („Die Olchis“)." (not "Ordner 04. (Die Olchis)").
   const named = title ? `${text.replace(/\.$/, '')} („${title}“).` : text;
   return named + (d.data.version === 1 ? ' Im Kartenformat für TonUINO 2.0.' : '');
@@ -45,7 +45,7 @@ export function ReadCardActions({ data }: { data: Uint8Array }) {
     if (!card) return;
     setBusy(true);
     try {
-      await addToList(card, profile.value, 'Lege eine leere Karte auf und schreibe sie wie die anderen.');
+      await addToList(card, profile.value, copyNote(data, firmwareIsKnown.value) ?? 'Lege eine leere Karte auf und schreibe sie wie die anderen.');
     } catch (e) {
       toastError('Die Karte ließ sich nicht hinzufügen', e);
     } finally {

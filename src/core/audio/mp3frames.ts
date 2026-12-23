@@ -608,6 +608,28 @@ export interface Mp3Check {
   rebuild?: Mp3Rebuild;
   /** Playing time by the frame index, when the frames could be indexed. */
   durationSec?: number;
+  /** What the Xing/Info frame promises, when clearly fewer frames are there: the file breaks off (a download cut short). */
+  announcedSec?: number;
+}
+
+export interface CutOff {
+  /** What is there. */
+  sec: number;
+  /** What the file says it has. */
+  ofSec: number;
+}
+
+/** What is there and what should be: only when the end is clearly missing. */
+export function cutOffAt(sec: number, ofSec: number | undefined): CutOff | undefined {
+  return ofSec !== undefined && ofSec - sec > Math.max(2, ofSec * 0.02) ? { sec, ofSec } : undefined;
+}
+
+/** The playing time the Xing/Info frame promises, when the frames at the end are missing. Holes in the middle are damage. */
+function announcedSec(index: Mp3Index): number | undefined {
+  const frames = index.xing?.frames;
+  if (!frames || index.resyncs || frames <= index.frameCount) return undefined;
+  const sec = decodedSampleCount(index, frames, index.samplesPerFrame) / index.sampleRate;
+  return cutOffAt(index.durationSec, sec)?.ofSec;
 }
 
 /** True when a decoder put out clearly less than the frames hold: it dropped frames it could not decode. */
@@ -661,7 +683,8 @@ export function rebuildReason(index: Mp3Index, analysis?: { durationSec: number 
 export async function checkMp3(source: ByteSource, opts: ScanOptions = {}): Promise<{ check: Mp3Check; index?: Mp3Index }> {
   try {
     const index = await scanMp3(source, opts);
-    return { check: { rebuild: rebuildReason(index), durationSec: index.durationSec }, index };
+    const said = announcedSec(index);
+    return { check: { rebuild: rebuildReason(index), durationSec: index.durationSec, ...(said ? { announcedSec: said } : {}) }, index };
   } catch (e) {
     if (isAbortError(e) || !(e instanceof AudioError)) throw e;
     if (e.code === 'mixed-format') return { check: { rebuild: 'joined' } };
@@ -733,7 +756,8 @@ export async function mp3DurationSec(source: ByteSource, tagged: number | undefi
  * bitrate. Undefined when only counting the frames tells.
  */
 export async function quickDuration(source: ByteSource, probe: Mp3Probe, tagged: number | undefined, signal?: AbortSignal): Promise<number | undefined> {
-  if (probe.xing?.frames && !countsPart(probe.tags.audioEnd - probe.firstFrame, probe.xing.bytes)) return tagged ?? probe.durationSec;
+  const bytes = probe.tags.audioEnd - probe.firstFrame;
+  if (probe.xing?.frames && !countsPart(bytes, probe.xing.bytes) && !breaksOff(bytes, probe.xing.bytes)) return tagged ?? probe.durationSec;
   if (!probe.xing && (await looksConstant(source, probe, signal))) {
     return tagged !== undefined && Math.abs(tagged - probe.durationSec) < 1 ? tagged : probe.durationSec;
   }
@@ -745,6 +769,11 @@ function countsPart(audioBytes: number, counted: number | undefined): boolean {
   return !!counted && audioBytes - counted > Math.max(64 << 10, counted / 100);
 }
 
+/** The Xing/Info frame counts clearly more bytes than the file holds: its end is missing. */
+function breaksOff(audioBytes: number, counted: number | undefined): boolean {
+  return !!counted && counted - audioBytes > Math.max(16 << 10, counted / 50);
+}
+
 /**
  * The same as mp3DurationSec, with the frame index at hand: `tagged` when it
  * can be trusted (a Xing/Info frame for the whole file, or a constant
@@ -752,6 +781,7 @@ function countsPart(audioBytes: number, counted: number | undefined): boolean {
  */
 export function mp3DurationOf(index: Mp3Index, tagged: number | undefined): number {
   if (tagged === undefined) return index.durationSec;
+  if (announcedSec(index)) return index.durationSec;
   if (index.xing?.frames && !countsPart(index.tags.audioEnd - index.audioStart, index.xing.bytes)) return tagged;
   if (!index.xing && index.cbr && Math.abs(tagged - index.durationSec) < 1) return tagged;
   return index.durationSec;

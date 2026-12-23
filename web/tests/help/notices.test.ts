@@ -95,7 +95,9 @@ describe('third-party notices: npm packages', () => {
       const dir = join(root, 'node_modules', notice.name);
       const pkg = readJson<PackageJson>('node_modules', notice.name, 'package.json');
       const author = typeof pkg.author === 'string' ? pkg.author : (pkg.author?.name ?? '');
-      const known = `${licenceText(dir)} ${author}`;
+      // Fluent's icons name nobody in their package, only Microsoft's repository.
+      const owner = !licenceText(dir) && !author && /github\.com\/microsoft\//.test(JSON.stringify(readJson<{ repository?: unknown }>('node_modules', notice.name, 'package.json').repository)) ? 'Microsoft Corporation' : '';
+      const known = `${licenceText(dir)} ${author} ${owner}`;
       expect(notice.holders.length, notice.name).toBeGreaterThan(0);
       for (const holder of notice.holders) {
         expect(notice.copyright, notice.name).toContain(holder);

@@ -1,0 +1,623 @@
+/*
+ * Windows-App: Anordnung der Seiten in der Form eines Windows-11-Programms. Die Bedienelemente bringt Fluent UI mit
+ * (ui.tsx, roh.tsx); hier stehen Farben und Maße nur als Fluent-Tokens (thema.ts legt sie an :root).
+ * Aufbau: 1 Variablen für die CSS der Seiten, 2 Grundlagen, 3 Rahmen, 4 Zeilen und Gruppen, 5 Fluent-Bausteine im Einsatz,
+ * 6 Dialog, Menü, Meldung, 7 die einzelnen Seiten. „:root“ davor heißt: gilt vor der CSS der Seite, die später lädt.
+ */
+
+/* ---------- 1 Variablen ---------- */
+:root {
+  --karte-rand: color-mix(in srgb, var(--colorNeutralForeground1) 9%, transparent);
+  --akzent-zart: color-mix(in srgb, var(--colorBrandBackground) 12%, var(--colorNeutralBackground1));
+  --seite-rand: 32px;
+  --seite-breite: 1128px;
+
+  --adw-accent: var(--colorCompoundBrandBackground);
+  --adw-accent-fg: var(--colorNeutralForegroundOnBrand);
+  --adw-accent-text: var(--colorBrandForeground1);
+  --adw-window: var(--colorNeutralBackground2);
+  --adw-view: var(--colorNeutralBackground1);
+  --adw-header: var(--colorNeutralBackground2);
+  --adw-sidebar: var(--colorNeutralBackground1);
+  --adw-card: var(--colorNeutralBackground1);
+  --adw-fg: var(--colorNeutralForeground1);
+  --adw-dim: var(--colorNeutralForeground3);
+  --adw-border: var(--karte-rand);
+  --adw-row-hover: var(--colorNeutralBackground1Hover);
+  --adw-btn: var(--colorNeutralBackground6);
+  --adw-btn-hover: var(--colorNeutralBackground1Hover);
+  --adw-btn-active: var(--colorNeutralBackground1Pressed);
+  --adw-shade: var(--karte-rand);
+  --adw-card-shadow: var(--shadow2);
+  --adw-dialog-shadow: var(--shadow64);
+  --adw-destructive: var(--colorStatusDangerForeground1);
+  --adw-destructive-bg: var(--colorStatusDangerBackground3);
+  --adw-warning: var(--colorStatusWarningForeground3);
+  --adw-success: var(--colorStatusSuccessForeground1);
+  --adw-selected: var(--akzent-zart);
+  --adw-focus: var(--colorStrokeFocus2);
+}
+:root[data-bs-theme] {
+  --bs-body-font-family: var(--fontFamilyBase);
+  --bs-font-sans-serif: var(--fontFamilyBase);
+  --bs-font-monospace: var(--fontFamilyMonospace);
+  --bs-body-font-size: 14px;
+  --bs-body-line-height: 20px;
+  --bs-body-color: var(--colorNeutralForeground1);
+  --bs-body-bg: var(--colorNeutralBackground2);
+  --bs-emphasis-color: var(--colorNeutralForeground1);
+  --bs-secondary-color: var(--colorNeutralForeground3);
+  --bs-secondary-bg: var(--colorNeutralBackground3);
+  --bs-border-color: var(--karte-rand);
+  --bs-border-color-translucent: var(--karte-rand);
+  --bs-border-radius: 4px;
+  --bs-border-radius-sm: 4px;
+  --bs-border-radius-lg: 8px;
+  --bs-primary: var(--colorCompoundBrandStroke);
+  --bs-link-color: var(--colorBrandForegroundLink);
+  --bs-link-hover-color: var(--colorBrandForegroundLinkHover);
+  --bs-heading-color: inherit;
+  --bs-highlight-bg: var(--akzent-zart);
+  --bs-code-color: inherit;
+  color-scheme: light;
+}
+:root[data-bs-theme='dark'] {
+  --akzent-zart: color-mix(in srgb, var(--colorBrandBackground) 40%, var(--colorNeutralBackground1));
+  color-scheme: dark;
+}
+
+/* ---------- 2 Grundlagen ---------- */
+html, body, #app { height: 100%; }
+body { overflow: hidden; background: var(--colorNeutralBackground3); cursor: default; }
+/* Ein Programm, keine Webseite: Beschriftungen lassen sich nicht versehentlich markieren, Texte in Feldern und Befehle schon. */
+#app > .huelle { height: 100%; background: var(--colorNeutralBackground3); user-select: none; -webkit-user-select: none; }
+input, textarea, code, pre, .ueber-lizenztext, .log-liste, .text-pre, .status-desc, .alert-text, .toast-text { user-select: text; -webkit-user-select: text; }
+a { color: var(--colorBrandForegroundLink); text-underline-offset: 2px; }
+a, a * { cursor: pointer; }
+button, label, select, summary { cursor: default; }
+h1, h2, h3, h4, h5, h6 { font-weight: var(--fontWeightSemibold); }
+b, strong { font-weight: var(--fontWeightSemibold); }
+code, kbd, pre, .font-monospace { font-size: 13px; }
+
+.title-1 { font: var(--fontWeightSemibold) 20px/28px var(--fontFamilyBase); margin: 0; }
+.title-2 { font: var(--fontWeightSemibold) 20px/28px var(--fontFamilyBase); margin: 0; }
+.title-3 { font: var(--fontWeightSemibold) 16px/22px var(--fontFamilyBase); margin: 0; }
+.title-4 { font: var(--fontWeightSemibold) 14px/20px var(--fontFamilyBase); margin: 0; }
+.heading { font-weight: var(--fontWeightSemibold); }
+.caption, small, .small { font-size: 12px; line-height: 16px; }
+.caption-heading { font-size: 12px; line-height: 16px; font-weight: var(--fontWeightSemibold); }
+.fw-bold { font-weight: var(--fontWeightSemibold) !important; }
+.dim-label { color: var(--colorNeutralForeground3) !important; }
+.numeric { font-variant-numeric: tabular-nums; }
+.text-accent { color: var(--colorBrandForeground1) !important; }
+.text-warning-adw { color: var(--colorStatusWarningForeground3) !important; }
+.text-success-adw { color: var(--colorStatusSuccessForeground1) !important; }
+.text-danger-adw { color: var(--colorStatusDangerForeground1) !important; }
+.min-w-0 { min-width: 0; }
+.gap-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.text-pre { white-space: pre-wrap; }
+.d-contents { display: contents; }
+.numeric { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+/* Symbole: im Text 16 px, in Zeilen und Knöpfen 20 px */
+.bi { width: 1em; height: 1em; font-size: 16px; vertical-align: -3px; flex: none; }
+.fs-1.bi { font-size: 40px !important; }
+.fs-2.bi { font-size: 32px !important; }
+.fs-4.bi { font-size: 24px !important; }
+
+/* Fokus wie Fluent: außen dunkel (hell im Dunkelmodus), nur mit der Tastatur */
+:focus { outline: none; }
+:where(button, a, label, summary, [tabindex], .card):focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: -1px; border-radius: 4px; }
+.nav-page:focus, .split-sidebar:focus, .modal-content:focus, .modal-content:focus-visible, .be-schritte:focus { outline: none !important; }
+label.list-group-item:has(input:is([type='checkbox'], [type='radio']):focus-visible) { outline: 2px solid var(--colorStrokeFocus2); outline-offset: -1px; }
+label.list-group-item [data-fui-focus-within]:focus-within::after, label.list-group-item [data-fui-focus-visible]::after { border-color: transparent !important; outline-color: transparent !important; }
+
+/* Rollbalken wie Windows 11: schmal, ohne Pfeile, beim Darüberfahren dicker */
+::-webkit-scrollbar { width: 14px; height: 14px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--colorNeutralForeground1) 42%, transparent); background-clip: padding-box; border: 5px solid transparent; border-radius: 7px; min-height: 40px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--colorNeutralForeground1) 55%, transparent); background-clip: padding-box; border-width: 4px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+
+/* Windows 11: Titelleiste und Navigation sind eine Fläche aus Mica, dem Material des Fensters (src-tauri/src/win_fenster.rs). */
+.mica body, .mica #app > .huelle, .mica .leiste { background: transparent; }
+
+/* ---------- 3 Rahmen ---------- */
+.app-window { height: 100%; }
+.app-window.desk { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: clip; }
+.leiste { grid-area: 1 / 1 / 3 / 2; width: 248px; height: 100%; background: var(--colorNeutralBackground3); border: 0; }
+.leiste-kopf { padding: 8px 8px 4px; }
+.leiste-kopf > .fui-Hamburger { width: 40px; min-width: 40px; height: 40px; border-radius: 4px; }
+.leiste-kopf > .fui-Hamburger:hover { background: var(--colorNeutralBackground3Hover); }
+.leiste-punkte { background: transparent; padding: 0 4px; }
+.leiste-punkte .leiste-punkt { background: transparent; min-height: 40px; align-items: center; margin-bottom: 2px; }
+.leiste-punkte .leiste-punkt:hover { background: var(--colorNeutralBackground3Hover); }
+.leiste-punkte .leiste-punkt:active { background: var(--colorNeutralBackground3Pressed); }
+.leiste-punkte .leiste-punkt[aria-current='page'] { background: var(--colorNeutralBackground3Selected); }
+.leiste-punkte .leiste-punkt::after { margin-inline-start: -10px; width: 3px; height: 16px; }
+.leiste-punkt > .fui-NavItem__icon, .leiste-punkt svg { width: 20px; height: 20px; }
+.leiste-fuss { padding-bottom: 8px; }
+.leiste.eng { width: 56px; min-width: 56px; }
+.leiste.eng .leiste-punkt { justify-content: center; padding-inline: 0; }
+/* Schmales Fenster: aufgeklappt liegt die Leiste über dem Inhalt, der bleibt, wo er ist. */
+.app-window.desk:has(> .leiste.darueber) { grid-template-columns: 56px minmax(0, 1fr); }
+:root .leiste.darueber { position: relative; z-index: 41; background: var(--colorNeutralBackground3); border-radius: 0 8px 8px 0; box-shadow: var(--shadow16); animation: leiste-auf 0.15s cubic-bezier(0.1, 0.9, 0.2, 1); }
+.leiste-weg { position: fixed; inset: 0; z-index: 40; }
+@keyframes leiste-auf { from { clip-path: inset(0 192px 0 0); } to { clip-path: inset(0 -24px 0 0); } }
+.desk-hinweis { grid-column: 2; }
+.desk-hinweis > .banner-adw.fui-MessageBar { margin: 8px 12px 8px 0; }
+.desk-inhalt { grid-column: 2; grid-row: 2; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--colorNeutralBackground2); border: 1px solid var(--karte-rand); border-width: 1px 0 0 1px; border-top-left-radius: 8px; }
+.app-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.app-body > [hidden] { display: none !important; }
+.scroller, .modal-body, .dropdown-menu, textarea { overscroll-behavior: contain; }
+.scroller { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }
+
+/* Unterseite: neben der Leiste, kommt wie in Windows leise von unten */
+.nav-page { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--colorNeutralBackground2); z-index: 20; }
+.nav-page.anim > .scroller > *, .nav-page.anim > .headerbar { animation: seite-ein 0.22s cubic-bezier(0.1, 0.9, 0.2, 1); }
+@keyframes seite-ein { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Kopf einer Seite: Pfeil zurück, großer Titel, rechts die Befehle; Titel und Inhalt beginnen an derselben Kante */
+.headerbar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.headerbar .hb-start, .headerbar .hb-end { display: flex; align-items: center; gap: 4px; flex: none; }
+.headerbar .hb-end { margin-left: auto; }
+.headerbar .headerbar-title { min-width: 0; flex: 1; }
+.headerbar .window-title { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seiten-kopf { padding: 20px var(--seite-rand) 12px; max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); width: 100%; }
+.seiten-kopf.voll { max-width: none; }
+.seiten-kopf .hb-start { margin-left: -6px; }
+.seiten-kopf .window-title { font: var(--fontWeightSemibold) 24px/32px var(--fontFamilyBase); }
+.clamp { max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); margin-inline: 0; padding: 4px var(--seite-rand) 32px; }
+.clamp.full { max-width: none; }
+:root .clamp.zweispaltig { max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); padding-inline: var(--seite-rand); }
+
+/* Bereich rechts (Ordner, „Noch zu tun“) oder links (Lötplan, Sticker) */
+.split { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow-x: clip; }
+.split > .split-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.split > .split-sidebar { width: clamp(320px, 33%, 480px); flex: none; background: var(--colorNeutralBackground1); border-left: 1px solid var(--karte-rand); display: flex; flex-direction: column; min-height: 0; }
+.split.side-start > .split-sidebar { order: -1; border-left: 0; border-right: 1px solid var(--karte-rand); }
+.split.collapsed > .split-sidebar, .split.gleitet-ein > .split-sidebar, .split > .split-sidebar.gleitet-aus { position: absolute; top: 0; right: 0; bottom: 0; z-index: 15; box-shadow: var(--shadow16); }
+.split.collapsed:not(.full-sidebar) > .split-sidebar { width: min(440px, 62%); }
+.split.collapsed > .split-sidebar, .split.gleitet-ein > .split-sidebar { animation: bereich-ein 0.2s cubic-bezier(0.1, 0.9, 0.2, 1); }
+.split > .split-sidebar.gleitet-aus { animation: bereich-aus 0.15s ease-in forwards; pointer-events: none; }
+.split.collapsed.full-sidebar > .split-sidebar { width: 100%; box-shadow: none; }
+.split.collapsed > .split-dim { position: absolute; inset: 0; background: var(--colorBackgroundOverlay); opacity: 0.5; z-index: 14; }
+@keyframes bereich-ein { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes bereich-aus { from { transform: none; } to { transform: translateX(100%); } }
+.nav-page .split-sidebar { border-top: 1px solid var(--karte-rand); padding-top: 12px; }
+.split-sidebar > .headerbar { padding: 14px 12px 8px 16px; align-items: flex-start; }
+.split-sidebar .clamp { padding: 4px 16px 24px; }
+.split-sidebar > .headerbar .window-title { font: var(--fontWeightSemibold) 16px/22px var(--fontFamilyBase); padding-top: 5px; }
+
+/* ---------- 4 Gruppen und Zeilen ---------- */
+.pref-group { margin-bottom: 24px; }
+.pref-group-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.pref-group-head .head-text { flex: 1; min-width: 0; }
+.pref-group-title { font: var(--fontWeightSemibold) 14px/20px var(--fontFamilyBase); margin: 0; }
+.pref-group-desc { color: var(--colorNeutralForeground3); font-size: 12px; line-height: 16px; margin: 2px 0 0; }
+
+.list-group { display: flex; flex-direction: column; gap: 4px; padding: 0; margin: 0; }
+.list-group-item { display: block; width: 100%; margin: 0; padding: 9px 16px; color: var(--colorNeutralForeground1); background: var(--colorNeutralBackground1); border: 1px solid var(--karte-rand); border-radius: 4px; text-align: left; font: inherit; }
+.list-group-item-action:hover { background: var(--colorNeutralBackground1Hover); }
+.list-group-item-action:active { background: var(--colorNeutralBackground1Pressed); }
+.row-item { display: flex !important; align-items: center; gap: 16px; min-height: 48px; }
+.row-item .row-text, .scale-row .row-text { flex: 1 1 8em; min-width: 0; display: flex; flex-direction: column; }
+.row-item .row-title, .row-item .row-sub { overflow-wrap: break-word; hyphens: manual; }
+.row-item .row-sub, .scale-row .row-sub { color: var(--colorNeutralForeground3); font-size: 12px; line-height: 16px; }
+.row-item .row-prefix, .row-item .row-suffix { flex: none; display: flex; align-items: center; gap: 8px; }
+.row-item .row-prefix > .bi { font-size: 20px; }
+.row-item .row-suffix > .bi { color: var(--colorNeutralForeground3); }
+.row-item.property { min-height: 44px; }
+.row-item.property .row-title { color: var(--colorNeutralForeground3); font-size: 12px; line-height: 16px; }
+.row-item.property .row-sub { color: var(--colorNeutralForeground1); font-size: 14px; line-height: 20px; }
+.row-item.disabled-row, .list-group-item.disabled-row { color: var(--colorNeutralForegroundDisabled); pointer-events: none; }
+.disabled-row :is(.row-sub, .dim-label, .bi) { color: inherit !important; }
+.row-item.active { background: var(--colorNeutralBackground1Selected); }
+.row-item.active:not(.auswahl-zeile) { box-shadow: inset 3px 0 0 var(--colorCompoundBrandStroke); }
+.scale-row { padding-bottom: 6px; }
+.scale-row .fui-Slider { width: 100%; }
+/* Ein Regler mit feinen Schritten zeigt keine Striche dafür */
+.fui-Slider__rail::before { background-image: none !important; }
+
+/* Felder: Beschriftung darüber, ohne Karte darum */
+.list-group-item.entry-row { border: 0; background: none; padding: 4px 0; min-height: 0; }
+.entry-row .entry-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.entry-row label { line-height: 20px; }
+.entry-row .entry-feld { display: flex; align-items: center; gap: 8px; }
+.entry-row .entry-feld > :is(.fui-Input, .fui-Textarea) { flex: 1; min-width: 0; }
+.list-group:has(> .entry-row) { gap: 8px; }
+
+/* Aufklappzeile: Kopf und Inhalt in einer Karte, wie in den Einstellungen */
+.expander { border: 1px solid var(--karte-rand); border-radius: 4px; background: var(--colorNeutralBackground1); overflow: hidden; }
+.expander-kopf { position: relative; }
+.expander-kopf > .fui-AccordionHeader { font: inherit; }
+.expander-kopf .list-group-item { border: 0; background: transparent; }
+.expander-kopf .list-group-item:hover { background: var(--colorNeutralBackground1Hover); }
+.expander-kopf .fui-AccordionHeader__expandIcon { padding: 0; color: var(--colorNeutralForeground3); margin-left: 0; }
+.expander-kopf .fui-AccordionHeader__expandIcon svg { width: 16px; height: 16px; }
+.expander-kopf .expander-knoepfe { position: absolute; right: 48px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+.expander-body { margin: 0; background: var(--colorNeutralBackground2); border-top: 1px solid var(--karte-rand); }
+.expander-body .list-group { gap: 0; }
+.expander-body > .list-group > .list-group-item:not(.entry-row) { border-width: 0 0 1px; border-radius: 0; background: transparent; }
+.expander-body > .list-group > .list-group-item:last-child { border-bottom: 0; }
+.expander-body > .list-group > .list-group-item-action:hover { background: var(--colorNeutralBackground1Hover); }
+.expander-body > .list-group > .entry-row { padding: 8px 16px; }
+.list-group-flush { gap: 0; }
+/* Aufklappzeilen, die eine Seite selbst baut: Kopf und Inhalt ohne Lücke */
+.list-group > button.list-group-item[aria-expanded='true'] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.list-group > button.list-group-item[aria-expanded='true'] + :is(.list-group-item, .expander-body) { margin-top: -5px; border: 1px solid var(--karte-rand); border-radius: 0 0 4px 4px; background: var(--colorNeutralBackground2); }
+.list-group-item.p-0 { overflow: hidden; }
+button.list-group-item[aria-expanded] .row-suffix .bi { font-size: 16px; }
+
+/* Lange Listen (Titel, Sticker, Ordner, Meldungen der Box): dicht und ohne Karten, wie im Explorer */
+.titel-liste > .list-group, .sticker-liste .list-group, .regal-inhalt > .list-group, .log-liste { gap: 2px; }
+:is(.titel-liste, .sticker-liste) .list-group > .list-group-item, .regal-inhalt > .list-group > .list-group-item, .log-liste > .list-group-item { border-color: transparent; background: transparent; padding: 4px 10px; min-height: 44px; }
+:is(.titel-liste, .sticker-liste) .list-group > .list-group-item:not(.disabled-row):hover, .regal-inhalt > .list-group > .list-group-item:hover { background: var(--colorSubtleBackgroundHover); }
+.titel-liste > .list-group > .row-item, .sticker-liste .row-item { gap: 10px; }
+.regal-inhalt > .list-group > .list-group-item.active { background: var(--colorSubtleBackgroundSelected); }
+
+/* Nummerierte Schritte und Tastenkürzel: schlichte Liste, keine Karte je Zeile */
+.kuerzel-spalten .list-group { gap: 0; }
+.row-item:has(> .row-prefix > :is(.schritt-nr, .title-3.text-accent)), .row-item:has(> .row-prefix > :is(.schritt-nr, .title-3.text-accent)) ~ .row-item:has(> .row-text > .dim-label), .kuerzel-spalten .list-group-item { border-color: transparent; border-radius: 0; background: none; padding-inline: 0; }
+.row-item:has(> .row-prefix > :is(.schritt-nr, .title-3.text-accent)) { align-items: baseline; gap: 8px; padding-block: 5px; min-height: 0; }
+.kuerzel-spalten .list-group-item + .list-group-item { border-top-color: var(--karte-rand); }
+
+/* ---------- 5 Fluent-Bausteine im Einsatz ---------- */
+/* Knöpfe werden so breit wie ihr Text (Fluent gibt „Alle“ sonst 96 px), Hauptknöpfe behalten die Mindestbreite */
+.btn.fui-Button { min-width: 0; white-space: nowrap; font-weight: var(--fontWeightRegular); }
+.btn.btn-icon.fui-Button { min-width: 32px; }
+.btn.roh { gap: 6px; }
+.btn .bi { font-size: 1em; vertical-align: -0.15em; }
+.btn .fui-Button__icon .bi { font-size: 20px; vertical-align: 0; }
+.btn:not(.btn-icon) .fui-Button__icon .bi { font-size: 18px; }
+.btn.fui-Button--small .bi, .btn-sm .bi { font-size: 16px; }
+.btn:not(.roh) > .bi { margin-inline-start: 6px; }
+.btn-danger:not(:disabled) { background: var(--colorStatusDangerBackground3); color: var(--colorNeutralForegroundStaticInverted); }
+.btn-danger:not(:disabled):hover { background: var(--colorStatusDangerBackground3Hover); }
+.btn-danger:not(:disabled):hover:active { background: var(--colorStatusDangerBackground3Pressed); }
+.btn-flat.active, .btn-flat[aria-pressed='true'], .btn-flat[aria-expanded='true'] { background: var(--colorSubtleBackgroundSelected); }
+.btn.text-danger-adw .bi { color: inherit; }
+/* Beim Darüberfahren bleibt das Zeichen grau, lila ist nur der Hauptknopf */
+:is(.btn:not(.btn-primary, .btn-danger), .fui-Hamburger):is(:hover, :active) :is(.fui-Button__icon, .fui-Button__icon svg) { color: inherit; }
+.fui-Hamburger:is(:hover, :active) { color: var(--colorNeutralForeground2); }
+.regal-inhalt > .btn .heading { font-weight: inherit; }
+.btn.verweis { color: var(--colorBrandForegroundLink); }
+
+/* Zusammengehörige Knöpfe */
+.btn-group { display: inline-flex; vertical-align: middle; }
+.btn-group:has(> .btn-secondary, > .btn-primary) > .btn { border-radius: 0; margin-left: -1px; }
+.btn-group:has(> .btn-secondary, > .btn-primary) > .btn:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.btn-group:has(> .btn-secondary, > .btn-primary) > .btn:last-child { border-radius: 0 4px 4px 0; }
+/* Auswahl aus wenigen (role=radio): die gewählte Antwort trägt den Akzent, aber keine lila Fläche; die hat nur der Hauptknopf */
+:root .btn.btn[role='radio']:is([aria-checked='true'], .active), :root .btn-group .btn.btn.active, :root .btn-group .btn.btn[aria-pressed='true'] { background: var(--akzent-zart); color: var(--colorBrandForeground1); border-color: var(--colorCompoundBrandStroke); z-index: 1; }
+.btn-group.flex-wrap { flex-wrap: wrap; }
+
+.fui-Checkbox { min-width: 0; }
+.fui-Checkbox__indicator { margin: 6px; }
+.row-prefix .fui-Checkbox, .row-prefix .fui-Radio { margin: -6px; }
+.fui-Radio__indicator { margin: 6px; }
+.row-suffix .fui-Switch { margin: -6px 0; }
+.row-suffix .fui-Switch__indicator { margin-inline: 0; }
+.fui-Input, .fui-Select, .fui-Textarea, .fui-SearchBox { font-size: 14px; }
+.fui-Textarea { width: 100%; }
+.row-item .fui-Input { width: auto; }
+.row-item .fui-SpinButton { width: 104px; min-width: 104px; }
+.text-end input { text-align: end; }
+.mm-feld { width: 6.5em !important; }
+.w-auto { min-width: 0; }
+
+/* Auswahlfeld: so breit wie der gewählte Wert, passt es nicht neben die Beschriftung, kommt es darunter */
+.fui-Select { min-width: 0; max-width: 100%; }
+.fui-Select__select { field-sizing: content; min-width: 120px; max-width: 100%; text-overflow: ellipsis; }
+.row-item.combo-row, .einst-auswahl { flex-wrap: wrap; row-gap: 6px; }
+.row-item.combo-row > .row-text { flex: 1 1 5em; }
+.row-item .fui-Select { flex: 0 1 auto; margin-left: auto; }
+.mb-3 .fui-Select__select, .fui-Select.mb-3 .fui-Select__select { width: 100%; }
+/* Die aufgeklappte Liste wie das Dropdown von Fluent (Chromium ab 135, WebView2 hält sich selbst aktuell); davor die des Systems */
+@supports (appearance: base-select) {
+  .fui-Select__select, .fui-Select__select::picker(select) { appearance: base-select; }
+  .fui-Select__select { display: inline-block; white-space: nowrap; overflow: clip; overflow-clip-margin: content-box; line-height: 30px; padding-block: 0; }
+  .fui-Select__select::picker-icon { display: none; }
+  .fui-Select__select::picker(select) { margin-block: 4px; padding: 4px; border: 1px solid var(--colorTransparentStroke); border-radius: 8px; background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); box-shadow: var(--shadow16); max-height: min(420px, 70vh); min-width: anchor-size(width); }
+  .fui-Select__select option { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 12px 6px 8px; border-radius: 4px; font-size: 14px; line-height: 20px; }
+  .fui-Select__select option::checkmark { content: ''; width: 3px; height: 16px; border-radius: 2px; background: var(--colorCompoundBrandStroke); visibility: hidden; }
+  .fui-Select__select option:checked::checkmark { visibility: visible; }
+  .fui-Select__select option:is(:hover, :focus-visible) { background: var(--colorNeutralBackground1Hover); outline: none; }
+  .fui-Select__select option:checked { background: var(--colorNeutralBackground1Selected); }
+  .fui-Select__select option:disabled { color: var(--colorNeutralForegroundDisabled); background: none; }
+}
+
+/* Suchfeld: die Lupe bringt SearchBox mit, die der Seite ist überflüssig */
+.search-entry { position: relative; min-width: 0; }
+.search-entry > .bi { display: none; }
+.fui-SearchBox:has(input:placeholder-shown) .fui-SearchBox__dismiss { visibility: hidden; }
+.fui-SearchBox { width: 100%; max-width: none; }
+
+.alert.fui-MessageBar { margin-bottom: 12px; align-items: start; padding-block: 8px; min-height: 0; white-space: normal; grid-template-columns: auto 1fr; }
+.alert .fui-MessageBar__icon { margin-top: 2px; }
+.alert .alert-text { font-size: 14px; line-height: 20px; min-width: 0; padding: 0; display: block; }
+.modal-body > :last-child, .modal-body > .alert:last-child { margin-bottom: 0; }
+.banner-adw.fui-MessageBar { margin: 0 0 8px; white-space: normal; }
+.app-body .banner-adw.fui-MessageBar { margin: 16px var(--seite-rand) 0; flex: none; }
+.app-body .clamp .banner-adw.fui-MessageBar, .app-body .regal-inhalt .banner-adw.fui-MessageBar { margin: 0 0 12px; }
+/* Bringt der Text sein eigenes Zeichen mit (Schloss, Warndreieck), genügt eins */
+.banner-adw:has(.fui-MessageBarBody .bi) .fui-MessageBar__icon { display: none; }
+.banner-adw .fui-MessageBarBody .bi { font-size: 20px; vertical-align: -5px; margin-right: 6px; }
+.progress { width: 100%; }
+.fui-Badge { max-width: 100%; }
+.badge { font-size: 12px; line-height: 16px; font-weight: var(--fontWeightSemibold); }
+span.badge:not(.fui-Badge) { display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px; border-radius: 4px; }
+.card { --fui-Card--size: 12px; border-radius: 4px; }
+.card.fui-Card { border: 1px solid var(--karte-rand); box-shadow: none; border-radius: 4px; }
+.card.fui-Card::after { border: 0; }
+.reiter-inhalt { display: inline-flex; align-items: center; gap: 6px; }
+.reiter-inhalt .bi { font-size: 18px; }
+.kbd-adw { background: var(--colorNeutralBackground3); color: var(--colorNeutralForeground1); border: 1px solid var(--colorNeutralStroke1); border-bottom-width: 2px; border-radius: 4px; padding: 1px 7px; font: 12px/16px var(--fontFamilyBase); }
+
+/* ---------- 6 Dialog, Menü, Meldung ---------- */
+.modal { position: fixed; inset: 0; z-index: 1055; }
+.modal-content.fui-DialogSurface { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--karte-rand); border-radius: 8px; width: calc(100vw - 48px); max-width: 560px; max-height: calc(100dvh - 48px); overflow: hidden; }
+.modal-sm2.fui-DialogSurface { max-width: 448px; }
+.modal-lg2.fui-DialogSurface { max-width: 760px; }
+.modal-xl2.fui-DialogSurface { max-width: 1080px; }
+.modal-header.headerbar { padding: 16px 12px 8px 24px; min-height: 0; }
+.modal-header .headerbar-title { font: var(--fontWeightSemibold) 20px/28px var(--fontFamilyBase); }
+.modal-header .hb-start { margin-left: -10px; }
+/* Pfeil zurück links vom Titel, andere Befehle rechts vor dem X */
+.modal-header .hb-start:not(:has(.bi-chevron-left, .bi-arrow-left)) { order: 1; margin-left: 0; }
+.modal-header .hb-end { order: 2; margin-left: 0; }
+.modal-body { padding: 8px 24px 24px; overflow-y: auto; min-height: 0; flex: 1 1 auto; margin: 0; }
+.modal-body.flush { padding: 0; }
+.modal-content > .modal-body:first-child { padding-top: 24px; }
+.modal-footer { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px; width: 100%; margin: 0; background: var(--colorNeutralBackground2); border-top: 1px solid var(--karte-rand); flex: none; reading-flow: flex-visual; }
+.modal-footer > .w-100:not(:only-child) { width: auto !important; flex: 1 1 auto; justify-content: flex-end !important; }
+.modal-footer > span.me-1 { display: contents !important; }
+.modal-footer > span.me-1 > .btn-flat { order: -1; margin-right: auto; }
+.modal-footer > span.me-1 > .btn:not(.btn-flat) { order: 3; }
+.modal-footer > .w-100:empty { display: none !important; }
+.modal-footer > * { margin: 0; }
+.modal-footer > .btn:not(.btn-icon, .btn-flat) { min-width: 112px; }
+.alert-heading { font: var(--fontWeightSemibold) 20px/28px var(--fontFamilyBase); margin-bottom: 12px; }
+.alert-dialog .modal-body { padding-top: 24px; }
+.alert-extra { margin-top: 16px; }
+:root .titel-zwei { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.3; }
+.titel-zwei > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-header .titel-zwei > .caption { font-weight: 400; }
+
+.dropdown { position: relative; display: inline-flex; }
+/* Was eine Seite selbst aufklappt (Angefangenes Blatt, Menü am leeren Etikett), wie MenuPopover von Fluent */
+:is(div, ul).dropdown-menu:not(.fui-MenuPopover) { list-style: none; margin: 0; padding: 4px; min-width: 160px; background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); border: 1px solid var(--colorTransparentStroke); border-radius: 8px; box-shadow: var(--shadow16); z-index: 1080; }
+.dropdown > .dropdown-menu { position: absolute; top: 100%; left: 0; margin-top: 4px; }
+.dropdown-item:not(.fui-MenuItem, .fui-MenuItemRadio) { display: flex; width: 100%; align-items: center; gap: 4px; min-height: 32px; padding: 6px; border: 0; border-radius: 4px; background: transparent; color: var(--colorNeutralForeground2); font: inherit; text-align: left; }
+.dropdown-item:not(.fui-MenuItem, .fui-MenuItemRadio):hover { background: var(--colorNeutralBackground1Hover); }
+.dropdown-item .bi { font-size: 20px; }
+.dropdown-divider { margin: 4px -4px; border: 0; border-top: 1px solid var(--colorNeutralStroke2); opacity: 1; }
+.fui-MenuPopover.dropdown-menu { max-width: 340px; border-radius: 8px; }
+.fui-MenuPopover :is(.fui-MenuItem, .fui-MenuItemRadio) { border-radius: 4px; }
+.fui-Tooltip__content { border-radius: 4px; }
+.dropdown-menu .dropdown-item.text-danger-adw { color: var(--colorStatusDangerForeground1) !important; }
+.menue-zahl { display: flex; align-items: center; gap: 4px; padding: 0 0 0 10px; min-height: 32px; }
+.menue-zahl .numeric { min-width: 1.6em; }
+
+.toast-stack { position: fixed; left: calc(50% + 124px); bottom: 24px; transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: max-content; max-width: min(640px, calc(100vw - 80px)); }
+.app-window:has(> .leiste.eng) .toast-stack { left: calc(50% + 28px); }
+.toast-stack.im-dialog { left: 50% !important; }
+/* Kein Platz unter dem Dialog: eine eigene Zeile über seinen Knöpfen, der Inhalt endet darüber und liegt nicht darunter. */
+.toast-stack.im-dialog.im-fuss { width: calc(var(--dialog-breite) - 2px); max-width: none; padding: 8px 24px; background: var(--colorNeutralBackground1); border-top: 1px solid var(--karte-rand); }
+.toast-stack.im-dialog.im-fuss > .toast-adw { width: 100%; box-shadow: none; }
+.toast-adw.fui-Toast { pointer-events: auto; min-width: 300px; max-width: 100%; padding: 8px 8px 8px 16px; border: 1px solid var(--karte-rand); border-radius: 8px; box-shadow: var(--shadow16); animation: seite-ein 0.2s cubic-bezier(0.1, 0.9, 0.2, 1); display: flex; align-items: center; gap: 8px; }
+.toast-adw .fui-ToastTitle { flex: 1; align-self: center; font-weight: 400; }
+.toast-adw .fui-ToastTitle__media { color: var(--colorStatusDangerForeground1); align-self: center; font-size: 20px; padding: 0; }
+.toast-adw .fui-ToastTitle__action { padding: 0; }
+.toast-text { overflow-wrap: anywhere; }
+.toast-knoepfe { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+[data-meldung-platz]::after { content: ''; display: block; flex: none; height: var(--meldung-platz, 0); }
+.lade-leiste { position: fixed; top: 0; left: 0; right: 0; z-index: 2100; pointer-events: none; }
+:root .fenster-drop { left: 258px; border: 2px solid var(--colorCompoundBrandStroke); border-radius: 8px; background: color-mix(in srgb, var(--akzent-zart) 90%, transparent); }
+:root .app-window:has(> .leiste.eng) > .fenster-drop { left: 66px; }
+
+/* Leere Seite */
+.status-page { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px 24px; gap: 8px; min-height: 100%; }
+.status-page .status-icon { font-size: 48px; color: var(--colorNeutralForeground3); margin-bottom: 8px; }
+.status-page .status-img { width: 120px; height: auto; margin-bottom: 12px; }
+.status-page .title-1 { max-width: 560px; }
+.status-page .status-desc { max-width: 520px; margin: 0; text-wrap: balance; color: var(--colorNeutralForeground2); }
+.status-page .status-child { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.status-page .status-child > .btn { min-width: 200px; }
+.status-page .status-child > .gap-1 { gap: 8px !important; }
+.status-page .status-child > :is(.w-100, .pref-group, .list-group) { width: 100%; max-width: 560px; }
+.status-page .list-group:has(> .entry-row) { max-width: 320px; margin-inline: auto; }
+.status-page.compact { padding-block: 20px; min-height: 0; }
+.status-page.compact .status-icon { font-size: 40px; }
+
+/* ---------- 7 Seiten ---------- */
+/* Meine Box */
+.regal-kopf { position: sticky; top: 0; z-index: 3; padding: 20px var(--seite-rand) 12px; background: var(--colorNeutralBackground2); }
+.regal-kopf .title-1 { font: var(--fontWeightSemibold) 24px/32px var(--fontFamilyBase); margin-right: 8px; }
+.regal-inhalt { padding: 4px var(--seite-rand) 24px; }
+/* Als Liste: Name und Angaben bleiben auch im großen Fenster zusammen. */
+.regal-inhalt > .list-group { max-width: 1100px; }
+/* Großes Fenster: „Titel hinzufügen“ steht bei den anderen Befehlen neben dem Namen, nicht am anderen Ende. */
+@container seite (min-width: 1200px) { .regal-kopf > .d-flex > .flex-grow-1 { flex-grow: 0 !important; } .regal-kopf > .d-flex > .btn { align-self: flex-start; } }
+.scroller:has(> .regal-kopf) { scroll-padding-top: 130px; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 12px; }
+button.card.shelf-card { display: flex; align-items: stretch; min-height: 120px; width: 100%; padding: 0; border: 0; overflow: hidden; text-align: left; font: inherit; color: var(--colorNeutralForeground1); background: var(--colorNeutralBackground1); box-shadow: var(--shadow2); }
+button.card.shelf-card:hover { background: var(--colorNeutralBackground1Hover); box-shadow: var(--shadow4); }
+button.card.shelf-card:active { background: var(--colorNeutralBackground1Pressed); }
+button.card.shelf-card:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 1px; }
+button.card.shelf-card.selected { box-shadow: 0 0 0 2px var(--colorCompoundBrandStroke); background: var(--akzent-zart); }
+.shelf-card .edge { width: 34px; flex: none; display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; }
+.shelf-card .cover { width: 120px; height: auto; flex: none; align-self: stretch; contain: size; object-fit: cover; background: var(--colorNeutralBackground3); }
+.shelf-card .cover.leer { display: flex; align-items: center; justify-content: center; color: var(--colorNeutralForeground4); }
+.shelf-card .cover.leer .bi { font-size: 36px; }
+.shelf-card .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; }
+.shelf-card .name { font-weight: var(--fontWeightSemibold); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.shelf-card .text .name { text-wrap: balance; }
+.shelf-card .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; }
+.shelf-card .meta { margin-top: auto; font-size: 12px; line-height: 16px; }
+/* Schmale Kachel: kleineres Cover, damit „23 Titel · 1 Std. 24 Min.“ in einer Zeile bleibt. */
+@container (max-width: 320px) {
+  .shelf-card .edge { width: 32px; }
+  .shelf-card .cover { width: 100px; }
+  .shelf-card .text { padding-inline: 10px 6px; }
+}
+:root .regal-zeile-leer { background: var(--colorNeutralBackground3); border-radius: 4px; }
+:root .regal-zeile-leer .bi { font-size: 20px; }
+
+/* Ordner rechts */
+:root .fach-kopf { gap: 12px; }
+:root .fach-kopf .fach-cover { min-width: 128px; max-width: none; border-radius: 4px; border: 0; }
+:root .fach-knoepfe .btn { min-width: 0; }
+:root .fach-titel .titel-zwei > .window-title { text-align: left; padding-top: 0; }
+:root .titel-zeile:hover { background: var(--colorSubtleBackgroundHover); }
+:root .titel-zeile:is(.titel-gewaehlt, .spielt) { background: var(--colorSubtleBackgroundSelected); }
+:root .titel-zeile.spielt { box-shadow: inset 3px 0 0 var(--colorCompoundBrandStroke); }
+:root .titel-zeile .row-prefix .btn-icon { margin-left: -4px; }
+:root .titel-zeile .row-suffix { gap: 0; }
+:root .titel-liste > .list-group > .row-item { gap: 6px; padding-left: 4px; }
+:root .titel-liste .zieh-griff { width: 18px; }
+/* Titel: Nummer, Name in höchstens zwei Zeilen, Dauer in fester Spalte rechts; was sonst noch dasteht, unter dem Namen. */
+:root .titel-liste .row-text:has(> .row-sub > .tz-nr) { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+:root .titel-liste .row-text:has(> .row-sub > .tz-nr) > .row-title { grid-area: 1 / 2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:root .titel-liste .row-text > .row-sub:has(> .tz-nr) { display: contents; }
+.titel-liste .row-sub > * { grid-column: 2 / -1; }
+:root .titel-liste .tz-nr { grid-area: 1 / 1; }
+:root .titel-liste .tz-dauer { grid-area: 1 / 3; min-width: 30px; text-align: right; }
+:root .titel-liste .tz-art { grid-area: 2 / 2 / 3 / -1; }
+.titel-liste .tz-punkt { display: none; }
+:root .titel-zeile .row-suffix .btn-icon { min-width: 28px; width: 28px; }
+:root .fach-leiste { background: var(--colorNeutralBackground2); }
+:root .cover-treffer .btn, :root .treffer > .btn, :root .alternativen > .btn, :root .look-wahl > .btn, :root .quelle-kachel { max-width: none; height: auto; }
+:root .album-kopf { padding: 10px 12px; }
+:root .album-kopf .album-cover { max-width: none; width: 96px; height: 96px; padding: 0; font-weight: 400; font-size: 12px; }
+:root .umschalter-mitte { justify-content: flex-start; margin-left: -10px; }
+:root .cover-treffer .btn { align-items: stretch; justify-content: flex-start; }
+:root .treffer > .btn { justify-content: flex-start; }
+:root :is(.cover-treffer .t, .treffer .t-titel) { font-weight: var(--fontWeightSemibold); }
+:root .alternativen > .btn { width: 52px; height: 52px; }
+:root :is(.cover-treffer .btn, .treffer > .btn, .alternativen > .btn, .look-wahl > .btn):is(.active, [aria-pressed='true']) { background: var(--akzent-zart); box-shadow: 0 0 0 2px var(--colorCompoundBrandStroke); }
+:root :is(.cover-treffer img, .treffer img, .alternativen img, .cover-vorschau .bild, .quelle-bild, .album-kopf .album-cover, .zeilen-bild, .cover-vorschau img) { border-radius: 4px; }
+:root .ablage { border: 2px solid var(--colorCompoundBrandStroke); border-radius: 8px; background: var(--colorNeutralBackground2); }
+:root .ablage > .bi { font-size: 40px; opacity: 1; }
+:root .ablage .knopf-spalte { gap: 8px; }
+.cover-big { width: 200px; height: 200px; object-fit: cover; border-radius: 4px; }
+:root .aufnahme-uhr { font-size: 40px; line-height: 52px; font-weight: var(--fontWeightSemibold); }
+:root .aufnahme-knoepfe .btn-icon { max-width: none; }
+:root .aufnahme-knoepfe .btn-icon .bi { font-size: 24px; }
+:root .schnitt-uhr { font-size: 20px; font-weight: var(--fontWeightSemibold); }
+:root .schnitt-spiel.btn { width: 40px; height: 40px; max-width: none; background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); border: 1px solid var(--colorNeutralStroke1); }
+:root .schnitt-spiel.btn:hover { background: var(--colorNeutralBackground1Hover); }
+
+/* Sticker drucken: der Titel steht über der Liste, das Blatt daneben behält die ganze Höhe */
+.reiter-titel:has(+ .sticker-split) { position: absolute; z-index: 1; padding: 20px 16px 0; width: auto; pointer-events: none; }
+.reiter-titel + .sticker-split > .split-sidebar { padding-top: 56px; }
+:root .sticker-zaehler { gap: 6px; }
+:root .sticker-teile { padding: 8px 12px 4px; }
+:root .sticker-teile > .fui-Tab { flex: 0 1 auto; padding-inline: 10px; }
+:root .sticker-teile > .fui-Tab.active { background: none; }
+/* Schmale Liste: die Reiter ohne Bild, sonst fehlt am Wort ein Buchstabe. */
+.sticker-leiste { container: stickerliste / inline-size; }
+@container stickerliste (max-width: 379px) { :root .sticker-teile .reiter-inhalt > .bi { display: none; } }
+/* Drucken und Speichern nebeneinander, solange beide passen: der Liste bleibt mehr Höhe. */
+:root .sticker-fuss { flex-flow: row wrap; padding-block: 12px; box-shadow: none; border-top: 1px solid var(--karte-rand); }
+:root .sticker-fuss > .btn { flex: 1 1 auto; padding-inline: 10px; }
+:root .sticker-fuss > .fuss-zeile { flex: 1 0 100%; }
+@container stickerliste (max-width: 370px) {
+  .fui-Select__select { padding-inline: 8px 24px; }
+  .fui-Select__icon { right: 4px; }
+  :root .sticker-fuss { column-gap: 6px; }
+  :root .sticker-fuss > .btn { padding-inline: 6px; min-width: 0; }
+  :root .sticker-fuss > .btn .fui-Button__icon { display: none; }
+}
+:root .look-wahl > .btn { border-radius: 4px; }
+:root .look-wahl > .btn[aria-pressed='true'] { font-weight: var(--fontWeightSemibold); color: var(--colorBrandForeground1); }
+:root .sheet-preview, :root .sheet-preview canvas { border-radius: 2px; }
+:root .sheet-hit-tag, :root .sheet-drop-tag { font-weight: 400; font-size: 12px; border-radius: 4px; }
+:root .zettel-karte { border-radius: 4px; }
+:root .farbe { width: 32px; height: 32px; border-radius: 4px; }
+:root .farbe[aria-checked='true'] { box-shadow: 0 0 0 2px var(--colorNeutralBackground1), 0 0 0 4px var(--colorCompoundBrandStroke); }
+:root .angefangen > .dropdown-menu .list-group-item { border: 0; }
+.streifen-skizze { position: relative; width: 150px; height: 96px; flex: none; background: #fff; border: 1px solid rgb(0 0 0 / .35); border-radius: 4px; }
+.streifen-druck { position: absolute; display: flex; align-items: center; justify-content: center; background: #2e86c1; color: #fff; border-radius: 2px; font-size: 2rem; transition: inset .15s ease; }
+.cover-eigenes { border: 2px solid transparent; border-radius: 8px; }
+.cover-eigenes.drueber { border-color: var(--colorCompoundBrandStroke); background: var(--akzent-zart); }
+
+/* Werkstatt */
+.werkstatt { max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); margin-inline: 0; padding: 4px var(--seite-rand) 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; align-items: start; }
+.werkstatt-spalte { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.werkstatt-spalte > .pref-group { margin-bottom: 0; }
+
+/* Entdecken */
+:root .quelle-seite { margin-inline: 0; max-width: calc(var(--seite-breite) + 2 * var(--seite-rand)); padding: 4px var(--seite-rand) 28px; }
+:root .quelle-kachel { padding: 8px; border-radius: 4px; white-space: normal; }
+:root .quelle-reihe-band { margin-inline: -8px; padding-inline: 0; }
+:root .quelle-kachel .caption { font-weight: 400; }
+:root .quelle-tipp { padding: 16px; }
+
+:root .gesund-auf .row-title .bi { font-size: 18px; align-self: center; }
+:root .gesund-auf .text-accent { color: var(--colorNeutralForeground3) !important; }
+
+/* Bild mit Zoom, Lötplan */
+.zoom-flaeche { overflow: auto; min-height: 0; position: relative; cursor: zoom-in; touch-action: pan-x pan-y; display: flex; flex-direction: column; }
+.zoom-flaeche.gross { cursor: grab; }
+.zoom-flaeche.zieht { cursor: grabbing; }
+.zoom-flaeche:focus-visible { outline-offset: -2px; }
+.zoom-flaeche:has(> img) { padding: 12px; }
+.zoom-flaeche > img { display: block; margin: auto; flex: none; user-select: none; }
+.zoom-flaeche > .status-page { min-height: 100%; }
+.zoom-flaeche.blatt { background: #fff; border-radius: 4px; border: 1px solid var(--karte-rand); }
+/* Nummern der Schritte: neutral, lila bleibt dem Hauptknopf */
+:root .schritt-nr { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; min-width: 20px; height: 20px; background: none; color: var(--colorNeutralForeground1) !important; font: var(--fontWeightSemibold) 14px/20px var(--fontFamilyBase); }
+.sticker-split .blatt-bereich { container: blatt / inline-size; }
+@container blatt (max-width: 460px) { :root .sticker-split .blatt-leiste { gap: 0; } :root .sticker-split .blatt-leiste .btn-icon { min-width: 28px; width: 28px; padding: 0; } }
+:root .row-prefix > .title-3.text-accent, :root .hilfe-schritte .text-accent, :root .hilfe-liste .text-accent { color: var(--colorNeutralForeground1) !important; font: var(--fontWeightSemibold) 14px/20px var(--fontFamilyBase); }
+:root .fw-schritte { justify-content: flex-start; margin: 0 0 20px -8px; }
+:root .fw-schritte .text-accent { color: var(--colorNeutralForeground1) !important; }
+:root .fw-nav { margin: auto 0 -32px; padding: 12px 0 16px; box-shadow: none; border-top: 1px solid var(--karte-rand); }
+/* „Weiter“ steht immer am Fuß des Fensters, auch wenn der Schritt kurz ist. */
+.scroller > .clamp:has(> .fw-nav) { min-height: 100%; display: flex; flex-direction: column; }
+:root .saetze .satz { padding: 12px 16px; }
+:root .lp-links-innen { padding: 4px 16px 8px; }
+/* Zwei Spalten beginnen an der Kante des Titels */
+.nav-page .row.mx-auto { margin-left: -1.5rem !important; margin-top: 0; }
+.nav-page .row.mx-auto > * { margin-top: 0; }
+:root .zettel-seite { margin-inline: 0; max-width: 1240px; padding: 4px var(--seite-rand) 32px; }
+:root .quelle-hinweis { margin-bottom: 16px; }
+
+.zoom-leiste { display: flex; align-items: center; gap: 12px; padding: 8px 0 12px; flex: none; }
+:root .lp-split.collapsed > .split-sidebar { animation-name: side-in-links; }
+
+/* Feste Fußleisten */
+.seiten-fuss, :root .be-fuss { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px var(--seite-rand); background: var(--colorNeutralBackground2); box-shadow: none; border-top: 1px solid var(--karte-rand); }
+/* „Viele Karten“ schreibt seinen Fuß aus Bootstrap-Klassen */
+.nav-page > .justify-content-center { justify-content: flex-end !important; padding: 12px var(--seite-rand) !important; border-top: 1px solid var(--karte-rand); box-shadow: none !important; }
+.seiten-fuss:empty { display: none; }
+.scroller:has(.fw-nav) { scroll-padding-bottom: 84px; }
+
+/* Logo */
+.dudelo-logo { display: inline-block; flex: none; }
+.dudelo-logo img { display: block; width: 100%; height: 100%; }
+.dudelo-logo .logo-dunkel, [data-bs-theme='dark'] .dudelo-logo .logo-hell { display: none; }
+[data-bs-theme='dark'] .dudelo-logo .logo-dunkel { display: block; }
+.dudelo-coverlogo { display: block; flex: none; }
+.dudelo-coverlogo .schrift { fill: #23262c; }
+[data-bs-theme='dark'] .dudelo-coverlogo .schrift { fill: #fffef9; }
+.startkarte-bild { display: block; max-width: 100%; height: auto; border-radius: 9px; box-shadow: var(--shadow8); }
+.startkarte-knopf.btn { position: absolute; inset: 0; padding: 0; border: 0; max-width: none; width: auto; height: auto; border-radius: 9px; }
+
+@media (max-height: 560px) {
+  .status-page { padding: 16px 12px; }
+  .status-page .status-icon, .status-page .status-img { display: none; }
+  .regal-inhalt > .status-page.compact .status-icon { display: inline-block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-page.anim > *, .nav-page.anim > .scroller > *, .split > .split-sidebar, .toast-adw { animation: none !important; }
+}
+
+/* Startbild aus bootstrap.html, bevor das Programm da ist: ohne die graue Kopfleiste der Web-Version */
+:root #start .kopf { display: none; }
+:root[data-bs-theme='dark'] body { background: var(--colorNeutralBackground2, #1f1f1f); }
+:root #start button { border-radius: 4px; font-size: 14px; font-weight: 600; padding: 6px 16px; }
+
+/* Ein Dialog nur zum Lesen: der Text hat den Fokus (rollt mit den Pfeiltasten), ohne Rahmen. */
+:root .modal-body:focus, :root .modal-body:focus-visible { outline: none; box-shadow: none; }

@@ -1,0 +1,99 @@
+/* Startseite, Tastenkürzel und Ordner der Windows- und der Mac-App: Maße aus src/bs/adwaita.css (dort steht, warum),
+   Farben und Schriftgrößen aus der stil.css des Systems. */
+/* Wie viel Platz eine Seite hat, sagt ihre Fläche, nicht das Fenster: die Leiste links nimmt je System anders viel weg.
+   Abfragen dafür: @container seite (…). Dialoge liegen über dem ganzen Fenster, für sie gilt das Fenster. */
+.app-body, .nav-page { container: seite / inline-size; }
+.startkarte { position: relative; }
+.startkarte-bild { display: block; max-width: 100%; height: auto; border-radius: 9px; }
+/* ---------- Startseite und Tastenkürzel (Bewertung 22.12.2026, Nr. 10, 12 bis 14) ---------- */
+/* Das Dudelino-Zeichen steht sofort da, das Cover blendet darüber ein. */
+.startcover-zeichen { transition: opacity 0.35s; }
+.startcover-zeichen.weg { opacity: 0; }
+.startcover-ein { animation: startcover-ein 0.35s ease-out; }
+@keyframes startcover-ein { from { opacity: 0; } }
+.startseite { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 28px; padding: 28px 16px; }
+.start-links { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 440px; }
+.start-links .startkarte { margin-bottom: 20px; }
+.start-links .title-1 { margin: 0 0 8px; text-wrap: balance; }
+.start-laufwerke { width: 100%; text-align: start; margin-top: 8px; }
+.start-knoepfe { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 20px 0 0; }
+.start-links .caption { margin-top: 14px; }
+.start-rechts { width: 100%; max-width: 440px; }
+.start-rechts .pref-group:last-of-type { margin-bottom: 10px; }
+.start-rechts > .caption { padding-inline: 2px; }
+@container seite (min-width: 640px) {
+  .startseite { flex-direction: row; justify-content: center; gap: clamp(28px, 6cqw, 96px); padding: 24px; }
+  .start-links, .start-rechts { flex: 0 1 440px; }
+}
+/* Wenig Höhe: ohne das Bild, damit die Wahl der SD-Karte und die Liste ohne Rollen zu sehen sind. */
+@media (max-height: 650px) {
+  .start-links .startkarte { display: none; }
+}
+@media (max-height: 500px) {
+  .startseite { padding-block: 6px; }
+  .start-knoepfe { margin-top: 12px; }
+  .start-rechts .row-item { padding-block: 4px; }
+}
+/* Tastenkürzel: Zeilen ohne Knopf dürfen niedriger sein; ab 1300 px vier Spalten, alles ohne Rollen (Bewertung Web 22.12.2026, Nr. 11). */
+.kuerzel-spalten { columns: 290px; column-gap: 24px; }
+.kuerzel-spalten .row-item { min-height: 37px; padding-block: 5px; gap: 8px; }
+.kuerzel-spalten .row-suffix { gap: 4px; }
+.kuerzel-spalten .kbd-adw { padding-inline: 6px; }
+@media (min-width: 1300px) { .modal-xl2:has(.kuerzel-spalten) { --bs-modal-width: 1320px; } }
+/* Drei Spalten in 1024 x 768: Zeilen und Ränder etwas niedriger, die Schrift bleibt (Bewertung Web 3, Rest 4). */
+@media (min-width: 992px) and (max-width: 1299.98px) and (pointer: fine) {
+  .kuerzel-spalten { column-gap: 18px; }
+  .kuerzel-spalten .row-item { min-height: 31px; padding-block: 2px; }
+  .kuerzel-spalten > .pref-group { margin-bottom: 14px; }
+}
+.kuerzel-spalten > .pref-group { break-inside: avoid; }
+.banner-adw.beispiel-zeile { flex-wrap: nowrap; }
+@media (max-width: 640px) { .banner-adw.beispiel-zeile { justify-content: space-between; text-align: start; padding-block: 4px; } }
+@media (max-height: 500px) { .banner-adw.beispiel-zeile { padding-block: 2px; } }
+/* Hilfe und Einstellungen: breit in zwei Spalten statt einer schmalen (Nr. 18). */
+@container seite (min-width: 920px) {
+  .clamp.zweispaltig { max-width: 1080px; padding-inline: 24px; }
+  .zwei-spalten { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+}
+/* Großes Fenster: die Spalten wachsen mit, das Bild bleibt klein. Die Schrift bleibt wie im übrigen Programm, um die Bildschirmgröße kümmert
+   sich hier die Skalierung des Systems. */
+@media (min-height: 800px) {
+  @container seite (min-width: 1150px) {
+    .start-links, .start-rechts { flex-basis: 500px; max-width: 500px; }
+  }
+}
+@media (min-height: 950px) {
+  @container seite (min-width: 1450px) {
+    .start-links, .start-rechts { flex-basis: 560px; max-width: 560px; }
+    .start-links .startkarte { margin-bottom: 28px; }
+  }
+}
+
+/* Die Nummer in der weißen Pille wie auf dem Sticker, daneben bleibt die Ordnerfarbe zu sehen. */
+.ordner-nr { min-width: 26px; padding: 3px 4px; font-size: 0.8rem; line-height: 1.15; }
+.zeilen-kante { width: 34px; height: 40px; flex: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+/* Kurze Namen ohne einzelnes Wort in der zweiten Zeile; schmale Kacheln (neben dem offenen Ordner, 1024 px) mit kleinerem Cover,
+   damit Interpret und Dauer ganz zu lesen sind. */
+.shelf-card .name,
+.shelf-card .name.zwei,
+.shelf-card .text:has(.artist) .name { text-wrap: balance; -webkit-line-clamp: 3; }
+.shelf-card .text { padding-block: 9px; gap: 2px; }
+/* Das Cover füllt die Höhe der Kachel, auch wenn ein langer Name sie höher macht. */
+.shelf-card .cover { height: auto; align-self: stretch; contain: size; }
+.shelf > div { container-type: inline-size; }
+
+/* Kopf über dem Blatt: richtet sich nach seinem Platz, nicht nach dem Fenster (die Seitenleiste nimmt je System anders viel). */
+.sticker-split .blatt-leiste { container: blattkopf / inline-size; grid-template-columns: auto 1fr auto; }
+@container blattkopf (max-width: 400px) {
+  .sticker-split .blatt-titel { gap: 0; }
+  .sticker-split .blatt-titel :is(.was, .rueck), .sticker-split .blatt-zoom > .ganzes { display: none; }
+}
+@container blattkopf (max-width: 330px) { .sticker-split .blatt-zoom { display: none; } }
+@container blattkopf (min-width: 560px) { .sticker-split :is(.blatt-anfang, .blatt-zoom) { min-width: 160px; } }
+
+/* Ablageflächen: durchgezogener Rand, gestrichelt sind sie nur im Web. */
+.fenster-drop, .cover-eigenes { border-style: solid; }
+
+/* „Titel hinzufügen“: der ganze Dialog ist die Ablage, darum nur die Knöpfe. */
+:root .ablage.schlicht { border: 0; border-radius: 0; padding: 0; background: none; text-align: start; }
+:root .modal-content:has(.ablage.schlicht.drueber) { outline: 2px solid var(--adw-accent); outline-offset: -2px; }

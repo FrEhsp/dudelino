@@ -173,7 +173,7 @@ const uebernehmen = (d) => d.getByRole('button', { name: 'Übernehmen' });
   }
   await p.setViewportSize({ width: 1366, height: 768 });
 
-  // --- CG5, C6: „Cover gefunden“ nicht bei offenem Dialog; „Ansehen“ sucht gleich
+  // --- CG5, C6: „Cover-Vorschläge“ nicht bei offenem Dialog; „Ansehen“ sucht gleich
   // Erst ein Fach ohne Cover (die Suche im Hintergrund hat sonst allen eins gegeben), dann Treffer „finden“ lassen.
   d = await coverDialogAuf(p, nr);
   await d.getByRole('button', { name: 'Cover entfernen' }).click();
@@ -181,12 +181,12 @@ const uebernehmen = (d) => d.getByRole('button', { name: 'Übernehmen' });
   d = await coverDialogAuf(p, nr);
   await p.evaluate(() => window.__bsFoto.zeige('covertreffer', ''));
   await p.waitForTimeout(600);
-  pruefe(!(await meldungen(p)).some((m) => /gefunden/.test(m)), 'CG5: keine Meldung „gefunden“ bei offenem Dialog');
+  pruefe(!(await meldungen(p)).some((m) => /Cover-Vorschl/.test(m)), 'CG5: keine Meldung „Cover-Vorschläge“ bei offenem Dialog');
   await dialogeZu(p);
-  const da = await bis(p, async () => (await meldungen(p)).some((m) => /gefunden/.test(m)), 3000);
+  const da = await bis(p, async () => (await meldungen(p)).some((m) => /Cover-Vorschl/.test(m)), 3000);
   pruefe(da, 'CG5: nach dem Schließen kommt die Meldung');
   if (da) {
-    await p.locator('.toast-adw', { hasText: 'gefunden' }).getByRole('button', { name: 'Ansehen' }).click();
+    await p.locator('.toast-adw', { hasText: 'Cover-Vorschl' }).getByRole('button', { name: 'Ansehen' }).click();
     const fc = dialogOben(p);
     await fc.waitFor();
     await p.waitForTimeout(400);
@@ -219,12 +219,12 @@ const uebernehmen = (d) => d.getByRole('button', { name: 'Übernehmen' });
   }
   await dialogeZu(p);
 
-  // --- C9: eine kaputte Datei bei „Eigene Bilder hinzufügen …“ wird kein Sticker ohne Bild
+  // --- C9: eine kaputte Datei bei „Eigene Bilder …“ wird kein Sticker ohne Bild
   const vorherHits = await p.locator('.sheet-hit:not(.empty)').count();
   await setzeDatei(p, 'kaputt.jpg', Buffer.from('kein Bild, nur Text'), 'image/jpeg');
   await p.evaluate(() => window.__bsFoto.zeige('stickermehr', ''));
   await p.waitForTimeout(600);
-  await p.locator('.dropdown-item', { hasText: 'Eigene Bilder hinzufügen …' }).first().click({ timeout: 5000 }).catch(() => fehl('C9: „Eigene Bilder hinzufügen …“ nicht gefunden'));
+  await p.locator('.dropdown-item', { hasText: 'Eigene Bilder …' }).first().click({ timeout: 5000 }).catch(() => fehl('C9: „Eigene Bilder …“ nicht gefunden'));
   await p.waitForTimeout(1200);
   pruefe((await p.locator('.sheet-hit:not(.empty)').count()) === vorherHits, 'C9: kein neuer Sticker aus der kaputten Datei');
   pruefe((await meldungen(p)).some((m) => /lässt sich nicht öffnen/.test(m)), `C9: Meldung „lässt sich nicht öffnen“ (${(await meldungen(p)).join(' | ')})`);
@@ -264,6 +264,12 @@ const uebernehmen = (d) => d.getByRole('button', { name: 'Übernehmen' });
     await d.getByRole('button', { name: /Eigenes Bild/ }).first().click();
     await p.waitForTimeout(800);
     await bis(p, async () => !(await d.getByRole('button', { name: /Ausgewählte übernehmen/ }).isDisabled()), 5000);
+    // Die ganze Zeile hakt an und ab, nicht nur das Kästchen (22.12.).
+    const haken = d.locator('.row-item input[type=checkbox]').first(), name = d.locator('.row-item .row-title').first();
+    await name.click(); await p.waitForTimeout(500);
+    const ab = await haken.isChecked();
+    await name.click(); await p.waitForTimeout(500);
+    pruefe(!ab && await haken.isChecked(), '„Fehlende Cover“: Klick auf den Namen hakt ab und wieder an');
     await d.getByRole('button', { name: /Ausgewählte übernehmen/ }).click();
     await bis(p, async () => !(await p.locator('.modal.d-block').count()), 8000);
     const k = await aufKarte(p);

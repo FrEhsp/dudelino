@@ -1,5 +1,5 @@
 // Klick-Test für GTK 0.4.55 im Web (Frank 15.11.): „SD-Karte sichern …“ im Box-Menü und in „Sichern und umziehen“
-// (nur sichern: Schritte Größe, Sichern), Suchfeld in „Welche Sticker?“.
+// (nur sichern: Schritte Größe, Sichern), Suchfeld der Sticker-Liste.
 //   LANG=C.UTF-8 DIST=/tmp/bs-end BENCH_CARD=mia node scripts/bs/klick-gtk0455.mjs
 import { chromium } from 'playwright';
 import { serve, PROBE } from '../bench/server.mjs';
@@ -51,18 +51,18 @@ await p.locator('.row-title:visible', { hasText: 'SD-Karte sichern' }).click(); 
 ok(await p.locator('.modal', { hasText: 'SD-Karte sichern' }).count() === 1, 'Werkstatt-Zeile öffnet „SD-Karte sichern“');
 await p.locator('.modal .modal-footer button', { hasText: 'Abbrechen' }).click(); await warte(p, 500);
 await p.keyboard.press('Escape'); await warte(p, 500);
-// Sticker › Welche Sticker? › Suchen
+// Sticker › Suchen
 await p.evaluate(() => window.__bsFoto.zeige('stickerliste', '')); await warte(p, 1500);
-const zeilenZahl = () => p.locator('.modal .auswahl-zeile').count();
+const zeilenZahl = () => p.locator('.auswahl-zeile').count();
 const vorher = await zeilenZahl();
-const suche = p.locator('.modal').getByLabel('Sticker suchen');
-ok(await suche.count() === 1, 'Suchfeld in „Welche Sticker?“');
-const erster = (await p.locator('.modal .auswahl-zeile .row-title').first().innerText()).replace(/^\d+\s+/, '').trim().split(/\s+/)[0];
+const suche = p.getByLabel('Sticker suchen');
+ok(await suche.count() === 1, 'Suchfeld über der Sticker-Liste');
+const erster = (await p.locator('.auswahl-zeile .row-title').first().innerText()).replace(/^\d+\s+/, '').trim().split(/\s+/)[0];
 await suche.fill(erster); await warte(p, 400);
 const nachher = await zeilenZahl();
 ok(nachher >= 1 && nachher < vorher, `„${erster}“: ${nachher} von ${vorher} Zeilen`);
 await suche.fill('xyzqq'); await warte(p, 300);
-ok(await zeilenZahl() === 0 && await p.locator('.modal').getByText('Nichts gefunden.').count() === 1, 'kein Treffer: „Nichts gefunden.“');
+ok(await zeilenZahl() === 0 && await p.getByText('Nichts gefunden.').count() === 1, 'kein Treffer: „Nichts gefunden.“');
 await suche.fill(''); await warte(p, 300);
 ok(await zeilenZahl() === vorher, 'leeres Feld: wieder alle');
 

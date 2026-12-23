@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 src-tauri/target/
 # left over from builds before 0.5

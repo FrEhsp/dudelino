@@ -426,6 +426,12 @@ describe('explainLine', () => {
     expect(result?.explanation).toBe(describeCard({ version: 2, folder: 5, mode: 2, special: 0, special2: 0 }));
   });
 
+  it('gives both meanings of a von-bis card until the log named the firmware', () => {
+    const line = 'CardData: 13 37 b3 47 02 05 07 01 03 ';
+    expect(explainLine(line)?.explanation).toBe('Hörspiel von-bis oder Album von-bis, je nach Firmware: Nr. 05, Titel 1 bis 3.');
+    expect(explainLine(line, { firmware: 'tng' })?.explanation).toBe('Hörspiel von-bis: Nr. 05, Titel 1 bis 3.');
+  });
+
   it('names the folder of a card the box reads, and says plainly when a card is empty or the admin card', () => {
     const titles = (n: number) => (n === 5 ? 'Die Olchis' : undefined);
     expect(explainLine('CardData: 13 37 b3 47 02 05 05 00 00 ', { folderTitle: titles })?.explanation).toBe('Hörbuch: Nr. 05 („Die Olchis“).');

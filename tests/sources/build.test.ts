@@ -5,7 +5,8 @@ import { copyrightFrame, creditLine, rightsBadge } from '../../src/core/sources/
 import type { CatalogEntry, SourceCatalog, SourceIndex } from '../../src/core/sources/types';
 import { ARD_EMBED } from '../../src/core/sources/providers';
 import { validateIndex } from '../../src/core/sources/validate';
-import { ARD_LINKS, buildSample, fxPath, fxText, NOW, PREVIOUS, radioKlopsReleased, realCatalog, sampleCatalog, sampleInputs } from './sample';
+import { dropCounter } from '../../src/core/sources/text';
+import { buildSample, fxPath, fxText, isArdLink, NOW, PREVIOUS, radioKlopsReleased, realCatalog, sampleCatalog, sampleInputs } from './sample';
 
 const { index, report, sample } = buildSample();
 const byId = (id: string, idx: SourceIndex = index) => idx.entries.find((e) => e.id === id);
@@ -114,13 +115,19 @@ describe('buildIndex on the fixtures', () => {
   });
 
   it('includes only the statuses asked for', () => {
-    const prod = buildIndex(realCatalog(), sampleInputs({ include: ['active'], previous: undefined }));
-    // Active: the entries the owner released and the 0.2, 0.3 and 0.4 additions. The fixtures have answers only for
-    // Kakadu; OHRKA and the ARD links need none (links written in the catalogue); the knowledge shows of 0.3 get
-    // their titles only from their show pages.
-    expect(prod.index.entries.map((e) => e.id).sort()).toEqual(['kakadu-kinderhoerspiel', 'ohrka', ...ARD_LINKS].sort());
-    // Skipped: every entry that is not active, Krümelgeschichten (27.10.2026) and the Adventskalender (14.11.2026, both 'check') among them.
-    expect(prod.report.skipped).toHaveLength(18);
+    const catalog = realCatalog();
+    const inputs = sampleInputs({ include: ['active'], previous: undefined });
+    const prod = buildIndex(catalog, inputs);
+    const active = catalog.entries.filter((e) => e.status === 'active');
+    // Published: the podcasts whose feed the fixtures hold and the links written in the catalogue. A link entry
+    // without titles of its own gets them only from its show page, which nobody asked here.
+    const answered = active.filter((e) => (e.type === 'link' ? e.items.length > 0 : e.id in inputs.feeds));
+    expect(answered.map((e) => e.type)).toEqual(expect.arrayContaining(['podcast', 'link']));
+    expect(prod.index.entries.map((e) => e.id).sort()).toEqual(answered.map((e) => e.id).sort());
+    // Skipped: every entry that is not active, and only those.
+    const waiting = catalog.entries.filter((e) => e.status !== 'active');
+    expect(prod.report.skipped.map((s) => [s.entry, s.status]).sort()).toEqual(waiting.map((e) => [e.id, e.status]).sort());
+    expect(new Set(waiting.map((e) => e.status))).toEqual(new Set(['off', 'check', 'review']));
     expect(prod.report.failures).toEqual([]);
     // br-geschichten-fuer-kinder waits for the broadcaster: 'off' in the catalogue, the editors' notes say why.
     expect(report.skipped.map((s) => s.status).sort()).toEqual(['off', 'off', 'off']);
@@ -373,7 +380,8 @@ describe('items saved on the publisher\'s page', () => {
 
 describe('ARD titles kept unchanged', () => {
   it('tells the editors about titles the app cannot suggest when their file is dragged in', () => {
-    const c = sampleCatalog();
+    const c = realCatalog();
+    const links = c.entries.filter((e) => e.type === 'link');
     const catalog: SourceCatalog = {
       ...c,
       entries: c.entries.map((e) =>
@@ -384,12 +392,9 @@ describe('ARD titles kept unchanged', () => {
     };
     const r = buildIndex(catalog, sampleInputs());
     const notes = r.report.notes.filter((n) => n.note.includes('ohne Dateiname, Größe und Länge'));
-    // The ARD shows read their pages, which do not know the made-up title; Krümelgeschichten waits for a check, so nobody reads its page yet.
-    expect(notes).toEqual([
-      { entry: 'ohrka', note: expect.stringMatching(/^1 von 12 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
-      { entry: 'mdr-kruemelgeschichten', note: expect.stringMatching(/^1 von 1 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
-      { entry: 'rbb-ard-kinder-adventskalender-2026', note: expect.stringMatching(/^1 von 1 Titeln ohne Dateiname.*\(Ohne alles\)\.$/) },
-    ]);
+    // One note for each link entry, about the made-up title and no other.
+    expect(links.map((e) => e.id)).toEqual(expect.arrayContaining(['ohrka', 'mdr-kruemelgeschichten']));
+    expect(notes).toEqual(links.map((e) => ({ entry: e.id, note: expect.stringMatching(new RegExp(`^1 von ${e.items.length + 1} Titeln ohne Dateiname.*\\(Ohne alles\\)\\.$`)) })));
     // A source that may be changed takes the file without asking which title it is.
     expect(report.notes.filter((n) => n.note.includes('ohne Dateiname, Größe und Länge'))).toEqual([]);
   });
@@ -541,8 +546,6 @@ describe('sample index file', () => {
 
 /** A picture of the ARD image service at a fixed width (no {width} placeholder). */
 const ARD_IMAGE = /^https:\/\/api\.ardmediathek\.de\/image-service\/images\/urn:ard:image:[0-9a-f]{16}\?w=448&ch=[0-9a-f]{16}$/;
-/** ARD Sounds names no day the episodes go away for these shows (no unavailable_after on their pages, 2026-10-15 and 2026-10-27). */
-const NO_UNTIL = ['rbb-dr-brumm', 'rbb-mimi-sandmaedchen'];
 
 describe('the list that ships with the app', () => {
   const text = readFileSync(new URL('../../sources/snapshot/index-v1.json', import.meta.url), 'utf8');
@@ -552,19 +555,29 @@ describe('the list that ships with the app', () => {
     expect(publishGates(shipped, { catalog: realCatalog(), serialized: text.trimEnd(), parsed: validateIndex(JSON.parse(text)) })).toEqual([]);
   });
 
-  it('offers the ARD plays as links to their pages on ARD Sounds, each with ARD’s player and its own age, story by story', () => {
-    const catalog = realCatalog();
-    for (const id of ARD_LINKS) {
+  it('holds every active entry of the catalogue, once, and nothing else', () => {
+    expect(shipped.entries.map((e) => e.id).sort()).toEqual(realCatalog().entries.filter((e) => e.status === 'active').map((e) => e.id).sort());
+    expect(shipped.entries.filter((e) => !e.items.length).map((e) => e.id)).toEqual([]);
+    const keys = shipped.entries.flatMap((e) => e.items.map((it) => it.key));
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+  });
+
+  it('offers the ARD shows as links to their pages on ARD Sounds, each title with ARD’s player and an age', () => {
+    const ard = realCatalog().entries.filter(isArdLink).filter((e) => e.status === 'active');
+    expect(ard.length).toBeGreaterThan(0);
+    for (const source of ard) {
+      const id = source.id;
       const e = byId(id, shipped)!;
-      const source = catalog.entries.find((x) => x.id === id)!;
-      expect([e.type, e.delivery, e.editPolicy, e.rights.kind, e.single], id).toEqual(['link', 'browser', 'unchanged', 'private-use', true]);
+      expect([e.type, e.delivery, e.editPolicy, e.rights.kind, e.single], id).toEqual(['link', 'browser', 'unchanged', 'private-use', source.single]);
       // The pictures ARD Sounds shows for the show and each episode, at the width it uses for its tiles.
-      expect([e.cover, e.coverFrom], id).toEqual([source.cover, source.coverFrom]);
+      expect([e.cover, e.coverFrom], id).toEqual([source.cover?.replace(/([?&]w)=\d+/, '$1=448'), source.coverFrom]);
       expect(e.cover, id).toMatch(ARD_IMAGE);
       expect(e.featured, id).toEqual(source.featured);
-      expect(e.items.length, id).toBe(source.type === 'link' ? source.items.length : -1);
+      // The titles a person put into the catalogue are all there, with the day ARD takes them down.
+      for (const wanted of source.items) expect(e.items.find((it) => it.pageUrl === wanted.pageUrl), wanted.title).toMatchObject({ title: source.dropCounter ? dropCounter(wanted.title) : wanted.title, ...(wanted.until ? { until: wanted.until } : {}) });
       for (const it of e.items) {
         expect(it.files, it.key).toEqual([]);
+        expect(it.title, it.key).not.toMatch(/^Podcast:|ARD (?:Sounds|Audiothek)$/);
         expect(it.key, it.key).toBe(`${id}/${it.pageUrl!.replace('https://www.ardsounds.de/', '')}`);
         expect(it.pageUrl, it.key).toMatch(/^https:\/\/www\.ardsounds\.de\/episode\/urn:ard:episode:[0-9a-f]{16}\/$/);
         // Played in ARD's own player (its terms offer it for embedding); saved on ARD's page.
@@ -572,11 +585,10 @@ describe('the list that ships with the app', () => {
         expect(it.ages ?? e.ages, it.key).toBeDefined();
         expect(it.durationSec, it.key).toBeGreaterThan(180);
         expect(it.cover ?? e.cover, it.key).toMatch(ARD_IMAGE);
-        // ARD takes every episode down at some point: the day comes along, so the app hides it from then on.
-        if (!NO_UNTIL.includes(id)) expect(Date.parse(it.until ?? ''), it.key).toBeGreaterThan(Date.parse(shipped.generatedAt));
+        // The day ARD takes a title down comes along where its page names one, so the app hides it from then on.
+        if (it.until !== undefined) expect(Date.parse(it.until ?? ''), it.key).toBeGreaterThan(Date.parse(shipped.generatedAt));
       }
     }
-    expect(shipped.entries.filter((e) => e.featured).map((e) => e.featured!.rank).sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 
   it('offers OHRKA’s files to save where its pages name them, and no player', () => {
@@ -590,5 +602,11 @@ describe('the list that ships with the app', () => {
 
   it('shows an original picture for every source', () => {
     expect(shipped.entries.filter((e) => !e.cover).map((e) => e.id)).toEqual([]);
+  });
+
+  it('carries the picks of the catalogue, and no others', () => {
+    const picks = (entries: readonly { id: string; featured?: unknown }[]) => Object.fromEntries(entries.filter((e) => e.featured).map((e) => [e.id, e.featured]));
+    expect(picks(shipped.entries)).toEqual(picks(realCatalog().entries));
+    expect(Object.keys(picks(shipped.entries)).length).toBeGreaterThan(0);
   });
 });

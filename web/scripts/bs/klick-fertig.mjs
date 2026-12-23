@@ -70,7 +70,7 @@ async function allesZu(p) { for (let i = 0; i < 8 && (await ebenen(p)); i++) { a
   const { p, ctx } = await neu();
   await zeige(p, 'werkstatt'); await w(p);
   const zeilen = await p.locator('.werkstatt .row-item').allInnerTexts();
-  ok(zeilen.length === 12, `Werkstatt: ${zeilen.length} Zeilen (${zeilen.map((z) => z.split('\n')[0]).join(', ')})`);
+  ok(zeilen.length === 13, `Werkstatt: ${zeilen.length} Zeilen (${zeilen.map((z) => z.split('\n')[0]).join(', ')})`);
   for (const z of zeilen.map((x) => x.split('\n')[0])) {
     await p.locator('.werkstatt .row-item', { hasText: z }).first().click();
     await w(p, 900);
@@ -103,7 +103,7 @@ async function allesZu(p) { for (let i = 0; i < 8 && (await ebenen(p)); i++) { a
   const imgOk = await p.locator('.zoom-flaeche img').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false);
   ok(imgOk, 'Bild geladen');
   ok(await p.locator('.lp-links').getByText('Teile', { exact: true }).count() >= 1, 'Gruppe „Teile“');
-  await p.getByRole('radio', { name: 'Schritt für Schritt' }).click(); await w(p, 600);
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p, 600);
   const s1 = await p.locator('.zoom-flaeche img').getAttribute('data-src');
   await p.getByRole('button', { name: 'Nächster Schritt' }).click(); await w(p, 600);
   const s2 = await p.locator('.zoom-flaeche img').getAttribute('data-src');
@@ -143,7 +143,7 @@ async function allesZu(p) { for (let i = 0; i < 8 && (await ebenen(p)); i++) { a
   await zeige(p, 'fach', '3'); await w(p, 500);
   await p.locator('.split-sidebar').getByRole('button', { name: 'Karte einrichten' }).first().click(); await w(p, 1200);
   ok(await ebenen(p) >= 1, `Karte einrichten aus dem Fach: ${await titel(p)}`);
-  ok(await p.getByText('Womit').count() >= 1, 'Zeile „Womit“');
+  ok(await p.getByText('Karte einrichten mit').count() >= 1, 'Zeile „Karte einrichten mit“');
   await p.screenshot({ path: `${OUT}/karte-einrichten.png` });
   await allesZu(p);
   await p.getByRole('button', { name: 'Hauptmenü' }).first().click();
@@ -175,7 +175,7 @@ async function allesZu(p) { for (let i = 0; i < 8 && (await ebenen(p)); i++) { a
 
 { // SD-Karte im offenen Dialog ziehen
   const { p, ctx } = await neu([1366, 768]);
-  for (const [modus, arg] of [['dlg', 'nummer.3'], ['dlg', 'infos.3'], ['ansagen', 'dialog'], ['kopieren', ''], ['inhaltsliste', '']]) {
+  for (const [modus, arg] of [['dlg', 'nummer.3'], ['ansagen', 'dialog'], ['kopieren', ''], ['inhaltsliste', '']]) {
     await zeige(p, modus, arg); await w(p, 1300);
     const offen = await p.locator('.modal.d-block, .nav-page').count();
     await p.evaluate(() => window.__bsFoto.karteWeg()); await w(p, 800);

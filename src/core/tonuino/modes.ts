@@ -324,8 +324,48 @@ export function foldersInRowAfter(folder: number, withTracks: ReadonlySet<number
   return n;
 }
 
+/**
+ * Mode 6 on a card for a folder: written only by forks. TNG and TonUINO 2.1 use 6 for „Admin“ in the menu of the box
+ * and store such a card as folder 0, mode 255 (Tonuino.ino, setupFolder); Always Queue and stephan's firmware have no
+ * admin entry there and number the von-bis modes 6 to 8 (forum 8467#1, #18; seisfeld/TonUINO tonuino.ino: VSTORY = 6).
+ * Known by its number, but in no list of modes to choose from.
+ */
+const FORK_MODE_6: ModeInfo = {
+  code: 6,
+  name: 'Hörspiel von-bis',
+  tagline: 'Spielt eine zufällige Folge aus den Titeln von … bis ….',
+  goodFor: '',
+  params: 'range',
+  remembers: false,
+  profiles: [],
+};
+
+/** Said with a card in mode 6: neither firmware of the app plays it. */
+export const FORK_MODE_NOTE = 'TonUINO TNG und 2.1 kennen diese Karte nicht.';
+
 export function modeByCode(code: number): ModeInfo | undefined {
-  return MODES.find((m) => m.code === code);
+  return MODES.find((m) => m.code === code) ?? (code === FORK_MODE_6.code ? FORK_MODE_6 : undefined);
+}
+
+/** What the modes 7 to 9 mean to TNG and 2.1, and to the forks that count one lower. */
+const TWO_MEANINGS: Record<number, string> = {
+  7: 'Hörspiel von-bis oder Album von-bis',
+  8: 'Album von-bis oder Party von-bis',
+  9: 'Party von-bis oder Admin-Menü',
+};
+
+/** Whether what a folder card does depends on the firmware that wrote it (modes 7 to 9). */
+export function meansTwoThings(card: Pick<CardData, 'folder' | 'mode'>): boolean {
+  return card.folder !== 0 && card.mode in TWO_MEANINGS;
+}
+
+/**
+ * A card that was read, in one sentence. Unlike a card made in the app it may come from a box with another firmware:
+ * as long as the firmware is not known (firmwaredetect.ts firmwareKnown), modes 7 to 9 are given with both meanings.
+ */
+export function describeReadCard(card: CardData, profile: FirmwareProfile, known: boolean): string {
+  if (known || !meansTwoThings(card)) return describeCard(card, profile);
+  return `${TWO_MEANINGS[card.mode]}, je nach Firmware: Nr. ${String(card.folder).padStart(2, '0')}, Titel ${card.special} bis ${card.special2}.`;
 }
 
 export const SLEEP_MINUTES = [5, 15, 30, 60] as const;
@@ -413,7 +453,7 @@ export function describeCard(card: CardData, profile: FirmwareProfile = 'tng'): 
     case 'track':
       return `${mode.name}: ${folder}, Titel ${card.special}.`;
     case 'range':
-      return `${mode.name}: ${folder}, Titel ${card.special} bis ${card.special2}.`;
+      return `${mode.name}${mode.profiles.length ? '' : ' (nicht für TonUINO TNG und 2.1)'}: ${folder}, Titel ${card.special} bis ${card.special2}.`;
     case 'folderRange':
     case 'folderRangeTracks': {
       const tracks = mode.params === 'folderRangeTracks' ? `, ${card.special + 1} Titel pro Auflegen` : '';

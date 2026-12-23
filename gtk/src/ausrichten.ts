@@ -1,5 +1,6 @@
 // „Drucker ausrichten“ (wie CalibrationDialog.tsx in 0.7.4): Testseite drucken, an Etikett 1 ablesen, Korrektur speichern.
-// @ts-nocheck
+import type { Fenster } from './main';
+import { enterDrueckt } from './weg';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { plat } from '../../src/app/state';
@@ -18,7 +19,7 @@ function mm(text: string): number | undefined {
 }
 
 /** `nachher`: läuft, wenn der Dialog zu ist (Abbrechen, Speichern oder Schließen); „Drucker einrichten“ liest dann neu. */
-export function ausrichtenDialog(f, nachher?: () => void) {
+export function ausrichtenDialog(f: Fenster, nachher?: () => void) {
   const t = template.value;
   const letztes = slotsPerSheet(t);
   const messen = measureLinePlacement(t);
@@ -83,6 +84,7 @@ export function ausrichtenDialog(f, nachher?: () => void) {
   ab.connect('clicked', () => d.close());
   const ok = new Gtk.Button({ label: 'Korrektur speichern', css_classes: ['suggested-action'], sensitive: false });
   unten.append(ab); unten.append(ok);
+  for (const e of [x, y, x2, y2]) if (e) enterDrueckt(e, () => ok);
   tv.add_bottom_bar(unten);
 
   let neu = null;
@@ -120,7 +122,7 @@ export function ausrichtenDialog(f, nachher?: () => void) {
 
 // „Drucker einrichten“ (PrinterSetupDialog.tsx in 0.7.4, Franks Wunsch 29.10.): wo am gedruckten Sticker ein weißer
 // Streifen ist und wie breit. Gilt je Drucker und Papier. Die Testseite ist der Weg für „zu groß oder zu klein“.
-export function druckerEinrichten(f) {
+export function druckerEinrichten(f: Fenster) {
   const t = template.value;
   const rand = printOptions.value.marginMm;
   let behalten = calibration.value;

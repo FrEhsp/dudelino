@@ -523,6 +523,8 @@ describe('TonUINO 2.1', () => {
   it('names its own Kurzwahl buttons', () => {
     expect(shortcutSlots('classic21')[0].label).toBe('Play/Pause lang drücken');
     expect(shortcutSlots('tng')[0].label).toBe('Vor und Zurück zusammen lang drücken');
+    expect(shortcutSlots('classic21', 5).slice(1, 3).map((s) => s.label)).toEqual(['Lauter drücken', 'Leiser drücken']);
+    expect(shortcutSlots('tng', 5)[1].label).toBe('Vor lang drücken');
   });
 });
 

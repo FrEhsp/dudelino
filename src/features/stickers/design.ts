@@ -18,6 +18,11 @@ export interface StickerDesign {
   orientation: Orientation | 'auto';
   /** Show every picture whole instead of filling the picture area; a sticker's own zoom still wins. */
   wholePicture: boolean;
+  /**
+   * The same choice on round and square labels, where every style looks alike and none is offered (S5, 22.12.2026).
+   * Missing: as the style chosen for the cards shows it (Vollbild fills, the others follow wholePicture).
+   */
+  wholeCompact?: boolean;
   font: FontId;
   showTitle: boolean;
   /** Vollbild: title in white on a darkened picture instead of on the colour band (a light picture keeps the band). */
@@ -154,6 +159,20 @@ export function designFor(item: { design?: StickerLook }, d: StickerDesign): Sti
     changed = true;
   }
   return changed ? next : d;
+}
+
+/** Whether pictures are shown whole on round and square labels (wholeCompact). */
+export function wholeOnCompact(d: StickerDesign): boolean {
+  return d.wholeCompact ?? (d.style !== 'full' && d.wholePicture);
+}
+
+/** designFor on a round or square label: the picture shown as chosen there, whatever style the cards have. */
+export function compactDesignFor(item: { design?: StickerLook }, d: StickerDesign): StickerDesign {
+  const own = designFor(item, d);
+  const whole = item.design?.wholePicture ?? (item.design?.style === 'full' ? false : d.wholeCompact);
+  if (whole === undefined) return own;
+  const style = whole && own.style === 'full' ? 'tape' : own.style;
+  return style === own.style && whole === own.wholePicture ? own : { ...own, style, wholePicture: whole };
 }
 
 export interface PrintSetup {

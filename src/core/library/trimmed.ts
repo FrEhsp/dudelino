@@ -42,7 +42,7 @@ export function albumCutsAfterTrim(cuts: AlbumCuts | undefined, edit: TrimEdit):
 /** What the title knows about the cut file: its new playing time, its chapters moved. */
 export function infoAfterTrim(info: TrackInfo | undefined, edit: TrimEdit, durationSec: number): TrackInfo {
   const chapters = info?.chapters ? startsAfterTrim(info.chapters, edit) : undefined;
-  return { ...info, durationSec, chapters: chapters && chapters.length > 1 ? chapters : undefined };
+  return { ...info, durationSec, cutOffOfSec: undefined, chapters: chapters && chapters.length > 1 ? chapters : undefined };
 }
 
 /** The title with the cut file in place of the picked one (`original`: the title as it was picked, maybe cut before). */

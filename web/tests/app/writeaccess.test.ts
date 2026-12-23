@@ -54,6 +54,8 @@ describe('the notice on "Meine Box"', () => {
 
   it('a snapshot of the card (Firefox, Safari) never gets the notice', () => {
     expect(writeNoticeKind({ info: { writable: false }, volume: { access: 'snapshot' } }, true)).toBeNull();
+    // Pulled out or its folder renamed: not readable, the rights have nothing to do with it (schluss-gtk S3).
+    expect(writeNoticeKind({ status: 'error', info: { writable: false, canFixAccess: true }, volume: { access: 'direct' } }, true)).toBeNull();
   });
 });
 
@@ -65,11 +67,13 @@ describe('the error text when writing is not allowed', () => {
     expect(messageFor('read-only', 'fs')).toMatch(/Schalter/);
   });
 
-  it('tells the next step when mounting again fails', () => {
+  it('says why mounting again failed', () => {
     for (const code of ['permission', 'unsupported', 'other', 'unchanged']) {
-      expect(messageFor(code, 'remount'), code).toMatch(/im Dateimanager aus, ziehe sie heraus und stecke sie neu ein/);
+      expect(messageFor(code, 'remount'), code).not.toMatch(/Schalter/);
     }
-    expect(messageFor('busy', 'remount')).toMatch(/Dateimanager/);
+    expect(messageFor('permission', 'remount')).toBe('Das System hat es nicht erlaubt.');
+    expect(messageFor('unchanged', 'remount')).toMatch(/immer noch ohne Schreibrechte/);
+    expect(messageFor('busy', 'remount')).toBe('Die Karte wird gerade benutzt.');
     expect(messageFor('read-only', 'remount')).toMatch(/Schalter/);
   });
 });
@@ -154,7 +158,7 @@ describe('"Schreibrechte holen"', () => {
     const action = writeErrorAction(text)!;
     expect(action.label).toBe('Schreibrechte holen');
     expect(action.tidy!(text)).not.toMatch(/Meine Box/);
-    expect(action.tidy!(text)).toMatch(/^Der Ordner „mp3“ ließ sich nicht anlegen\. Ich darf hier nichts ändern/);
+    expect(action.tidy!(text)).toBe('Der Ordner „mp3“ ließ sich nicht anlegen. Keine Schreibrechte für die SD-Karte oder den Ordner.');
     expect(writeErrorAction('Auf der SD-Karte ist kein Platz mehr frei.')).toBeUndefined();
   });
 
@@ -205,7 +209,7 @@ describe('a write refused for lack of rights', () => {
   it('keeps the pointer to "Meine Box" in step with the desktop message, and drops it next to the button', () => {
     expect(denied.endsWith(WRITE_DENIED_HINT)).toBe(true);
     expect(withoutBoxHint(denied)).not.toMatch(/Meine Box/);
-    expect(withoutBoxHint(denied)).toMatch(/fehlen die Schreibrechte/);
+    expect(withoutBoxHint(denied)).toBe('Keine Schreibrechte für die SD-Karte oder den Ordner.');
     expect(withoutBoxHint('Etwas anderes.')).toBe('Etwas anderes.');
   });
 

@@ -1,6 +1,5 @@
 // „Sticker anpassen“ (wie StickerEditDialog.tsx in 0.7.4): große Vorschau, in der man das Bild zieht und
 // vergrößert, darunter die Regler für den Bildausschnitt; Text, Farbe, anderes Bild; jede Option der Sticker-Seite auch nur für diesen Sticker; vom Blatt nehmen.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -11,19 +10,20 @@ import Gsk from 'gi://Gsk';
 import { effect } from '@preact/signals';
 import { fromHex, panelColor, rgbToOklab, toHex } from '../../src/core/stickers/color';
 import { DEFAULT_FOCUS_Y, LOW_PRINT_DPI, MAX_PICTURE_EDGE, placePicture } from '../../src/core/stickers/image';
-import { isCompact, orientGeometry, pictureFrame, placementBox, stickerOrientation } from '../../src/core/stickers/layout';
+import { compactLogoFits, isCompact, orientGeometry, pictureFrame, placementBox, stickerOrientation } from '../../src/core/stickers/layout';
 import { motifFrame } from '../../src/core/stickers/margin';
 import { cardCatalog, catalog, shownMemory, updateCatalog } from '../../src/app/state';
 import { emptyEntry } from '../../src/core/tonuino/catalog';
+import { zurKarte } from './kartenwechsel';
 import { changeLookWithoutCard } from '../../src/app/waiting';
 import { extras, updateExtraSticker } from '../../src/features/cards/items';
-import { looseIdOf, measurePictures, pictureSizeOf, picturePalette, removeFromSheet, removeLooseSticker, replaceLoosePicture, stickerItems, updateLooseSticker } from '../../src/features/stickers/content';
-import { designFor } from '../../src/features/stickers/design';
+import { copiesOf, MAX_COPIES, setCopies } from '../../src/features/stickers/placement';
+import { looseIdOf, measurePictures, pictureSizeOf, picturePalette, replaceLoosePicture, stickerItems, updateLooseSticker } from '../../src/features/stickers/content';
 import { FONT_CHOICES, STICKER_FONTS } from '../../src/features/stickers/fonts';
-import { labelGeometry, pictogramInstead, renderPreview, setupFor, stickerDpi, stickerPlacement } from '../../src/features/stickers/pipeline';
+import { labelGeometry, logoTakesColour, pictogramInstead, renderPreview, setupFor, stickerDpi, stickerPlacement } from '../../src/features/stickers/pipeline';
 import { designZoom, layoutFor, stickerZoom, tapeText } from '../../src/features/stickers/render';
 import { Leinwand, alsVorschau, textur, texturAusQuelle } from './leinwand';
-import { beimWeg } from './weg';
+import { beimWeg, enterDrueckt } from './weg';
 import { coverDialog } from './fachdialoge';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -62,6 +62,7 @@ function unscharfHinweis(size: { width: number; height: number }, dpi: number, w
  * Spalte nicht mit der Pixelgröße der Vorschau springt.
  */
 const Vorschau = GObject.registerClass(class TsStickerVorschau extends Gtk.Widget {
+  declare basis: Gdk.Texture; declare mm: { w: number; h: number }; declare formMm: number; declare ebene: any; declare gemalt: () => void;
   _init(params) {
     super._init(params);
     this.basis = null; this.mm = null; this.formMm = 0; this.ebene = null; this.gemalt = null;
@@ -76,7 +77,7 @@ const Vorschau = GObject.registerClass(class TsStickerVorschau extends Gtk.Widge
   /** Pixel der Vorschau je mm des Stickers. */
   pxJeMm() { return this.mm ? Math.min(this.get_width() / this.mm.w, this.get_height() / this.mm.h) : 0; }
   vfunc_get_request_mode() { return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH; }
-  vfunc_measure(o, fuer) {
+  vfunc_measure(o, fuer): [number, number, number, number] {
     const breite = Math.max(1, this.width_request);
     if (o === Gtk.Orientation.HORIZONTAL) return [0, breite, -1, -1];
     const a = this.mm ? this.mm.h / this.mm.w : 0.62;
@@ -153,6 +154,8 @@ export function stickerAnpassen(fe, offen, setup) {
   const label = setup.template.label;
   const klein = isCompact({ widthMm: label.widthMm, heightMm: label.heightMm, bleedMm: 0, safeMm: 0, shape: label.shape });
 
+  const logoPasst = !klein || compactLogoFits(label);
+
   // Jede Option der Sticker-Seite auch nur für diesen Sticker (Frank 14.11.: „Es wär schön, wenn sich alle
   // Optionen auch einzeln ändern lassen pro Karte. Man will ja vielleicht bei einer nicht die Dauer.“).
   // Text an der Seite (Stil Kassette): ohne eigenen steht dort Reihe oder Interpret (render.ts tapeText).
@@ -160,7 +163,7 @@ export function stickerAnpassen(fe, offen, setup) {
   const w = { title: item.title, spine: item.spine ?? seiteAuto, color: item.color, zoom: 0, orientation: item.orientation, look: { ...item.design }, fx: item.focusX ?? 0.5, fy: item.focusY ?? DEFAULT_FOCUS_Y };
   const eigeneSeite = () => { const t = w.spine.trim(); return t && t !== seiteAuto ? t : undefined; };
   const eigenesDesign = () => (Object.keys(w.look).length ? { ...w.look } : undefined);
-  const designJetzt = () => designFor({ design: w.look }, setup.design);
+  const designJetzt = () => setupFor({ design: w.look }, setup).design;
   // „Anderes Bild …“ gilt erst mit „Übernehmen“, bis dahin nur in der Vorschau (Audit R2, Sticker 12).
   let neuesBild: Blob | null = null, bildNr = 0, neuPikto = false;
   const bildJetzt = () => (neuesBild ? { picture: { kind: 'blob', id: `${looseId}~wahl${bildNr}`, blob: neuesBild }, pictogramCover: neuPikto || undefined } : {});
@@ -174,6 +177,7 @@ export function stickerAnpassen(fe, offen, setup) {
   // Die Vorschau steht fest oben/links und rollt nie mit; nur die Einstellungen rollen (Frank 14.11.: „ich seh gar
   // nicht, was ich verschieb“: auf seinem Bildschirm war die Vorschau aus dem Rollbereich gerollt).
   const d = new Adw.Dialog({ title: 'Sticker anpassen', content_width: 940, content_height: 760, width_request: 360, height_request: 320 });
+  const key = looseId ? undefined : zurKarte(fe, d);
   const tv = new Adw.ToolbarView();
   tv.add_top_bar(new Adw.HeaderBar());
   const haupt = new Gtk.Box({ spacing: 0 });
@@ -202,6 +206,8 @@ export function stickerAnpassen(fe, offen, setup) {
     const rx = src.width / 2 / size.width, ry = src.height / 2 / size.height;
     return { size, src, dest, gx: [Math.min(rx, 0.5), Math.max(1 - rx, 0.5)], gy: [Math.min(ry, 0.5), Math.max(1 - ry, 0.5)] };
   }
+  /** Kein Spielraum in dieser Richtung: der Grund steht an der grauen Zeile. */
+  const passtGenau = (z, frei: boolean) => { z.r.sensitive = frei; z.r.subtitle = frei ? '' : 'Passt genau'; };
   let regler = () => undefined;
   const skalen = [];
   if (item.picture || bildWechsel) {
@@ -242,10 +248,10 @@ export function stickerAnpassen(fe, offen, setup) {
         groesse.r.sensitive = true;
         groesse.adj.configure(w.zoom, lo, ZOOM_MAX, 0.01, 0.1, 0);
         const g = grenzen();
-        for (const [z, k, gr] of [[waag, 'fx', g?.gx], [senk, 'fy', g?.gy]]) {
+        for (const [z, k, gr] of [[waag, 'fx', g?.gx], [senk, 'fy', g?.gy]] as [typeof waag, 'fx' | 'fy', number[]][]) {
           const frei = !!gr && gr[1] - gr[0] > 1e-3;
           if (gr) w[k] = klemmen(w[k], gr[0], gr[1]);
-          z.r.sensitive = frei;
+          passtGenau(z, frei);
           if (frei) z.adj.configure(w[k], gr[0], gr[1], 0.005, 0.05, 0);
           else z.adj.configure(0.5, 0, 1, 0.005, 0.05, 0);
         }
@@ -326,7 +332,7 @@ export function stickerAnpassen(fe, offen, setup) {
         // Dieselbe Suche wie für ein Fach: CD-Cover, Piktogramm oder Datei (Frank 15.11.: „Wie kann ich aus dem Menü heraus
         // ein neues Piktogramm oder Album suchen“). Gilt erst mit „Übernehmen“.
         coverDialog(fe, 0, w.title.trim() || item.title, (b) => {
-          neuesBild = new Blob([b.data], { type: b.mimeType }); bildNr++; neuPikto = b.source === 'ARASAAC';
+          neuesBild = new Blob([b.data as BlobPart], { type: b.mimeType }); bildNr++; neuPikto = b.source === 'ARASAAC';
           w.color = undefined; w.zoom = zoom0(); w.fx = 0.5; w.fy = DEFAULT_FOCUS_Y; w.orientation = undefined;
           formatNeu?.(); markieren?.(); neu();
           void measurePictures([entwurf()]).then(() => { zeiger(); neu(); }, () => undefined);
@@ -386,15 +392,27 @@ export function stickerAnpassen(fe, offen, setup) {
   ganzNiedrig.add_setter(linksRollen, 'vscrollbar-policy', Gtk.PolicyType.AUTOMATIC);
   d.add_breakpoint(ganzNiedrig);
 
+  // „Anzahl“: derselbe Sticker mehrmals, bis zum ganzen Blatt (Frank 22.12.2026); nur, wenn er auf dem Blatt ist.
+  let anzahl = null;
+  if ((aenderbar || spezial) && stickerItems.value.some((x) => x.key === offen.key)) {
+    anzahl = new Adw.SpinRow({ title: 'Anzahl', adjustment: new Gtk.Adjustment({ lower: 1, upper: MAX_COPIES, step_increment: 1, page_increment: 10, value: copiesOf(offen.key) }) });
+    enterDrueckt(anzahl, () => ok);
+    const g = new Adw.PreferencesGroup();
+    g.add(anzahl);
+    seite.append(g);
+  }
+  let ok = null;
   let markieren = null, formatNeu = null, seitenText = null;
   if (aenderbar) {
     const g = new Adw.PreferencesGroup();
     const text = new Adw.EntryRow({ title: 'Text auf dem Sticker', text: w.title });
     text.connect('changed', () => { w.title = text.text; neu(); });
+    enterDrueckt(text, () => ok);
     g.add(text);
     // Frank 15.11.: „Wie kann ich hier das seitliche Feld beschriften“.
     seitenText = new Adw.EntryRow({ title: 'Text an der Seite', text: w.spine });
     seitenText.connect('changed', () => { w.spine = seitenText.text; neu(); });
+    enterDrueckt(seitenText, () => ok);
     g.add(seitenText);
     seite.append(g);
 
@@ -482,7 +500,7 @@ export function stickerAnpassen(fe, offen, setup) {
     eigeneWahl(aussehen, 'Helligkeit', 'blurLight', [{ value: 0.2, label: 'Dunkler' }, { value: 0.5, label: 'Normal' }, { value: 0.8, label: 'Heller' }], (r, e) => (r.visible = e.style === 'blur'));
     eigeneWahl(aussehen, 'Hintergrund', 'cardGround', [{ value: 'paper', label: 'Weiß' }, { value: 'cover', label: 'Coverfarbe' }], (r, e) => (r.visible = e.style === 'bild' && !!item.picture));
   }
-  if (item.picture || bildWechsel) eigeneWahl(aussehen, 'Bild', 'wholePicture', [{ value: false, label: 'Zugeschnitten' }, { value: true, label: 'Ganz gezeigt' }], (r, e) => (r.visible = e.style !== 'full' && e.style !== 'bild'));
+  if (item.picture || bildWechsel) eigeneWahl(aussehen, 'Bild', 'wholePicture', [{ value: false, label: 'Zugeschnitten' }, { value: true, label: 'Ganz gezeigt' }], (r, e) => (r.visible = klein || (e.style !== 'full' && e.style !== 'bild')));
   seite.append(aussehen);
 
   const drauf = new Adw.PreferencesGroup({ title: 'Was steht drauf?' });
@@ -491,9 +509,12 @@ export function stickerAnpassen(fe, offen, setup) {
   // Runde und sehr kleine Sticker zeigen keine Dauer; sie steht unter dem Titel, ohne Titel wirkt die Wahl nicht.
   if (!klein && item.length) eigeneWahl(drauf, 'Dauer', 'showLength', anAus, (r, e) => (r.sensitive = e.showTitle));
   if (!klein) eigeneWahl(drauf, 'Seitenstreifen', 'showSpine', anAus, (r, e) => (r.visible = e.style === 'tape'));
-  eigeneWahl(drauf, 'Logo', 'logo', [{ value: 'none', label: 'Ohne' }, { value: 'tonuino', label: 'TonUINO' }, { value: 'text', label: 'Schriftzug' }, ...(setup.logo ? [{ value: 'image', label: 'Eigenes Bild' }] : [])]);
-  if (setup.logo) eigeneWahl(drauf, 'Logo einfärben', 'logoTint', anAus, (r, e) => (r.visible = e.logo === 'image'));
-  seite.append(drauf);
+  if (logoPasst) eigeneWahl(drauf, 'Logo', 'logo', [{ value: 'none', label: 'Ohne' }, { value: 'tonuino', label: 'TonUINO' }, { value: 'text', label: 'Schriftzug' }, ...(setup.logo ? [{ value: 'image', label: 'Eigenes Bild' }] : [])]);
+  let logoFaerbbar = false;
+  if (logoPasst && setup.logo) void logoTakesColour(setup.logo).then((ja) => { logoFaerbbar = ja; auffrischen(); }, () => undefined);
+  if (logoPasst && setup.logo) eigeneWahl(drauf, 'Logo einfärben', 'logoTint', anAus, (r, e) => (r.visible = e.logo === 'image' && logoFaerbbar));
+  // Rund und ohne Nummer (Spezialkarten) bleibt nichts zu wählen: dann auch keine Überschrift.
+  if (!klein || item.number || logoPasst) seite.append(drauf);
   auffrischen();
   if (!aenderbar && !spezial) {
     for (const g of [aussehen, drauf]) g.sensitive = false;
@@ -506,16 +527,16 @@ export function stickerAnpassen(fe, offen, setup) {
   const nehmen = looseId
     ? new Gtk.Button({ label: 'Löschen', css_classes: ['destructive-action'] })
     : new Gtk.Button({ label: 'Vom Blatt nehmen', css_classes: ['flat'] });
-  nehmen.connect('clicked', () => { if (looseId) removeLooseSticker(looseId); else removeFromSheet(offen); d.close(); });
+  nehmen.connect('clicked', () => { d.close(); fe.sticker.vomBlatt(offen, true); });
   fuss.append(nehmen);
   fuss.append(new Gtk.Box({ hexpand: true }));
   if (aenderbar || spezial) {
     const ab = new Gtk.Button({ label: 'Abbrechen' });
     ab.connect('clicked', () => d.close());
-    const ok = new Gtk.Button({ label: 'Übernehmen', css_classes: ['suggested-action'] });
+    ok = new Gtk.Button({ label: 'Übernehmen', css_classes: ['suggested-action'] });
     ok.connect('clicked', async () => {
       ok.sensitive = false;
-      try { await speichern(); d.close(); }
+      try { await speichern(); if (anzahl) { anzahl.update(); fe.sticker.mitSchritt(() => setCopies(offen.key, Math.round(anzahl.value)), offen.key); } d.close(); }
       catch (e) { fe.meldung(`Speichern hat nicht geklappt: ${e?.message ?? e}`, { fehler: true }); ok.sensitive = true; }
     });
     fuss.append(ab); fuss.append(ok);
@@ -533,7 +554,7 @@ export function stickerAnpassen(fe, offen, setup) {
     const t = w.title.trim(), spine = eigeneSeite(), zoom = eigenerZoom(), { fx, fy, color, orientation } = w, design = eigenesDesign();
     if (spezial) {
       const own = Object.fromEntries(Object.entries({ ...spezial.sticker, design }).filter(([, v]) => v !== undefined));
-      await updateExtraSticker(spezial.id, Object.keys(own).length ? own : undefined, spezial.color);
+      await updateExtraSticker(spezial.id, Object.keys(own).length ? own : undefined, spezial.color, key);
       return;
     }
     if (looseId && neuesBild) replaceLoosePicture(looseId, neuesBild, neuPikto);
@@ -550,7 +571,7 @@ export function stickerAnpassen(fe, offen, setup) {
         design: !gleich(design, base?.design) ? design : undefined,
         pictogram: extra.sticker?.pictogram,
       };
-      await updateExtraSticker(extra.id, Object.values(tw).some((v) => v !== undefined) ? tw : undefined, color !== ordnerEintrag?.color ? color : undefined);
+      await updateExtraSticker(extra.id, Object.values(tw).some((v) => v !== undefined) ? tw : undefined, color !== ordnerEintrag?.color ? color : undefined, key);
     } else if (ordner && !cardCatalog.value && shownMemory.value) {
       const tw = { ...ordner.sticker, title: t && t !== ordner.title ? t : undefined, spine, focusX: fx !== 0.5 ? fx : undefined, focusY: fy !== DEFAULT_FOCUS_Y ? fy : undefined, zoom, orientation, design };
       const own = Object.fromEntries(Object.entries(tw).filter(([, v]) => v !== undefined));
@@ -563,7 +584,7 @@ export function stickerAnpassen(fe, offen, setup) {
         f.sticker = Object.values(tw).some((v) => v !== undefined) ? tw : undefined;
         f.color = color;
         f.updatedAt = Date.now();
-      }, neuerEintrag ? { touchFolders: [nr] } : undefined);
+      }, { touchFolders: neuerEintrag ? [nr] : [], key });
     }
   }
 

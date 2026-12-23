@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { byFolder, thoroughCheck, thoroughTargets, thoroughVerdict, type ThoroughProgress } from '../../src/core/tonuino/thorough';
-import type { SdScan } from '../../src/core/tonuino/sd';
+import { applyGain, bufferSource, scanMp3 } from '../../src/core/audio';
+import { scanSd, type SdScan } from '../../src/core/tonuino/sd';
+import { memDir } from '../../src/platform/memory';
 import type { ByteSource, Dir } from '../../src/platform/types';
+import { SR } from '../audio/fixtures';
+import { encodeMp3, synth } from '../audio/helpers';
 
 const track = (number: number, size = 1000, ext: 'mp3' | 'wav' = 'mp3') => ({ number, name: `${String(number).padStart(3, '0')}.${ext}`, size, suffix: '', ext, order: number });
 const scan = {
@@ -63,11 +67,36 @@ describe('Gründlich prüfen', () => {
     expect(thoroughVerdict(r)).toBe('fine');
   });
 
+  it('names titles that are on the card twice, but no announcements, jingles and broken files', async () => {
+    const prints = { '01/001.mp3': 'a', '01/002.mp3': 'b', '01/003.mp3': 'a', '02/001.mp3': 'a' } as Record<string, string>;
+    const print = async (s: ByteSource) => ({ hash: prints[(s as unknown as { key: string }).key], length: 5000 });
+    const run = (check: (key: string) => { rebuild?: 'damaged'; durationSec?: number }) =>
+      thoroughCheck(root(new Set()), scan, { print, check: async (s) => ({ check: check((s as unknown as { key: string }).key) }) });
+    const names = (r: Awaited<ReturnType<typeof run>>) => r.doubles.map((g) => g.map((f) => `${f.folderName}/${f.file}`));
+    const all = await run(() => ({ durationSec: 180 }));
+    expect(names(all)).toEqual([['01/001.mp3', '01/003.mp3', '02/001.mp3']]);
+    // Twice on the card is no fault of the card.
+    expect(thoroughVerdict(all)).toBe('fine');
+    expect(names(await run(() => ({ durationSec: 8 })))).toEqual([]);
+    expect(names(await run((k) => (k === '01/003.mp3' ? { rebuild: 'damaged' } : { durationSec: 180 })))).toEqual([['01/001.mp3', '02/001.mp3']]);
+  });
+
+  it('knows the same song in two folders by its sound, also after one of them was made louder', async () => {
+    const song = encodeMp3([synth(SR, [{ sec: 31, freq: 440, amp: 0.1 }])], SR, 64);
+    const other = encodeMp3([synth(SR, [{ sec: 31, freq: 550, amp: 0.1 }])], SR, 64);
+    const src = bufferSource(song, 'x.mp3');
+    const louder = new Uint8Array(await (await applyGain(src, await scanMp3(src), 2)).arrayBuffer());
+    const jingle = encodeMp3([synth(SR, [{ sec: 5, freq: 300, amp: 0.1 }])], SR, 64);
+    const card = memDir({ '01': { '001.mp3': song, '002.mp3': jingle }, '02': { '001.mp3': other, '002.mp3': louder, '003.mp3': jingle } });
+    const r = await thoroughCheck(card, await scanSd(card));
+    expect(r.doubles.map((g) => g.map((f) => `${f.folderName}/${f.file}`))).toEqual([['01/001.mp3', '02/002.mp3']]);
+  }, 60_000);
+
   it('groups files by folder', () => {
     expect(byFolder([{ folder: 3, folderName: '03', file: 'a' }, { folder: 1, folderName: '01', file: 'b' }, { folder: 3, folderName: '03', file: 'c' }])).toEqual([
       { folder: 1, folderName: '01', files: ['b'] },
       { folder: 3, folderName: '03', files: ['a', 'c'] },
     ]);
-    expect(thoroughVerdict({ checked: 1, bytes: 1, damaged: [{ folder: 1, folderName: '01', file: 'x' }], unreadable: [], stopped: false })).toBe('damaged');
+    expect(thoroughVerdict({ damaged: [{ folder: 1, folderName: '01', file: 'x' }], unreadable: [] })).toBe('damaged');
   });
 });

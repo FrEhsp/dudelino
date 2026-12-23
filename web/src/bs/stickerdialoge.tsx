@@ -5,16 +5,17 @@
 // Die Logik kommt unverändert aus features/stickers, core/stickers und core/covers.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { card, cardCatalog, catalog, coverUrlFor, plat, shownMemory, updateCatalog, type CoverChange } from '../app/state';
+import { useKey } from './kartenwechsel';
 import { changeLookWithoutCard, setCoversAnywhere } from '../app/waiting';
 import { bildGeht, eintraegeAnlegen } from './coverspeichern';
-import { coverDialog } from './fachdialoge';
 import { isSnapshotCard } from '../app/pending';
 import { extras, updateExtraSticker } from '../features/cards/items';
 import { IMAGE_EXTENSIONS, addLooseStickers, addWordSticker, looseIdOf, measurePictures, picturePalette, pictureSizeOf, replaceLoosePicture, stickerItems, updateLooseSticker, type StickerItem } from '../features/stickers/content';
-import { design, designFor, logoImage, ownTemplate, printSetup, template, updateDesign, updatePrint } from '../features/stickers/design';
+import { design, logoImage, ownTemplate, printSetup, template, updateDesign, updatePrint } from '../features/stickers/design';
+import { MAX_COPIES, copiesOf, setCopies } from '../features/stickers/placement';
 import { FONT_CHOICES, STICKER_FONTS } from '../features/stickers/fonts';
 import type { StickerLook } from '../core/tonuino/catalog';
-import { pictogramInstead, stickerDpi, stickerPlacement, type RenderSetup } from '../features/stickers/pipeline';
+import { pictogramInstead, setupFor, stickerDpi, stickerPlacement, type RenderSetup } from '../features/stickers/pipeline';
 import { designZoom, tapeText } from '../features/stickers/render';
 import { blurryHint } from '../features/stickers/blurry';
 import { motifOf } from '../features/stickers/bildkarte';
@@ -29,7 +30,7 @@ import { prepareCover, type ReadyCover } from '../features/box/CoverDialog';
 import { bytesToObjectUrl } from '../ui/image';
 import { fromHex, panelColor, rgbToOklab, toHex, type Palette } from '../core/stickers/color';
 import { cropFocus, DEFAULT_FOCUS_Y, LOW_PRINT_DPI, isAbortError } from '../core/stickers/image';
-import { isCompact, type Orientation, type StickerStyle } from '../core/stickers/layout';
+import { compactLogoFits, isCompact, type Orientation, type StickerStyle } from '../core/stickers/layout';
 import { albumLength, keepShownOrder, searchCovers, SOURCE_NAME, type CoverCandidate, type CoverKind, type CoverSearchResult } from '../core/stickers/coversearch';
 import { ARASAAC_LICENSE_URL, PICTOGRAM_CREDIT, PICTOGRAM_NET_ERROR, PictogramError, type PictogramHit } from '../core/stickers/arasaac';
 import { buildFolderQuery, chosenCandidate, dropCandidate, inPool, isUnreachable, needsLook, newRows, OFFLINE_MESSAGE, pickCandidate, pickNone, pickOwn, reviewSummary, rowsToSave, runBulkSearch, SEARCH_CONCURRENCY, SEARCH_SECONDS_PER_FOLDER, searchProgress, setChecked, UnreachableError, withResult, withStatus, type BulkRow, type BulkTarget } from '../core/stickers/bulkcover';
@@ -38,14 +39,18 @@ import { webFilterHint } from '../core/covers/net';
 import { findPaperByCode } from '../core/stickers/packcodes';
 import { fmtMm, getTemplate } from '../core/stickers/templates';
 import { folderName } from '../core/tonuino/sd';
-import { brauchtKarte, alleDialogeZu, dialog, fehlerText, meldeFehler, meldung, schmal, tab, zeigeHilfe } from './fenster';
+import { brauchtKarte, alleDialogeZu, dialog, fehlerText, meldeFehler, meldung, nachladen, schmal, tab, useNeuladenFrage, verwerfenFrage, zeigeHilfe } from './fenster';
 import { fotoModus } from './foto';
 import { coverlessOnCard } from '../features/stickers/coverless';
 import { stopAutoCovers } from '../features/covers/autoCovers';
-import { Callout, ComboRow, Dialog, EntryRow, Group, Icon, Knopf, Progress, Row, ScaleRow, Spinner } from './ui';
+import { autoCovers, openProposals } from '../features/covers/autoCoverState';
+import { Callout, ComboRow, Dialog, EntryRow, Group, Icon, Knopf, Progress, Row, ScaleRow, SpinRow, Spinner } from './ui';
 import { MmZeile } from './druck';
-import { eigenesBildLoeschen, stickerSetup, vomBlatt } from './sticker';
+import { eigenesBildLoeschen, mitSchritt, stickerSetup, useLogoFaerbbar, vomBlatt } from './sticker';
 import './sticker.css';
+
+/** Die Cover-Auswahl liegt beim Teil für die SD-Karte (kartenteil.tsx) und kommt erst mit dem Dialog. */
+const coverDialog = async (...a: Parameters<typeof import('./fachdialoge').coverDialog>) => (await nachladen(() => import('./fachdialoge')))?.coverDialog(...a);
 
 const holen = (url: string, init?: RequestInit) => plat().fetch(url, init);
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -57,7 +62,8 @@ function hilfeAusDialog(id: string) {
 }
 
 /** Die Cover-Suche ging gar nicht: dazu der Knopf „Hilfe“ (Internetfilter). */
-const SUCHE_KAPUTT = 'Cover-Suche hat nicht geklappt.';
+const SUCHE_KAPUTT = 'Kein Cover-Dienst hat geantwortet.';
+const NICHT_ALLE = 'Nicht alle Cover-Dienste haben geantwortet.';
 /** Ohne Netz: zuerst das, nicht die Adressen für einen Internetfilter. */
 const OHNE_NETZ = 'Keine Verbindung zum Internet.';
 const ohneNetz = () => typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -149,7 +155,7 @@ function Wortkarte({ zu }: { zu: () => void }) {
     } else meldung(`„${wort}“ mit diesem Bild ist schon auf dem Blatt.`);
   };
   return (
-    <Dialog titel="Wortkarte" zu={zu} groesse="lg" footer={<Knopf art={dazu.length ? 'suggested' : 'default'} onClick={zu}>{dazu.length ? 'Fertig' : 'Schließen'}</Knopf>}>
+    <Dialog titel="Wort + Piktogramm" zu={zu} groesse="lg" footer={<Knopf art={dazu.length ? 'suggested' : 'default'} onClick={zu}>{dazu.length ? 'Fertig' : 'Schließen'}</Knopf>}>
       {dazu.length ? <p class="dim-label">Auf dem Blatt: {dazu.map((t) => `„${t}“`).join(', ')}</p> : null}
       <PiktoSuche start="" onWahl={waehle} lila={!dazu.length} />
       {dazu.length && !bild ? (
@@ -183,7 +189,7 @@ function CoverSuche({ start, onWahl, lila }: { start: string; onWahl: (blob: Blo
     const zeige = (status: 'busy' | 'done', r: CoverSearchResult) => {
       gezeigt = keepShownOrder(gezeigt, r.candidates);
       // No service answered: one line with „Hilfe“ instead of the addresses for a web filter (Audit 1b C13).
-      const hinweise = [...(r.warnings.length ? [ohneNetz() ? OHNE_NETZ : SUCHE_KAPUTT] : []), ...(r.notes ?? [])];
+      const hinweise = [...(r.warnings.length ? [ohneNetz() ? OHNE_NETZ : isUnreachable(r) ? SUCHE_KAPUTT : NICHT_ALLE] : []), ...(r.notes ?? [])];
       setSt({ status, art: als, treffer: gezeigt, hinweise });
     };
     if (ohneNetz()) { setSt({ status: 'done', art: als, treffer: [], hinweise: [OHNE_NETZ] }); return; }
@@ -219,7 +225,7 @@ function CoverSuche({ start, onWahl, lila }: { start: string; onWahl: (blob: Blo
   return (
     <>
       <Suchfeld wert={q} onInput={setQ} onSuche={() => void suche(q)} platzhalter="Titel oder Interpret, z. B. Die drei ??? Folge 12" label="Suchbegriff" lila={lila} />
-      {st.hinweise.map((w) => <Callout tone="warning" key={w}>{w}{w === SUCHE_KAPUTT ? <> <button type="button" class="btn btn-link p-0 align-baseline" onClick={() => hilfeAusDialog('internetfilter')}>Hilfe</button></> : null}</Callout>)}
+      {st.hinweise.map((w) => <Callout tone="warning" key={w}>{w}{w === SUCHE_KAPUTT || w === NICHT_ALLE ? <> <button type="button" class="btn btn-link p-0 align-baseline" onClick={() => hilfeAusDialog('internetfilter')}>Hilfe</button></> : null}</Callout>)}
       {st.status === 'busy' && !gezeigt.length ? <div class="d-flex align-items-center gap-2 dim-label mb-3"><Spinner /> Suche läuft …</div> : null}
       {st.status === 'done' && !gezeigt.length && !st.hinweise.length ? <p class="dim-label">{kassette ? 'Keine Kassette mit Bild gefunden.' : 'Nichts gefunden.'}</p> : null}
       {gezeigt.length ? (
@@ -282,17 +288,24 @@ function offeneKarte(): string | undefined {
   return s?.catalog ? `${s.volume.id}\n${s.catalog.id}` : undefined;
 }
 
-export function coverFuerAlle(ziele: readonly BulkTarget[]) {
-  return dialog((zu) => <CoverFuerAlle ziele={ziele} zu={zu} />);
+/** `neu`: ohne die Vorschläge, die schon da sind („Anderes suchen“). */
+export function coverFuerAlle(ziele: readonly BulkTarget[], neu = false) {
+  return dialog((zu) => <CoverFuerAlle ziele={ziele} neu={neu} zu={zu} />);
 }
 
 type Phase = 'start' | 'sucht' | 'pruefen' | 'laedt' | 'schreibt';
 
-function CoverFuerAlle({ ziele, zu }: { ziele: readonly BulkTarget[]; zu: () => void }) {
+/** Was die Suche im Hintergrund schon gefunden hat, steht gleich da (wie GTK, 22.12.2026). */
+function mitVorschlaegen(ziele: readonly BulkTarget[]): BulkRow[] {
+  const schon = new Map(openProposals(autoCovers.peek(), (f) => !!coverUrlFor(f)).map((p) => [p.folder, p.candidates]));
+  return newRows(ziele).map((r) => { const c = schon.get(r.target.folder); return c ? withResult(r, { candidates: [...c], warnings: [] }) : r; });
+}
+
+function CoverFuerAlle({ ziele, neu, zu }: { ziele: readonly BulkTarget[]; neu: boolean; zu: () => void }) {
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
   const [phase, setPhase] = useState<Phase>(() => (!ziele.some((t) => t.query) ? 'pruefen' : navigator.onLine === false ? 'start' : 'sucht'));
-  const [zeilen, setZeilenState] = useState<BulkRow[]>(() => newRows(ziele));
+  const [zeilen, setZeilenState] = useState<BulkRow[]>(() => (neu ? newRows(ziele) : mitVorschlaegen(ziele)));
   const zeilenRef = useRef(zeilen);
   const setZeilen = (f: (rs: BulkRow[]) => BulkRow[]) => { zeilenRef.current = f(zeilenRef.current); setZeilenState(zeilenRef.current); };
   const [eigene, setEigene] = useState<ReadonlyMap<number, ReadyCover & { url: string }>>(new Map());
@@ -304,6 +317,7 @@ function CoverFuerAlle({ ziele, zu }: { ziele: readonly BulkTarget[]; zu: () => 
   const suche = useRef<AbortController | null>(null);
   const laden = useRef<AbortController | null>(null);
   const geoeffnet = useRef(offeneKarte());
+  const key = useKey();
   useEffect(() => () => { suche.current?.abort(); laden.current?.abort(); for (const p of eigeneRef.current.values()) URL.revokeObjectURL(p.url); }, []);
   // The background search stops while this dialog works: else it saves the same folders alongside (Audit 1b C10).
   // A folder it still gave a cover counts as done and no longer as chosen.
@@ -314,7 +328,7 @@ function CoverFuerAlle({ ziele, zu }: { ziele: readonly BulkTarget[]; zu: () => 
       setZeilen((rs) => rs.map((r) => (!r.saved && coverUrlFor(r.target.folder) ? { ...r, saved: true, checked: false, error: undefined } : r)));
   }, [coverJetzt]);
   // Search right away as GTK does (alleCoverDialog): the start page is only there without network (Audit 1b C6).
-  useEffect(() => { void sucheLos(ziele); }, []);
+  useEffect(() => { void sucheLos(zeilenRef.current.filter((r) => r.status === 'waiting').map((r) => r.target)); }, []);
   const aendere = (ordner: number, f: (r: BulkRow) => BulkRow) => setZeilen((rs) => rs.map((r) => (r.target.folder === ordner ? f(r) : r)));
   const suchbar = ziele.filter((t) => t.query);
   const fortschritt = searchProgress(zeilen);
@@ -397,7 +411,7 @@ function CoverFuerAlle({ ziele, zu }: { ziele: readonly BulkTarget[]; zu: () => 
     if (fertig.length) {
       setPhase('schreibt');
       // Folders without a catalog entry (copied with another program) get one now, else the picture stays unused (CG2).
-      try { await eintraegeAnlegen(fertig.map((f) => f.folder)); geschrieben = await setCoversAnywhere(fertig.sort((a, b) => a.folder - b.folder), { onlyMissing: true }); }
+      try { await eintraegeAnlegen(fertig.map((f) => f.folder), key); geschrieben = await setCoversAnywhere(fertig.sort((a, b) => a.folder - b.folder), { onlyMissing: true, key }); }
       catch (e) { schreibFehler = `Cover nicht gespeichert. ${fehlerText(e)} Bisherige Cover unverändert.`; }
     }
     const jetzt = new Set(geschrieben);
@@ -452,7 +466,9 @@ function CoverFuerAlle({ ziele, zu }: { ziele: readonly BulkTarget[]; zu: () => 
           const unsicher = needsLook(r) && r.choice.kind === 'candidate';
           const zustand = r.saved ? 'Gespeichert' : r.choice.kind === 'own' ? 'Eigenes Bild' : r.status === 'waiting' ? 'Wartet …' : r.status === 'searching' ? 'Sucht …' : r.status === 'noName' ? 'Kein genauer Name.' : r.status === 'nothing' ? 'Nichts gefunden.' : r.status === 'failed' ? 'Ein Dienst antwortet nicht.' : r.status === 'stopped' ? 'Nicht gesucht.' : hit ? `${unsicher ? 'Unsicher: ' : ''}${hit.title}${hit.artist ? ` · ${hit.artist}` : ''} (${SOURCE_NAME[hit.source]})` : 'Kein Cover.';
           return (
-            <div class="list-group-item row-item align-items-start" key={r.target.folder}>
+            <div class="list-group-item row-item align-items-start" key={r.target.folder} style={kannHaken && !beschaeftigt ? { cursor: 'pointer' } : undefined}
+              // Die ganze Zeile hakt an, wie in der Liste der Sticker; Treffer und Knöpfe darin tun das Ihre.
+              onClick={(e) => { if (kannHaken && !beschaeftigt && !(e.target as Element).closest('button, input, a')) aendere(r.target.folder, (x) => setChecked(x, !x.checked)); }}>
               <span class="row-prefix pt-2"><input class="form-check-input m-0" type="checkbox" aria-label={`${folderName(r.target.folder)} ${r.target.title} übernehmen`} checked={r.checked} disabled={!kannHaken || beschaeftigt} onChange={(e) => aendere(r.target.folder, (x) => setChecked(x, e.currentTarget.checked))} /></span>
               <span class="row-prefix">{bild ? <img class="zeilen-bild" style={{ width: 64, height: 64 }} src={bild} alt="" referrerpolicy="no-referrer" onError={() => hit && r.choice.kind === 'candidate' && aendere(r.target.folder, (x) => dropCandidate(x, hit.id))} /> : r.status === 'searching' ? <span class="zeilen-bild" style={{ width: 64, height: 64 }}><Spinner /></span> : <span class="zeilen-bild" style={{ width: 64, height: 64, background: catalog.value?.folders[folderName(r.target.folder)]?.color ?? 'var(--adw-btn)' }}>{folderName(r.target.folder)}</span>}</span>
               <span class="row-text gap-1">
@@ -547,11 +563,14 @@ const ZOOM_MAX = 3;
 const ZOOM_SCHRITT = 0.15;
 
 /** The rows „Aussehen“ and „Was steht drauf?“ of one sticker, each with „Wie die anderen“ (GTK 0.4.22). */
-function EigenesAussehen({ look, setLook, setup, kompakt, mitFormat, format, setFormat }: {
-  look: StickerLook; setLook: (l: StickerLook) => void; setup: RenderSetup; kompakt: boolean;
+function EigenesAussehen({ look, setLook, setup, kompakt, nummer, mitFormat, format, setFormat }: {
+  look: StickerLook; setLook: (l: StickerLook) => void; setup: RenderSetup; kompakt: boolean; /** Der Sticker hat eine Nummer (Spezialkarten nicht) */ nummer: boolean;
   mitFormat: boolean; format: Orientation | undefined; setFormat: (o: Orientation | undefined) => void;
 }) {
-  const eff = designFor({ design: look }, setup.design);
+  const eff = setupFor({ design: look }, setup).design;
+  const label = setup.template.label;
+  const logoPasst = !kompakt || compactLogoFits(label);
+  const faerbbar = useLogoFaerbbar(logoImage.value);
   const setze = <K extends keyof StickerLook>(k: K, v: StickerLook[K] | undefined) => {
     const n: StickerLook = { ...look };
     if (v === undefined) delete n[k]; else n[k] = v;
@@ -567,36 +586,38 @@ function EigenesAussehen({ look, setLook, setup, kompakt, mitFormat, format, set
   return (
     <>
       <Group title="Aussehen">
-        <ComboRow title="Stil" value={look.style ?? WIE} options={[WIE_DIE_ANDEREN, ...STILE]} onChange={(v) => setze('style', v === WIE ? undefined : (v as StickerStyle))} />
+        {/* Rund und quadratisch sehen alle Stile gleich aus: keine Wahl, die nichts ändert (S5). */}
+        {kompakt ? null : <ComboRow title="Stil" value={look.style ?? WIE} options={[WIE_DIE_ANDEREN, ...STILE]} onChange={(v) => setze('style', v === WIE ? undefined : (v as StickerStyle))} />}
         <ComboRow title="Schrift" value={look.font ?? WIE} options={[WIE_DIE_ANDEREN, ...STICKER_FONTS.filter((f) => FONT_CHOICES.includes(f) || f.id === look.font).map((f) => ({ value: f.id as string, label: f.name }))]} onChange={(v) => setze('font', v === WIE ? undefined : v)} />
         {mitFormat && !kompakt ? (
           <ComboRow title="Format" value={format ?? WIE} options={[WIE_DIE_ANDEREN, { value: 'landscape', label: 'Quer' }, { value: 'portrait', label: 'Hochkant' }]} onChange={(v) => setFormat(v === WIE ? undefined : (v as Orientation))} />
         ) : null}
-        {eff.style === 'blur' ? <>
+        {eff.style === 'blur' && !kompakt ? <>
           {/* Klassisch fein einstellen wie GTK 0.5.3: drei Stufen je Sticker. */}
           <ComboRow title="Unschärfe" value={look.blurAmount === undefined ? WIE : String(look.blurAmount)} options={[WIE_DIE_ANDEREN, { value: '0.2', label: 'Wenig' }, { value: '0.5', label: 'Mittel' }, { value: '0.85', label: 'Stark' }]}
             onChange={(v) => setze('blurAmount', v === WIE ? undefined : Number(v))} />
           <ComboRow title="Helligkeit" value={look.blurLight === undefined ? WIE : String(look.blurLight)} options={[WIE_DIE_ANDEREN, { value: '0.2', label: 'Dunkler' }, { value: '0.5', label: 'Normal' }, { value: '0.8', label: 'Heller' }]}
             onChange={(v) => setze('blurLight', v === WIE ? undefined : Number(v))} />
         </> : null}
-        {eff.style === 'bild' ? (
+        {eff.style === 'bild' && !kompakt ? (
           <ComboRow title="Hintergrund" value={look.cardGround ?? WIE} options={[WIE_DIE_ANDEREN, { value: 'paper', label: 'Weiß' }, { value: 'cover', label: 'Coverfarbe' }]}
             onChange={(v) => setze('cardGround', v === WIE ? undefined : (v as StickerLook['cardGround']))} />
         ) : null}
-        {eff.style !== 'full' && eff.style !== 'bild' ? (
+        {kompakt || (eff.style !== 'full' && eff.style !== 'bild') ? (
           <ComboRow title="Bild" value={look.wholePicture === undefined ? WIE : look.wholePicture ? 'whole' : 'cut'} options={[WIE_DIE_ANDEREN, { value: 'whole', label: 'Ganz gezeigt' }, { value: 'cut', label: 'Zugeschnitten' }]}
             onChange={(v) => setze('wholePicture', v === WIE ? undefined : v === 'whole')} />
         ) : null}
       </Group>
-      <Group title="Was steht drauf?">
+      {/* Rund und ohne Nummer (Spezialkarten) bleibt nichts zu wählen: dann auch keine Überschrift. */}
+      {!kompakt || nummer || logoPasst ? <Group title="Was steht drauf?">
         {kompakt ? null : <ComboRow title="Titel" value={anAus(look.showTitle)} options={AN_AUS} onChange={(v) => setze('showTitle', ausAnAus(v))} />}
-        <ComboRow title="Nummer" value={anAus(look.showNumber)} options={AN_AUS} onChange={(v) => setze('showNumber', ausAnAus(v))} />
+        {nummer ? <ComboRow title="Nummer" value={anAus(look.showNumber)} options={AN_AUS} onChange={(v) => setze('showNumber', ausAnAus(v))} /> : null}
         {eff.style === 'tape' && eff.showTitle && !kompakt ? <ComboRow title="Dauer" value={anAus(look.showLength)} options={AN_AUS} onChange={(v) => setze('showLength', ausAnAus(v))} /> : null}
         {/* Kassette ohne Streifen mit Reihe und Nummer (Frank 18.11.2026, GTK 0.4.86). */}
         {eff.style === 'tape' && !kompakt ? <ComboRow title="Seitenstreifen" value={anAus(look.showSpine)} options={AN_AUS} onChange={(v) => setze('showSpine', ausAnAus(v))} /> : null}
-        <ComboRow title="Logo" value={look.logo ?? WIE} options={logos} onChange={(v) => setze('logo', v === WIE ? undefined : (v as StickerLook['logo']))} />
-        {eff.logo === 'image' ? <ComboRow title="Logo einfärben" value={anAus(look.logoTint)} options={[WIE_DIE_ANDEREN, { value: 'an', label: 'Ja' }, { value: 'aus', label: 'Nein' }]} onChange={(v) => setze('logoTint', ausAnAus(v))} /> : null}
-      </Group>
+        {logoPasst ? <ComboRow title="Logo" value={look.logo ?? WIE} options={logos} onChange={(v) => setze('logo', v === WIE ? undefined : (v as StickerLook['logo']))} /> : null}
+        {logoPasst && eff.logo === 'image' && faerbbar ? <ComboRow title="Logo einfärben" value={anAus(look.logoTint)} options={[WIE_DIE_ANDEREN, { value: 'an', label: 'Ja' }, { value: 'aus', label: 'Nein' }]} onChange={(v) => setze('logoTint', ausAnAus(v))} /> : null}
+      </Group> : null}
     </>
   );
 }
@@ -604,6 +625,7 @@ function EigenesAussehen({ look, setLook, setup, kompakt, mitFormat, format, set
 function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void }) {
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
+  const karte = useKey();
   const setup: RenderSetup = { ...stickerSetup() };
   const item = stickerItems.value.find((x) => x.key === geoeffnet.key) ?? geoeffnet;
   const ordnerNr = item.folder;
@@ -635,6 +657,8 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   const [palette, setPalette] = useState<Palette | null>(null);
   const [bildNeu, setBildNeu] = useState<'new' | 'removed' | undefined>();
   const [busy, setBusy] = useState(false);
+  // Wie oft dieser Sticker aufs Blatt kommt; gilt wie alles hier mit „Übernehmen“.
+  const [anzahl, setAnzahl] = useState(copiesOf(item.key));
   const zieht = useRef<{ id: number; x: number; y: number; cx: number; cy: number; proMm: number; quelleProMm: number; sw: number; sh: number } | null>(null);
   const [ziehtJetzt, setZiehtJetzt] = useState(false);
   const flaeche = useRef<HTMLDivElement>(null);
@@ -643,7 +667,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   // Its own look over the design for all (Frank 14.11.: „alle Optionen auch einzeln ändern … pro Karte“).
   const [look, setLook] = useState<StickerLook>(item.design ?? {});
   const eigenesLook = Object.keys(look).length ? look : undefined;
-  const eff = designFor({ design: look }, setup.design);
+  const eff = setupFor({ design: look }, setup).design;
   const grundZoom = designZoom(eff);
   // Smaller than the area works in every style; Vollbild then shows the sticker's colour around (Frank 18.11.2026, GTK 0.4.87).
   const minZoom = 0;
@@ -706,7 +730,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
       const t = titel.trim();
       if (spezial) {
         const eig = Object.fromEntries(Object.entries({ ...spezial.sticker, pictogram: pikto, design: eigenesLook }).filter(([, v]) => v !== undefined));
-        await updateExtraSticker(spezial.id, Object.keys(eig).length ? eig : undefined, spezial.color);
+        await updateExtraSticker(spezial.id, Object.keys(eig).length ? eig : undefined, spezial.color, karte);
       } else if (looseId) {
         if (neuesBild) replaceLoosePicture(looseId, neuesBild.blob, neuesBild.pikto);
         updateLooseSticker(looseId, { title: t || item.title, spine: eigeneSeite, color: farbe, focusX: fx, focusY: fy, zoom: eigenerZoom, orientation: format, design: eigenesLook, pictogram: pikto });
@@ -722,7 +746,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
           pictogram: pikto !== b?.pictogram ? pikto : undefined,
           design: JSON.stringify(eigenesLook ?? null) !== JSON.stringify(b?.design ?? null) ? eigenesLook : undefined,
         };
-        await updateExtraSticker(weitere.id, Object.values(tw).some((v) => v !== undefined) ? tw : undefined, farbe !== eintrag?.color ? farbe : undefined);
+        await updateExtraSticker(weitere.id, Object.values(tw).some((v) => v !== undefined) ? tw : undefined, farbe !== eintrag?.color ? farbe : undefined, karte);
       } else if (ordner && item.folder !== undefined && !cardCatalog.value && shownMemory.value) {
         const eig = Object.fromEntries(Object.entries({ ...ordner.sticker, title: t && t !== ordner.title ? t : undefined, spine: eigeneSeite, focusX: fx !== 0.5 ? fx : undefined, focusY: fy !== DEFAULT_FOCUS_Y ? fy : undefined, zoom: eigenerZoom, orientation: format, design: eigenesLook, pictogram: pikto }).filter(([, v]) => v !== undefined));
         await changeLookWithoutCard({ folder: item.folder }, { sticker: Object.keys(eig).length ? eig : undefined, color: farbe });
@@ -735,11 +759,19 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
           f.sticker = Object.values(tw).some((v) => v !== undefined) ? tw : undefined;
           f.color = farbe;
           f.updatedAt = Date.now();
-        });
+        }, { key: karte });
       }
+      mitSchritt(() => setCopies(item.key, anzahl), item.key);
       zu();
     } catch (e) { meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(e)}`); setBusy(false); }
   };
+
+  // Was „Übernehmen“ speichern würde; ist es nicht mehr wie beim Öffnen, fragen X, Escape, Zurück und Neuladen erst.
+  const inhalt = JSON.stringify([titel, seite, farbe ?? null, zoomEigen ?? null, format ?? null, fx, fy, pikto ?? null, look, anzahl, neuesBild?.nr ?? 0]);
+  const anfang = useRef(inhalt);
+  const geaendert = !busy && inhalt !== anfang.current;
+  useNeuladenFrage(() => geaendert);
+  const ab = () => void verwerfenFrage(geaendert, zu);
 
   // The picture moves with the pointer (GTK 0.4.22, Frank 14.11.: „ich seh gar nicht, was ich verschieb“).
   const verschiebbar = !!groesse && aenderbar;
@@ -790,6 +822,12 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
     if (f) { e.preventDefault(); e.stopPropagation(); f(); }
   };
 
+  // Schon beim Tippen übernommen: Enter schließt den Dialog, bevor das Feld selbst seinen Wert meldet.
+  const anzahlZeile = (
+    <div class="d-contents" onInput={(e) => { const n = Math.round(Number((e.target as HTMLInputElement).value)); if (n >= 1) setAnzahl(Math.min(MAX_COPIES, n)); }}>
+      <SpinRow title="Anzahl" value={anzahl} min={1} max={MAX_COPIES} onChange={setAnzahl} />
+    </div>
+  );
   const ersatz = looseId ? 'Eigenes Bild' : motifOf(item) ? 'Gemaltes Bild' : 'Nur das Wort';
   const piktoGruppe = piktoWahl ? (
     <Group title="Bild der Bildkarte">
@@ -804,13 +842,13 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
   ) : null;
 
   return (
-    <Dialog titel="Sticker anpassen" zu={zu} groesse="xl"
+    <Dialog titel="Sticker anpassen" zu={ab} groesse="xl" enter={busy ? undefined : () => void speichern()}
       start={schmal.value ? undefined : <>
         <Knopf art="flat" icon="x-circle" disabled={busy} onClick={() => { vomBlatt(geoeffnet); zu(); }}>Vom Blatt nehmen</Knopf>
         {/* Eigene Bilder ganz löschen, direkt hier (GTK 0.4.12), mit „Rückgängig“ wie das X am Sticker. */}
         {looseId ? <Knopf art="flat" class="text-danger-adw" icon="trash" disabled={busy} onClick={() => { eigenesBildLoeschen(looseId); zu(); }}>Löschen</Knopf> : null}
       </>}
-      footer={aenderbar || piktoWahl || spezial ? <><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" busy={busy} onClick={speichern}>Übernehmen</Knopf></> : <Knopf art="suggested" onClick={zu}>Schließen</Knopf>}>
+      footer={<><Knopf onClick={ab}>Abbrechen</Knopf><Knopf art="suggested" busy={busy} onClick={speichern}>Übernehmen</Knopf></>}>
       <div class="anpassen">
         <div class="anpassen-bild">
           <div class="anpassen-vorschau">
@@ -834,11 +872,13 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
           {groesse && dpi !== undefined && dpi < LOW_PRINT_DPI ? <Callout tone="warning">{blurryHint(groesse, dpi, bildWechsel, (entwurf.zoom ?? grundZoom) > 1)}</Callout> : null}
         </div>
         <div class="min-w-0">
+          {aenderbar ? null : <Group>{anzahlZeile}</Group>}
           {aenderbar ? (
             <>
               <Group desc={ordner ? 'Nur für den Sticker. Der Name des Ordners bleibt.' : weitere ? 'Nur für den Sticker. Der Name der Karte bleibt.' : undefined}>
                 <EntryRow title="Text auf dem Sticker" value={titel} placeholder={ordner?.title ?? weitere?.label} onInput={setTitel} />
                 {eff.style === 'tape' && eff.showSpine !== false && !kompakt ? <EntryRow title="Text an der Seite" value={seite} placeholder={seiteAuto} onInput={setSeite} /> : null}
+                {anzahlZeile}
               </Group>
               <Group title="Farbe" desc={werk ? `Farben passend zu „${werk.name}“.` : undefined}>
                 <div class="list-group-item py-3">
@@ -857,7 +897,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
                   <ScaleRow title="Oben ↔ unten" value={fy} min={0} max={1} step={0.01} onChange={setFy} />
                 </Group>
               ) : null}
-              <EigenesAussehen look={look} setLook={setLook} setup={setup} kompakt={kompakt} mitFormat format={format} setFormat={setFormat} />
+              <EigenesAussehen look={look} setLook={setLook} setup={setup} kompakt={kompakt} nummer={!!item.number} mitFormat format={format} setFormat={setFormat} />
               {(ordner || weitere) && isSnapshotCard() ? <p class="caption dim-label">Kommt mit dem nächsten Paket auf die SD-Karte.</p> : null}
             </>
           ) : (
@@ -867,7 +907,7 @@ function Anpassen({ geoeffnet, zu }: { geoeffnet: StickerItem; zu: () => void })
               {spezial && !piktoWahl && !kompakt ? (
                 <Group><Row class="zeile-klar" title="Piktogramm nur bei „Bildkarte“" suffix={<Knopf onClick={() => setLook({ ...look, style: 'bild' })}>Auf „Bildkarte“</Knopf>} /></Group>
               ) : null}
-              {spezial ? <EigenesAussehen look={look} setLook={setLook} setup={setup} kompakt={kompakt} mitFormat={false} format={format} setFormat={setFormat} /> : null}
+              {spezial ? <EigenesAussehen look={look} setLook={setLook} setup={setup} kompakt={kompakt} nummer={!!item.number} mitFormat={false} format={format} setFormat={setFormat} /> : null}
             </>
           )}
           {/* Phone: as rows with words at the end, not as symbols beside „Schließen“ (S14). */}
@@ -904,9 +944,10 @@ function EigeneGroesse({ zu }: { zu: () => void }) {
   const bogen = form.paper !== 'photo';
   const rund = form.shape === 'round';
   const g = t?.grid, lab = t?.label;
+  const uebernehmen = () => { if ('template' in r) { updatePrint({ templateId: r.template.id, custom: r.params }); zu(); } };
   return (
-    <Dialog titel="Eigene Größe" zu={zu} groesse="lg"
-      footer={<><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!t} onClick={() => { if ('template' in r) { updatePrint({ templateId: r.template.id, custom: r.params }); zu(); } }}>Übernehmen</Knopf></>}>
+    <Dialog titel="Eigene Größe" zu={zu} groesse="lg" enter={t ? uebernehmen : undefined}
+      footer={<><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!t} onClick={uebernehmen}>Übernehmen</Knopf></>}>
       <Group desc={PAPIER_ARTEN.find((p) => p.value === form.paper)?.hint}>
         <ComboRow title="Papierart" value={form.paper} options={PAPIER_ARTEN.map((p) => ({ value: p.value, label: p.label }))} onChange={(paper) => set({ paper })} />
         {bogen ? <ComboRow title="Papierformat" value={form.page} options={[{ value: 'a4', label: 'A4' }, { value: 'letter', label: 'Letter (USA)' }]} onChange={(page) => set({ page })} /> : null}
@@ -956,13 +997,14 @@ function PapierNummer({ zu }: { zu: () => void }) {
   const gefunden = m.kind === 'found' ? getTemplate(m.templateId) : undefined;
   const schon = gefunden && template.value.id === gefunden.id;
   const zuEigen = () => { zu(); void eigeneGroesse(); };
+  const nehmen = () => { if (!gefunden) return; if (!schon) { updatePrint({ templateId: gefunden.id }); meldung(`Papier: ${gefunden.name}`); } zu(); };
   return (
-    <Dialog titel="Nummer auf der Packung" zu={zu} groesse="sm" footer={<Knopf onClick={zu}>Schließen</Knopf>}>
+    <Dialog titel="Nummer auf der Packung" zu={zu} groesse="sm" enter={gefunden ? nehmen : undefined} footer={<Knopf onClick={zu}>Schließen</Knopf>}>
       <div class="list-group boxed mb-3"><EntryRow title="Nummer, z. B. 5028 oder L4775" value={code} autoFocus onInput={setCode} /></div>
       {m.kind === 'found' && gefunden ? (
         <div role="status">
           <p>{m.entry.maker} {m.entry.codes[0]}: {m.entry.what}. {schon ? `„${gefunden.name}“ ist schon gewählt.` : `Passendes Papier: „${gefunden.name}“.`}</p>
-          {schon ? null : <Knopf art="suggested" onClick={() => { updatePrint({ templateId: gefunden.id }); meldung(`Papier: ${gefunden.name}`); zu(); }}>Dieses Papier nehmen</Knopf>}
+          {schon ? null : <Knopf art="suggested" onClick={nehmen}>Dieses Papier nehmen</Knopf>}
         </div>
       ) : m.kind === 'known' ? (
         <div role="status"><p>{m.entry.maker} {m.entry.codes[0]}: {m.entry.what}. {m.entry.note}</p><Knopf onClick={zuEigen}>Eigene Größe eingeben</Knopf></div>

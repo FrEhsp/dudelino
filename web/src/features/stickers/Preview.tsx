@@ -130,6 +130,7 @@ export function SheetPreview({
   onToggleUsed,
   emptyActions,
   onEmptyClick,
+  onMenu,
   onPlace,
   onSheet,
   onCarry,
@@ -154,8 +155,13 @@ export function SheetPreview({
    * with „Schon benutzt“ last when `onToggleUsed` is given. Without them the click marks it used.
    */
   emptyActions?: { label: string; onClick: () => void }[];
-  /** A click on a free field hands it over (web version: a menu at the field); a used field still turns free. */
-  onEmptyClick?: (slot: number, at: HTMLElement) => void;
+  /** A click on an empty field, free or gone already (`used`), hands it over (web version: a menu at the field). */
+  onEmptyClick?: (slot: number, at: HTMLElement, used: boolean) => void;
+  /**
+   * Right click on a sticker, or ⋮ at its corner (web version: a menu there). Not a finger's long press, that picks the
+   * sticker up: a first tap chooses the sticker and shows ⋮, the next one is `onEdit`.
+   */
+  onMenu?: (item: StickerItem, slot: number, x: number, y: number, at: HTMLElement) => void;
   onPlace?: (from: Spot, to: Spot) => boolean;
   onSheet?: (sheet: number) => void;
   onCarry?: (via: CarryVia | null) => void;
@@ -176,6 +182,15 @@ export function SheetPreview({
   const canvas = move.canvas;
   // The empty field whose choices are open; closes with a click elsewhere or Escape.
   const [openSlot, setOpenSlot] = useState<number | null>(null);
+  // The sticker chosen with a finger: it shows what a mouse shows when it points at one.
+  const [picked, setPicked] = useState<number | null>(null);
+  const finger = useRef(false);
+  const focusSlot = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusSlot.current === null) return;
+    move.box.current?.querySelector<HTMLElement>(`.sheet-hit[data-slot="${focusSlot.current}"]`)?.focus({ preventScroll: true });
+    focusSlot.current = null;
+  });
   useEffect(() => {
     if (openSlot === null) return undefined;
     const close = (e: Event) => {
@@ -188,7 +203,13 @@ export function SheetPreview({
       document.removeEventListener('keydown', close);
     };
   }, [openSlot]);
-  useEffect(() => setOpenSlot(null), [sheet]);
+  useEffect(() => { setOpenSlot(null); setPicked(null); }, [sheet]);
+  useEffect(() => {
+    if (picked === null) return undefined;
+    const elsewhere = (e: Event) => { if (!(e.target as Element | null)?.closest?.('.sheet-hit, .sheet-more, .dropdown-menu')) setPicked(null); };
+    document.addEventListener('pointerdown', elsewhere);
+    return () => document.removeEventListener('pointerdown', elsewhere);
+  }, [picked]);
 
   useEffect(() => {
     const el = wrap.current;
@@ -264,10 +285,11 @@ export function SheetPreview({
           const item = page[i];
           const style = slotStyle(slot);
           if (item) {
+            const more = (e: Event) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu!(item, i, b.left, b.bottom + 4, e.currentTarget as HTMLElement); };
             return [
               <button
                 type="button"
-                class="sheet-hit"
+                class={`sheet-hit${picked === i ? ' picked' : ''}`}
                 style={style}
                 key={i}
                 data-slot={i}
@@ -275,9 +297,21 @@ export function SheetPreview({
                 title={lifted ? undefined : move.movable ? 'Klicken: anpassen. Ziehen: verschieben.' : 'Sticker anpassen'}
                 aria-label={`Etikett ${i + 1}: ${item.title}. Anpassen`}
                 aria-describedby={move.movable ? 'sheet-move-hint' : undefined}
-                onClick={() => move.isClick() && onEdit(item)}
-                onPointerDown={move.onPointerDown(i)}
-                onKeyDown={move.onStickerKey(i)}
+                onClick={(e) => {
+                  if (!move.isClick()) return;
+                  if (finger.current && e.detail && onMenu && picked !== i) setPicked(i);
+                  else onEdit(item);
+                }}
+                onPointerDown={(e) => { finger.current = e.pointerType === 'touch'; move.onPointerDown(i)(e); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Delete' && onRemove && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); focusSlot.current = i; onRemove(item); return; }
+                  move.onStickerKey(i)(e);
+                }}
+                onContextMenu={onMenu ? (e) => {
+                  if ((e as unknown as PointerEvent).pointerType === 'touch') return;
+                  e.preventDefault();
+                  onMenu(item, i, e.clientX, e.clientY, e.currentTarget as HTMLElement);
+                } : undefined}
               >
                 <span class="sheet-hit-tag" aria-hidden="true">
                   Anpassen
@@ -295,6 +329,19 @@ export function SheetPreview({
                 >
                   <Kreuz size={14} strokeWidth={2.6} aria-hidden="true" />
                 </button>
+              ) : null,
+              // Not on very small stickers, they could not be hit any more.
+              onMenu && (slot.width / pw) * cssW > (picked === i ? 60 : 110) ? (
+                <button
+                  type="button"
+                  class="sheet-more"
+                  key={`m${i}`}
+                  style={{ left: `${((slot.x + slot.width) / pw) * 100}%`, top: `${(slot.y / ph) * 100}%` }}
+                  title={lifted ? undefined : 'Mehr'}
+                  aria-label={`Mehr zu „${item.title}“`}
+                  aria-haspopup="menu"
+                  onClick={more}
+                />
               ) : null,
             ];
           }
@@ -337,12 +384,18 @@ export function SheetPreview({
               style={style}
               key={i}
               data-slot={i}
-              title={lifted ? undefined : isUsed ? 'Doch frei' : emptyActions?.length || onEmptyClick ? 'Was soll hierhin?' : 'Etikett fehlt schon'}
-              aria-label={`Etikett ${i + 1}: ${isUsed ? 'fehlt schon. Wieder als frei markieren' : emptyActions?.length || onEmptyClick ? 'frei. Auswählen, was hierhin soll' : 'frei. Als fehlend markieren'}`}
-              aria-haspopup={onEmptyClick && !isUsed ? 'menu' : undefined}
+              title={lifted ? undefined : onEmptyClick ? (isUsed ? 'Schon abgezogen' : 'Was soll hierhin?') : isUsed ? 'Doch frei' : emptyActions?.length ? 'Was soll hierhin?' : 'Etikett fehlt schon'}
+              aria-label={`Etikett ${i + 1}: ${isUsed && onEmptyClick ? 'schon abgezogen' : isUsed ? 'fehlt schon. Wieder als frei markieren' : emptyActions?.length || onEmptyClick ? 'frei. Auswählen, was hierhin soll' : 'frei. Als fehlend markieren'}`}
+              aria-haspopup={onEmptyClick ? 'menu' : undefined}
+              onContextMenu={onEmptyClick ? (e) => {
+                if ((e as unknown as PointerEvent).pointerType === 'touch') return;
+                e.preventDefault();
+                onEmptyClick(i, e.currentTarget as HTMLElement, isUsed);
+              } : undefined}
               onClick={(e) => {
                 if (!move.isClick()) return;
-                if (onEmptyClick && !isUsed) onEmptyClick(i, e.currentTarget as HTMLElement);
+                setPicked(null);
+                if (onEmptyClick) onEmptyClick(i, e.currentTarget as HTMLElement, isUsed);
                 else if (emptyActions?.length && !isUsed) setOpenSlot(i);
                 else onToggleUsed?.(i);
               }}

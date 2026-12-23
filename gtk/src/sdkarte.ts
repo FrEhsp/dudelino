@@ -1,5 +1,4 @@
 // SD-Karte finden, lesen und ändern. Die Logik kommt unverändert aus TonUINO Studio 0.7.4 (src/core).
-// @ts-nocheck
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { GioDir } from './giodir';

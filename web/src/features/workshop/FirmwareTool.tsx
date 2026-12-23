@@ -730,7 +730,7 @@ function FlashStep({ s, board, heading, back }: { s: WizardState; board: Stk500B
 
 /**
  * The firmware saved before the last upload: keep it as a file, or put it
- * back. `earlier`: shown before the next upload, when another box may be
+ * back. `earlier`: not read off this box in this run, so another box may be
  * plugged in by now.
  */
 function SavedBackup({ saved, onRestore, earlier }: { saved: SavedFirmware; onRestore?: () => void; earlier?: boolean }) {
@@ -916,11 +916,6 @@ function Done({ run }: { run: Done }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const restored = request.firmware.kind === 'backup';
-  // The box runs this firmware now: „Karten beschreiben“ takes it over (#29).
-  useEffect(() => {
-    const v = firmwareVersion(request.firmware.image);
-    if (v) void noteBoxFirmware({ firmware: v.family, version: v.version, versionDate: v.date, board: request.board.id }).catch(() => undefined);
-  }, [request]);
   const saved = session.saved.value?.board === request.board.id ? session.saved.value : null;
   const wizard = session.wizard.value;
   const shutdown = wizard.board === request.board.id ? wizard.shutdown : undefined;
@@ -948,7 +943,7 @@ function Done({ run }: { run: Done }) {
         <TechDetails text={successTechnical(result)} />
       </section>
       {request.board.method === 'stk500' && request.serial.supported ? <SettingsCheck serial={request.serial} port={request.port} board={request.board} auto={!holdsPlayPause(request.board)} /> : null}
-      {saved && !restored ? <SavedBackup saved={saved} onRestore={() => void session.restore()} /> : null}
+      {saved && !restored ? <SavedBackup saved={saved} earlier={run.before !== saved} onRestore={() => void session.restore()} /> : null}
       <section class="stack" aria-labelledby="ws-next-title">
         <h2 id="ws-next-title" class="section-title">
           Wie geht es weiter?
@@ -1081,7 +1076,7 @@ function Failed({ run }: { run: Failed }) {
         {buttons}
       </ProblemView>
       {/* Nothing written yet: the old firmware is still on the box, only keeping it as a file makes sense. */}
-      {saved && request.firmware.kind !== 'backup' ? <SavedBackup saved={saved} onRestore={boxMayBeChanged(problem) ? () => void session.restore() : undefined} /> : null}
+      {saved && request.firmware.kind !== 'backup' ? <SavedBackup saved={saved} earlier={run.before !== saved} onRestore={boxMayBeChanged(problem) ? () => void session.restore() : undefined} /> : null}
     </div>
   );
 }

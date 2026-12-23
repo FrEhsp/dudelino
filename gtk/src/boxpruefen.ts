@@ -1,6 +1,6 @@
 // Box testen: der geführte Test einer frisch gelöteten Box (wie BoxTestTool.tsx in 0.7.4).
 // Die Logik ist BoxTest aus 0.7.4. Statt der gezeichneten Box zeigt eine Liste jedes Teil grün oder rot.
-// @ts-nocheck
+import type { Fenster } from './main';
 import { USB_HELP_TITLE } from './usbhilfe';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
@@ -14,6 +14,7 @@ import { ausstattungAus, BoxTest, SCHRITT_NAMEN } from '../../src/features/works
 import { loetplanWahl, PLATINEN_NAMEN } from '../../src/features/workshop/loetplan';
 import { anschlussFreigeben, verbindenGruppe, seiteAbbauen } from './bastler';
 import { kopf, knoepfe, knopf, ICON } from './leser';
+import { menueMitTipp } from './weg';
 
 const fehlerText = (e: any) => (e?.message ?? String(e));
 let test = new BoxTest(ausstattungAus(loetplanWahl.peek()));
@@ -25,7 +26,7 @@ const EXTRA_FRAGE = {
 };
 const STATUS_ICON = { ok: ICON.ok, fehler: ICON.error, offen: ['content-loading-symbolic', 'dim-label'] };
 
-export function boxTesten(f) {
+export function boxTesten(f: Fenster) {
   const seite = new Adw.PreferencesPage();
   const verbinden = verbindenGruppe(f);
   let gruppen = [];
@@ -113,7 +114,7 @@ export function boxTesten(f) {
         const [m, s] = jetzt ? EXTRA_FRAGE[jetzt] : ['Was ist noch eingebaut?', ''];
         say(g, m, s);
         const wahl = new Gtk.Box({ spacing: 16, margin_top: 10 });
-        for (const [id, name] of [['ring', 'LED-Ring'], ['knopf', 'Lautstärke-Knopf'], ['akku', 'Akku']]) {
+        for (const [id, name] of [['ring', 'LED-Ring'], ['knopf', 'Lautstärke-Knopf'], ['akku', 'Akku']] as const) {
           const c = new Gtk.CheckButton({ label: name, active: !!a[id] });
           c.connect('toggled', () => { test.setzeExtra(id, c.active); bump(); });
           wahl.append(c);
@@ -230,7 +231,7 @@ export function boxTesten(f) {
       });
       lb.connect('row-activated', (_l, r) => { pop.popdown(); test.gehe(s[r.get_index()]); bump(); });
       pop.set_child(lb);
-      const mb = new Gtk.MenuButton({ icon_name: 'view-list-symbolic', css_classes: ['flat'], popover: pop, tooltip_text: 'Zu einem Schritt springen', valign: Gtk.Align.CENTER });
+      const mb = menueMitTipp({ icon_name: 'view-list-symbolic', css_classes: ['flat'], popover: pop, tooltip_text: 'Zu einem Schritt springen', valign: Gtk.Align.CENTER });
       g.header_suffix = mb;
     }
     if (fertig) {

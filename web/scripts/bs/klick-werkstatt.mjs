@@ -1,5 +1,5 @@
 // Klick-Test für die Werkstatt und den Lötplan (werkstatt.tsx, loetplan.tsx, bastler.tsx, boxpruefen.tsx):
-// Handy mit „Auswahl zeigen“, Schalter, Banner „Zeigen“, Schritte als Text, Alle Drähte, PDF, Fritzing-Datei, Strg+P,
+// Handy mit Auswahl unter dem Plan, Schalter, Banner „Zeigen“, Schritte als Text, Alle Drähte, PDF, Fritzing-Datei, Strg+P,
 // Zeile „Box testen“ und USB-Hilfe, Werkstatt ohne SD-Karte, Tasten beschriften, Zurück in die Werkstatt.
 //   DIST=/tmp/bs-x BENCH_CARD=mia node scripts/bs/klick-werkstatt.mjs   (Bilder nach OUT, Vorgabe /tmp/bs-klick-werkstatt)
 import { chromium } from 'playwright';
@@ -31,21 +31,18 @@ async function neu(groesse = [1366, 768], mitKarte = true) {
 }
 const zeige = (p, n, a = '') => p.evaluate(([n, a]) => window.__bsFoto.zeige(n, a), [n, a]);
 const w = (p, ms = 400) => p.waitForTimeout(ms);
-{ // Handy: Plan zuerst, Auswahl hinter dem Knopf
+{ // Handy hochkant: Plan oben, Auswahl darunter; Schritt für Schritt hat die ganze Höhe
   const { p, ctx } = await neu([390, 844]);
   await zeige(p, 'loetplan', 'classic-3-platine|drehgeber'); await w(p, 800);
-  ok(await p.locator('.lp-links').count() === 0, 'Handy: Auswahl zu, Plan zuerst');
   const box = await p.locator('.zoom-flaeche').boundingBox();
-  ok(box && box.y < 200 && box.height > 400, `Handy: Plan oben (y=${box?.y}, h=${box?.height})`);
-  await p.getByRole('button', { name: 'Auswahl zeigen' }).click(); await w(p);
-  ok(await p.locator('.lp-links').isVisible(), 'Auswahl zeigen öffnet die Auswahl');
+  ok(box && box.y < 200 && box.height > 180, `Handy: Plan oben (y=${box?.y}, h=${box?.height})`);
+  const links = await p.locator('.lp-links').boundingBox();
+  ok(links && links.y >= box.y + box.height && links.height > 200, `Handy: Auswahl unter dem Plan (y=${links?.y}, h=${links?.height})`);
   await p.screenshot({ path: `${OUT}/handy-auswahl.png` });
   await p.locator('.lp-links').getByText('LED-Ring', { exact: true }).click(); await w(p, 600);
-  ok((await p.locator('.zoom-flaeche img').getAttribute('data-src')).includes('drehgeber-ring'), 'Schalter LED-Ring wechselt den Plan');
-  await p.keyboard.press('Escape'); await w(p);
-  await p.getByRole('button', { name: 'Schließen' }).first().click().catch(() => {});
-  await w(p);
-  ok(await p.locator('.lp-links').count() === 0, 'Schließen klappt die Auswahl zu');
+  ok((await p.locator('.lp-plan').getAttribute('data-bild')).includes('drehgeber-ring'), 'Schalter LED-Ring wechselt den Plan');
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p);
+  ok(await p.locator('.lp-links').count() === 0 && (await p.locator('.zoom-flaeche').boundingBox()).height > 300, 'Schritt für Schritt: ohne Auswahl, das Bild hat die Höhe');
   await ctx.close();
 }
 { // Banner Zeigen, Schritte als Text, Mehr
@@ -56,7 +53,7 @@ const w = (p, ms = 400) => p.waitForTimeout(ms);
   ok(await p.getByText('Vor dem Löten nachsehen', { exact: true }).count() === 1, 'Gruppe „Vor dem Löten nachsehen“');
   await p.screenshot({ path: `${OUT}/aioplus-ring-1366.png` });
   await zeige(p, 'loetplan', 'classic-3-platine|'); await w(p, 800);
-  await p.getByRole('radio', { name: 'Schritt für Schritt' }).click(); await w(p);
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p);
   ok(await p.locator('.lp-kasten').isVisible(), 'Grundplan: Schritte als Text neben dem Plan');
   await p.getByRole('button', { name: 'Nächster Schritt' }).click(); await w(p);
   await p.screenshot({ path: `${OUT}/classic-schritte-1366.png` });

@@ -78,6 +78,40 @@ fn open_marker(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Brings the entries of `dir` (new, renamed and removed files) to the device. Flushing a file
+/// does not: without this a card pulled right after "done" may still show the old names.
+/// Windows writes the entries of a removable FAT drive at once and flushes no folders.
+pub fn sync_dir(dir: &Path) -> CmdResult<()> {
+    #[cfg(unix)]
+    {
+        let synced = File::open(dir).and_then(|d| match d.sync_all() {
+            // macOS: not every filesystem knows F_FULLFSYNC, which sync_all asks for.
+            #[cfg(target_os = "macos")]
+            Err(_) => {
+                use std::os::unix::io::AsRawFd;
+                // SAFETY: plain syscall on a valid descriptor.
+                if unsafe { libc::fsync(d.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+            }
+            r => r,
+        });
+        match synced {
+            // Folders that cannot be read or flushed at all (some FUSE and network drives): nothing to do about it.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS | libc::EACCES | libc::EPERM | libc::EBADF)) => Ok(()),
+            r => r.map_err(|e| CmdError::io(&e, dir.display())),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/// `sync_dir` of the folder `path` lies in.
+fn sync_parent(path: &Path) -> CmdResult<()> {
+    path.parent().map_or(Ok(()), sync_dir)
+}
+
 /// A file being written. A new file is written in place, so it keeps its spot
 /// in the FAT directory order; an empty marker made right after it (so it
 /// comes later in the order) says it is not complete yet. An existing file is
@@ -120,10 +154,10 @@ impl Upload {
     pub fn finish(self) -> CmdResult<()> {
         let Upload { file, target, partial, marker } = self;
         let written = partial.clone().unwrap_or_else(|| target.clone());
-        let synced = file.sync_all();
+        let synced = flush(&file);
         drop(file);
         let result = synced.map_err(|e| CmdError::io(&e, written.display())).and_then(|()| match &partial {
-            Some(p) => fs::rename(p, &target).map_err(|e| CmdError::io(&e, target.display())),
+            Some(p) => patient_rename(p, &target).map_err(|e| CmdError::io(&e, target.display())),
             None => Ok(()),
         });
         if result.is_err() {
@@ -131,7 +165,8 @@ impl Upload {
         }
         // Complete or gone: no marker either way. A file written anew also drops one an earlier, cut-off write left.
         let _ = fs::remove_file(marker.unwrap_or_else(|| open_marker(&target)));
-        result
+        // Once per file, after the last change of the folder: its entry, its size and the marker's end.
+        result.and_then(|()| sync_parent(&target))
     }
 
     /// Gives up: removes what this upload wrote, never the old file.
@@ -143,6 +178,48 @@ impl Upload {
             let _ = fs::remove_file(m);
         }
     }
+}
+
+/// Waits until the data is on the device. Some places cannot do that: on
+/// macOS a network drive refuses F_FULLFSYNC, which is what `sync_all` asks
+/// for there. The file is complete all the same (a backup on a NAS).
+fn flush(file: &File) -> std::io::Result<()> {
+    match file.sync_all() {
+        Err(e) if cannot_flush(&e) => {
+            // As far as the system goes there: handed over to the drive.
+            #[cfg(target_os = "macos")]
+            unsafe {
+                libc::fsync(std::os::fd::AsRawFd::as_raw_fd(file));
+            }
+            Ok(())
+        }
+        r => r,
+    }
+}
+
+fn cannot_flush(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    return matches!(e.raw_os_error(), Some(c) if c == libc::ENOTSUP || c == libc::EOPNOTSUPP || c == libc::EINVAL || c == libc::ENOTTY || c == libc::ENOSYS);
+    #[cfg(not(unix))]
+    return e.kind() == std::io::ErrorKind::Unsupported;
+}
+
+/// A rename that waits for programs which only look: on Windows a virus
+/// scanner or the search index opens a file right after it was written, and
+/// for that moment the rename fails with "access denied" or "in use".
+fn patient_rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    retry_while(|e| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)), || fs::rename(from, to))
+}
+
+/// Tries again for about 1.5 s while `again` says the error may pass.
+fn retry_while(again: impl Fn(&std::io::Error) -> bool, mut run: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for wait in [20, 50, 100, 200, 400, 800] {
+        match run() {
+            Err(e) if again(&e) => std::thread::sleep(Duration::from_millis(wait)),
+            r => return r,
+        }
+    }
+    run()
 }
 
 type UploadSlot = Arc<Mutex<Option<Upload>>>;
@@ -208,11 +285,26 @@ impl WriteSessions {
         }
     }
 
-    /// Like `discard`; without an open upload only a left-over partial file
-    /// goes. The file itself is never touched: it may be the old content.
+    /// Like `discard`; without an open upload (the service was started again
+    /// in the middle) only what the cut-off one left behind goes: its partial
+    /// file, or a new file that still has its marker. A file without a marker
+    /// is never touched: it may be the old content.
     pub fn abort(&self, path: &Path) {
         if !self.discard(path) {
             let _ = fs::remove_file(partial_path(path));
+            let marker = open_marker(path);
+            if marker.is_file() {
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_file(marker);
+            }
+        }
+    }
+
+    /// Ends every upload (the app is gone): nobody can finish them any more.
+    pub fn discard_all(&self) {
+        let keys: Vec<PathBuf> = self.open.lock().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        for k in keys {
+            self.discard(&k);
         }
     }
 
@@ -236,6 +328,12 @@ pub struct CopyJobs {
     jobs: CancelFlags,
 }
 
+impl CopyJobs {
+    pub fn cancel_all(&self) {
+        self.jobs.cancel_all();
+    }
+}
+
 fn millis(t: std::io::Result<SystemTime>) -> Option<u64> {
     t.ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
@@ -250,8 +348,29 @@ fn kind_of(meta: &fs::Metadata) -> Option<&'static str> {
     }
 }
 
+/// The FAT read-only attribute: missing write permission on Linux and
+/// Windows, the "locked" flag on macOS.
+fn is_protected(meta: &fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    if std::os::macos::fs::MetadataExt::st_flags(meta) & libc::UF_IMMUTABLE != 0 {
+        return true;
+    }
+    meta.permissions().readonly()
+}
+
+/// Reading a folder. macOS asks the first time whether the app may use
+/// removable media; after "Nicht erlauben" every look fails with EPERM
+/// (missing rights in the file system would be EACCES).
+fn list_error(e: &std::io::Error, dir: &Path) -> CmdError {
+    #[cfg(target_os = "macos")]
+    if e.raw_os_error() == Some(libc::EPERM) {
+        return CmdError::new("privacy", format!("{}: {e}", dir.display()));
+    }
+    CmdError::io(e, dir.display())
+}
+
 pub fn list_dir(dir: &Path) -> CmdResult<Vec<DirEntryDto>> {
-    let rd = fs::read_dir(dir).map_err(|e| CmdError::io(&e, dir.display()))?;
+    let rd = fs::read_dir(dir).map_err(|e| list_error(&e, dir))?;
     let mut out = Vec::new();
     for entry in rd {
         let entry = entry.map_err(|e| CmdError::io(&e, dir.display()))?;
@@ -273,7 +392,7 @@ pub fn list_dir(dir: &Path) -> CmdResult<Vec<DirEntryDto>> {
             kind,
             size: (kind == "file").then_some(meta.len()),
             modified: millis(meta.modified()),
-            read_only: meta.permissions().readonly().then_some(true),
+            read_only: is_protected(&meta).then_some(true),
         });
     }
     Ok(out)
@@ -327,7 +446,37 @@ pub fn rename_no_clobber(from: &Path, to: &Path) -> CmdResult<()> {
     if fs::symlink_metadata(to).is_ok() && !same_file(from, to) {
         return Err(CmdError::new("exists", format!("{} already exists", to.display())));
     }
-    fs::rename(from, to).map_err(|e| CmdError::io(&e, format!("{} -> {}", from.display(), to.display())))
+    patient_rename(from, to).map_err(|e| CmdError::io(&e, format!("{} -> {}", from.display(), to.display())))?;
+    // On the card before "done": what comes next may delete the file this one takes the place of.
+    sync_parent(to)?;
+    if from.parent() != to.parent() {
+        sync_parent(from)?;
+    }
+    Ok(())
+}
+
+/// Creates a folder (with `recursive` also those above it) and brings its entry to the device.
+/// An existing folder is fine.
+fn make_dir(p: &Path, recursive: bool) -> CmdResult<()> {
+    let missing: Vec<&Path> = p.ancestors().take_while(|a| !a.exists()).collect();
+    let result = if recursive { fs::create_dir_all(p) } else { fs::create_dir(p) };
+    match result {
+        Ok(()) => missing.into_iter().try_for_each(sync_parent),
+        Err(_) if p.is_dir() => Ok(()),
+        Err(_) if p.exists() => Err(CmdError::new("not-a-directory", format!("{} is a file", p.display()))),
+        Err(e) => Err(CmdError::io(&e, p.display())),
+    }
+}
+
+/// Removes a file or folder, and brings that to the device.
+fn remove(p: &Path, is_dir: bool, recursive: bool) -> CmdResult<()> {
+    let result = match (is_dir, recursive) {
+        (true, true) => fs::remove_dir_all(p),
+        (true, false) => fs::remove_dir(p),
+        (false, _) => fs::remove_file(p),
+    };
+    result.map_err(|e| CmdError::io(&e, p.display()))?;
+    sync_parent(p)
 }
 
 fn copy_file(
@@ -448,14 +597,7 @@ pub async fn fs_write_abort(state: State<'_, SharedState>, path: String) -> CmdR
 pub async fn fs_mkdir(state: State<'_, SharedState>, path: String, recursive: Option<bool>) -> CmdResult<()> {
     let st = state.inner().clone();
     blocking(move || {
-        let p = st.access.check(&path, Access::Write)?;
-        let result = if recursive.unwrap_or(false) { fs::create_dir_all(&p) } else { fs::create_dir(&p) };
-        match result {
-            Ok(()) => Ok(()),
-            Err(_) if p.is_dir() => Ok(()),
-            Err(_) if p.exists() => Err(CmdError::new("not-a-directory", format!("{path} is a file"))),
-            Err(e) => Err(CmdError::io(&e, &path)),
-        }
+        make_dir(&st.access.check(&path, Access::Write)?, recursive.unwrap_or(false))
     })
     .await
 }
@@ -474,12 +616,7 @@ pub async fn fs_remove(state: State<'_, SharedState>, path: String, recursive: O
             Err(e) if had_upload && e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             meta => meta.map_err(|e| CmdError::io(&e, &path))?,
         };
-        let result = if meta.is_dir() {
-            if recursive.unwrap_or(false) { fs::remove_dir_all(&p) } else { fs::remove_dir(&p) }
-        } else {
-            fs::remove_file(&p)
-        };
-        result.map_err(|e| CmdError::io(&e, &path))
+        remove(&p, meta.is_dir(), recursive.unwrap_or(false))
     })
     .await
 }
@@ -514,18 +651,31 @@ pub async fn fs_stat(state: State<'_, SharedState>, path: String) -> CmdResult<S
             kind: kind_of(&meta).unwrap_or("other"),
             size: meta.len(),
             modified: millis(meta.modified()),
-            read_only: meta.permissions().readonly(),
+            read_only: is_protected(&meta),
         })
     })
     .await
 }
 
 /// Clears the write protection of one entry; true when it had one.
-fn clear_read_only(path: &Path) -> CmdResult<bool> {
+pub(crate) fn clear_read_only(path: &Path) -> CmdResult<bool> {
     let meta = fs::metadata(path).map_err(|e| CmdError::io(&e, path.display()))?;
+    if !is_protected(&meta) {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let flags = std::os::macos::fs::MetadataExt::st_flags(&meta) & !libc::UF_IMMUTABLE;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| CmdError::invalid("path contains NUL"))?;
+        // SAFETY: valid NUL-terminated path.
+        if unsafe { libc::chflags(c.as_ptr(), flags as _) } != 0 {
+            return Err(CmdError::io(&std::io::Error::last_os_error(), path.display()));
+        }
+    }
     let mut perms = meta.permissions();
     if !perms.readonly() {
-        return Ok(false);
+        return Ok(true);
     }
     #[cfg(unix)]
     {
@@ -750,6 +900,35 @@ mod tests {
     }
 
     #[test]
+    fn waits_for_a_scanner_but_not_for_a_real_refusal() {
+        use std::io::{Error, ErrorKind};
+        let mut calls = 0;
+        let passed = retry_while(|e| e.kind() == ErrorKind::PermissionDenied, || {
+            calls += 1;
+            if calls < 3 { Err(Error::from(ErrorKind::PermissionDenied)) } else { Ok(()) }
+        });
+        assert!(passed.is_ok() && calls == 3);
+        let mut calls = 0;
+        let refused = retry_while(|e| e.kind() == ErrorKind::PermissionDenied, || {
+            calls += 1;
+            Err(Error::from(ErrorKind::NotFound))
+        });
+        assert_eq!((refused.unwrap_err().kind(), calls), (ErrorKind::NotFound, 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_place_that_cannot_flush_is_no_failed_write() {
+        use std::io::Error;
+        assert!(cannot_flush(&Error::from_raw_os_error(libc::ENOTSUP)));
+        assert!(!cannot_flush(&Error::from_raw_os_error(libc::EIO)), "a pulled card is");
+        assert!(!cannot_flush(&Error::from_raw_os_error(libc::ENOSPC)));
+        // A real refusal: /dev/null has nothing to flush to (EINVAL; macOS says ENODEV, as for a pulled card).
+        #[cfg(target_os = "linux")]
+        flush(&File::options().write(true).open("/dev/null").unwrap()).unwrap();
+    }
+
+    #[test]
     fn lists_without_sorting_and_with_kinds() {
         let tmp = TempDir::new("list");
         fs::create_dir(tmp.0.join("01")).unwrap();
@@ -930,6 +1109,50 @@ mod tests {
         sessions.chunk(&m, 0, b"half").unwrap();
         sessions.abort(&m);
         assert!(!m.exists() && !open_marker(&m).exists());
+    }
+
+    #[test]
+    fn an_abort_after_a_restart_removes_only_what_was_cut_off() {
+        let tmp = TempDir::new("abort-restart");
+        // Left by the service before: a new file with its marker, a replacement next to the old file.
+        let n = tmp.0.join("002.mp3");
+        fs::write(&n, b"half").unwrap();
+        fs::write(open_marker(&n), b"").unwrap();
+        let old = tmp.0.join("001.mp3");
+        fs::write(&old, b"old").unwrap();
+        fs::write(partial_path(&old), b"half").unwrap();
+        let sessions = WriteSessions::default();
+        sessions.abort(&n);
+        sessions.abort(&old);
+        assert_eq!(list_dir(&tmp.0).unwrap().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["001.mp3"]);
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+    }
+
+    #[test]
+    fn uploads_nobody_can_finish_leave_nothing_behind() {
+        let tmp = TempDir::new("discard-all");
+        let sessions = WriteSessions::default();
+        sessions.chunk(&tmp.0.join("a.mp3"), 0, b"half").unwrap();
+        sessions.chunk(&tmp.0.join("b.mp3"), 0, b"half").unwrap();
+        sessions.discard_all();
+        assert!(list_dir(&tmp.0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn makes_and_removes_folders() {
+        let tmp = TempDir::new("mkdir");
+        let deep = tmp.0.join("a/b/c");
+        assert_eq!(make_dir(&deep, false).unwrap_err().code, "not-found");
+        make_dir(&deep, true).unwrap();
+        make_dir(&deep, false).unwrap();
+        fs::write(deep.join("x"), b"x").unwrap();
+        assert_eq!(make_dir(&deep.join("x"), false).unwrap_err().code, "not-a-directory");
+        assert_eq!(remove(&tmp.0.join("a"), true, false).unwrap_err().code, "not-empty");
+        remove(&tmp.0.join("a"), true, true).unwrap();
+        assert!(list_dir(&tmp.0).unwrap().is_empty());
+        // Folders that are gone (card pulled) are an error, not "done". Windows flushes no folders.
+        #[cfg(unix)]
+        assert_eq!(sync_dir(&tmp.0.join("a")).unwrap_err().code, "not-found");
     }
 
     #[test]

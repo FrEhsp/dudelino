@@ -2,7 +2,6 @@
 // Griffen ziehen, Abspielmarke setzen und dort schneiden, Vergrößern und Verkleinern, Rückgängig.
 // Das Wellenbild ist das einzige selbst gezeichnete Teil; alles andere sind Adwaita-Bausteine.
 // Regeln (Griffe, Stücke, Einrasten in Pausen, Ansicht) aus features/trim/model.ts wie in TrimEditor.tsx.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -13,6 +12,7 @@ import { addCut, clockTime, commit, gripTime, moveGrip, playableFrom, redo, remo
 import { PeakPyramid } from '../../src/features/trim/peaks';
 import { findPauses } from '../../src/core/audio/silence';
 import { MIN_TRIMMED_SEC } from '../../src/core/audio/mp3trim';
+import type { Grip } from '../../src/features/trim/model';
 
 /** Ein Stück aus der Mitte: ein Achtel des Titels, höchstens 20 Sekunden (wie 0.7.4). */
 const STUECK_MAX_SEK = 20;
@@ -129,7 +129,7 @@ export function schnittFlaeche(fe, o: { seite: any; g: any; d: any; lang: number
       cr.rectangle(kx - 1, oben, 2, h); cr.fill();
       cr.moveTo(kx - 6, oben); cr.lineTo(kx + 6, oben); cr.lineTo(kx, oben + 8); cr.closePath(); cr.fill();
     }
-    if (flaeche.has_focus && flaeche.get_root()?.focus_visible) { cr.setSourceRGBA(ak.red, ak.green, ak.blue, 0.5); cr.setLineWidth(2); cr.rectangle(1, oben + 1, W - 2, h - 2); cr.stroke(); }
+    if (flaeche.has_focus && (flaeche.get_root() as Gtk.Window)?.focus_visible) { cr.setSourceRGBA(ak.red, ak.green, ak.blue, 0.5); cr.setLineWidth(2); cr.rectangle(1, oben + 1, W - 2, h - 2); cr.stroke(); }
   });
 
   // ---------- Leiste ----------
@@ -253,7 +253,7 @@ export function schnittFlaeche(fe, o: { seite: any; g: any; d: any; lang: number
 
   // ---------- Ziehen, Klicken, Rollen ----------
   const griffBei = (px: number, W: number) => {
-    const alle = [{ kind: 'start' }, { kind: 'end' }, ...jetzt.cuts.flatMap((_, i) => [{ kind: 'from', cut: i }, { kind: 'to', cut: i }])];
+    const alle: Grip[] = [{ kind: 'start' }, { kind: 'end' }, ...jetzt.cuts.flatMap((_, i) => [{ kind: 'from' as const, cut: i }, { kind: 'to' as const, cut: i }])];
     let best = null, d = GRIFF_PX;
     for (const gr of alle) { const e = Math.abs(x(gripTime(jetzt, gr), W) - px); if (e <= d) { d = e; best = gr; } }
     return best;
@@ -354,7 +354,7 @@ export function schnittFlaeche(fe, o: { seite: any; g: any; d: any; lang: number
       return false;
     }
     const f = fe.win.get_focus?.();
-    const tippt = f && (f instanceof Gtk.Text || f instanceof Gtk.Editable);
+    const tippt = f && (f instanceof Gtk.Text || f instanceof (Gtk.Editable as any));
     if (k === Gdk.KEY_space && !tippt && (f === flaeche || !(f instanceof Gtk.Button || f instanceof Gtk.Switch || f instanceof Gtk.ListBoxRow))) { void abspielen(); return true; }
     if (f === flaeche && (k === Gdk.KEY_Left || k === Gdk.KEY_Right)) { const sch = (mod & Gdk.ModifierType.SHIFT_MASK) ? 0.1 : 1; markeAuf(kopf + (k === Gdk.KEY_Left ? -sch : sch)); ansicht = showTime(ansicht, kopf, lang); zeige(false); return true; }
     return false;

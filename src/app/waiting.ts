@@ -5,6 +5,7 @@ import { folderName } from '../core/tonuino/sd';
 import { applyLooks, hasWaiting, parseWaiting, waitingCoverEntry, withWaiting, type WaitingChanges, type WaitingLook } from '../core/tonuino/waiting';
 import { kv } from '../platform/web/idb';
 import { toast } from '../ui/components/Toast';
+import { OtherCardError, type CardKey } from './cardkey';
 import { card, NEEDS_CARD, remembered, setCovers, shownMemory, updateCatalog, type CardState, type CoverChange, type RememberedView } from './state';
 
 /**
@@ -78,9 +79,12 @@ export async function setCoversWithoutCard(changes: readonly CoverChange[], opts
   return todo.map((ch) => ch.folder);
 }
 
-/** Covers for the open card, or for the remembered box shown in its place. */
-export function setCoversAnywhere(changes: readonly CoverChange[], opts: { onlyMissing?: boolean } = {}): Promise<number[]> {
-  return card.peek() ? setCovers(changes, opts) : setCoversWithoutCard(changes, opts);
+/** Covers for the open card, or for the remembered box shown in its place. `key`: the one they were chosen for (openCardKey). */
+export async function setCoversAnywhere(changes: readonly CoverChange[], opts: { onlyMissing?: boolean; key?: CardKey } = {}): Promise<number[]> {
+  if (card.peek()) return setCovers(changes, opts);
+  // Chosen for a card that is out by now: only the memory of that very box may take them.
+  if (opts.key && shownMemory.peek()?.catalog.id !== opts.key.catalogId) throw new OtherCardError(null);
+  return setCoversWithoutCard(changes, opts);
 }
 
 /**

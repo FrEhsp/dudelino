@@ -1,0 +1,823 @@
+/*
+ * Das Aussehen der Mac-App. Bedienelemente zeichnet macOS selbst (WebKit, appearance: auto): Knöpfe, Aufklappmenüs,
+ * Kästchen, Schalter, Regler, Felder, Fortschritt. Darum hier nie background, border oder border-radius auf ihnen, das
+ * schaltet die Zeichnung des Systems ab. Die Regeln unter html:not(.macos) ahmen sie nur für die Vorschau im Browser nach.
+ * Sonst nur Maße und Anordnung wie in den Systemeinstellungen, in Musik und im Finder. Die Klassen und die Namen
+ * --adw-* sind die der Web-Version (src/bs): ihre Stylesheets (sticker.css, fach.css …) rechnen damit.
+ */
+
+/* ---------- Farben ---------- */
+:root,
+[data-bs-theme='light'] {
+  /* Haarlinie: ein Bildpunkt des Bildschirms. */
+  --haar: 0.5px;
+  --adw-accent: #7b3fa0;
+  /* Lila hat nur der Hauptknopf: was die Web-Version sonst lila schreibt, ist hier gewöhnlicher Text. */
+  --adw-accent-text: var(--adw-fg);
+  --adw-window: #ffffff;
+  --adw-view: #ffffff;
+  --adw-header: #ffffff;
+  --adw-sidebar: #ffffff;
+  --adw-card: #ffffff;
+  --adw-fg: rgba(0, 0, 0, 0.85);
+  --adw-dim: rgba(0, 0, 0, 0.5);
+  --adw-border: rgba(0, 0, 0, 0.12);
+  --adw-shade: rgba(0, 0, 0, 0.1);
+  --adw-row-hover: rgba(0, 0, 0, 0.04);
+  --adw-btn: rgba(0, 0, 0, 0.05);
+  --adw-btn-hover: rgba(0, 0, 0, 0.07);
+  --adw-btn-active: rgba(0, 0, 0, 0.13);
+  --adw-selected: rgba(0, 0, 0, 0.1);
+  --adw-card-shadow: 0 0 0 var(--haar) rgba(0, 0, 0, 0.18);
+  --adw-focus: rgba(123, 63, 160, 0.5);
+  --adw-destructive: #d70015;
+  --adw-destructive-bg: #d70015;
+  --adw-warning: #a05a00;
+  --adw-success: #1e7b34;
+  --adw-check-ring: rgba(0, 0, 0, 0.3);
+  /* Kasten einer Gruppe, Seitenleiste, Menü, Dialog */
+  --mac-gruppe: rgba(0, 0, 0, 0.028);
+  --mac-gruppe-rand: rgba(0, 0, 0, 0.075);
+  --mac-leiste: #ececeb;
+  --mac-dialog: #f6f6f5;
+  --mac-menue: #f3f3f2;
+  --mac-schatten: 0 0 0 var(--haar) rgba(0, 0, 0, 0.2), 0 12px 36px rgba(0, 0, 0, 0.26);
+  --mac-zeile: #f8f8f8;
+  --mac-knopf: #ffffff;
+  --mac-gedrueckt: rgba(0, 0, 0, 0.15);
+  --mac-gewaehlt: var(--adw-accent);
+  --mac-seite: 212px;
+  --mac-knopf-rand: 0 0 0 var(--haar) rgba(0, 0, 0, 0.18), 0 0.5px 1.5px rgba(0, 0, 0, 0.18);
+  --mac-knopf-druck: #ebebeb;
+
+  --bs-body-color: var(--adw-fg);
+  --bs-body-bg: var(--adw-window);
+  --bs-secondary-color: var(--adw-dim);
+  --bs-secondary-bg: var(--adw-btn);
+  --bs-tertiary-bg: var(--adw-btn);
+  --bs-border-color: var(--adw-border);
+  --bs-border-color-translucent: var(--adw-border);
+  --bs-primary: var(--adw-accent);
+  --bs-primary-rgb: 123, 63, 160;
+  --bs-link-color: var(--adw-accent-text);
+  --bs-focus-ring-color: var(--adw-focus);
+  --bs-modal-bg: var(--mac-dialog);
+  color-scheme: light;
+}
+[data-bs-theme='dark'] {
+  --adw-window: #1e1e1e;
+  --adw-view: #1e1e1e;
+  --adw-header: #1e1e1e;
+  --adw-sidebar: #1e1e1e;
+  --adw-card: #2a2a2a;
+  --adw-fg: rgba(255, 255, 255, 0.85);
+  --adw-dim: rgba(255, 255, 255, 0.55);
+  --adw-border: rgba(255, 255, 255, 0.12);
+  --adw-shade: rgba(255, 255, 255, 0.1);
+  --adw-row-hover: rgba(255, 255, 255, 0.05);
+  --adw-btn: rgba(255, 255, 255, 0.07);
+  --adw-btn-hover: rgba(255, 255, 255, 0.1);
+  --adw-btn-active: rgba(255, 255, 255, 0.18);
+  --adw-selected: rgba(255, 255, 255, 0.14);
+  --adw-card-shadow: 0 0 0 var(--haar) rgba(255, 255, 255, 0.16);
+  --adw-focus: rgba(199, 155, 234, 0.6);
+  --adw-destructive: #ff6961;
+  --adw-destructive-bg: #ff6961;
+  --adw-warning: #ffb340;
+  --adw-success: #51cf66;
+  --adw-check-ring: rgba(255, 255, 255, 0.35);
+  --mac-gruppe: rgba(255, 255, 255, 0.045);
+  --mac-gruppe-rand: rgba(255, 255, 255, 0.08);
+  --mac-leiste: #2b2b2c;
+  --mac-dialog: #2a2a2a;
+  --mac-menue: #323232;
+  --mac-schatten: 0 0 0 var(--haar) rgba(0, 0, 0, 0.6), inset 0 0 0 var(--haar) rgba(255, 255, 255, 0.18), 0 12px 40px rgba(0, 0, 0, 0.55);
+  --mac-zeile: #282828;
+  --mac-knopf: rgba(255, 255, 255, 0.22);
+  --mac-gedrueckt: rgba(255, 255, 255, 0.4);
+  --mac-gewaehlt: #a873cf;
+  --mac-knopf-rand: 0 0 0 var(--haar) rgba(0, 0, 0, 0.35), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  --mac-knopf-druck: rgba(255, 255, 255, 0.32);
+  color-scheme: dark;
+}
+/* Auf dem Mac die Farben des Systems (folgen auch „Kontrast erhöhen“); eine, die WebKit nicht kennt, bleibt die von oben. */
+@supports (color: -apple-system-label) {
+  html.macos {
+    --adw-fg: -apple-system-label;
+    --adw-dim: -apple-system-secondary-label;
+    --adw-border: -apple-system-separator;
+    --adw-shade: -apple-system-separator;
+  }
+}
+@supports (color: -apple-system-text-background) {
+  html.macos {
+    --adw-window: -apple-system-text-background;
+    --adw-view: -apple-system-text-background;
+    --adw-header: -apple-system-text-background;
+    --adw-sidebar: -apple-system-text-background;
+  }
+}
+@supports (color: -apple-system-unemphasized-selected-content-background) {
+  html.macos { --adw-selected: -apple-system-unemphasized-selected-content-background; }
+}
+@supports (color: -apple-system-background) {
+  html.macos { --mac-dialog: -apple-system-background; }
+}
+
+/* Bildschirm ohne Retina: eine halbe Linie fiele dort je nach Stelle weg. */
+@media (-webkit-max-device-pixel-ratio: 1.4), (max-resolution: 1.4dppx) {
+  :root { --haar: 1px; }
+}
+
+/* ---------- Grund ---------- */
+/* 0.9375rem ist in den Seiten von src/bs die Grundschrift: hier 13 px. */
+html { font-size: 13.8667px; height: 100%; overflow: hidden; }
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: transparent;
+  color: var(--adw-fg);
+  font: 400 13px / 1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  accent-color: var(--adw-accent);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html:not(.macos) body { background: var(--adw-window); -webkit-font-smoothing: antialiased; }
+#app { height: 100%; }
+h1, h2, h3, h4, h5, h6 { margin: 0 0 0.4rem; font-size: 1em; font-weight: 600; line-height: 1.25; }
+p, dl, ol, ul { margin: 0 0 0.75rem; }
+ol, ul { padding-left: 1.6em; }
+dd { margin: 0; }
+b, strong { font-weight: 600; }
+hr { border: 0; border-top: var(--haar) solid var(--adw-border); }
+img, svg { vertical-align: middle; }
+img { -webkit-user-drag: none; }
+a, .btn-link { color: inherit; text-decoration: underline; text-decoration-color: var(--adw-dim); text-underline-offset: 2px; }
+a:hover, .btn-link:hover { text-decoration-color: currentColor; }
+a.card, a.list-group-item, a.btn:not(.btn-link) { text-decoration: none; }
+code, pre, .font-monospace { font-family: ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', monospace; font-size: 12px; }
+table { border-collapse: collapse; }
+summary { cursor: default; }
+small, .small { font-size: 11px; }
+button, input, select, textarea { font: inherit; margin: 0; }
+button { color: inherit; }
+label { cursor: inherit !important; }
+[hidden] { display: none !important; }
+.d-contents { display: contents; }
+.min-w-0 { min-width: 0; }
+/* Was man abschreiben oder kopieren will, lässt sich markieren. */
+input, textarea, code, pre, .hilfe-seite, .ueber-lizenztext, .log-liste, .alert, .text-break, .status-desc { user-select: text; -webkit-user-select: text; }
+
+.title-1 { font-size: 17px; font-weight: 600; line-height: 1.25; margin: 0; }
+.title-2 { font-size: 15px; font-weight: 600; line-height: 1.25; margin: 0; }
+.title-3 { font-size: 15px; font-weight: 600; line-height: 1.25; margin: 0; }
+.title-4 { font-size: 13px; font-weight: 600; margin: 0; }
+.heading { font-weight: 600; }
+.caption { font-size: 11px; }
+.caption-heading { font-size: 11px; font-weight: 600; }
+.dim-label { color: var(--adw-dim) !important; }
+.fw-bold { font-weight: 600 !important; }
+.lesbar .row-sub, .lesbar .pref-group-desc { font-size: 12px; }
+.numeric { font-variant-numeric: tabular-nums; }
+.text-accent { color: var(--adw-accent-text) !important; }
+.text-warning-adw { color: var(--adw-warning) !important; }
+.text-success-adw { color: var(--adw-success) !important; }
+.text-danger-adw { color: var(--adw-destructive) !important; }
+.gap-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.text-pre { white-space: pre-wrap; }
+/* SF Symbols kommen einen Moment nach dem Fenster (symbole.ts): bis dahin bleibt ihr Platz frei. */
+html.macos:not(.sf-da) .bi::before { visibility: hidden; }
+
+/* Das Symbol für „mehr“ hat auf dem Mac waagerechte Punkte. */
+html:not(.macos) .bi-three-dots-vertical::before { transform: rotate(90deg); }
+
+/* ---------- Fokus ---------- */
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--adw-focus); outline-offset: 0; }
+.nav-page:focus, .split-sidebar:focus, .modal-content:focus, .modal:focus, .be-schritte:focus { outline: none; }
+.list-group-item:focus-visible, .titel-zeile:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--adw-focus); border-radius: 6px; }
+
+/* ---------- Knöpfe ---------- */
+/* Gewöhnlicher Knopf des Systems, 22 px hoch; .gross 28 px. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 10px;
+  white-space: nowrap;
+  text-align: center;
+  vertical-align: middle;
+  line-height: 1.2;
+  cursor: default;
+}
+.btn.gross, .btn.rounded-pill { min-height: 28px; padding: 0 16px; }
+.btn:disabled { opacity: 1; }
+.btn-danger { color: var(--adw-destructive); }
+.btn-sm.mit-wort { min-height: 19px; padding: 0 8px; font-size: 11px; }
+/* Hauptknopf in Dudelino-Lila; ohne aktives Fenster grau wie überall auf dem Mac. */
+.btn-primary {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: var(--adw-accent);
+  color: #fff;
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.25);
+}
+.btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--adw-accent) 85%, #000); }
+.btn-primary:disabled { background: var(--adw-btn); color: var(--adw-dim); box-shadow: none; }
+.btn-primary.gross { border-radius: 6px; }
+html.inaktiv .btn-primary:not(:disabled) { background: var(--adw-btn-active); color: var(--adw-fg); }
+/* Ohne Rand: Symbole in Symbolleiste und Zeilen, Kacheln, Umschalter, Verweise im Text. */
+.btn-flat:not(.mit-wort),
+.btn-link,
+.btn-icon.btn-secondary,
+.btn-group > .btn,
+.btn.fach-cover,
+.btn.album-cover,
+.alternativen > .btn,
+button.card,
+button.list-group-item,
+.gesund-auf {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  color: inherit;
+}
+.btn-flat:not(.mit-wort):active:not(:disabled), .btn-icon.btn-secondary:active:not(:disabled) { background: var(--adw-btn-active); }
+.btn-flat:not(.mit-wort):disabled, .btn-icon:disabled { opacity: 0.35; }
+.btn-icon { width: 28px; height: 26px; min-height: 26px; padding: 0; font-size: 15px; color: var(--adw-dim); }
+.btn-icon.btn-primary { color: #fff; }
+.btn-icon.circular { border-radius: 50%; width: 26px; }
+.btn-icon[aria-expanded='true'] { background: var(--adw-btn-active); }
+.btn-flat.text-danger-adw { color: var(--adw-destructive); }
+@media (hover: hover) {
+  .headerbar .btn-icon:hover:not(:disabled), .regal-kopf .btn-icon:hover:not(:disabled), .blatt-leiste .btn-icon:hover:not(:disabled), .row-item .btn-icon:hover:not(:disabled), .btn-flat:not(.mit-wort):not(.active):not(.mac-punkt):hover:not(:disabled) { background: var(--adw-btn); }
+}
+.btn-link { display: inline; min-height: 0; padding: 0; white-space: normal; text-align: left; border-radius: 3px; }
+/* Aufklappknopf: Wort und Pfeil. */
+.dropdown.mit-wort > .btn { flex-direction: row-reverse; }
+.dropdown.mit-wort > .btn .bi { font-size: 9px; }
+html.macos .dropdown.mit-wort > .btn { flex-direction: row; }
+.menue-pfeil { font-size: 9px; }
+
+/* Segmente (Umschalter, Reiter eines Dialogs, Plus und Minus zusammen). */
+.btn-group, .modal .view-switcher, .sticker-teile {
+  display: inline-flex;
+  padding: 2px;
+  gap: 0;
+  border-radius: 7px;
+  background: var(--adw-btn);
+}
+.btn-group > .btn, .modal .view-switcher > .btn, .sticker-teile > .btn { min-height: 20px; padding: 0 10px; border-radius: 5px; font-size: 13px; }
+.btn-group > .btn.active, .modal .view-switcher > .btn.active, .sticker-teile > .btn.active {
+  background: var(--mac-knopf);
+  color: var(--adw-fg);
+  font-weight: 500;
+  box-shadow: var(--mac-knopf-rand);
+}
+.btn-group > .btn-icon { width: 28px; padding: 0; font-size: 13px; }
+.btn-group.d-flex { display: flex !important; }
+.btn-group.d-flex > .btn { flex: 1; }
+.btn-group > .btn:not(.active) + .btn:not(.active) { box-shadow: calc(-1 * var(--haar)) 0 0 var(--adw-border); }
+.row-suffix > .btn-group { background: none; padding: 0; }
+.row-suffix > .btn-group > .btn + .btn { box-shadow: none !important; }
+
+/* Antworten nebeneinander (Box einstellen, Farbe „Automatisch“): die gewählte bleibt gedrückt, mit Haken. */
+.desk .satz-punkte { gap: 6px 18px; }
+.desk .satz-punkt { display: inline-flex; align-items: center; gap: 6px; }
+.satz-wahl .btn, .farben .btn { min-height: 22px !important; padding: 0 10px !important; }
+.satz-wahl .btn.active, .farben .btn.active, .satz-wahl .btn.btn-primary.active {
+  appearance: none;
+  border: 0;
+  border-radius: 5px !important;
+  background: var(--mac-gedrueckt) !important;
+  color: var(--adw-fg);
+  box-shadow: inset 0 0 0 var(--haar) var(--adw-border) !important;
+  font-weight: 500 !important;
+}
+.desk .umschalter .btn.active, .modal .umschalter .btn.active, .desk .umschalter .btn.btn-primary.active, .modal .umschalter .btn.btn-primary.active { background: var(--mac-knopf); color: var(--adw-fg); font-weight: 500; box-shadow: var(--mac-knopf-rand); }
+
+/* ---------- Felder ---------- */
+.form-control, .form-select { max-width: 100%; }
+.form-control { width: 100%; min-height: 22px; }
+textarea.form-control { padding: 5px 7px; resize: vertical; }
+input[type='checkbox'], input[type='radio'] { flex: none; margin: 0; }
+input[type='range'], .form-range { width: 100%; }
+/* macOS bis 15 nimmt für Aufklappmenüs die Größe nach der Schrift: ab 16 px die gewöhnliche (Text 13 px). */
+html.macos-15 select { font-size: 16px; }
+html.macos input[type='number'].mac-zahl { appearance: auto !important; width: 64px; }
+html.macos .row-suffix > input[type='number'].mac-zahl::-webkit-inner-spin-button { display: block; }
+.mac-zahl { width: 52px !important; }
+html.macos .mac-zahl { width: 64px !important; }
+.mac-stepper { display: inline-flex; flex-direction: column-reverse; }
+.mac-stepper > .btn.btn-icon { width: 15px; height: 11px; min-height: 0; font-size: 7px; background: var(--mac-knopf); box-shadow: var(--mac-knopf-rand); border-radius: 0 0 4px 4px; color: var(--adw-fg); }
+.mac-stepper > .btn + .btn { border-radius: 4px 4px 0 0 !important; }
+.mac-fortschritt { width: 100%; }
+/* Suchfeld in den Maßen von NSSearchField: WebKit zeichnet es ohne Lupe, und der Fokus-Ring sitzt daneben. */
+.search-entry { position: relative; }
+.search-entry > .bi { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--adw-dim); pointer-events: none; }
+:root .search-entry .form-control { appearance: none; height: 28px; padding: 0 6px 0 26px; border: 0; border-radius: 6px; background: var(--adw-view); color: var(--adw-fg); font-size: 13px; box-shadow: 0 0 0 var(--haar) var(--adw-check-ring), inset 0 0.5px 1px rgba(0, 0, 0, 0.1); }
+:root[data-bs-theme='dark'] .search-entry .form-control { background: rgba(255, 255, 255, 0.06); }
+:root .search-entry .form-control:focus { outline: 3px solid var(--adw-focus); }
+:root .search-entry .form-control::placeholder { color: var(--adw-dim); }
+/* Schalter: WebKit zeichnet ihn (switch), sonst hier. */
+html:not(.kann-schalter) input[role='switch'] {
+  appearance: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--adw-btn-active);
+  position: relative;
+}
+html:not(.kann-schalter) input[role='switch']::before { content: ''; position: absolute; top: 1px; left: 1px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.35); transition: left 0.15s; }
+html:not(.kann-schalter) input[role='switch']:checked { background: var(--adw-accent); }
+html:not(.kann-schalter) input[role='switch']:checked::before { left: 15px; }
+
+/* Vorschau im Browser: Knöpfe und Felder in den Maßen von macOS 15. */
+html:not(.macos) .btn:not(.btn-primary):not(.btn-flat:not(.mit-wort)):not(.btn-link):not(.btn-icon):not(.btn-group > *):not(.fach-cover):not(.album-cover):not(.alternativen > *) {
+  appearance: none;
+  border: 0;
+  border-radius: 5px !important;
+  background: var(--mac-knopf);
+  box-shadow: var(--mac-knopf-rand);
+}
+html:not(.macos) .btn:not(.btn-primary):not(.btn-flat:not(.mit-wort)):not(.btn-link):not(.btn-icon):not(.btn-group > *):not(.fach-cover):not(.album-cover):not(.alternativen > *):active:not(:disabled) { background: var(--mac-knopf-druck); }
+html:not(.macos) .btn:not(.btn-primary):not(.btn-icon):disabled { opacity: 0.45; }
+html:not(.macos) :is(.form-control, .entry-row input, .entry-row textarea) { border: 0; border-radius: 5px; padding: 2px 6px; background: var(--adw-view); color: var(--adw-fg); box-shadow: 0 0 0 var(--haar) var(--adw-check-ring), inset 0 0.5px 1px rgba(0, 0, 0, 0.1); }
+[data-bs-theme='dark']:not(.macos) :is(.form-control, .entry-row input, .entry-row textarea) { background: rgba(255, 255, 255, 0.06); }
+html:not(.macos) :is(.form-control, .entry-row input, .entry-row textarea):focus { outline: 3px solid var(--adw-focus); }
+html:not(.macos) :is(input, textarea)::placeholder { color: var(--adw-dim); }
+html:not(.macos) .form-select {
+  appearance: none;
+  border: 0;
+  min-height: 22px;
+  padding: 0 24px 0 8px;
+  border-radius: 5px;
+  color: var(--adw-fg);
+  background: var(--mac-knopf) url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3e%3cpath fill='none' stroke='%23777' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' d='m1.5 4.5 2.5-2.5 2.5 2.5M1.5 7.5l2.5 2.5 2.5-2.5'/%3e%3c/svg%3e") right 8px center / 8px 12px no-repeat;
+  box-shadow: var(--mac-knopf-rand);
+}
+[data-bs-theme='dark']:not(.macos) .form-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3e%3cpath fill='none' stroke='%23ddd' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' d='m1.5 4.5 2.5-2.5 2.5 2.5M1.5 7.5l2.5 2.5 2.5-2.5'/%3e%3c/svg%3e"); }
+html:not(.macos) .form-select option { background: var(--mac-menue); color: var(--adw-fg); }
+html:not(.macos) .mac-fortschritt { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--adw-btn-active); }
+html:not(.macos) .mac-fortschritt::-webkit-progress-bar { background: var(--adw-btn-active); }
+html:not(.macos) .mac-fortschritt::-webkit-progress-value { background: var(--adw-accent); border-radius: 3px; }
+
+/* Balken, den eine Seite selbst aus zwei Kästen baut (Aufnahmepegel, Laden einer Folge). */
+.progress { height: 6px; border-radius: 3px; background: var(--adw-btn-active); overflow: hidden; }
+.progress-bar { height: 100%; background: var(--adw-accent); border-radius: 3px; }
+/* Kreisel: acht Striche, die der Reihe nach blass werden. */
+.spinner-border {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--adw-dim);
+  background: conic-gradient(from 0deg, transparent 0 4%, currentColor);
+  -webkit-mask: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' stroke='%23000' stroke-width='3' stroke-linecap='round'%3e%3cpath d='M16 3v7M16 22v7M3 16h7M22 16h7M6.8 6.8l5 5M20.2 20.2l5 5M6.8 25.2l5-5M20.2 11.8l5-5'/%3e%3c/svg%3e") center / 100% no-repeat;
+  mask: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' stroke='%23000' stroke-width='3' stroke-linecap='round'%3e%3cpath d='M16 3v7M16 22v7M3 16h7M22 16h7M6.8 6.8l5 5M20.2 20.2l5 5M6.8 25.2l5-5M20.2 11.8l5-5'/%3e%3c/svg%3e") center / 100% no-repeat;
+  animation: mac-kreisel 0.8s steps(8) infinite;
+}
+.spinner-border-sm { width: 12px; height: 12px; }
+.btn-primary .spinner-border { color: #fff; }
+@keyframes mac-kreisel { to { transform: rotate(360deg); } }
+
+/* ---------- Fenster ---------- */
+.app-window.desk { display: flex; height: 100%; overflow: clip; position: relative; }
+.mac-seitenleiste { flex: none; width: var(--mac-seite); display: flex; flex-direction: column; padding: 0 10px 12px; overflow-y: auto; box-shadow: inset calc(-1 * var(--haar)) 0 var(--adw-border); background: var(--mac-leiste); }
+/* Auf dem Mac liegt dort das Material des Systems (durchsichtiges Fenster). */
+html.macos .mac-seitenleiste { background: transparent; }
+.mac-griff { flex: none; height: 52px; }
+.mac-seitenleiste nav { display: flex; flex-direction: column; gap: 1px; }
+.mac-mehr { margin-top: 16px; }
+.mac-punkt { justify-content: flex-start; gap: 7px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+.mac-punkt .bi { width: 20px; text-align: center; font-size: 15px; color: var(--adw-dim); }
+.mac-punkt.active { background: var(--adw-btn-active); }
+.mac-punkt.active .bi { color: var(--adw-fg); }
+.mac-karte { margin-top: 16px; }
+.mac-karte h2 { font-size: 11px; font-weight: 600; color: var(--adw-dim); margin: 0; padding: 0 8px 4px; }
+.mac-karte-zeile { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 2px 0 8px; }
+.mac-karte-zeile > .bi { width: 20px; text-align: center; font-size: 15px; color: var(--adw-dim); }
+.mac-karte-zeile > span { flex: 1; }
+.mac-karte-zeile .btn-icon { width: 24px; font-size: 13px; }
+
+.desk-inhalt { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; background: var(--adw-window); }
+.app-body { flex: 1; min-height: 0; position: relative; display: flex; }
+/* Die Symbolleiste: 52 px, links der Titel, rechts die Befehle, darunter eine Haarlinie. */
+.mac-leiste { position: absolute; top: 0; left: var(--mac-seite); right: 0; height: 52px; z-index: 2; display: flex; align-items: center; padding: 0 20px; box-shadow: inset 0 calc(-1 * var(--haar)) var(--adw-border); }
+.window-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk .app-body { padding-top: 52px; }
+.desk:has(.mac-leiste.fuer-box):has(.regal-kopf) .app-body { padding-top: 0; }
+.desk:has(.regal-kopf) .mac-leiste.fuer-box { display: none; }
+/* Seitenleiste ausgeblendet (⌃⌘S): die Symbolleiste lässt links Platz für die Knöpfe des Fensters. */
+.ohne-leiste { --mac-seite: 0px; }
+.ohne-leiste .mac-seitenleiste { display: none; }
+.ohne-leiste :is(.mac-leiste, .regal-kopf, .nav-page > .headerbar) { padding-left: 92px; }
+/* Eine Zeile für das ganze Fenster („Neue Version“) steht unten: oben liegt die Symbolleiste. */
+.desk-inhalt > .d-contents > .banner-adw { order: 1; box-shadow: inset 0 var(--haar) var(--adw-border); }
+
+.headerbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 14px 0 12px; box-shadow: inset 0 calc(-1 * var(--haar)) var(--adw-border); background: var(--adw-window); position: relative; z-index: 10; }
+.headerbar .headerbar-title { flex: 1; min-width: 0; }
+.headerbar .hb-start:empty { display: none; }
+.headerbar .hb-start:empty + .headerbar-title { padding-left: 8px; }
+.headerbar .hb-start, .headerbar .hb-end { display: flex; align-items: center; gap: 6px; flex: none; }
+.headerbar:has(.dropdown-menu.show) { z-index: 19; }
+.headerbar .bi-chevron-left { font-size: 16px; }
+
+.nav-page { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--adw-window); }
+.scroller { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; overscroll-behavior: contain; }
+.modal-body, .dropdown-menu, textarea { overscroll-behavior: contain; }
+.clamp { max-width: 640px; margin-inline: auto; padding: 20px 20px 28px; }
+.clamp.wide { max-width: 860px; }
+.clamp.full { max-width: none; }
+
+/* Ordner und „Noch zu tun“: Spalte rechts wie die Informationen im Finder. */
+.split { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow-x: clip; }
+.split > .split-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.split > .split-sidebar { width: clamp(320px, 32%, 420px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--adw-sidebar); box-shadow: inset var(--haar) 0 var(--adw-border); }
+.split-sidebar > .headerbar { background: transparent; }
+.split.collapsed > .split-sidebar, .split.gleitet-ein > .split-sidebar, .split > .split-sidebar.gleitet-aus { position: absolute; top: 0; right: 0; bottom: 0; z-index: 15; }
+.split.collapsed > .split-sidebar { box-shadow: inset var(--haar) 0 var(--adw-border), -8px 0 24px rgba(0, 0, 0, 0.12); }
+.split.collapsed.full-sidebar > .split-sidebar { width: 100%; }
+.split.collapsed > .split-dim { position: absolute; inset: 0; z-index: 14; }
+.split.collapsed > .split-sidebar, .split.gleitet-ein > .split-sidebar { animation: side-in 0.2s ease-out; }
+.split > .split-sidebar.gleitet-aus { animation: side-out 0.2s ease-in forwards; pointer-events: none; }
+@keyframes side-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes side-out { from { transform: none; } to { transform: translateX(100%); } }
+.split.side-start > .split-sidebar { order: -1; box-shadow: inset calc(-1 * var(--haar)) 0 var(--adw-border); }
+
+/* ---------- Gruppen und Zeilen (Systemeinstellungen) ---------- */
+.pref-group { margin-bottom: 20px; }
+.pref-group-head { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 7px; padding-inline: 10px; }
+.pref-group-head .head-text { flex: 1; min-width: 0; }
+.pref-group-title { font-weight: 600; font-size: 13px; margin: 0; }
+.pref-group-desc { color: var(--adw-dim); font-size: 11px; margin: 1px 0 0; }
+.list-group { display: flex; flex-direction: column; }
+.list-group.boxed { border-radius: 10px; background: var(--mac-gruppe); box-shadow: inset 0 0 0 var(--haar) var(--mac-gruppe-rand); }
+.list-group-item { position: relative; display: block; width: 100%; padding: 7px 10px; color: inherit; text-align: left; font: inherit; }
+/* Eingerückte Trennlinie zwischen den Zeilen. */
+.list-group > .list-group-item + .list-group-item::before,
+.list-group > .expander-kopf + .list-group-item::before,
+.list-group > .list-group-item + .expander-kopf::before,
+.list-group > * + div > .list-group-item:first-child::before { content: ''; position: absolute; z-index: 1; top: 0; left: 10px; right: 10px; height: var(--haar); background: var(--adw-border); pointer-events: none; }
+.list-group > .list-group-item.active + .list-group-item::before, .list-group > .list-group-item.active::before { background: transparent; }
+.row-item { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.row-item .row-text { flex: 1 1 8em; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row-item .row-title, .row-item .row-sub { overflow-wrap: break-word; }
+.row-item .row-sub { color: var(--adw-dim); font-size: 11px; }
+.row-item .row-prefix, .row-item .row-suffix { flex: none; display: flex; align-items: center; gap: 6px; }
+.row-item .row-prefix > .bi { font-size: 16px; width: 20px; text-align: center; color: var(--adw-dim); }
+.row-item .row-prefix > .auf-pfeil { font-size: 10px; width: 10px; }
+.row-item .row-suffix > .bi-chevron-right, .row-item .row-suffix > .bi-box-arrow-up-right { font-size: 11px; color: var(--adw-dim); }
+.row-item .form-select, .row-item .form-control { width: auto; max-width: 60%; }
+.row-item.property .row-title { color: var(--adw-dim); font-size: 11px; }
+.row-item.property .row-sub { color: var(--adw-fg); font-size: 13px; }
+.row-item.disabled-row { opacity: 0.45; pointer-events: none; }
+button.list-group-item { border-radius: 0; }
+button.list-group-item:active:not(:has(button:active)) { background: var(--adw-btn); }
+.list-group.boxed > .list-group-item:first-child, .list-group.boxed > .expander-kopf:first-child > .list-group-item { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.list-group.boxed > .list-group-item:last-child, .list-group.boxed > .expander-kopf:last-child > .list-group-item { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+.list-group-item.active { background: var(--adw-selected); }
+/* Textzeile: Beschriftung links, daneben das Feld, untereinander bündig (wie „Informationen“ in Musik). */
+.row-item.entry-row .entry-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.row-item.entry-row .entry-wrap:has(textarea) { align-items: flex-start; }
+.row-item.entry-row .entry-wrap label { flex: 0 0 41%; }
+.row-item.entry-row input, .row-item.entry-row textarea { flex: 1; min-width: 0; width: 100%; min-height: 22px; }
+.row-item.combo-row { flex-wrap: nowrap; row-gap: 6px; }
+.row-item.combo-row .form-select { max-width: 100%; flex: 0 0 auto; margin-left: auto; text-overflow: ellipsis; }
+.row-item.combo-row.umgebrochen { flex-wrap: wrap; }
+.row-item.combo-row.umgebrochen .form-select { flex: 1 1 100%; width: 100% !important; max-width: 100% !important; margin-left: 0; }
+.expander-body { padding: 0; }
+.expander-body > .list-group > .list-group-item { padding-left: 30px; }
+.expander-body > .list-group > .list-group-item + .list-group-item::before { left: 30px; }
+.expander-body::before { left: 30px !important; }
+.desk .expander-kopf .expander-knoepfe, .modal .expander-kopf .expander-knoepfe { right: 8px; }
+.list-group.flush-adw { background: none; }
+
+/* ---------- Kästen, Hinweise ---------- */
+.card { display: flex; flex-direction: column; border-radius: 10px; background: var(--mac-gruppe); box-shadow: inset 0 0 0 var(--haar) var(--mac-gruppe-rand); overflow: hidden; color: inherit; text-align: left; }
+button.card { padding: 0; border-radius: 8px; background: var(--mac-gruppe); }
+.card.selected, button.card.selected:hover { background: var(--adw-btn-active); box-shadow: 0 0 0 2px var(--adw-dim); }
+/* Der offene und die gewählten Ordner im Regal: Rand in der Akzentfarbe. */
+.shelf-card.selected, button.shelf-card.selected:hover { box-shadow: 0 0 0 2.5px var(--mac-gewaehlt); }
+html.inaktiv .shelf-card.selected { box-shadow: 0 0 0 2.5px var(--adw-dim); }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 500; line-height: 1.4; background: var(--adw-btn-hover); color: var(--adw-fg); }
+.badge.adw.accent { color: var(--adw-accent-text); }
+.alert { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--mac-gruppe); box-shadow: inset 0 0 0 var(--haar) var(--mac-gruppe-rand); }
+.alert > .bi { font-size: 14px; }
+.alert-warning > .bi { color: var(--adw-warning); }
+.alert-danger > .bi { color: var(--adw-destructive); }
+.banner-adw { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 12px; padding: 7px 20px; background: var(--adw-btn); box-shadow: inset 0 calc(-1 * var(--haar)) var(--adw-border); }
+.status-page { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; min-height: 100%; padding: 28px 20px; }
+.status-page .status-icon { font-size: 48px; line-height: 1; color: var(--adw-dim); opacity: 0.7; margin-bottom: 10px; }
+.status-page .status-img { width: 120px; height: auto; margin-bottom: 12px; }
+.status-page .title-1 { max-width: 460px; }
+.status-page .status-desc { max-width: 420px; margin: 0; color: var(--adw-dim); }
+.status-page .status-child { margin-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 360px; }
+.status-page.compact .status-icon { font-size: 40px; margin-bottom: 6px; }
+
+/* Gewählte Bilder und Farben: grauer Rahmen statt Lila. */
+.desk .alternativen > .btn.active, .modal :is(.alternativen, .treffer, .cover-treffer) > .btn.active { box-shadow: 0 0 0 2.5px var(--adw-dim); background: var(--adw-btn-active); }
+.modal .farbe[aria-checked='true'] { box-shadow: 0 0 0 2px var(--mac-dialog), 0 0 0 4px var(--adw-dim); }
+.modal .farbe { width: 26px; height: 26px; }
+.badge.text-accent { background: var(--adw-btn-hover) !important; font-size: 11px !important; padding: 2px 9px !important; }
+.schritt-nr { font-size: 12px !important; }
+
+/* ---------- Dialoge ---------- */
+.modal { position: fixed; inset: 0; z-index: 1055; display: flex !important; padding: 20px; overflow-y: auto; background: rgba(0, 0, 0, 0.18); }
+[data-bs-theme='dark'] .modal { background: rgba(0, 0, 0, 0.4); }
+.modal-dialog { width: 100%; margin: auto; animation: mac-dialog 0.15s ease-out; }
+@keyframes mac-dialog { from { transform: scale(0.97); opacity: 0; } to { transform: none; opacity: 1; } }
+.modal-sm2 { max-width: 420px; }
+.modal-md2 { max-width: 540px; }
+.modal-lg2 { max-width: 720px; }
+.modal-xl2 { max-width: 1000px; }
+.modal-content { position: relative; display: flex; flex-direction: column; max-height: calc(100vh - 40px); overflow: hidden; border-radius: 11px; background: var(--mac-dialog); box-shadow: var(--mac-schatten); }
+.modal-header.headerbar { min-height: 0; padding: 16px 20px 10px; background: transparent; box-shadow: none; z-index: 2; }
+.modal-header .hb-start:empty + .headerbar-title { padding-left: 0; }
+.modal-header .hb-start { margin-left: -8px; }
+.modal-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: 4px 20px 16px; }
+.modal-body:first-child { padding-top: 20px; }
+.modal-body:last-child { padding-bottom: 20px; }
+.modal-body.flush { padding: 0; }
+.modal-body > :last-child, .modal-body > .alert:last-child { margin-bottom: 0; }
+.modal-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px 18px; box-shadow: inset 0 var(--haar) var(--adw-border); }
+.modal-footer > *, .modal-footer .btn { margin: 0; }
+.modal-footer .btn.mit-wort { min-width: 76px; }
+.modal-footer .fuss-links { margin-right: auto; display: flex; align-items: center; gap: 6px; order: -1; }
+/* Abbrechen links neben dem Hauptknopf, der ganz rechts steht. */
+.modal-footer > .hinzu-fuss { display: contents; }
+.modal-footer .btn-primary { order: 3; }
+.modal-footer .mac-zu { order: 2; }
+.modal-footer > .w-100 { width: auto !important; justify-content: flex-end !important; order: 3; }
+.modal-footer > .w-100:empty { display: none !important; }
+.modal-footer .fuss-rechts { display: flex; align-items: center; gap: 8px; order: 1; }
+.modal-footer .fuss-rechts > * { gap: 8px !important; margin: 0 !important; }
+
+/* Frage (NSAlert) */
+.alert-dialog .modal-dialog { width: auto; min-width: 260px; max-width: 300px; }
+.alert-dialog .modal-dialog:has(.mit-extra) { max-width: 420px; width: 100%; }
+.alert-dialog .modal-content { border-radius: 12px; }
+.alert-dialog .modal-body { padding: 20px 16px 4px; text-align: center; }
+.alert-zeichen { width: 56px; height: 56px; margin-bottom: 12px; }
+.alert-heading { font-weight: 600; margin-bottom: 6px; }
+.alert-text { font-size: 12px; }
+.alert-extra { text-align: left; margin-top: 12px; }
+.alert-dialog .modal-footer { flex-wrap: wrap-reverse; padding: 14px 16px 16px; box-shadow: none; }
+.alert-dialog .modal-footer .btn { flex: 1 1 110px; min-width: 0; }
+
+/* ---------- Menüs im Browser (auf dem Mac sind es echte) ---------- */
+.dropdown { position: relative; display: inline-flex; }
+.dropdown-menu { list-style: none; z-index: 1000; min-width: 180px; max-height: 80vh; overflow-y: auto; margin: 0; padding: 5px; border-radius: 7px; background: var(--mac-menue); box-shadow: var(--mac-schatten); }
+.dropdown-item { appearance: none; border: 0; background: transparent; width: 100%; min-height: 22px; padding: 0 9px; border-radius: 5px; color: inherit; text-align: left; white-space: nowrap; }
+.dropdown-item > .bi:first-child { display: none; }
+.dropdown-item:is(:hover, :focus-visible):not(:disabled) { outline: none; background: var(--adw-accent); color: #fff !important; }
+.dropdown-item:disabled { opacity: 0.4; }
+.dropdown-divider { margin: 5px 9px; }
+.dropdown-header { margin: 0; padding: 4px 9px 2px; font-size: 11px; font-weight: 600; color: var(--adw-dim); }
+.menue-zahl { padding-inline-start: 9px; }
+.menue-zahl .numeric { min-width: 1.6em; }
+
+/* ---------- Meldungen ---------- */
+/* Mit Knopf oder als Fehler: eine Zeile am Fuß der Spalte, die ihr so lange Platz macht (system.tsx). Kurze stehen unten in der
+   Seitenleiste, die neueste statt der vorigen. Über einem Dialog stehen alle an seinem Fuß, wo app.tsx sie hinstellt. */
+.toast-stack { position: fixed; z-index: 2000; display: flex; flex-direction: column; pointer-events: none; }
+.toast-stack:not(.im-dialog) { bottom: var(--unten, 0) !important; left: var(--links, var(--mac-seite)); width: var(--breite, calc(100% - var(--mac-seite))); }
+[data-mac-meldung] { padding-bottom: var(--mac-meldung); }
+/* Nur in der Vorschau, wo Menüs auf der Seite liegen: das offene Menü geht vor. */
+:root:has(.dropdown-menu.show) .toast-stack:not(.im-dialog) { visibility: hidden; }
+.toast-stack.im-dialog { left: 50%; bottom: 20px; transform: translateX(-50%); gap: 6px; align-items: center; width: max-content; max-width: min(500px, calc(100vw - 60px)); }
+.toast-adw { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: 34px; max-width: 100%; padding: 4px 12px 4px 20px; background: var(--mac-zeile); box-shadow: inset 0 var(--haar) var(--adw-border); animation: mac-meldung 0.15s ease-out; }
+.im-dialog > .toast-adw { padding: 3px 6px 3px 12px; border-radius: 8px; box-shadow: 0 0 0 var(--haar) var(--adw-border), 0 2px 8px rgba(0, 0, 0, 0.14); }
+html:not(.ohne-leiste) .toast-stack:not(.im-dialog) > .kurz { position: fixed; left: 10px; bottom: 10px; width: calc(var(--mac-seite) - 20px); min-height: 0; padding: 6px 4px 6px 8px; gap: 4px; border-radius: 6px; font-size: 12px; background: var(--adw-btn); box-shadow: none; }
+html:not(.ohne-leiste) .toast-stack:not(.im-dialog) > .kurz:has(~ .kurz) { display: none; }
+@keyframes mac-meldung { from { opacity: 0; } to { opacity: 1; } }
+.toast-adw .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-adw .btn { flex: none; }
+.toast-adw .btn-icon { width: 22px; height: 22px; min-height: 22px; font-size: 10px; }
+.toast-adw .btn-flat:not(.btn-icon) { min-height: 22px; background: var(--adw-btn-hover); }
+[data-meldung-platz]::after { content: ''; display: block; flex: none; height: var(--meldung-platz, 0); }
+.lade-leiste { position: fixed; top: 0; left: 0; right: 0; z-index: 2100; pointer-events: none; }
+.lade-leiste .mac-fortschritt { display: block; }
+
+/* ---------- Meine Box ---------- */
+/* Der Kopf des Regals ist die Symbolleiste: Name und Zahlen links untereinander (wie Titel und Untertitel im Finder),
+   Menü, Suche, Ansicht und „Titel hinzufügen“ rechts. */
+/* Er steht über dem rollenden Teil, nicht darin: der Rollbalken und ein Hinweis („Systemansagen fehlen“) beginnen darunter. */
+:has(> .scroller > .regal-kopf) { position: relative; padding-top: 52px; }
+:has(> .scroller > .regal-kopf > .search-entry) { padding-top: 88px; }
+.regal-kopf { position: absolute; top: 0; left: 0; right: 0; z-index: 4; padding: 0 14px 0 20px; background: var(--adw-window); box-shadow: inset 0 calc(-1 * var(--haar)) var(--adw-border); }
+.regal-kopf > .d-flex { min-height: 52px; gap: 8px !important; }
+.regal-kopf > .d-flex > .flex-grow-1 { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; align-items: center; column-gap: 2px; }
+.regal-kopf > .d-flex > .flex-grow-1 > .d-flex:first-child { display: contents !important; }
+.regal-kopf > .d-flex > .flex-grow-1 > .d-flex:first-child > * { grid-row: 1 / span 2; }
+.regal-kopf h1.title-1 { font-size: 15px; font-weight: 600; grid-row: 1 !important; grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: end; }
+.regal-kopf > .d-flex > .flex-grow-1 > .dim-label { grid-row: 2; grid-column: 1; font-size: 11px; line-height: 1.3; align-self: start; min-width: 0; }
+.regal-kopf > .d-flex > .flex-grow-1 > .dim-label { flex-wrap: nowrap !important; }
+.regal-kopf .flex-grow-1 > .dim-label > * { display: block !important; flex: none; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.regal-kopf .flex-grow-1 > .dim-label > [role=status] { flex: 0 1 auto; }
+.regal-kopf .dim-label .spinner-border { vertical-align: -2px; margin-right: 4px; }
+@media (max-width: 1100px) {
+  /* Neben dem offenen Ordner ist es eng: solange Cover gesucht werden, nur das; in der Liste ohne Art. */
+  .regal-split:has(> .split-sidebar) .regal-kopf .dim-label:has(> [role=status]) > :not([role=status]) { display: none !important; }
+  .regal-split:has(> .split-sidebar) .regal-inhalt .row-suffix .caption.dim-label { display: none; }
+}
+@media (max-width: 1023px) {
+  /* Dort ist neben dem Ordner auch kein Platz für die Reihenfolge am Sortierknopf: sie steht im Tooltip und im Menü. */
+  .regal-split:has(> .split-sidebar) .regal-kopf .dropdown.mit-wort > .btn { appearance: none; min-width: 28px; padding: 0; border: 0; box-shadow: none !important; background: transparent !important; font-size: 0; }
+  .regal-split:has(> .split-sidebar) .regal-kopf .dropdown.mit-wort > .btn .bi { font-size: 12px; }
+}
+.regal-kopf > .search-entry { height: 36px; max-width: none; margin: 0 !important; }
+.regal-kopf .search-entry > .bi { top: 14px; }
+.regal-inhalt { padding: 16px 20px 24px; }
+.scroller:has(> .regal-kopf) { scroll-padding-top: 12px; position: static; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.shelf-card { display: flex; flex-direction: row; align-items: stretch; min-height: 96px; width: 100%; user-select: none; }
+.shelf-card .edge { width: 26px; flex: none; display: flex; justify-content: center; align-items: flex-start; padding-top: 6px; font-weight: 600; font-size: 12px; }
+.shelf-card .cover { width: 96px; height: auto; flex: none; align-self: stretch; contain: size; object-fit: cover; background: var(--adw-btn); }
+.shelf-card .cover.leer { display: flex; align-items: center; justify-content: center; color: var(--adw-dim); }
+.shelf-card .cover.leer .bi { font-size: 28px; opacity: 0.7; }
+.shelf-card .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+.shelf-card .name { font-weight: 600; font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.shelf-card .text .name { text-wrap: balance; }
+.shelf-card .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-card .meta { margin-top: auto; }
+/* Schmale Kachel: kleineres Cover, damit „23 Titel · 1 Std. 24 Min.“ in einer Zeile bleibt. */
+@container (max-width: 275px) {
+  .shelf-card .cover { width: 84px; }
+  .shelf-card .text { padding-inline: 9px 4px; }
+}
+.cover-big { width: 160px; height: 160px; object-fit: cover; border-radius: 8px; box-shadow: var(--adw-card-shadow); }
+
+/* Ordner rechts */
+.desk .fach-titel .titel-zwei { align-items: flex-start; }
+.desk .fach-titel .titel-zwei > .window-title { text-align: left; font-size: 13px; }
+.titel-zwei { align-items: flex-start !important; }
+.desk .fach-kopf .fach-cover { width: 112px; height: 112px; border-radius: 8px; box-shadow: var(--adw-card-shadow); }
+.desk .fach-knoepfe .btn { padding-inline: 8px; }
+
+.desk .fach-titel + .scroller > * { padding-top: 14px !important; }
+/* Umsortieren mit der Maus am Griff; die Pfeile kommen beim Zeigen und mit der Tastatur, sonst brauchte jede Zeile ihren Platz. */
+.desk .titel-zeile:hover { background: none; }
+.desk .titel-zeile.titel-gewaehlt, .desk .titel-zeile.spielt { background: var(--adw-selected); }
+/* Der Name in einer Zeile (ganz im Tooltip), darunter Nummer und Dauer. Griff und Menü zeigen sich an der Zeile, um die es geht. */
+.desk .titel-liste .titel-zeile:not(.spielt) .row-text { display: flex; }
+.desk .titel-liste .titel-zeile .row-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk .titel-liste .titel-zeile:not(.spielt) .row-sub { float: none; margin: 0; line-height: inherit; }
+.desk .titel-liste .titel-zeile:not(:hover, :focus-within, .titel-gewaehlt, .spielt, .wird-gezogen) :is(.zieh-griff, .row-suffix .dropdown > .btn:not([aria-expanded='true'])) { opacity: 0; }
+.desk .titel-zeile .zeilen-pfeile { position: relative; align-items: center; }
+.desk .titel-zeile .zeilen-pfeile .btn-icon { position: absolute; z-index: 1; right: 100%; width: 24px; min-width: 24px; opacity: 0; background: var(--mac-zeile); }
+.desk .titel-zeile .zeilen-pfeile .btn-icon:nth-child(2) { right: calc(100% + 24px); }
+.desk .titel-zeile:is(:hover, :focus-within) .zeilen-pfeile .btn-icon { opacity: 1; }
+.desk .titel-zeile:is(:hover, :focus-within) .zeilen-pfeile .btn-icon:disabled .bi { opacity: 0.3; }
+
+/* ---------- Sticker drucken ---------- */
+.desk .zeilen-bild { width: 32px; height: 32px; border-radius: 5px; font-size: 11px; }
+.desk .sticker-zaehler { gap: 6px; min-height: 34px; font-size: 11px; }
+.desk .sticker-zaehler .btn-sm { min-height: 22px; padding: 0 10px; font-size: 13px; }
+.desk .sticker-split > .split-sidebar { width: clamp(300px, 36%, 360px); }
+/* Die Leiste über dem Blatt steht oben in der Symbolleiste. */
+.desk .sticker-split .blatt-bereich { margin-top: -52px; position: relative; z-index: 3; }
+.desk .sticker-split .blatt-leiste { min-height: 52px; padding: 0 14px; background: var(--adw-window); box-shadow: inset 0 calc(-1 * var(--haar)) var(--adw-border), inset var(--haar) 0 var(--adw-border); margin-left: calc(-1 * var(--haar)); }
+.desk .sticker-teile { display: flex; margin: 12px 14px 8px; padding: 2px; }
+.desk .sticker-teile .btn { font-weight: 400; padding-inline: 4px; }
+.desk .sticker-teile .btn .bi { display: none; }
+.desk .sticker-teile .btn.active { background: var(--mac-knopf); font-weight: 500; }
+.desk .sticker-kopf { padding: 0 14px 4px; }
+.desk .sticker-liste, .desk .sticker-fragen-innen { padding: 6px 14px 14px; }
+.desk .sticker-fuss { flex-flow: row wrap-reverse; justify-content: flex-end; padding: 12px 12px 14px; box-shadow: inset 0 var(--haar) var(--adw-border); }
+.desk .sticker-fuss > .btn { padding-inline: 8px; }
+.desk .sticker-fuss > .btn-primary { order: 1; }
+.desk .sticker-fuss > .fuss-zeile { flex: 1 0 100%; order: 2; }
+.desk .blatt-platz { background: var(--adw-btn); padding-top: 16px; }
+.desk .look-wahl > .btn { border-radius: 8px; }
+.desk .look-wahl > .btn[aria-pressed='true'] { color: var(--adw-fg); font-weight: 500; }
+
+/* ---------- Titel hinzufügen, Zuschneiden, Entdecken ---------- */
+/* Die Ablage ist eine Zeile mit zwei Knöpfen; Ziehen geht auf den ganzen Dialog, der dann einen Rahmen hat. */
+.desk .ablage { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0; border: 0; border-radius: 0; text-align: left; background: none !important; }
+.desk .ablage > .bi, .desk .ablage > .ablage-was { display: none; }
+.desk .ablage > h2 { margin: 0 !important; font-size: 13px; }
+.desk .ablage .knopf-spalte { flex-flow: row wrap; gap: 8px; margin: 0; order: 1; }
+.desk .ablage .knopf-spalte .btn { min-width: 0; }
+.desk .ablage > p { order: 2; font-size: 11px; }
+.modal-content:has(.ablage.drueber)::after { content: ''; position: absolute; z-index: 5; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 3px var(--mac-gewaehlt); }
+/* Wellenbild in Grau: lila ist dort nur „Speichern“. */
+.desk .schnitt-welle { --adw-accent: #8e8e93; --schnitt-griff: #1d1d1f; }
+[data-bs-theme='dark'] .desk .schnitt-welle { --adw-accent: #98989d; --schnitt-griff: #6e6e73; }
+.desk .schnitt-spiel.btn { width: 34px; height: 34px; font-size: 18px; color: var(--adw-fg); }
+.desk .quelle-reihe-band { scrollbar-width: none; }
+.desk .quelle-reihe-band::-webkit-scrollbar { display: none; }
+@media (max-height: 760px), (max-width: 1100px) {
+  .desk .quelle-tipp { gap: 16px; padding: 12px; }
+  .desk .quelle-tipp-bild > .quelle-bild { width: 124px !important; height: 124px !important; }
+  .desk .quelle-tipp-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* ---------- Werkstatt, Zoom, Kleinteile ---------- */
+.werkstatt { max-width: 980px; margin-inline: auto; padding: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; align-items: start; }
+.werkstatt-spalte { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.werkstatt-spalte > .pref-group { margin-bottom: 0; }
+.zoom-flaeche { overflow: auto; min-height: 0; position: relative; cursor: zoom-in; touch-action: pan-x pan-y; display: flex; flex-direction: column; }
+.zoom-flaeche.gross { cursor: grab; }
+.zoom-flaeche.zieht { cursor: grabbing; }
+.zoom-flaeche:focus-visible { outline-offset: -3px; }
+.zoom-flaeche:has(> img) { padding: 12px; }
+.zoom-flaeche > img { display: block; margin: auto; flex: none; user-select: none; }
+.zoom-flaeche > .status-page { min-height: 100%; }
+.zoom-flaeche.blatt { background: #fff; border-radius: 8px; box-shadow: var(--adw-card-shadow); }
+.zoom-leiste { display: flex; align-items: center; gap: 12px; padding: 6px 12px 10px; flex: none; }
+.seiten-fuss { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 20px; background: var(--adw-window); box-shadow: inset 0 var(--haar) var(--adw-border); }
+.seiten-fuss:empty { display: none; }
+.scroller:has(.fw-nav) { scroll-padding-bottom: 84px; }
+.kbd-adw { background: none; padding: 0; font: inherit; color: var(--adw-dim); }
+.kbd-adw + .kbd-adw { margin-left: -4px; }
+.dudelo-logo { display: inline-block; flex: none; }
+.dudelo-logo img { display: block; width: 100%; height: 100%; }
+.dudelo-logo .logo-dunkel { display: none; }
+[data-bs-theme='dark'] .dudelo-logo .logo-hell { display: none; }
+[data-bs-theme='dark'] .dudelo-logo .logo-dunkel { display: block; }
+.dudelo-coverlogo { display: block; flex: none; }
+.dudelo-coverlogo .schrift { fill: #23262c; }
+[data-bs-theme='dark'] .dudelo-coverlogo .schrift { fill: #fffef9; }
+.startkarte-bild { display: block; max-width: 100%; height: auto; border-radius: 9px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
+.startkarte-knopf.btn { position: absolute; inset: 0; padding: 0; border: 0; max-width: none; width: auto; height: auto; border-radius: 9px; }
+.streifen-skizze { position: relative; width: 150px; height: 96px; flex: none; background: #fff; border: 1px solid rgb(0 0 0 / 0.35); border-radius: 6px; }
+.streifen-druck { position: absolute; display: flex; align-items: center; justify-content: center; background: #2e86c1; color: #fff; border-radius: 2px; font-size: 2rem; transition: inset 0.15s ease; }
+.cover-eigenes { border: 2px dashed transparent; border-radius: 10px; }
+.cover-eigenes.drueber { border-color: var(--adw-accent); background: color-mix(in srgb, var(--adw-accent) 8%, transparent); }
+/* Der Fuß am unteren Rand: Knöpfe rechts, der Hauptknopf ganz rechts. */
+.nav-page .be-fuss, .nav-page .fw-nav, .nav-page > .d-flex.fuss-sicher, .nav-page > .fuss-sicher { justify-content: flex-end !important; border-top: 0 !important; padding: 10px 20px !important; box-shadow: inset 0 var(--haar) var(--adw-border); }
+
+@media (max-height: 500px) {
+  .status-page { padding: 16px 12px; }
+  .status-page .status-icon, .status-page .status-img { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-dialog, .toast-adw, .split.collapsed > .split-sidebar, .split.gleitet-ein > .split-sidebar, .split > .split-sidebar.gleitet-aus { animation: none; }
+}
+
+/* Ein Dialog nur zum Lesen: der Text hat den Fokus (rollt mit den Pfeiltasten), ohne Rahmen. */
+:root .modal-body:focus, :root .modal-body:focus-visible { outline: none; box-shadow: none; }
+
+/* ---------- macOS 26 ---------- */
+/* Dort liegen die Leisten ohne Linien auf dem Fenster: die Seitenleiste als eingerückte Fläche, die Symbole der Symbolleiste in
+   einer gemeinsamen Kapsel, die Ecken runder. Nur Flächen und Radien, das Material kommt vom System. */
+html.macos-26 {
+  --mac-seite: 220px;
+  --mac-kapsel: rgba(0, 0, 0, 0.055);
+}
+html.macos-26[data-bs-theme='dark'] { --mac-kapsel: rgba(255, 255, 255, 0.1); }
+/* Der breite Schatten ist die Fensterfläche rund um die Leiste: das Fenster selbst ist dort durchsichtig. */
+html.macos-26 .mac-seitenleiste { margin: 8px 0 8px 8px; width: calc(var(--mac-seite) - 8px); border-radius: 18px; box-shadow: inset 0 0 0 var(--haar) var(--adw-border), 0 0 0 24px var(--adw-window); }
+html.macos-26 .mac-griff { height: 44px; }
+html.macos-26 .mac-punkt { border-radius: 9px; min-height: 30px; }
+html.macos-26:not(.ohne-leiste) .toast-stack:not(.im-dialog) > .kurz { left: 18px; bottom: 18px; width: calc(var(--mac-seite) - 28px); border-radius: 9px; }
+
+html.macos-26 :is(.mac-leiste, .regal-kopf, .headerbar) { box-shadow: none; }
+html.macos-26 .desk .sticker-split .blatt-leiste { box-shadow: inset var(--haar) 0 var(--adw-border); }
+/* Was darunter durchrollt, verblasst zur Leiste hin. */
+html.macos-26 :is(.regal-kopf, .split-sidebar > .headerbar, .nav-page > .headerbar)::after { content: ''; position: absolute; top: 100%; left: 1px; right: 0; height: 12px; background: linear-gradient(var(--adw-window), transparent); pointer-events: none; }
+
+/* Kapseln: das Box-Menü und die drei Knöpfe daneben sind zusammen eine. */
+html.macos-26 .regal-kopf > .d-flex > .flex-grow-1 { column-gap: 0; }
+html.macos-26 .regal-kopf .title-1 ~ :is(.dropdown, .d-inline-flex) { height: 36px; align-items: center; padding: 0 5px; background: var(--mac-kapsel); }
+html.macos-26 .regal-kopf .title-1 + .dropdown { border-radius: 18px; }
+html.macos-26 .regal-kopf .title-1 + .dropdown:has(+ .d-inline-flex) { border-radius: 18px 0 0 18px; padding-right: 0; }
+html.macos-26 .regal-kopf .title-1 + .dropdown + .d-inline-flex { border-radius: 0 18px 18px 0; padding-left: 2px; gap: 2px; }
+html.macos-26 .regal-kopf .title-1 ~ .btn { margin-left: 8px; }
+html.macos-26 :is(.headerbar:not(.modal-header) :is(.hb-start, .hb-end):not(:has(.mit-wort)):has(.btn-icon), .blatt-zoom) { height: 36px; align-items: center; gap: 2px; padding: 0 5px; border-radius: 18px; background: var(--mac-kapsel); }
+html.macos-26 :is(.regal-kopf, .headerbar:not(.modal-header), .blatt-zoom) .btn-icon { width: 30px; height: 28px; border-radius: 14px; }
+html.macos-26 .regal-kopf .title-1 + .dropdown { margin-left: 8px; }
+/* Schmales Fenster mit offenem Ordner: der Name der Box braucht den Platz. */
+@media (max-width: 1000px) {
+  html.macos-26 { --mac-seite: 212px; }
+  html.macos-26 .regal-split:has(> .split-sidebar) .regal-kopf .title-1 ~ :is(.dropdown, .d-inline-flex) { gap: 0; padding-inline: 0; }
+  html.macos-26 .regal-split:has(> .split-sidebar) .regal-kopf .title-1 + .dropdown { padding-left: 5px; }
+  html.macos-26 .regal-split:has(> .split-sidebar) .regal-kopf .title-1 + .dropdown + .d-inline-flex { padding-right: 5px; }
+  html.macos-26 .regal-split:has(> .split-sidebar) .regal-kopf .btn-icon { width: 26px; }
+  html.macos-26 .regal-split:has(> .split-sidebar) .regal-kopf .btn-primary.gross { padding: 0 12px; }
+}
+/* Knöpfe mit Wort in der Symbolleiste. */
+html.macos-26 .regal-kopf .d-inline-flex .dropdown.mit-wort > .btn, html.macos-26 .blatt-anfang .dropdown > .btn { appearance: none; border: 0; box-shadow: none !important; background: transparent; }
+html.macos-26 .blatt-anfang .dropdown > .btn { min-height: 36px; padding: 0 14px; border-radius: 18px !important; background: var(--mac-kapsel) !important; }
+html.macos-26 .desk .sticker-split .blatt-zoom { min-width: 0; justify-self: end; }
+html.macos-26 .btn-primary { border-radius: 6px; }
+html.macos-26 .btn-primary.gross { border-radius: 8px; }
+html.macos-26 :is(.regal-kopf, .headerbar:not(.modal-header)) .btn-primary.gross { min-height: 36px; border-radius: 18px; }
+
+html.macos-26 :is(.card, .shelf-card, .list-group.boxed) { border-radius: 12px; }
+html.macos-26 .list-group.boxed > :is(.list-group-item:first-child, .expander-kopf:first-child > .list-group-item) { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+html.macos-26 .list-group.boxed > :is(.list-group-item:last-child, .expander-kopf:last-child > .list-group-item) { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+html.macos-26 :is(.cover-big, .desk .fach-kopf .fach-cover) { border-radius: 12px; }
+html.macos-26 .modal-content { border-radius: 16px; }
+html.macos-26 .alert-dialog .modal-content { border-radius: 24px; }

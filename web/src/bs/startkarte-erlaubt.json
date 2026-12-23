@@ -2,11 +2,6 @@
  "regel": "Startkarte und Logo: NUR diese Bildadressen (Sendungs-Cover, auf denen man die Sendung klar erkennt). Keine Folgen-Cover. Neue Sendungen erst nach Freigabe in diese Liste.",
  "erlaubt": [
   {
-   "id": "kakadu-kinderhoerspiel",
-   "titel": "Kakadu – Das Kinderhörspiel",
-   "cover": "https://bilder.deutschlandfunk.de/FI/LE/_9/ac/FILE_9ac926df16c242d33aa4876fd8be2676/kakadu-kinderhoerspiel-104-1920x1920.jpg"
-  },
-  {
    "id": "kakadu-kinderpodcast",
    "titel": "Kakadu – Der Kinderpodcast",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:fb1d006f6eacdcf4?w=1280&ch=befc77926763882a"
@@ -20,11 +15,6 @@
    "id": "br-anna-wilde-tiere",
    "titel": "Anna und die wilden Tiere – ",
    "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:b708d90da21503e8?w=1280&ch=265dc33153c36f3e"
-  },
-  {
-   "id": "srf-kids-hoerspiele",
-   "titel": "SRF Kids Hörspiele",
-   "cover": "https://download-media.srf.ch/world/image/audio/2023/04/987a01e371154a5d8f5e0afda6736d01.png"
   },
   {
    "id": "wdr-maushoerspiel-kurz",

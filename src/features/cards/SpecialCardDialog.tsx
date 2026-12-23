@@ -9,7 +9,7 @@ import type { CardData } from '../../core/tonuino/card';
 import { Dialog } from '../../ui/components/Dialog';
 import { Button, Callout, Field, Segmented, Switch } from '../../ui/components/controls';
 import { toastError } from '../../ui/components/Toast';
-import { profile, settings } from '../../app/state';
+import { profile, releaseDecision } from '../../app/state';
 import { addExtraCard, alreadyListedNote, extras, extraLabel, sameCard } from './items';
 
 export const MODIFIER_ICONS: Record<ModifierSymbol, LucideIcon> = {
@@ -73,7 +73,7 @@ function optionsFor(prof: 'tng' | 'classic21', release: TngRelease): Option[] {
 /** Adds a modifier, admin or repeat card to the list of cards to write. */
 export function SpecialCardDialog({ onClose }: { onClose: () => void }) {
   const prof = profile.value;
-  const options = optionsFor(prof, settings.value.tngRelease);
+  const options = optionsFor(prof, releaseDecision.value.release);
   const [picked, setPicked] = useState<Option>(options[0]);
   const [minutes, setMinutes] = useState<number>(15);
   /** "Andere": any number of minutes, typed in. */

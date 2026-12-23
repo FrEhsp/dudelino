@@ -1,5 +1,5 @@
-// Sticker drucken (GTK 0.4.12): Klick auf ein leeres Feld öffnet ein Menü mit „Cover suchen …“, „Eigenes Bild …“
-// und „Schon abgezogen“; „Schon abgezogen“ markiert das Feld; Escape schließt das Menü. Dazu der Schalter „Dauer“.
+// Sticker drucken (GTK 0.4.12): Klick auf ein leeres Feld öffnet ein Menü mit „Bis hier abgezogen“,
+// „Nur dieses abgezogen“, „Cover suchen …“ und „Eigenes Bild …“; „Nur dieses abgezogen“ markiert das Feld, „Wieder frei“ gibt es frei; Escape schließt das Menü. Dazu der Schalter „Dauer“.
 //   DIST=/tmp/bs-x BENCH_CARD=mia node scripts/bs/klick-sticker-feld.mjs
 import { chromium } from 'playwright';
 import { serve, PROBE } from '../bench/server.mjs';
@@ -31,7 +31,7 @@ if (!(await menu.isVisible().catch(() => false))) fehl('Kein Menü am leeren Fel
 else {
   const punkte = (await menu.locator('.dropdown-item').allTextContents()).map((t) => t.trim());
   console.log(`Menü: ${punkte.join(' | ')}`);
-  for (const w of ['Cover suchen …', 'Eigenes Bild …', 'Schon abgezogen']) if (!punkte.includes(w)) fehl(`Menü ohne „${w}“`);
+  if (punkte.join() !== 'Bis hier abgezogen,Nur dieses abgezogen,Cover suchen …,Eigenes Bild …') fehl(`Menü am leeren Feld: ${punkte.join(' | ')}`);
   const b = await menu.boundingBox();
   if (!b || b.x < 0 || b.y < 0 || b.x + b.width > 1366 || b.y + b.height > 768) fehl(`Menü ragt aus dem Fenster: ${JSON.stringify(b)}`);
   await p.keyboard.press('Escape');
@@ -39,11 +39,11 @@ else {
   if (await menu.isVisible().catch(() => false)) fehl('Escape schließt das Menü nicht');
   const vorher = await p.locator('.sheet-hit.empty.used').count();
   await feld.click();
-  await menu.locator('.dropdown-item', { hasText: 'Schon abgezogen' }).click();
+  await menu.locator('.dropdown-item', { hasText: 'Nur dieses abgezogen' }).click();
   await p.waitForTimeout(300);
   const nachher = await p.locator('.sheet-hit.empty.used').count();
   console.log(`Abgezogen: ${vorher} -> ${nachher}`);
-  if (nachher !== vorher + 1) fehl('„Schon abgezogen“ markiert das Feld nicht');
+  if (nachher !== vorher + 1) fehl('„Nur dieses abgezogen“ markiert das Feld nicht');
   // „Cover suchen …“ öffnet den Dialog.
   const frei = p.locator('.sheet-hit.empty:not(.used)').first();
   await frei.scrollIntoViewIfNeeded();
@@ -55,10 +55,10 @@ else {
   await p.keyboard.press('Escape');
 }
 
-// „Dauer“ unter „Mehr“ nach „Nummer“ (GTK 0.4.15); only where it shows: „Kassette“ on a sticker with a title, not round ones.
+// „Dauer“ unter „Aussehen“ nach „Nummer“ (GTK 0.4.15); only where it shows: „Kassette“ on a sticker with a title, not round ones.
 await p.evaluate(() => window.__bsFoto.zeige('stickerpapier', 'herma-5028'));
 await p.waitForTimeout(500);
-await p.evaluate(() => window.__bsFoto.zeige('stickerausklappen', ''));
+await p.evaluate(() => window.__bsFoto.zeige('stickerteil', 'aussehen'));
 await p.waitForTimeout(800);
 const zeilen = (await p.locator('.sticker-leiste .row-title').allTextContents()).map((t) => t.trim());
 const n = zeilen.indexOf('Nummer');

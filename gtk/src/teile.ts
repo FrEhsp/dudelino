@@ -1,6 +1,6 @@
 // Box testen: Tasten und Teile (wie PartsTestTool.tsx in 0.7.4). Die Prüfung macht PartsTest aus 0.7.4.
 // Ohne die gezeichnete Box: die Liste zeigt, was angekommen ist.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -17,7 +17,7 @@ import { anleitungZeile } from './ziffer';
 const fehlerText = (e: any) => (e?.message ?? String(e));
 let test = new PartsTest();
 
-export function teileTesten(f) {
+export function teileTesten(f: Fenster) {
   const seite = new Adw.PreferencesPage();
   const verbinden = verbindenGruppe(f);
   let gruppen = [], schluessel = '';

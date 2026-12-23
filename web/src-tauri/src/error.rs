@@ -97,7 +97,10 @@ fn os_code(raw: i32) -> Option<&'static str> {
         80 | 183 => "exists",           // FILE_EXISTS, ALREADY_EXISTS
         145 => "not-empty",             // DIR_NOT_EMPTY
         123 | 206 => "invalid-name",    // INVALID_NAME, FILENAME_EXCED_RANGE
-        23 | 1117 | 1167 => "io",       // CRC, IO_DEVICE, DEVICE_NOT_CONNECTED
+        1112 => "not-found",            // NO_MEDIA_IN_DRIVE
+        // CRC, GEN_FAILURE, DEV_NOT_EXIST, NO_SUCH_DEVICE, FILE_INVALID ("volume … externally altered": the card was
+        // pulled with files open), MEDIA_CHANGED, IO_DEVICE, DEVICE_NOT_CONNECTED, FILE_CORRUPT
+        23 | 31 | 55 | 433 | 1006 | 1110 | 1117 | 1167 | 1392 => "io",
         17 => "cross-device",           // NOT_SAME_DEVICE
         _ => return None,
     })

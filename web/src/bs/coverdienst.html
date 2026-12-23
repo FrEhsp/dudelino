@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Fragt Deezer und Apple nach Covern, abgeschottet von der App (coverdienst.ts). Deren Antwort ist ein Skript: es darf hier laufen, mehr nicht. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.deezer.com https://itunes.apple.com" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Cover-Suche</title>
+  </head>
+  <body>
+    <script>
+      addEventListener('message', function (e) {
+        if (e.source !== parent || !e.data || typeof e.data.url !== 'string') return;
+        var s = document.createElement('script');
+        var sage = function (json) { parent.postMessage({ coverdienst: e.data.nr, json: json }, '*'); };
+        window.antwort = function (d) { sage(JSON.stringify(d)); };
+        // Geladen, ohne zu antworten: keine Antwort. Eine schon gekommene zählt (die App nimmt nur die erste).
+        s.onload = s.onerror = function () { sage(null); };
+        s.src = e.data.url + (e.data.url.indexOf('?') < 0 ? '?' : '&') + 'callback=antwort';
+        document.head.appendChild(s);
+      });
+    </script>
+  </body>
+</html>

@@ -16,10 +16,11 @@ const warte = (p, ms = 300) => p.waitForTimeout(ms);
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
 await ctx.addInitScript(() => { for (const o of [window, Window.prototype]) { delete o.showOpenFilePicker; delete o.showSaveFilePicker; } });
 const p = await ctx.newPage();
-p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+// Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
 await p.goto(`${server.url}bootstrap.html`);
 await p.waitForFunction(() => window.__bsFoto, null, { timeout: 20000 });
-await p.getByRole('button', { name: 'Ohne SD-Karte Sticker drucken' }).click();
+await p.locator('.start-gross, .start-knoepfe .btn:has(.bi-printer)').first().click();
 await p.waitForSelector('.sticker-fuss');
 await warte(p, 800);
 
@@ -30,7 +31,7 @@ const png = async (name, w, h, mal) => {
 };
 const bunt = await png('Bunt.png', 400, 300, "x.fillStyle='#2e86c1';x.fillRect(0,0,400,300);x.fillStyle='#fff';x.fillRect(150,100,100,100);");
 const platte = await png('Platte.png', 1600, 1000, "x.fillStyle='#fff';x.fillRect(0,0,1600,1000);x.fillStyle='#000';x.fillRect(700,300,200,200);");
-const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder hinzufügen …').first().click()]);
+const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder …').first().click()]);
 await wahl.setFiles([bunt, platte]);
 await p.waitForSelector('.sheet-hit:not(.empty)', { timeout: 30000 });
 await warte(p, 2000);

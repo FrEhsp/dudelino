@@ -1,7 +1,7 @@
 // Spezialkarten (Modifikationskarten, Admin-Karte, „Nochmal“) wie spezialkarten.ts der GTK-App und SpecialCardDialog.tsx
 // in 0.7.4: eine Seite mit den Karten, die schon in der Liste stehen (einrichten, entfernen), und „Spezialkarte hinzufügen“.
 import { useState } from 'preact/hooks';
-import { profile, settings } from '../app/state';
+import { profile, releaseDecision } from '../app/state';
 import type { CardData } from '../core/tonuino/card';
 import { adminCard, DANCE_PAUSES, MODIFIER_HOWTO, modeByCode, modifierCard, modifierNeeds, modifiersFor, modifierUnsupportedFor, SLEEP_MINUTES, sleepMaxMinutes, type ModifierSymbol } from '../core/tonuino/modes';
 import { sleepMinutesProblem } from '../core/tonuino/cardedit';
@@ -103,7 +103,7 @@ function SpezialDialog({ zu, danach }: { zu: () => void; danach?: (k: Gewaehlt) 
   // SD-Karte gezogen oder eine andere geöffnet: die Ebene geht zu, statt alte Daten zu zeigen (Audit 2, Nr. 17).
   brauchtKarte();
   const prof = profile.value;
-  const { mods, extra } = optionen(prof, settings.value.tngRelease);
+  const { mods, extra } = optionen(prof, releaseDecision.value.release);
   const [pick, setPick] = useState<Option>(mods[0] ?? extra[0]);
   const [minutes, setMinutes] = useState(15);
   const [own, setOwn] = useState<number | null>(null);

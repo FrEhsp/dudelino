@@ -12,6 +12,8 @@
  *   every title passes the same quality, age and host checks as in the daily job.
  * - At most one build a day: a list younger than LOCAL_REFRESH_MS is the
  *   current one. A failed build keeps the last list (shown as an older copy).
+ *   One the checks turned down is not tried again that day (`triedAt`; some
+ *   300 requests), unless someone asks for it (`force`).
  * - The first build stands on the list that came with the app (`snapshot`):
  *   a source that does not answer that day keeps its titles from there.
  * - The terms check of validateCatalog is left out here: the stored hashes
@@ -39,6 +41,8 @@ export interface LocalCache {
   index: SourceIndex;
   /** Results of the file checks, to notice hosts that change their answer. */
   state: BuilderState;
+  /** When a newer build was turned down by the checks (ISO): not built again before a day is over. */
+  triedAt?: string;
 }
 
 export interface LocalStore {
@@ -58,6 +62,8 @@ export interface LocalListOptions {
   isOnline?: () => boolean;
   /** Pauses between requests to the same host (tests pass a fake). */
   sleep?: (ms: number) => Promise<void>;
+  /** Build although the last build was turned down today (someone asked for it). */
+  force?: boolean;
   /** The list that came with the app: what the first build stands on. */
   snapshot?: () => Promise<unknown>;
   log?: (m: string) => void;
@@ -71,7 +77,8 @@ export function readLocalCache(text: string | null | undefined): LocalCache | un
     if (!raw || raw.format !== 1 || typeof raw.builtAt !== 'string' || !Number.isFinite(Date.parse(raw.builtAt))) return undefined;
     const parsed = parseIndex(raw.index);
     if (!parsed || parsed === 'needs-update' || !parsed.index.entries.length) return undefined;
-    return { format: 1, builtAt: raw.builtAt, index: parsed.index, state: readState(raw.state) };
+    const triedAt = typeof raw.triedAt === 'string' && Number.isFinite(Date.parse(raw.triedAt)) ? raw.triedAt : undefined;
+    return { format: 1, builtAt: raw.builtAt, index: parsed.index, state: readState(raw.state), ...(triedAt ? { triedAt } : {}) };
   } catch {
     return undefined;
   }
@@ -168,11 +175,16 @@ async function loadOnce(o: LocalListOptions): Promise<LoadResult> {
   if (kept && now - Date.parse(kept.builtAt) < LOCAL_REFRESH_MS) {
     return { status: 'ready', index: kept.index, from: 'network', stale: isStale(kept.index, now), offline: false };
   }
+  const tried = kept?.triedAt ? now - Date.parse(kept.triedAt) : NaN;
+  if (kept && !o.force && tried >= 0 && tried < LOCAL_REFRESH_MS) {
+    return { status: 'ready', index: kept.index, from: 'cache', stale: isStale(kept.index, now), offline: o.isOnline?.() === false };
+  }
   // A build that ran and reached no source at all: the computer is offline.
   let answered = false;
   let reachedNone = false;
   try {
-    const built = await buildLocalList(o, kept ?? (await fromSnapshot(o)));
+    const base = kept ?? (await fromSnapshot(o));
+    const built = await buildLocalList(o, base);
     answered = built.answered;
     reachedNone = !built.answered;
     // Nothing answered: every source would stand in with yesterday's titles, which is no new list.
@@ -181,6 +193,7 @@ async function loadOnce(o: LocalListOptions): Promise<LoadResult> {
       await o.store.write(JSON.stringify(cache)).catch((e: unknown) => o.log?.(`Liste nicht gespeichert: ${e instanceof Error ? e.message : String(e)}`));
       return { status: 'ready', index: built.index, from: 'network', stale: isStale(built.index, now), offline: false };
     }
+    if (built.answered && base) await o.store.write(JSON.stringify({ ...base, triedAt: new Date(now).toISOString() } satisfies LocalCache)).catch((e: unknown) => o.log?.(`Der Versuch ließ sich nicht merken: ${e instanceof Error ? e.message : String(e)}`));
     o.log?.(built.answered ? `Liste nicht übernommen: ${built.gateErrors.join(' ')}` : 'Keine Quelle hat geantwortet.');
   } catch (e) {
     o.log?.(`Liste nicht gebaut: ${e instanceof Error ? e.message : String(e)}`);

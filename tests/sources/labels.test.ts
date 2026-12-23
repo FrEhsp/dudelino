@@ -279,15 +279,14 @@ describe('labels', () => {
     expect(saveHeading(album)).toBe('Lieder von Hand hinzufügen');
     expect(partWord(entry('jamendo-139374-eckhardt'))).toBe('Lied');
     // "Reinhören" failed: names the item and the publisher, in the accusative.
-    expect(previewFailedText('Lied', 'Internet Archive')).toBe('Reinhören klappt gerade nicht.');
-    expect(previewFailedText('Titel', 'OHRKA')).toBe('Reinhören klappt gerade nicht.');
+    expect(previewFailedText()).toBe('Reinhören klappt gerade nicht.');
   });
 
   it('dates the people\'s check and the list apart', () => {
     expect(checkedLine({ checkedAt: '2026-10-05T04:00:00.000Z', reviewedAt: '2026-09-28' })).toBe('Rechte und Inhalte zuletzt geprüft am 28.09.2026 · Liste aktualisiert am 05.10.2026');
     expect(checkedLine({ checkedAt: '2026-10-05T04:00:00.000Z' })).toBe('Liste aktualisiert am 05.10.2026');
-    // No person has checked the sample's sources yet: only the list's date, never shown as a check.
-    expect(checkedLine(entry('srf-kids-hoerspiele'))).toBe('Liste aktualisiert am 05.10.2026');
+    // A source no person has checked yet: only the list's date, never shown as a check.
+    expect(checkedLine(entry('radio-klops'))).toBe('Liste aktualisiert am 05.10.2026');
   });
 
   it('says where the origin details are on a folder page', () => {

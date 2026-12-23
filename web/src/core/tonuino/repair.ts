@@ -16,6 +16,7 @@ import {
   parseFolderNumber,
   parseHelperTrackName,
   parseNumberedAudio,
+  parseTransferMarker,
   REORDER_DONE_MARKER,
   REORDER_MARKER,
   scanSd,
@@ -177,7 +178,8 @@ function planCleanJunk(scan: SdScan, keepRoot: boolean): RepairPlan {
     if (!s) continue;
     for (const e of s.junk) remove([s.dirName, e.name], e.kind);
   }
-  if (!keepRoot) for (const e of scan.rootJunk) remove([e.name], e.kind);
+  // A transfer marker (sd.ts TRANSFER_PREFIX) is the app's own file: it goes also from a drive of the computer.
+  for (const e of scan.rootJunk) if (!keepRoot || (e.kind === 'file' && parseTransferMarker(e.name) !== null)) remove([e.name], e.kind);
   const dirs = steps.filter((st) => st.op === 'delete' && st.recursive).length;
   const filesOnly = steps.length - dirs;
   const what = [
@@ -543,7 +545,14 @@ function planResolveDuplicates(folder: SdFolder, opts: PlanOptions): RepairPlan 
       summary.push(`${t.name} → ${to}`);
     }
   }
+  if (leftovers.length) leftovers.push(fullHint(folder, 'Doppelte ans Ende stellen'));
   return { title: `Doppelte Nummern in Ordner ${folder.name} auflösen`, summary, steps, leftovers };
+}
+
+/** What helps when the numbers of a folder are used up; `again` is the button of this repair. */
+function fullHint(folder: SdFolder, again: string): string {
+  const used = new Set(folder.tracks.map((t) => t.number)).size;
+  return `${used < MAX_TRACKS ? 'In der Nummerierung sind Lücken. Erst „Lücken schließen“' : `Ein Ordner fasst ${MAX_TRACKS} Titel. Einige in einen anderen Ordner verschieben`}, dann noch einmal „${again}“.`;
 }
 
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
@@ -574,6 +583,7 @@ function planNumberUnnumbered(folder: SdFolder, opts: PlanOptions): RepairPlan {
     const to = `${String(next++).padStart(3, '0')}${suffix}.${ext}`;
     steps.push({ op: 'rename', dir: [folder.name], from: e.name, to });
   }
+  if (leftovers.length) leftovers.push(fullHint(folder, 'Nummern vergeben'));
   return {
     title: `Dateien in Ordner ${folder.name} nummerieren`,
     summary: steps.map((s) => (s.op === 'rename' ? `${s.from} → ${s.to}` : '')),
@@ -786,6 +796,8 @@ export async function executePlan(
      * plan stops there: an interrupted run still comes back with the old names.
      */
     beforeCommit?: (done: PlanStep[]) => Promise<void>;
+    /** Throws when the card is not the one of the plan any more; asked before every step, the plan stops there. */
+    check?: () => void;
   } = {},
 ): Promise<ExecuteResult> {
   const cache = new Map<string, Dir>();
@@ -816,6 +828,7 @@ export async function executePlan(
   for (const [index, step] of plan.steps.entries()) {
     opts.signal?.throwIfAborted();
     try {
+      opts.check?.();
       if (index === plan.commitAt && opts.beforeCommit) await opts.beforeCommit([...ran]);
       switch (step.op) {
         case 'delete': {
@@ -880,6 +893,12 @@ export async function executePlan(
       completed++;
     } catch (e) {
       const failure = { step, message: e instanceof Error ? e.message : String(e) };
+      // „… gibt es nicht“ on a card that is out by now: the card is what to say.
+      try {
+        opts.check?.();
+      } catch (gone) {
+        return { completed, skipped, error: { step, message: gone instanceof Error ? gone.message : String(gone) } };
+      }
       if (!plan.bestEffort) return { completed, skipped, error: failure };
       skipped.push(failure);
     }
@@ -996,6 +1015,8 @@ export async function repairAll(
     /** Called after a plan ran, with the steps that went through, e.g. to update the catalog. */
     onExecuted?: (issue: Issue, plan: RepairPlan, done: PlanStep[]) => void | Promise<void>;
     onProgress?: (p: ExecuteProgress & { issue: Issue }) => void;
+    /** As for executePlan. */
+    check?: () => void;
     signal?: AbortSignal;
     maxSteps?: number;
   } = {},
@@ -1006,6 +1027,7 @@ export async function repairAll(
   const rank = (i: Issue) => AUTO_FIX_ORDER.indexOf(i.fix!.kind);
   for (let round = 0; round < (opts.maxSteps ?? 200); round++) {
     opts.signal?.throwIfAborted();
+    opts.check?.();
     const scan = await scanSd(root, { signal: opts.signal });
     const report = check(scan);
     const next = report.issues.filter((i) => isAutoFixable(i) && !attempted.has(i.id)).sort((a, b) => rank(a) - rank(b))[0];
@@ -1014,7 +1036,7 @@ export async function repairAll(
     const plan = planFix(scan, next.fix!, opts.planOptions);
     leftovers.push(...plan.leftovers);
     if (!plan.steps.length) continue;
-    const result = await executePlan(root, plan, { signal: opts.signal, onProgress: (p) => opts.onProgress?.({ ...p, issue: next }) });
+    const result = await executePlan(root, plan, { signal: opts.signal, check: opts.check, onProgress: (p) => opts.onProgress?.({ ...p, issue: next }) });
     await opts.onExecuted?.(next, plan, doneSteps(plan, result));
     steps.push({ issue: next, plan, completed: result.completed, skipped: result.skipped, error: result.error?.message });
     for (const s of result.skipped) leftovers.push(s.message);

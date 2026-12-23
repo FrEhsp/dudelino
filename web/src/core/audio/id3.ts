@@ -7,6 +7,7 @@
  * the DFPlayer stumble; the tags we write never contain pictures.
  */
 import type { ByteSource } from '../../platform/types';
+import { fixMisread } from './tagtext';
 import { blobOfRange, readRange } from './source';
 
 export interface BasicTags {
@@ -269,7 +270,8 @@ function decodeUtf16(b: Uint8Array, littleEndian: boolean): string {
 function decodeOne(enc: number, b: Uint8Array): string {
   switch (enc) {
     case 0:
-      return latin1(b);
+      // Many programs write UTF-8 here and call it Latin-1.
+      return fixMisread(latin1(b));
     case 1: {
       if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return decodeUtf16(b.subarray(2), true);
       if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return decodeUtf16(b.subarray(2), false);
@@ -608,7 +610,7 @@ export function parseId3v1(b: Uint8Array): BasicTags | null {
   const field = (start: number, len: number) => {
     let end = start;
     while (end < start + len && b[end] !== 0) end++;
-    const s = latin1(b, start, end).trim();
+    const s = fixMisread(latin1(b, start, end)).trim();
     return s === '' ? undefined : s;
   };
   const tags: BasicTags = {

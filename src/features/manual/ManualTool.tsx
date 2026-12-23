@@ -33,7 +33,7 @@ export function ManualTool() {
   const sections = manualSections(box);
   const title = manualTitle(catalog.value?.name);
   const about = manualAbout(box);
-  const keys = shortcutKeys(box.profile);
+  const keys = shortcutKeys(box.profile, box.buttons);
   const folderTitles = Object.values(catalog.value?.folders ?? {}).map((f) => f.title);
 
   const save = async () => {
@@ -79,7 +79,7 @@ export function ManualTool() {
                 { value: 'tng', label: 'TonUINO TNG' },
                 { value: 'classic21', label: 'TonUINO 2.1' },
               ]}
-              onChange={(p) => setChoice({ ...choice, profile: p })}
+              onChange={(p) => setChoice({ ...choice, profile: p, shortPressVolume: undefined })}
             />
           </Field>
           <Field label="Tasten" hint={<Detected on={facts.detected.has('buttons')} />}>
@@ -90,13 +90,13 @@ export function ManualTool() {
                 { value: 3, label: '3 Tasten' },
                 { value: 5, label: '5 Tasten' },
               ]}
-              onChange={(b) => setChoice({ ...choice, buttons: b })}
+              onChange={(b) => setChoice({ ...choice, buttons: b, shortPressVolume: undefined })}
             />
           </Field>
-          {box.buttons === 3 ? (
-            <Field label="Kurz drücken" hint={<Detected on={facts.detected.has('shortPressVolume')} fallback="Wie ab Werk." />}>
+          {facts.invertWorks ? (
+            <Field label={box.buttons === 5 ? 'Vor und Zurück' : 'Kurz drücken'} hint={<Detected on={facts.detected.has('shortPressVolume')} fallback="Wie ab Werk." />}>
               <Segmented<'volume' | 'skip'>
-                label="Kurz drücken"
+                label={box.buttons === 5 ? 'Vor und Zurück' : 'Kurz drücken'}
                 value={box.shortPressVolume ? 'volume' : 'skip'}
                 options={[
                   { value: 'volume', label: 'Lauter und leiser' },

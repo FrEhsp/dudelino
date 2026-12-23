@@ -7,10 +7,10 @@
 import { ACCESS_LOST_MARK } from '../../platform/web/fsa';
 
 /** The sentence of that message that sends the user to "Meine Box"; dropped where the button is right there. */
-export const WRITE_DENIED_HINT = 'Unter „Meine Box“ steht, wie du sie bekommst.';
+export const WRITE_DENIED_HINT = 'Wie sie zu bekommen sind, steht unter „Meine Box“.';
 
 /** The words of that message that say what is missing. */
-const DENIED_MARK = 'fehlen die Schreibrechte';
+const DENIED_MARK = 'Keine Schreibrechte für die SD-Karte oder den Ordner';
 
 /** Whether an error, its causes or a text say that the app may not write there. */
 export function isWriteDenied(e: unknown): boolean {

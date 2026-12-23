@@ -1,5 +1,4 @@
 // Adw.EntryRow mit Haken: übernimmt auch, wenn man das Feld verlässt oder die Seite schließt (Audit 2, 1.4).
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 
 export function uebernehmen(row, tun: (text: string) => void) {
@@ -10,6 +9,7 @@ export function uebernehmen(row, tun: (text: string) => void) {
   fokus.connect('leave', los);
   row.add_controller(fokus);
   row.connect('unmap', los);
+  row._uebernehmen = los;
   return los;
 }
 

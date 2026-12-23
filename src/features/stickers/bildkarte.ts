@@ -10,11 +10,11 @@
 import type { StickerGeometry } from '../../core/stickers/layout';
 import { bestTextColor, contrast, fromHex, mix, toCss, WHITE, type RGB } from '../../core/stickers/color';
 import { createCanvas, drawImageHQ, get2d, imageSize, placePicture, type CanvasLike, type Context2D, type DrawableImage } from '../../core/stickers/image';
-import { fitLine, fitText, type Measure } from '../../core/stickers/text';
+import { fitLine, fitMark, fitText, MARK_LEAD, type Measure } from '../../core/stickers/text';
 import { motifFor, motifParts, PEN, type MotifId } from '../../core/stickers/motifs';
 import { PICTOGRAM_CREDIT } from '../../core/stickers/arasaac';
 import type { Pt } from '../../core/stickers/keysymbols';
-import { fontCss, wordmarkFont, type StickerFont } from './fonts';
+import { fontCss, textMeasure, wordmarkFont, type StickerFont } from './fonts';
 import type { PreparedPicture, StickerItem } from './content';
 import { drawNumberPlate } from './tape';
 import { hasClearBackground, tinted } from './render';
@@ -80,6 +80,8 @@ export interface BildkarteOptions {
   pictogram?: DrawableImage | null;
   /** Backs are printed: the pictogram's source goes there (backside.ts), not small on the front. */
   creditOnBack?: boolean;
+  /** The density of print, for measuring text (RenderOptions.textPxPerMm). */
+  textPxPerMm?: number;
 }
 
 /** The motif of a card without a picture (by its title and symbol), else none. */
@@ -104,20 +106,16 @@ export function renderBildkarte(o: BildkarteOptions): CanvasLike {
   const ctx = get2d(canvas);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const X = (mm: number) => (mm + B) * k;
-  const Y = (mm: number) => (mm + B) * k;
-  drawPictureCard(ctx, o, X, Y);
+  // On a label larger than the card: drawn for the card in its middle, the ground runs on to the edge.
+  const [ox, oy] = [g.over?.xMm ?? 0, g.over?.yMm ?? 0];
+  const X = (mm: number) => (mm + ox + B) * k;
+  const Y = (mm: number) => (mm + oy + B) * k;
+  const card = g.over ? { ...g, widthMm: g.widthMm - 2 * ox, heightMm: g.heightMm - 2 * oy, safeMm: g.over.safeMm, over: undefined } : g;
+  drawPictureCard(ctx, { ...o, geometry: card }, X, Y);
   return canvas;
 }
 
 type Mm = (mm: number) => number;
-
-function measureWith(ctx: Context2D, face: StickerFont['title'], k: number): Measure {
-  return (str, size) => {
-    ctx.font = fontCss(face, size * k);
-    return ctx.measureText(str).width / k;
-  };
-}
 
 /**
  * A motif in a square box (mm), in `ink` on `ground`: filled outlines, the pen's width rounding their
@@ -198,11 +196,8 @@ function roundedRect(ctx: Context2D, px: number, py: number, pw: number, ph: num
 }
 
 /** Size (mm) of the source line of a pictogram on the front: small, but readable in print. */
-function creditLine(ctx: Context2D, width: number, font: StickerFont, k: number): { size: number } {
-  const measure: Measure = (str, size) => {
-    ctx.font = fontCss(font.text, size * k);
-    return ctx.measureText(str).width / k;
-  };
+function creditLine(ctx: Context2D, k: number, width: number, font: StickerFont, density?: number): { size: number } {
+  const measure = textMeasure(ctx, (px) => fontCss(font.text, px), k, density);
   return { size: fitLine(PICTOGRAM_CREDIT, measure, width, 1.25, 0.9) };
 }
 
@@ -265,13 +260,13 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
   // A round label (word card on round stickers, audit R3 Sticker 9): motif and word inside the circle, no corner marks.
   const round = g.shape === 'round';
   const word = o.showTitle || !picture ? item.title.trim() : '';
-  const measure = measureWith(ctx, font.title, k);
+  const measure = textMeasure(ctx, (px) => fontCss(font.title, px), k, o.textPxPerMm);
   const pictogram = picture ? null : (o.pictogram ?? null);
   const motif = picture || pictogram ? undefined : motifOf(item);
   // No picture and no motif for its words: the word alone, bigger, on the calm ground (no stand-in symbol).
   const bare = !picture && !pictogram && !motif;
   // A pictogram names its source (CC BY-NC-SA): on the back when backs are printed, else in a fine line at the foot.
-  const credit = pictogram && !o.creditOnBack ? creditLine(ctx, W - 2 * S, font, k) : undefined;
+  const credit = pictogram && !o.creditOnBack ? creditLine(ctx, k, W - 2 * S, font, o.textPxPerMm) : undefined;
   const footH = credit ? credit.size * 1.6 : 0;
   // On paper, upright: number and logo in a row right over the cover, on its edges, and the three together in the
   // middle (Fable audit 0.5.5, V2: the cover looked small, number and logo lost in the corners far above it).
@@ -373,14 +368,12 @@ function drawPictureCard(ctx: Context2D, o: BildkarteOptions, X: Mm, Y: Mm) {
     ctx.drawImage(img as CanvasImageSource, X(beside ? Math.min(right - w, shown.x + shown.width + ROW_GAP) : right - w), Y(markTop + (markH - h) / 2), w * k, h * k);
     ctx.restore();
   } else if (o.word) {
-    const size = fitLine(o.word, (str, sz) => {
-      ctx.font = wordmarkFont(sz * k, font);
-      return ctx.measureText(str).width / k;
-    }, markMax, markH, 1.6);
+    const { size, lines } = fitMark(o.word, textMeasure(ctx, (px) => wordmarkFont(px, font), k, o.textPxPerMm), { width: markMax, height: PLATE_H, maxSize: markH, minSize: 1.6 });
     ctx.font = wordmarkFont(size * k, font);
     ctx.fillStyle = toCss(ink);
     ctx.textAlign = beside ? 'left' : 'right';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(o.word, X(beside ? shown.x + shown.width + ROW_GAP : right), Y(markTop + markH / 2 + size * 0.36));
+    const up = ((lines.length - 1) * MARK_LEAD) / 2;
+    lines.forEach((line, i) => ctx.fillText(line, X(beside ? shown.x + shown.width + ROW_GAP : right), Y(markTop + markH / 2 + size * (0.36 - up + i * MARK_LEAD))));
   }
 }

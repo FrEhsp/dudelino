@@ -51,6 +51,18 @@ describe('cover cache', () => {
     expect(store.size).toBe(0);
   });
 
+  it('shows pictures of hosts known to allow no copy without trying to fetch them', async () => {
+    const fetch = vi.fn(async () => image());
+    vi.stubGlobal('fetch', fetch);
+    const c = await import('../../src/features/sources/coverCache');
+    for (const url of ['https://bilder.deutschlandfunk.de/a.jpg', 'https://download-media.srf.ch/world/b.png']) {
+      await c.ensureCover(url);
+      expect(c.coverSrc(url)).toBe(url);
+      expect(await c.coverBlob(url)).toBeUndefined();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('hands the picture itself to the add flow: the stored copy, else fetched once', async () => {
     const fetch = vi.fn(async () => image(12));
     vi.stubGlobal('fetch', fetch);

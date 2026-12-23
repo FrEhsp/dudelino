@@ -2,7 +2,8 @@
  * Turns an album draft into the files for the SD card.
  *
  * - MP3 files are copied. With "same loudness" every frame's gain changes
- *   losslessly by the same steps for the whole album; with "remove tags",
+ *   losslessly by the same steps for the whole album (songs picked from many
+ *   albums each by their own, see loudnessGroups); with "remove tags",
  *   pictures and big tags make way for a small text tag.
  * - MP3 files that are damaged or joined from several files are converted
  *   anew (the box's MP3 player stumbles over them), and so are the MP3s of a
@@ -57,7 +58,8 @@ import {
 } from '../../core/audio';
 import type { AlbumDraft, DraftTrack } from '../../core/library/grouping';
 import type { ContentKind } from '../../core/tonuino/catalog';
-import { hasAlbumCuts, isLongTrack, isPlayableAsIs, SPLIT_TOLERANCE } from '../../core/library/grouping';
+import { hasAlbumCuts, isLongTrack, isPlayableAsIs, loudnessGroups, SPLIT_TOLERANCE } from '../../core/library/grouping';
+import { namesNobody } from '../../core/library/tidy';
 import type { Change } from '../../core/sources/licence';
 import { changesFor, UNCHANGED_NOT_MP3, type TrackOrigin } from '../../core/sources/origin';
 import type { AudioAnalysis, AudioBackend, ByteSource } from '../../platform/types';
@@ -94,13 +96,20 @@ export interface TrackJob {
   changes: Change[];
 }
 
+/** The album's loudness change; with songs from many albums (`each`) every file has its own. */
+export interface ImportGain extends AlbumGain {
+  each?: ReadonlyMap<ByteSource, AlbumGain>;
+}
+
 export interface PreparedAlbum {
   /** In the order they go to the card. */
   jobs: TrackJob[];
   /** The loudness change the jobs apply (to go on with it later). */
-  gain: AlbumGain;
+  gain: ImportGain;
   /** The change in dB the album got from measuring it now (with „Gleiche Lautstärke“); undefined when it was not measured. */
   levelDb?: number;
+  /** Its songs come from many albums: each was brought to the level by itself, now. */
+  levelEach?: boolean;
   /** Files that were clipped before they came here (isClipped): they crackle anyway. */
   clipped?: DraftTrack[];
   /** Long files left out because they could not be read: cutting them needs a look at the whole file first. */
@@ -126,7 +135,7 @@ export interface ProcessOptions {
   /** Going on with a transfer that stopped: leading parts of a file that are on the card already. */
   skipParts?: ReadonlyMap<ByteSource, number>;
   /** The loudness change the album had in that transfer (measured again when missing). */
-  gain?: AlbumGain;
+  gain?: ImportGain;
   /** Converts the MP3s of a quiet album that whole gain steps leave too quiet (see planAlbumGain). */
   boostQuietMp3?: boolean;
   /** Tracks added to a folder made quieter or louder on purpose get its level (CatalogFolder.levelOffsetDb, levelTarget). */
@@ -210,6 +219,8 @@ interface Item {
   rebuild?: Mp3Rebuild;
   /** Why the file is left out. */
   failed?: FileError;
+  /** Its loudness change: lossless steps when it is copied or cut as MP3, dB when it is converted. */
+  gain: AlbumGain;
 }
 
 interface Context {
@@ -217,10 +228,6 @@ interface Context {
   opts: ProcessOptions;
   signal: AbortSignal;
   parallel: number;
-  /** Lossless gain for the MP3 files, in global_gain steps. */
-  steps: number;
-  /** Gain for converted files, in dB. */
-  convertDb: number;
   /** Bitrate and channels of converted files. */
   conv: Conversion;
   /** Run by close(). */
@@ -258,27 +265,24 @@ export async function prepareAlbum(album: AlbumDraft, opts: ProcessOptions): Pro
     if (!ctl.signal.aborted) ctl.abort(new DOMException('Abgebrochen.', 'AbortError'));
     for (const c of cleanups.splice(0)) c();
   };
-  const ctx: Context = { album, opts, signal: ctl.signal, parallel: Math.max(1, opts.parallel ?? defaultParallel()), steps: 0, convertDb: 0, conv: conversionFor(album.kind, opts.bitrateKbps, opts.monoSpeech), cleanups };
+  const ctx: Context = { album, opts, signal: ctl.signal, parallel: Math.max(1, opts.parallel ?? defaultParallel()), conv: conversionFor(album.kind, opts.bitrateKbps, opts.monoSpeech), cleanups };
   try {
     const items: Item[] = album.tracks.map((track) => {
       // Found while reading the files; a publisher that allows no changes gets them as they are.
       const rebuild = album.unchanged || !isPlayableAsIs(track) ? undefined : track.info?.mp3Check?.rebuild;
-      return { track, mp3: isPlayableAsIs(track) && !rebuild, split: splitOf(album, track), rebuild };
+      return { track, mp3: isPlayableAsIs(track) && !rebuild, split: splitOf(album, track), rebuild, gain: NO_GAIN };
     });
     await analyze(items, ctx);
     await scanForCutting(items, ctx);
     if (!album.unchanged) await checkFiles(items, ctx);
-    const planned = opts.gain ? undefined : albumGain(items, ctx);
-    const gain = opts.gain ?? planned?.gain ?? { steps: 0, convertDb: 0 };
-    ctx.steps = gain.steps;
-    ctx.convertDb = gain.convertDb;
-    // A quiet album: its MP3s are converted too, with the album's whole change (also when going on with a transfer).
-    if (gain.boosted) {
-      for (const it of items) {
-        if (!it.mp3) continue;
-        it.mp3 = false;
-        it.index = undefined;
-      }
+    const planned = opts.gain ? undefined : importGain(items, ctx);
+    const gain: ImportGain = opts.gain ?? planned?.gain ?? NO_GAIN;
+    for (const it of items) {
+      it.gain = gain.each ? (gain.each.get(it.track.source) ?? NO_GAIN) : gain;
+      // A quiet album: its MP3s are converted too, with the album's whole change (also when going on with a transfer).
+      if (!it.gain.boosted || !it.mp3) continue;
+      it.mp3 = false;
+      it.index = undefined;
     }
     const jobs = buildJobs(items, ctx);
     const announce = opts.announce;
@@ -286,7 +290,7 @@ export async function prepareAlbum(album: AlbumDraft, opts: ProcessOptions): Pro
     return {
       jobs,
       gain,
-      ...(planned?.measured ? { levelDb: gain.convertDb } : {}),
+      ...(planned?.measured ? (gain.each ? { levelEach: true } : { levelDb: gain.convertDb }) : {}),
       clipped: items.flatMap((it) => (!it.failed && it.analysis && isClipped(it.analysis) ? [it.track] : [])),
       skipped: items.flatMap((it) => (it.failed ? [it.failed] : [])),
       rebuilt: items.flatMap((it) => (it.rebuild && !it.failed ? [{ track: it.track, reason: it.rebuild }] : [])),
@@ -415,13 +419,35 @@ async function checkFiles(items: Item[], ctx: Context): Promise<void> {
   report(true);
 }
 
+const NO_GAIN: AlbumGain = { steps: 0, convertDb: 0 };
+
+/** The loudness change of the album, or of every file when its songs come from many albums. */
+function importGain(items: Item[], ctx: Context): { gain: ImportGain; measured: boolean } {
+  const keys = loudnessGroups(ctx.album);
+  const groups = new Map<string, Item[]>();
+  items.forEach((it, i) => groups.set(keys[i], [...(groups.get(keys[i]) ?? []), it]));
+  if (groups.size < 2) return albumGain(items, ctx);
+  const each = new Map<ByteSource, AlbumGain>();
+  let measured = false;
+  let boosted = false;
+  for (const g of groups.values()) {
+    const r = albumGain(g, ctx);
+    measured ||= r.measured;
+    boosted ||= !!r.gain.boosted;
+    for (const it of g) each.set(it.track.source, r.gain);
+  }
+  // All of them fitted already: nothing to tell apart.
+  if ([...each.values()].every((g) => Math.abs(g.convertDb) < 0.25 && !g.shortfallDb)) return { gain: NO_GAIN, measured };
+  return { gain: { ...NO_GAIN, ...(boosted ? { boosted } : {}), each }, measured };
+}
+
 /**
  * The album's loudness change (see planAlbumGain), from the analyses. MP3s
  * that are converted anew count like other converted files: the
  * converter's limiter keeps their peaks in check.
  */
 function albumGain(items: Item[], ctx: Context): { gain: AlbumGain; measured: boolean } {
-  const none = { gain: { steps: 0, convertDb: 0 }, measured: false };
+  const none = { gain: NO_GAIN, measured: false };
   if (!ctx.opts.normalizeLoudness) return none;
   const measured = items.map((it) => it.analysis).filter((a): a is AudioAnalysis => !!a && a.power.length > 0);
   if (!measured.length) return none;
@@ -476,7 +502,9 @@ function splitPlan(it: Item, ctx: Context): SplitPlan {
 }
 
 function smallTags(ctx: Context, title: string, track: DraftTrack, changes: Change[]): SmallTags {
-  const own = ctx.opts.ownArtist ? (track.info?.artist ?? track.info?.albumArtist)?.trim() : undefined;
+  // An album by many: each song keeps who sings it (Prüfung M9), unless that field only held its title.
+  const keeps = ctx.opts.ownArtist || (namesNobody(ctx.album.artist) && !track.titleAuto);
+  const own = keeps ? (track.info?.artist ?? track.info?.albumArtist)?.trim() : undefined;
   const tags: SmallTags = { title, artist: own || ctx.album.artist?.trim() || undefined, album: ctx.album.title.trim() || undefined };
   const extra = ctx.opts.tagsFor?.(track, changes);
   return extra ? { ...tags, ...extra } : tags;
@@ -569,8 +597,8 @@ function singleJob(it: Item, ctx: Context, ahead: RunAhead): TrackJob {
   if (it.mp3) {
     const copied = changesFor('copy', { tagsWritten: strip, gainApplied: false });
     const copy = () => (strip ? replaceTags(src, buildSmallId3(smallTags(ctx, title, t, copied))) : wholeFile(src, ctx.signal));
-    if (!ctx.steps) return onDemand(t, { title, durationSec, estimateBytes: src.size, work: 'copy', changes: copied }, copy);
-    const steps = ctx.steps;
+    if (!it.gain.steps) return onDemand(t, { title, durationSec, estimateBytes: src.size, work: 'copy', changes: copied }, copy);
+    const steps = it.gain.steps;
     const adjusted = changesFor('adjust', { tagsWritten: strip, gainApplied: true });
     const job = onDemand(t, { title, durationSec, estimateBytes: src.size, work: 'adjust', changes: adjusted }, async (onFraction) => {
       try {
@@ -588,10 +616,10 @@ function singleJob(it: Item, ctx: Context, ahead: RunAhead): TrackJob {
     });
     return job;
   }
-  const converted = changesFor('convert', { tagsWritten: true, gainApplied: ctx.convertDb !== 0 });
+  const converted = changesFor('convert', { tagsWritten: true, gainApplied: it.gain.convertDb !== 0 });
   const tags = smallTags(ctx, title, t, converted);
   const task = ahead.add((onProgress) =>
-    convertToMp3(ctx.opts.audio, src, { ...ctx.conv, gainDb: ctx.convertDb, tags, signal: ctx.signal, onProgress }),
+    convertToMp3(ctx.opts.audio, src, { ...ctx.conv, gainDb: it.gain.convertDb, tags, signal: ctx.signal, onProgress }),
   );
   return {
     track: t,
@@ -635,7 +663,7 @@ function withAnnouncement(job: TrackJob, announce: NonNullable<ProcessOptions['a
 }
 
 /** Titles of the parts: the album track's or the chapter's own name, else "Title – Teil n". */
-function partTitles(it: Item, starts: readonly number[]): string[] {
+function partTitles(it: Item, starts: readonly number[], durationSec: number): string[] {
   if (it.split === 'tracks') {
     // Cut times move a little (to MP3 frames, whole samples): the track that begins closest.
     const tracks = it.track.albumCuts?.tracks ?? [];
@@ -643,7 +671,14 @@ function partTitles(it: Item, starts: readonly number[]): string[] {
   }
   const chapters = it.split === 'chapters' ? chaptersOf(it) : [];
   return starts.map((s, i) => {
-    const chapter = chapters.filter((c) => c.startSec <= s + 0.5).pop();
+    const end = starts[i + 1] ?? durationSec;
+    // Short chapters are put together with their neighbour: the longest one names the part, not the opening before it.
+    let chapter = chapters.filter((c) => c.startSec <= s + 0.5).pop();
+    let longest = -1;
+    chapters.forEach((c, k) => {
+      const len = Math.min(chapters[k + 1]?.startSec ?? durationSec, end) - Math.max(c.startSec, s);
+      if (len > longest + 0.5 && len > 0.5 && c.title?.trim()) [chapter, longest] = [c, len];
+    });
     return chapter?.title?.trim() || (starts.length > 1 ? `${it.track.title} – Teil ${i + 1}` : it.track.title);
   });
 }
@@ -666,8 +701,8 @@ function partJobs(it: Item, plan: SplitPlan, ctx: Context, skip: number): TrackJ
     bounds = [0, ...cuts, a.durationSec];
   }
   const count = bounds.length - 1;
-  const titles = partTitles(it, bounds.slice(0, -1));
-  const changes = it.mp3 && it.index ? changesFor('cut', { tagsWritten: true, gainApplied: ctx.steps !== 0 }) : changesFor('convert', { tagsWritten: true, gainApplied: ctx.convertDb !== 0, split: true });
+  const titles = partTitles(it, bounds.slice(0, -1), bounds[bounds.length - 1]);
+  const changes = it.mp3 && it.index ? changesFor('cut', { tagsWritten: true, gainApplied: it.gain.steps !== 0 }) : changesFor('convert', { tagsWritten: true, gainApplied: it.gain.convertDb !== 0, split: true });
   const tagFor = (i: number) => buildSmallId3(smallTags(ctx, titles[i], it.track, changes));
   const whole = bounds[count] || 1;
   const parts = it.mp3 && it.index ? mp3Parts(it, cuts, bounds, tagFor, ctx) : convertedParts(it, cuts, bounds, tagFor, ctx, skip);
@@ -715,7 +750,7 @@ function mp3Parts(it: Item, cuts: number[], bounds: number[], tagFor: (i: number
       listener = () => onFraction(worked(i));
       listener();
       parts ??= cutMp3Parts(it.track.source, it.index as Mp3Index, cuts, {
-        gainSteps: ctx.steps,
+        gainSteps: it.gain.steps,
         tagFor,
         signal: ctx.signal,
         onProgress: (f) => {
@@ -759,7 +794,7 @@ function convertedParts(it: Item, cuts: number[], bounds: number[], tagFor: (i: 
     started = true;
     convertToMp3Parts(ctx.opts.audio, it.track.source, cuts, {
       ...ctx.conv,
-      gainDb: ctx.convertDb,
+      gainDb: it.gain.convertDb,
       analysis: it.analysis,
       parallel: ctx.parallel,
       signal: ctx.signal,

@@ -7,7 +7,7 @@
  */
 import { ADMIN_MODE, decodeCard } from '../tonuino/card';
 import { BACK_TO_CHECKED, tngStandOf } from '../tonuino/firmwaredetect';
-import { describeCard, modifiersFor } from '../tonuino/modes';
+import { describeReadCard, modifiersFor } from '../tonuino/modes';
 import { EQ_NAMES, parseLogLine, splitPin, type BoxButtons, type BoxSettings, type FirmwareFamily, type LogRecord, type SettingRecord } from './logline';
 import { invertKind, knownStand } from './tngstands';
 import { getBoard, VARIANTS, type BoardId } from './variants';
@@ -582,7 +582,7 @@ function explainCardData(bytes: number[], ctx: ExplainContext): LineExplanation 
     case 'bad-version':
       return null; // The firmware follows up with "bad ver".
     case 'tonuino': {
-      const text = describeCard(card.data, ctx.firmware ?? 'tng');
+      const text = describeReadCard(card.data, ctx.firmware ?? 'tng', !!ctx.firmware);
       const title = card.data.folder ? ctx.folderTitle?.(card.data.folder) : undefined;
       // The folder's name inside the sentence, as "Karte prüfen" says it: "Hörbuch: Ordner 04 („Die Olchis“)."
       return info('card-tonuino', card.data.folder === 0 && card.data.mode === ADMIN_MODE ? 'Admin-Karte gelesen' : 'Karte gelesen', title ? `${text.replace(/\.$/, '')} („${title}“).` : text);

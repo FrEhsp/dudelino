@@ -10,6 +10,22 @@ import { folderName } from '../../core/tonuino/sd';
 import { cardSummary, firmwareNeeds, supportProblem, type CardItem } from './items';
 
 /**
+ * „5 Titel, etwa 23 Minuten“: how long one card of „Hörbuch einzeln“ plays,
+ * from the mean length of the folder's tracks. Only the number while less
+ * than half of the lengths are known. The box ends with the folder, so more
+ * titles than it has last no longer.
+ */
+export function tracksPerCardText(n: number, tracks: readonly { durationSec?: number }[], trackCount: number): string {
+  const known = tracks.map((t) => t.durationSec ?? 0).filter((s) => s > 0);
+  if (!known.length || known.length * 2 < trackCount) return String(n);
+  const mean = known.reduce((sum, s) => sum + s, 0) / known.length;
+  const min = Math.round((mean * Math.min(n, trackCount)) / 60);
+  const h = Math.floor(min / 60);
+  const parts = [h ? (h === 1 ? '1 Stunde' : `${h} Stunden`) : '', min % 60 ? (min % 60 === 1 ? '1 Minute' : `${min % 60} Minuten`) : ''].filter(Boolean);
+  return `${n} Titel, ${parts.length ? `etwa ${parts.join(' ')}` : 'unter einer Minute'}`;
+}
+
+/**
  * The four ways a card plays that most cards need, in the firmware's own
  * names, the ones the box says in its menu and the forum uses (Frank
  * 2026-11-05: „einheitlich mit Begriffen der Firmware und Community“), in
@@ -62,6 +78,8 @@ export interface SingleContext {
   trackCount?: (folder: number) => number | undefined;
   profile: FirmwareProfile;
   release?: TngRelease;
+  /** Whether the firmware of the box is known (firmwareIsKnown); taken as known when left out. */
+  known?: boolean;
   /** Counts up for each card of a run, so the same card can be written twice (writeCards skips items it did). */
   copy?: number;
 }
@@ -77,7 +95,7 @@ export function singleItem(data: CardData, ctx: SingleContext): CardItem {
     summary: cardSummary(data, tracks),
     data,
     problems: ctx.trackCount ? checkCardAgainstSd(data, ctx.trackCount) : [],
-    unsupported: supportProblem(data, ctx.profile, ctx.release),
+    unsupported: supportProblem(data, ctx.profile, ctx.release, ctx.known),
     needs: firmwareNeeds(data, ctx.profile, ctx.release),
   };
 }

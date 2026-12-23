@@ -14,6 +14,7 @@ import type { CatalogFolder } from '../tonuino/catalog';
 import { normalizeForMatch } from '../stickers/coversearch';
 import { isNamelessTitle, looksBrokenTitleCase, recase, stripDownloaderNoise, tidyName } from './tidy';
 import type { LookupAlbum } from './tracklookup';
+import { withoutVideoId } from './releasename';
 
 /** One field of the dialog. */
 export interface TagField {
@@ -155,7 +156,8 @@ export function suggestTags(sources: readonly TagSource[], folder: { title?: str
     const t = s.tags ?? {};
     const rawTitle = trimmed(t.title);
     // The name the list shows; a mere number stays out of the file. Whatever differs from the file is a suggestion.
-    const titleValue = s.untitled ? (tidyName(rawTitle || undefined) ?? '') : trimmed(s.title);
+    // Without the video id of a download ("[LM_Ov0lXGtU]", Frank 20.12.2026).
+    const titleValue = withoutVideoId(s.untitled ? (tidyName(rawTitle || undefined) ?? '') : trimmed(s.title));
     const title: TagField = { value: titleValue, ...(titleValue !== rawTitle ? { auto: true } : {}) };
     const rawTrack = trimmed(t.track);
     const track: TagField = rawTrack ? { value: rawTrack } : { value: String(s.number), auto: true };

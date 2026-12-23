@@ -1,22 +1,22 @@
 // „Karte einrichten“ (0.7.4 KarteScreen): eine Karte nach der anderen. Der Ordner, wie die Karte spielt,
 // und womit sie geschrieben wird: an der Box (Schritte), mit dem NFC-Leser, per QR-Code fürs Handy
 // oder per WLAN an eine ESP32-Box. Die Logik ist die von 0.7.4 (features/cards, core/tonuino).
-// @ts-nocheck
+import type { Fenster } from './main';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import GLib from 'gi://GLib';
-import { boxScan, catalog, chooseCardMethod, plat, profile, settings, updateSettings } from '../../src/app/state';
+import { boxScan, catalog, chooseCardMethod, firmwareIsKnown, plat, profile, releaseDecision, settings, updateSettings } from '../../src/app/state';
 import { folderName } from '../../src/core/tonuino/sd';
 import { decodeCard } from '../../src/core/tonuino/card';
-import { cardFromBytes, emptyCardBytes } from '../../src/core/tonuino/cardedit';
+import { cardFromBytes, copyNote, emptyCardBytes } from '../../src/core/tonuino/cardedit';
 import { cardToQrLine, qrGroups } from '../../src/core/tonuino/card';
-import { describeCard, foldersInRowAfter, modeByCode, modesFor, QUIZ_VARIANTS, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
+import { describeCard, describeReadCard, foldersInRowAfter, modeByCode, modesFor, QUIZ_VARIANTS, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
 import { boxGuide, effectiveAccess } from '../../src/core/tonuino/boxguide';
 import { phoneAppSteps, readCrashNotice, splitForPhoneApp, unknownNotice } from '../../src/core/tonuino/androidapp';
 import { cardItems, folderCardData, trackCounts } from '../../src/features/cards/items';
-import { cardLine, FRONT_MODES, isFrontCard, modeName, singleItem } from '../../src/features/cards/single';
+import { cardLine, FRONT_MODES, isFrontCard, modeName, singleItem, tracksPerCardText } from '../../src/features/cards/single';
 import { newRunMemory, writeCards } from '../../src/features/cards/readerRun';
 import { linesFor, qrSheetPdf } from '../../src/features/cards/qrsheet';
 import { folderSticker } from '../../src/features/stickers/content';
@@ -28,10 +28,13 @@ import { beimWeg } from './weg';
 import { wlanWeg } from './wlan';
 import { spezialkarteDialog } from './spezialkarten';
 import { bytesDialog, inDieListe } from './mehrkarten';
-import { ziffer } from './ziffer';
+import { schritteAnDerBox, ziffer } from './ziffer';
 import { usbWeg, usbMoeglich } from './usbweg';
 import { anschlussFreigeben } from './bastler';
 import { seiteAbbauen } from './bastler';
+import { fertigText, karteGemerkt } from './kartenstand';
+import { titleFromSuffix } from '../../src/core/tonuino/repair';
+import { folderOfReadCard } from '../../src/features/cards/writtenStore';
 
 const F_DROID = 'https://f-droid.org/packages/de.mw136.tonuino/';
 const fehlerText = (e: any) => (e?.message ?? (typeof e === 'object' ? JSON.stringify(e) : String(e)));
@@ -45,7 +48,7 @@ export function kartenText(data: Uint8Array): string {
   if (d.kind === 'foreign') return 'Auf der Karte steht etwas, das keine TonUINO-Karte ist.';
   if (d.kind === 'bad-version') return `Eine TonUINO-Karte mit unbekannter Version ${d.version}.`;
   const title = d.data.folder ? catalog.value?.folders[folderName(d.data.folder)]?.title : undefined;
-  const text = describeCard(d.data, profile.value);
+  const text = describeReadCard(d.data, profile.value, firmwareIsKnown.value);
   return (title ? `${text.replace(/\.$/, '')} („${title}“).` : text) + (d.data.version === 1 ? ' Im Kartenformat für TonUINO 2.0.' : '');
 }
 
@@ -64,7 +67,10 @@ function wege() {
 }
 
 /** Symbole der Abspielarten (Audit 0.4.5, S3), sonst keins. */
-const ART_SYMBOL = { 1: 'audio-x-generic-symbolic', 2: 'media-playlist-consecutive-symbolic', 3: 'media-playlist-shuffle-symbolic', 4: 'media-playlist-repeat-song-symbolic', 5: 'bookmark-new-symbolic' };
+const ART_SYMBOL = { 1: 'audio-x-generic-symbolic', 2: 'media-playlist-consecutive-symbolic', 3: 'media-playlist-shuffle-symbolic', 4: 'media-playlist-repeat-song-symbolic', 5: 'bookmark-new-symbolic',
+  // „Mehr Arten“: ein Teil des Ordners trägt das Symbol seiner Art (Prüfung 22.12. L1).
+  6: 'audio-x-generic-symbolic', 7: 'audio-x-generic-symbolic', 8: 'media-playlist-consecutive-symbolic', 9: 'media-playlist-shuffle-symbolic', 10: 'bookmark-new-symbolic', 16: 'bookmark-new-symbolic',
+  11: 'media-playlist-repeat-symbolic', 12: 'system-help-symbolic', 13: 'applications-games-symbolic', 14: 'bluetooth-symbolic', 15: 'applications-games-symbolic' };
 
 /** Die Standardwerte, wenn man auf eine Art wechselt (ModePicker.tsx defaultsFor). */
 function vorgabe(mode: number, titel: number) {
@@ -83,7 +89,41 @@ function textZeile(titel: string, unter?: string, klasse?: string) {
   return z;
 }
 
-export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; label: string }) {
+/** Kein NFC-Leser oder kein Dienst dafür: der Weg über die Tasten der Box geht immer. */
+export function ohneLeser(anDerBox: () => void) {
+  const z = textZeile('Geht auch ohne Leser');
+  const b = new Gtk.Button({ label: 'An der Box', valign: Gtk.Align.CENTER });
+  // Danach, nicht mittendrin: der Wechsel baut diese Zeile ab.
+  b.connect('clicked', () => { GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { anDerBox(); return GLib.SOURCE_REMOVE; }); });
+  z.add_suffix(b);
+  return z;
+}
+/**
+ * Fehler beim Suchen des NFC-Lesers. Ohne den Dienst (pcscd) erst, was es für Eltern heißt, dann der Weg ohne Leser;
+ * Befehle nur unter „Für Bastler“ (Bewertung 21.12. Nr. 6). Auch für „Viele Karten auf einmal“.
+ */
+export function leserFehler(f: Fenster, e, zustand, dazu: (z) => void, anDerBox: () => void) {
+  const dienst = e?.code === 'pcsc-unavailable';
+  zustand.title = dienst ? 'NFC-Leser gehen an diesem Computer noch nicht' : fehlerText(e);
+  zustand.subtitle = dienst ? 'Im System fehlt ein Programm dafür' : '';
+  dazu(ohneLeser(anDerBox));
+  const befehle = (e?.hints ?? []).filter((h) => h.command);
+  for (const h of (e?.hints ?? []).filter((h) => !h.command)) dazu(textZeile(h.text));
+  if (!befehle.length) return;
+  const bastler = new Adw.ExpanderRow({ title: 'Für Bastler', subtitle: 'Befehle für das Terminal' });
+  for (const h of befehle) {
+    // Was der Befehl tut, klein darüber; der Befehl selbst groß (Audit 0.5.4, M6: vorher stand er roh da).
+    const was = ({ 'linux-install-pcscd': 'Dienst für NFC-Leser installieren', 'linux-install-ccid': 'Treiber für NFC-Leser installieren', 'linux-start-pcscd': 'Dienst für NFC-Leser starten', 'linux-blacklist-pn533': 'Treiber pn533 sperren' })[h.id] ?? 'Befehl';
+    const z = textZeile(was, h.command, 'property');
+    const k = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: 'Befehl kopieren', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+    k.connect('clicked', () => { f.win.get_clipboard().set(h.command); f.meldung('Befehl kopiert'); });
+    z.add_suffix(k);
+    bastler.add_row(z);
+  }
+  dazu(bastler);
+}
+
+export function karteEinrichten(f: Fenster, ordner?: number, festAnfang?: { data: any; label: string }) {
   // Eine Spezialkarte (fest) oder ein Ordner. „Andere Karte“ wechselt auf derselben Seite (Audit R3 Sticker 2).
   let fest = festAnfang;
   const scan = boxScan.value, cat = catalog.value;
@@ -110,7 +150,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
   // Eine Spezialkarte hat keinen Ordner: dann sagt describeCard, was sie tut.
   const zeileVon = (d) => (d.folder === 0 || (d.mode === 11 && d.folder === 0xff) ? ohneName(describeCard(d, profile.value)) : cardLine(d));
   function ohneName(t) { const r = t.replace(/^[^:]+:\s*/, ''); return r.charAt(0).toUpperCase() + r.slice(1); }
-  const sache = () => singleItem(daten(), { title: titelVon(s.ordner), trackCount: scan ? (n) => zaehler.get(n) : undefined, profile: profile.value, release: settings.value.tngRelease, copy: ++s.nr });
+  const sache = () => singleItem(daten(), { title: titelVon(s.ordner), trackCount: scan ? (n) => zaehler.get(n) : undefined, profile: profile.value, release: releaseDecision.value.release, known: firmwareIsKnown.value, copy: ++s.nr });
 
   // Breit: links was auf die Karte kommt, rechts wie sie beschrieben wird (So geht's, QR-Code). Schmal: untereinander.
   const spalten = new Gtk.Box({ spacing: 36, homogeneous: true, margin_start: 24, margin_end: 24, margin_top: 24, margin_bottom: 24 });
@@ -192,6 +232,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
 
   // Der Leser wird nur beobachtet, solange die Seite zu sehen ist. Liegt „Viele Karten“ darüber, geht es beim
   // Zurückkommen weiter; beim Schließen ist es ganz vorbei.
+  let gelesen = 0; // Ordner der Karte, die gerade auf dem Leser liegt (beobachten)
   let leserStop: ((behalten?: boolean) => void) | null = null, angehalten = false;
   // Liegt eine Seite darüber (z. B. „Viele auf einmal“), bleibt eine Box an USB verbunden.
   ns.connect('hidden', () => { if (leserStop) { leserStop(true); leserStop = null; angehalten = true; } f._karteOrdner = s.ordner; });
@@ -244,7 +285,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
     // Mit Namen aus dem Katalog (Titel-Infos), sonst aus dem Scan (Audit 2, 4.3).
     const titelName = (n: number) => {
       const ct = catalog.value?.folders[folderName(s.ordner)]?.tracks?.find((x) => parseInt(x.file, 10) === n)?.title;
-      const t = ct ?? scan?.folders.find((x) => x.number === s.ordner)?.tracks.find((x) => x.number === n)?.title;
+      const t = ct ?? scan?.folders.find((x) => x.number === s.ordner)?.tracks.filter((x) => x.number === n).map((x) => titleFromSuffix(x.suffix))[0];
       return t && t !== `Titel ${n}` ? `${n} · ${t}` : `Titel ${n}`;
     };
     const auswahl = (titelText: string, werte: number[], name: (n: number) => string, wert: number, neu: (n: number) => any) => {
@@ -258,7 +299,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
       auswahl('Von Titel', nummern(1, titel), titelName, d.special, (n) => ({ special: n, special2: Math.max(n, d.special2) }));
       auswahl('Bis Titel', nummern(d.special || 1, titel), titelName, d.special2, (n) => ({ special2: n }));
     }
-    if (info?.params === 'folderRangeTracks') auswahl('Titel pro Auflegen', nummern(1, 30), String, (d.special ?? 0) + 1, (n) => ({ special: n - 1 }));
+    if (info?.params === 'folderRangeTracks') auswahl('Titel pro Auflegen', nummern(1, 30), (n) => tracksPerCardText(n, catalog.value?.folders[folderName(s.ordner)]?.tracks ?? [], zaehler.get(s.ordner) ?? 0), (d.special ?? 0) + 1, (n) => ({ special: n - 1 }));
     if ((info?.params === 'folderRange' || info?.params === 'folderRangeTracks') && profile.value === 'tng') {
       const mit = new Set((scan?.folders ?? []).filter((x) => x.tracks.length).map((x) => x.number));
       const letzte = scan ? foldersInRowAfter(s.ordner, mit) : Math.min(20, 99 - s.ordner);
@@ -271,7 +312,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
       const i = QUIZ_VARIANTS.findIndex((q) => q.special === d.special && q.special2 === d.special2);
       auswahl('Art des Quiz', QUIZ_VARIANTS.map((_, n) => n), (n) => QUIZ_VARIANTS[n].label, i, (n) => ({ special: QUIZ_VARIANTS[n].special, special2: QUIZ_VARIANTS[n].special2 }));
     }
-    const it = singleItem(d, { title: titelVon(s.ordner), trackCount: scan ? (n) => zaehler.get(n) : undefined, profile: profile.value, release: settings.value.tngRelease });
+    const it = singleItem(d, { title: titelVon(s.ordner), trackCount: scan ? (n) => zaehler.get(n) : undefined, profile: profile.value, release: releaseDecision.value.release, known: firmwareIsKnown.value });
     const warn = it.unsupported ?? it.needs;
     if (warn) { const z = textZeile(warn, undefined, 'warning'); z.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic' })); extra.add(z); extraZeilen.push(z); }
     extra.visible = extraZeilen.length > 0;
@@ -292,21 +333,39 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
     const w = ws[wegWahl.selected] ?? ws[0];
     const d = daten();
     if (w.id === 'box') {
-      const g = boxGuide(d, profile.value, { start: 'blank', access: effectiveAccess(settings.value.adminAccess, profile.value), trackCount: (n) => zaehler.get(n), release: settings.value.tngRelease });
+      const g = boxGuide(d, profile.value, { start: 'blank', access: effectiveAccess(settings.value.adminAccess, profile.value), trackCount: (n) => zaehler.get(n), release: releaseDecision.value.release });
       weg.title = 'So geht’s';
-      if (!g.ok) { dazu(textZeile(g.reason, undefined, 'warning')); return; }
-      g.guide.steps.filter((st) => !st.optional).forEach((st, i) => {
-        const z = textZeile(st.text, st.hear && !st.text.includes(st.hear) ? `Box sagt: ${st.hear}` : undefined);
-        z.add_prefix(ziffer(i + 1));
-        dazu(z);
-      });
+      if (g.ok === false) { dazu(textZeile(g.reason, undefined, 'warning')); return; }
+      for (const z of schritteAnDerBox(g.guide.steps)) dazu(z);
       for (const n of g.guide.notes ?? []) dazu(textZeile(n, undefined, 'dim-label'));
+      if (!fest && catalog.value) wennFertig(d.folder);
       return;
     }
     if (w.id === 'qr') return zeigeQr(d);
     if (w.id === 'usb') return zeigeUsb();
-    if (w.id === 'wifi') return zeigeWlan(d);
+    if (w.id === 'wifi') return zeigeWlan();
     zeigeLeser(d);
+  };
+
+  // „An der Box“ und mit dem Handy sieht das Programm die Karte nicht: der Knopf nach dem letzten Schritt merkt sie
+  // („Ohne Karte“ im Regal). Danach geht es weiter: Sticker drucken oder die nächste Karte (Prüfung 22.12. B7).
+  const wennFertig = (nr: number) => {
+    const fertig = knopf('Karte ist fertig', true);
+    unten(fertig);
+    fertig.connect('clicked', () => {
+      karteGemerkt(nr);
+      const n = naechsterOrdner(nr);
+      for (let c = fuss.get_first_child(); c; c = fuss.get_first_child()) fuss.remove(c);
+      fuss.append(fertigText('Karte ist fertig'));
+      const sticker = knopf('Sticker drucken', !n);
+      sticker.connect('clicked', () => { f.nav.pop_to_tag('start'); f.stickerFuer(nr); });
+      unten(sticker);
+      if (!n) { sticker.grab_focus(); return; }
+      const weiter = knopf(`Nächste Karte: Nr. ${folderName(n)}`, true);
+      weiter.connect('clicked', () => { s.ordner = n; s.spiel = null; alles(); });
+      unten(weiter);
+      weiter.grab_focus();
+    });
   };
 
   // Mit dem NFC-Leser: was gerade auf dem Leser liegt, und „Karte einrichten“.
@@ -338,58 +397,53 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
     let an = true, leser = null;
     leserStop = () => { an = false; };
     const hinweise = [];
+    const dazuHinweis = (z) => { weg.add(z); wegZeilen.push(z); hinweise.push(z); };
+    const anDerBox = () => { const i = ws.findIndex((w) => w.id === 'box'); if (i >= 0) wegWahl.selected = i; };
     const suchen = async () => {
       for (const z of hinweise.splice(0)) { weg.remove(z); wegZeilen.splice(wegZeilen.indexOf(z), 1); }
-      nochmal.visible = false; zustand.title = 'NFC-Leser wird gesucht …';
+      nochmal.visible = false; zustand.title = 'NFC-Leser wird gesucht …'; zustand.subtitle = '';
       try {
         const l = await nfc.listReaders();
         if (!an) return;
         leser = l[0] ?? null;
-        if (!leser) { zustand.title = 'NFC-Leser nicht gefunden'; nochmal.visible = true; return; }
+        if (!leser) { zustand.title = 'NFC-Leser nicht gefunden'; nochmal.visible = true; dazuHinweis(ohneLeser(anDerBox)); return; }
         los.sensitive = !sache().unsupported;
         beobachten();
       } catch (e) {
         // Inzwischen auf einen anderen Weg gewechselt: dann keine Hinweise mehr anhängen (gegen-layout, Übersehen 7).
         if (!an) return;
-        zustand.title = fehlerText(e); nochmal.visible = true;
-        // Hinweise des Dienstes (pcscd fehlt, Treiber gesperrt …), ein Befehl zum Kopieren dabei.
-        for (const h of e?.hints ?? []) {
-          // Der Zustand steht schon oben („Der Dienst für NFC-Leser läuft nicht.“): hier nur noch der Befehl (Audit 0.4.8, F15).
-          // Was der Befehl tut, klein darüber; der Befehl selbst groß (Audit 0.5.4, M6: vorher stand er roh da).
-          const was = ({ 'linux-install-pcscd': 'Befehl zum Installieren, für das Terminal', 'linux-install-ccid': 'Befehl zum Installieren, für das Terminal', 'linux-start-pcscd': 'Befehl zum Starten, für das Terminal', 'linux-blacklist-pn533': 'Befehl zum Sperren des Treibers pn533, für das Terminal' })[h.id] ?? 'Befehl für das Terminal';
-          const z = h.command ? textZeile(was, h.command, 'property') : textZeile(h.text);
-          if (h.command) {
-            const k = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: 'Befehl kopieren', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
-            k.connect('clicked', () => { f.win.get_clipboard().set(h.command); f.meldung('Befehl kopiert'); });
-            z.add_suffix(k);
-          }
-          weg.add(z); wegZeilen.push(z);
-          hinweise.push(z);
-        }
+        nochmal.visible = true;
+        leserFehler(f, e, zustand, dazuHinweis, anDerBox);
       }
     };
     // Solange nichts geschrieben wird: liegt eine Karte auf dem Leser, und was steht drauf?
+    // Spielt sie einen Ordner dieser SD-Karte, hat der jetzt nachweislich eine Karte („Ohne Karte“ im Regal). Gemerkt wird
+    // erst beim Abnehmen: Wird sie hier überschrieben oder gelöscht, zählt sie nicht.
     const beobachten = async () => {
+      gelesen = 0;
+      const merke = () => { if (gelesen) karteGemerkt(gelesen); gelesen = 0; };
       let gezeigt = null;
       zustand.title = 'Keine Karte auf dem Leser';
       while (an && leser) {
-        if (f._schreibt) { await sleep(500); gezeigt = null; continue; }
+        if (f._schreibt) { gelesen = 0; await sleep(500); gezeigt = null; continue; }
         let c = null;
         try { c = await nfc.waitForCard(leser, 1500); } catch { c = null; }
         if (!an) break;
-        if (!c) { if (gezeigt !== null) { gezeigt = null; zustand.title = 'Keine Karte auf dem Leser'; zeigeKarte(null); } continue; }
+        if (!c) { merke(); if (gezeigt !== null) { gezeigt = null; zustand.title = 'Keine Karte auf dem Leser'; zeigeKarte(null); } continue; }
         if (c.uid !== gezeigt) {
-          try { const r = await nfc.read(leser); if (an) { zustand.title = `Auf dem Leser: ${kartenText(r.data)}`; zeigeKarte({ uid: r.uid ?? c.uid, data: r.data }); } }
+          merke();
+          try { const r = await nfc.read(leser); if (an) { zustand.title = `Auf dem Leser: ${kartenText(r.data)}`; zeigeKarte({ uid: r.uid ?? c.uid, data: r.data }); if (!f._schreibt) gelesen = folderOfReadCard(r.data, (n) => zaehler.get(n)) ?? 0; } }
           catch { if (an) { zustand.title = 'Auf dem Leser liegt eine Karte'; zeigeKarte(null); } }
           gezeigt = c.uid;
         }
         await sleep(400);
       }
+      if (!f._schreibt) merke();
     };
     nachmachen.connect('clicked', async () => {
       const k = aufLeser && cardFromBytes(aufLeser.data);
       if (!k) return;
-      try { await inDieListe(f, k); } catch (e) { f.meldung(`Die Karte ließ sich nicht in die Liste nehmen: ${fehlerText(e)}`, { fehler: true }); }
+      try { await inDieListe(f, k, copyNote(aufLeser.data, firmwareIsKnown.value)); } catch (e) { f.meldung(`Die Karte ließ sich nicht in die Liste nehmen: ${fehlerText(e)}`, { fehler: true }); }
     });
     aendern.connect('clicked', () => { const k = aufLeser && cardFromBytes(aufLeser.data); if (k) bytesDialog(f, k); });
     loeschen.connect('clicked', () => { if (aufLeser && leser) karteLoeschen(leser, aufLeser); });
@@ -412,6 +466,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
       try {
         const jetzt = await nfc.read(leser);
         if ((jetzt.uid ?? '') !== (gesehen.uid ?? '')) { f.meldung('Inzwischen liegt eine andere Karte auf dem Leser. Nichts gelöscht.', { fehler: true }); return; }
+        gelesen = 0;
         await nfc.write(leser, emptyCardBytes(), jetzt.uid);
         f.meldung('Die Karte ist jetzt leer');
       } catch (e) { f.meldung(`Löschen hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); }
@@ -463,6 +518,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
         writing: () => zeige('Wird geschrieben …', `${was}. Liegen lassen.`, []),
         verified: (_k, ok) => void (pruef = ok),
         written: () => {
+          if (!fest && pruef !== false) karteGemerkt(d.folder);
           const kn: any[] = [];
           if (pruef === false) kn.push(['Noch einmal schreiben', () => { dlg.close(); schreiben(leser); }, true]);
           else if (naechste) kn.push([`Nächste Karte: Nr. ${folderName(naechste)}`, () => { dlg.close(); s.ordner = naechste; s.spiel = null; alles(); schreiben(leser); }, true]);
@@ -513,12 +569,13 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
       dazu(z);
     });
     unten(kopieren, pdf);
+    if (!fest && catalog.value) wennFertig(d.folder);
   };
 
   // „USB an die Box“ (usbweg.ts): die Verbindung bleibt, solange die Seite den Weg zeigt (Audit R3 Sticker 1).
   const zeigeUsb = () => {
     const it = sache();
-    const u = usbWeg(f, { weg, dazu, fuss, rechts, knopf, unten, textZeile, seite: ns }, [{ key: it.key ?? 'karte', title: it.title, data: it.data }], () => {
+    const u = usbWeg(f, { weg, dazu, fuss, rechts, knopf, unten, textZeile, seite: ns }, [{ key: it.key ?? 'karte', title: it.title, data: it.data, folder: fest ? undefined : s.ordner }], () => {
       const n = fest ? null : naechsterOrdner(s.ordner);
       return n ? { label: `Nächste Karte: Nr. ${folderName(n)}`, tun: () => { s.ordner = n; s.spiel = null; alles(); } } : null;
     });
@@ -526,7 +583,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
   };
 
   // Über WLAN an eine ESP32-Box mit TNG (WifiPanel.tsx), mit sichtbarem Knopf „Verbindung prüfen“ (Audit 0.4.5, F13).
-  const zeigeWlan = () => wlanWeg(f, weg, wegZeilen, fuss, [sache()]);
+  const zeigeWlan = () => wlanWeg(f, weg, wegZeilen, fuss, [{ ...sache(), folder: fest ? undefined : s.ordner }]);
 
   // „Andere Karte“: Ordner der Box mit kleinem Cover (Audit 0.4.5, D6), eine freie Nummer (auch ohne SD-Karte)
   // oder eine Spezialkarte.
@@ -558,7 +615,7 @@ export function karteEinrichten(f, ordner?: number, festAnfang?: { data: any; la
     });
     frei.add(spezial);
     seite2.add(frei);
-    const reihen = [...named, ...nur].filter((r) => r.n >= 1 && r.n <= 99).sort((a, b) => a.n - b.n);
+    const reihen = ([...named, ...nur] as { n: number; t: string; e?: any }[]).filter((r) => r.n >= 1 && r.n <= 99).sort((a, b) => a.n - b.n);
     if (reihen.length) {
       const g = new Adw.PreferencesGroup({ title: 'Aus der Box' });
       for (const r of reihen) {

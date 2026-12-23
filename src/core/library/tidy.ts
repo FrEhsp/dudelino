@@ -84,6 +84,12 @@ const NO_ARTIST = /^(?:various(?: artists)?|va|diverse(?: interpreten)?|verschie
 /** Placeholders that are never an artist. "Verschiedene Interpreten" as album artist is a sampler's, so it stays there. */
 const UNKNOWN = /^(?:unbekannt|unknown(?: artist)?|interpret|artist)$/i;
 
+/** "Verschiedene Interpreten", "Various Artists": no one in particular. */
+export function namesNobody(artist: string | undefined): boolean {
+  const a = artist?.trim();
+  return !a || NO_ARTIST.test(a);
+}
+
 function counts(values: (string | undefined)[]): { value?: string; count: number; present: number } {
   const map = new Map<string, { value: string; count: number }>();
   let present = 0;
@@ -113,8 +119,10 @@ export function pickArtist(tracks: readonly TrackNames[]): string | undefined {
   const titles = new Set(tracks.map((t) => tidyName(t.title)).filter((t): t is string => !!t).map(normalizeForMatch));
   const usable = (v: string | undefined, none = NO_ARTIST) => !!v && !none.test(v) && !titles.has(normalizeForMatch(v));
   const album = counts(tracks.map((t) => tidyName(t.albumArtist)));
-  if (album.value && usable(album.value, UNKNOWN) && album.count * 2 >= album.present) return album.value;
   const artist = counts(tracks.map((t) => tidyName(t.artist)));
+  // "Various Artists" at some of the tracks, and yet most are by one: that one.
+  const sampler = !!album.value && NO_ARTIST.test(album.value) && !!artist.value && usable(artist.value) && artist.count * 2 > n;
+  if (album.value && !sampler && usable(album.value, UNKNOWN) && album.count * 2 >= n) return album.value;
   if (!artist.value || !usable(artist.value)) return undefined;
   // One track: its artist, unless it is its title. More: a clear majority.
   if (n === 1 || artist.count * 2 > n) return artist.value;

@@ -15,7 +15,7 @@
 .row-item .row-sub mark { padding: 0 1px; background: var(--adw-selected); color: inherit; }
 
 /* Über */
-.ueber-lizenztext { white-space: pre-wrap; max-height: 320px; overflow: auto; background: var(--adw-btn); border-radius: 6px; padding: 8px 10px; }
+.ueber-lizenztext { white-space: pre-wrap; max-height: 320px; overflow: auto; overscroll-behavior: contain; background: var(--adw-btn); border-radius: 6px; padding: 8px 10px; }
 
 /* Einstellungen */
 .einst-auswahl .row-suffix { flex-shrink: 1; min-width: 0; }
@@ -63,6 +63,12 @@
 /* Teile und Dauer am Handy lieber in zwei Zeilen als abgeschnitten (Audit T20). */
 .quelle-kachel-meta { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
 @media (max-width: 640px) { .quelle-kachel { width: 140px; } }
+/* Große Bildschirme: die Seite so breit wie „Werkstatt“, größere Kacheln (Bewertung Web 22.12.2026, Nr. 12). */
+@media (min-width: 1800px) and (min-height: 900px) {
+  .quelle-seite { max-width: 1400px; }
+  .quelle-kachel { width: 187px; }
+  .quelle-kachel > .quelle-bild { width: 175px !important; height: 175px !important; }
+}
 .quelle-treffer .row-prefix { align-self: flex-start; }
 .quelle-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 24px; border-top: 1px solid var(--adw-border); background: var(--adw-window); }
 @media (max-width: 640px) { .quelle-leiste { padding: 10px 16px; } .quelle-leiste > :last-child { width: 100%; } }
@@ -94,8 +100,7 @@
 .paket-stapel > .alert, .paket-stapel > div > .alert { margin-bottom: 0 !important; }
 
 /* SD-Karte prüfen: Aufklappzeile mit Knopf daneben, eng darunter */
-.gesund-zeile { padding: 0 !important; gap: 0; flex-wrap: wrap; }
-.gesund-auf { flex: 1 1 15em; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 12px; border: 0; background: none; color: inherit; text-align: left; border-radius: inherit; }
-.gesund-auf:hover { background: var(--adw-row-hover); }
-.gesund-knopf { flex: none; margin-left: auto; padding: 0 12px 8px; }
-@media (min-width: 641px) { .gesund-knopf { padding: 8px 12px; } }
+
+/* Der Weg auf die SD-Karte: drei nummerierte Schritte. */
+.quelle-weg { margin: 0; padding-left: 1.4em; }
+.quelle-weg > li + li { margin-top: 6px; }

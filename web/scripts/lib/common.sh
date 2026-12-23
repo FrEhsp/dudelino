@@ -132,8 +132,11 @@ install_and_build_frontend() {
   # environment unchanged. When its check stops the build, it writes what is
   # missing to SOURCES_RELEASE_CHECK_REPORT.
   step 'Oberfläche bauen (npm run build, ohne Source Maps)'
+  # Windows has a front end of its own (docs/DESK.md), which tauri.windows.conf.json packs.
+  local out=dist script=build
+  [[ "$platform" != windows ]] || { out=dist-desk/win; script=build:desk; rm -rf -- dist-desk; }
   report="$(mktemp)"
-  TAURI_ENV_PLATFORM="$platform" SOURCES_RELEASE_CHECK_REPORT="$report" npm run build -- --sourcemap false || status=$?
+  TAURI_ENV_PLATFORM="$platform" SOURCES_RELEASE_CHECK_REPORT="$report" DESK=win npm run "$script" -- --sourcemap false || status=$?
   if ((status != 0)); then
     if [[ -s "$report" ]]; then
       sources_check_stopped "$report"
@@ -143,12 +146,12 @@ install_and_build_frontend() {
   fi
   rm -f -- "$report"
   local map
-  map="$(find dist -name '*.map' -print -quit)"
-  [[ -z "$map" ]] || die "dist/ enthält trotz --sourcemap false noch Source Maps, zum Beispiel $map"
+  map="$(find "$out" -name '*.map' -print -quit)"
+  [[ -z "$map" ]] || die "$out/ enthält trotz --sourcemap false noch Source Maps, zum Beispiel $map"
   # The app has no downloader for video sites, and no release may bring one
   # back by accident (tests/build/webBuild.test.ts checks the same).
-  if grep -rqsiE 'yt-dlp|ytdlp|youtube' dist; then
-    die "dist/ enthält Teile eines Downloads von Videoseiten: $(grep -rlsiE 'yt-dlp|ytdlp|youtube' dist | head -3 | tr '\n' ' ')"
+  if grep -rqsiE 'yt-dlp|ytdlp|youtube' "$out"; then
+    die "$out/ enthält Teile eines Downloads von Videoseiten: $(grep -rlsiE 'yt-dlp|ytdlp|youtube' "$out" | head -3 | tr '\n' ' ')"
   fi
 }
 

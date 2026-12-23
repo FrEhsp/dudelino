@@ -489,7 +489,7 @@ export function previewPackage(mode: PackageMode): PackageContent | null {
 }
 
 /** Long writes that change the copy of the card: a Paket made meanwhile would hold only part of them. */
-const COPY_WRITES: readonly WriteKind[] = ['tracks', 'repair', 'order', 'sounds', 'covers'];
+const COPY_WRITES: readonly WriteKind[] = ['tracks', 'delete', 'repair', 'order', 'sounds', 'covers'];
 
 /** Something is being written into the copy right now: no Paket until it is done. */
 export const copyBusy = computed(() => writeGuard.running.value.some((k) => COPY_WRITES.includes(k)));

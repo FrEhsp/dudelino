@@ -3,16 +3,20 @@
 // Reihenfolge der Box zurückspielen. Im Browser wählt man die Karte selbst (kein Erkennen von Laufwerken).
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { formatBytes, plural } from '../app/format';
-import { card, ejectCard, ejectVolume, healthContext, openVolume, plat, platform, settings, updateCatalog, volumes } from '../app/state';
+import { isCard } from '../app/cardkey';
+import { card, ejectCard, ejectVolume, healthContext, openCardKey, openVolume, plat, platform, settings, updateCatalog, volumes } from '../app/state';
 import { writeGuard } from '../app/writeguard';
+import { CATALOG_FILE } from '../core/tonuino/sd';
 import { defaultGuideOs, formatStep, type FormatOs } from '../core/tonuino/guide';
+import type { Catalog } from '../core/tonuino/catalog';
 import type { HealthReport } from '../core/tonuino/health';
-import { backupBlocker, bytesOnCard, copyEntries, findBackups, leftOut, markRestoreStarted, restoreOrder, totalBytes, type BackupEntry, type BackupManifest, type CopyProgress } from '../core/tonuino/rebuild';
+import { backupBlocker, bytesOnCard, checkUnfinished, copyEntries, findBackups, leftOut, markRestoreStarted, restoreOrder, totalBytes, type BackupEntry, type BackupManifest, type CopyProgress } from '../core/tonuino/rebuild';
 import { checkTargetAgain, DOCUMENTS_HINT, PlaceError, prepareBackupPlace, readCardForBackup, runBackup, targetCandidates, tidyAfterRestore, type BackupPlace, type TargetCheck, type TargetMemo } from '../features/box/rebuildFlow';
-import { backupErrorText, canRestoreTo, KEEPS_NUMBERS, MOVE_TEXT, namesText, notInBackupText, restoreErrorText, sizeAndTime, verdictText, WHY_TEXT, type RebuildStart } from '../features/box/rebuildTexts';
+import { backupErrorText, canRestoreTo, CARD_UNCHANGED, KEEPS_NUMBERS, MOVE_TEXT, namesText, notInBackupText, restoreErrorText, sizeAndTime, unreadCount, unreadList, unreadText, verdictText, WHY_TEXT, type RebuildStart } from '../features/box/rebuildTexts';
 import type { Dir, Volume } from '../platform/types';
 import { dialog, EbenenKontext, fehlerText, frage, meldung, meldeFehler } from './fenster';
 import { fotoModus } from './foto';
+import { merkeSicherung } from './gesichert';
 import { Callout, Dialog, Icon, Knopf, Progress, Row, Spinner } from './ui';
 import './entdecken.css';
 import { paket } from './paket';
@@ -24,6 +28,15 @@ const TITEL: Record<Start, string> = { rebuild: 'SD-Karte neu aufbauen', move: '
 const istAbbruch = (e: any) => e?.name === 'AbortError';
 type Saved = { place: BackupPlace; manifest: BackupManifest };
 const wo = (place: BackupPlace) => (place.dir as Dir & { path?: string }).path ?? (place.name || place.dir.name);
+
+const zahl = (n: number) => n.toLocaleString('de-DE');
+/** „3 von 1.493 Dateien fehlen, auch die Namen der Ordner.“ */
+const fehltText = (m: BackupManifest) => `${zahl(m.missing ?? 0)} von ${plural(m.planned.files, 'Datei', 'Dateien')} ${m.missing === 1 ? 'fehlt' : 'fehlen'}${m.files.some((x) => x.path === CATALOG_FILE) ? '' : ', auch die Namen'}.`;
+/** Was nicht in der Sicherung ist: nicht lesbar auf der SD-Karte, oder das Sichern wurde nicht fertig. */
+const luecke = (m: BackupManifest) => (m.unreadable?.length
+  ? `${unreadText(m.unreadable)} und ${m.missing === 1 ? 'fehlt' : 'fehlen'} in der Sicherung.${(m.missing ?? 0) > m.unreadable.length ? ` Zusammen fehlen ${zahl(m.missing!)} Dateien.` : ''}`
+  : `Diese Sicherung ist nicht fertig geworden. ${fehltText(m)}`);
+const standText = (p: CopyProgress) => (p.waiting ? 'Wartet, bis die SD-Karte fertig beschrieben ist' : `${zahl(p.files)} von ${plural(p.totalFiles, 'Datei', 'Dateien')}${p.unread ? `, ${zahl(p.unread)} nicht lesbar` : ''}`);
 
 const SD_FORMATTER = 'Am gründlichsten: das kostenlose Programm „SD Card Formatter“ der SD Association, dort „Overwrite format“ wählen. Es stellt FAT32 mit 32 KB von selbst ein. Bei SD-Karten über 32 GB wird es exFAT, das liest die Box nicht.';
 const SYSTEM_NOTES: Record<FormatOs, string[]> = {
@@ -54,11 +67,14 @@ function FormatHilfe({ backupAt, left = [] }: { backupAt: string; left?: string[
 }
 
 type Quelle = { volume: Volume; boxName: string; catalogId: string; entries: BackupEntry[]; bytes: number; left: string[]; blocked: boolean };
-type Ansicht = 'why' | 'save' | 'saving' | 'pick-backup' | 'target' | 'restoring' | 'done' | 'gesichert';
+type Ansicht = 'why' | 'save' | 'saving' | /** was sich nicht lesen ließ, vor dem Formatieren zu bestätigen */ 'luecken' | 'pick-backup' | 'target' | 'restoring' | 'done' | 'gesichert';
 type Ziel = { volume: Volume; check?: TargetCheck; error?: string };
 
 function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
   const s = card.peek();
+  // Die SD-Karte, die gesichert wird; ihre Liste nennt später die Namen dessen, was sich nicht lesen ließ.
+  const [key] = useState(() => (start === 'restore' ? undefined : openCardKey()));
+  const [namen] = useState(() => s?.catalog ?? null);
   const [view, setView] = useState<Ansicht>(start === 'restore' ? 'pick-backup' : 'why');
   const [quelle, setQuelle] = useState<Quelle | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -123,7 +139,8 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
       const p = plat();
       const parent = await p.pickBackupFolder({ purpose: 'backup' });
       if (!parent) return;
-      if (card.peek()?.volume.id === quelle.volume.id && !card.peek()?.catalogOnCard) await updateCatalog(() => undefined);
+      // Schreibgeschützt: die Sicherung geht trotzdem, nur ohne die Liste mit den Namen (W6).
+      if (key && isCard(card.peek(), key) && !card.peek()?.catalogOnCard) await updateCatalog(() => undefined, { key }).catch((e) => console.warn('Sichern ohne Namensliste, die SD-Karte lässt sich nicht beschreiben:', e));
       const fresh = await readCardForBackup(quelle.volume.root);
       const place = await prepareBackupPlace(p, parent, quelle.volume.root, { boxName: quelle.boxName, catalogId: quelle.catalogId, bytes: totalBytes(fresh.entries) });
       const q = { ...quelle, entries: fresh.entries, bytes: totalBytes(fresh.entries), left: leftOut(fresh.scan) };
@@ -138,15 +155,30 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
     ctrl.current = new AbortController();
     setView('saving'); setProgress(null);
     try {
-      const manifest = await runBackup(q.volume.root, place, entries, { boxName: q.boxName, catalogId: q.catalogId, signal: ctrl.current.signal, onProgress: (p) => setProgress(p) });
+      const manifest = await runBackup(q.volume.root, place, entries, { boxName: q.boxName, catalogId: q.catalogId, skipUnreadable: true, signal: ctrl.current.signal, onProgress: (p) => setProgress(p) });
       looked.current.clear(); zwingen.current = true;
+      void merkeSicherung(q.catalogId, Date.now(), place.parent.name, manifest.missing);
       setSaved({ place, manifest });
-      setView(start === 'backup' ? 'gesichert' : 'target');
+      setView(start === 'backup' ? 'gesichert' : manifest.unreadable?.length ? 'luecken' : 'target');
     } catch (e) {
-      if (istAbbruch(e)) setNotiz(`Angehalten. SD-Karte unverändert. Mit demselben Ordner geht es dort weiter.`);
+      if (istAbbruch(e)) setNotiz(`Angehalten. ${CARD_UNCHANGED} Mit demselben Ordner geht es dort weiter.`);
       else setFehler(backupErrorText(e));
-      setView('save');
+      // Beim zweiten Lesen angehalten oder gescheitert: die Sicherung von vorher gilt weiter.
+      setView(saved ? (start === 'backup' ? 'gesichert' : 'luecken') : 'save');
     } finally { ctrl.current = null; }
+  };
+
+  /** Dieselbe Sicherung noch einmal: was schon gut darin liegt, wird nur geprüft, der Rest noch einmal gelesen. */
+  const nochmalLesen = async () => {
+    if (!quelle || !saved || busy) return;
+    setFehler(null); setNotiz(null); setBusy(true);
+    try {
+      const fresh = await readCardForBackup(quelle.volume.root);
+      const q = { ...quelle, entries: fresh.entries, bytes: totalBytes(fresh.entries), left: leftOut(fresh.scan) };
+      setQuelle(q);
+      await sichern(q, saved.place, fresh.entries);
+    } catch (e) { setFehler(['SD-Karte nicht lesbar.', fehlerText(e)]); }
+    finally { setBusy(false); }
   };
 
   const sicherungWaehlen = async () => {
@@ -156,9 +188,14 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
       // Ohne Ordnerzugriff (Handy-Browser) kommt keine Auswahl: sagen, statt still nichts zu tun (G1).
       if (!parent) { if (!plat().capabilities.sd) setFehler([plat().handheld ? 'Im Handy-Browser nicht möglich.' : 'Dieser Browser kann keine Ordner öffnen.']); return; }
       const all = await findBackups(parent);
-      const list = all.filter((b) => b.manifest.complete);
-      if (!list.length) { setFehler([all.length ? 'Sicherung in diesem Ordner nicht fertig. Zurückspielen nicht möglich.' : 'Keine Sicherung in diesem Ordner.']); return; }
-      if (list.length === 1) await sicherungNehmen(parent, list[0]);
+      // Auch unfertige: was darin liegt, lässt sich zurückspielen; wie viel fehlt, steht dabei (W2).
+      const list: typeof all = [];
+      for (const b of all) {
+        const manifest = await checkUnfinished(b.name ? await parent.dir(b.name) : parent, b.manifest);
+        if (manifest.files.length) list.push({ ...b, manifest });
+      }
+      if (!list.length) { setFehler([all.length ? 'Diese Sicherung ist leer.' : 'Keine Sicherung in diesem Ordner.']); return; }
+      if (list.length === 1 && !list[0].manifest.missing) await sicherungNehmen(parent, list[0]);
       else setGefunden({ parent, list });
     } catch (e) { if (!istAbbruch(e)) setFehler(['Ordner nicht lesbar.', fehlerText(e)]); }
     finally { setBusy(false); }
@@ -167,6 +204,8 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
   const sicherungNehmen = async (parent: Dir, b: { name: string; manifest: BackupManifest }) => {
     const dir = b.name ? await parent.dir(b.name) : parent;
     zwingen.current = true;
+    // Auch eine Sicherung von einem anderen Computer ist jetzt bekannt.
+    if (!b.manifest.missing) void merkeSicherung(b.manifest.catalogId, b.manifest.updatedAt, parent.name);
     setSaved({ place: { parent, dir, name: b.name, resumed: false }, manifest: b.manifest });
     setFehler(null); setView('target');
   };
@@ -201,11 +240,11 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
 
   const fragZu = async () => {
     if (laeuft) return;
-    if (!(saved && (view === 'target' || view === 'pick-backup'))) { zu(); return; }
+    if (!(saved && (view === 'target' || view === 'pick-backup' || view === 'luecken'))) { zu(); return; }
     const schliessen = await frage({
-      titel: 'Später weitermachen?',
-      text: `Die Sicherung bleibt in „${wo(saved.place)}“.\n\nSpäter zurückspielen: leere SD-Karte mit FAT32 einstecken, dann bei „Meine Box“ im Menü „Sicherung zurückspielen“.`,
-      ja: 'Schließen', nein: 'Weiter aufbauen', art: 'default',
+      titel: 'Jetzt aufhören?',
+      text: `Die Sicherung bleibt in „${wo(saved.place)}“.\n\nZurückspielen: Werkstatt, „Sichern und umziehen“.`,
+      ja: 'Später weitermachen', nein: 'Zurück', art: 'default',
     });
     if (schliessen) zu();
   };
@@ -227,7 +266,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
   // ---- Schritte oben ----
   const schritte = start === 'backup' ? ['Größe', 'Sichern'] : start === 'restore' ? ['Sicherung', 'SD-Karte', 'Zurückspielen'] : ['Warum', 'Sichern', start === 'move' ? 'Neue SD-Karte' : 'Formatieren', 'Zurückspielen'];
   const off = start === 'restore' ? -1 : 0;
-  const jetzt = view === 'why' || view === 'pick-backup' ? 0 : view === 'save' || view === 'saving' ? 1 : start === 'backup' ? 2 : view === 'target' ? 2 + off : view === 'restoring' ? 3 + off : 4 + off;
+  const jetzt = view === 'why' || view === 'pick-backup' ? 0 : view === 'save' || view === 'saving' || view === 'luecken' ? 1 : start === 'backup' ? 2 : view === 'target' ? 2 + off : view === 'restoring' ? 3 + off : 4 + off;
   const Schritte = () => (
     <ol class="aufbau-schritte" aria-label="Schritte">
       {schritte.map((l, n) => (
@@ -241,7 +280,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
   const FehlerUndNotiz = () => <>{notiz ? <Callout>{notiz}</Callout> : null}{fehler ? <Callout tone="danger">{fehler.map((f, i) => <div key={i}>{f}</div>)}</Callout> : null}</>;
   const Fortschritt = ({ titel, warn }: { titel: string; warn: string }) => (
     <div class="d-flex flex-column gap-2">
-      <div class="heading">{titel} {progress ? `${plural(progress.files, 'Datei', 'Dateien')} von ${progress.totalFiles}` : ''}</div>
+      <div class="heading">{titel} {progress ? standText(progress) : ''}</div>
       <Progress wert={progress?.total ? progress.done / progress.total : undefined} label={titel} />
       {progress?.current ? <div class="caption dim-label text-truncate">{progress.current}</div> : null}
       <Callout tone="warning">{warn}</Callout>
@@ -257,7 +296,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
         {start === 'backup' ? null : <><p>{start === 'move' ? MOVE_TEXT : WHY_TEXT}</p><p>{KEEPS_NUMBERS}</p></>}
         {quelle ? (
           <div class="mb-3">
-            <div class="title-4">{sizeAndTime(quelle.bytes)}</div>
+            <div class="title-4">{sizeAndTime(quelle.bytes, start === 'backup')}</div>
             <div class="caption dim-label">{start === 'backup' ? '' : 'Sichern und Zurückspielen zusammen, dazu kommt das Formatieren. '}{plural(quelle.entries.length, 'Datei', 'Dateien')}.</div>
           </div>
         ) : !fehler ? <div class="d-flex gap-2 align-items-center dim-label mb-3"><Spinner /> SD-Karte wird gelesen …</div> : null}
@@ -288,7 +327,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
           <>
             <div class="heading mb-2">Welche Sicherung?</div>
             <div class="list-group boxed mb-3">
-              {gefunden.list.map((b) => <Row key={b.name} title={b.name || b.manifest.boxName} subtitle={formatBytes(b.manifest.planned.bytes)} suffix={<Knopf onClick={() => void sicherungNehmen(gefunden.parent, b)}>Diese nehmen</Knopf>} />)}
+              {gefunden.list.map((b) => <Row key={b.name} title={b.name || b.manifest.boxName} subtitle={<span class="text-pre">{[formatBytes(totalBytes(b.manifest.files)), ...(b.manifest.missing ? [b.manifest.unreadable?.length ? luecke(b.manifest) : `Nicht fertig geworden. ${fehltText(b.manifest)}`] : [])].join('\n')}</span>} suffix={<Knopf onClick={() => void sicherungNehmen(gefunden.parent, b)}>Diese nehmen</Knopf>} />)}
             </div>
           </>
         ) : null}
@@ -302,7 +341,8 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
     const bereit = zeilen.filter((r) => r.check && canRestoreTo(r.check.judgement));
     inhalt = (
       <>
-        {start !== 'restore' ? <Callout tone="success">Die Sicherung ist fertig und geprüft ({formatBytes(saved.manifest.planned.bytes)}).</Callout> : null}
+        {saved.manifest.missing ? <Callout tone="warning">{luecke(saved.manifest)}</Callout> : null}
+        {start !== 'restore' ? <Callout tone="success">{saved.manifest.missing ? 'Der Rest ist gesichert und geprüft' : 'Die Sicherung ist fertig und geprüft'} ({formatBytes(totalBytes(saved.manifest.files))}).</Callout> : null}
         {start === 'rebuild' ? (
           <>
             <p>Jetzt die SD-Karte mit dem Werkzeug des Computers formatieren:</p>
@@ -310,7 +350,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
           </>
         ) : (
           <>
-            <p>{start === 'move' ? `Alte SD-Karte herausnehmen, neue einstecken (leer, FAT32). ${passt}` : `Sicherung „${saved.place.name || saved.manifest.boxName}“ (${formatBytes(saved.manifest.planned.bytes)}) bereit. Leere SD-Karte mit FAT32 einstecken. ${passt}`}</p>
+            <p>{start === 'move' ? `Alte SD-Karte herausnehmen, neue einstecken (leer, FAT32). ${passt}` : `Sicherung „${saved.place.name || saved.manifest.boxName}“ (${formatBytes(totalBytes(saved.manifest.files))}) bereit. Leere SD-Karte mit FAT32 einstecken. ${passt}`}</p>
             <div class="list-group boxed mb-3">
               <AufklappZeile titel={start === 'move' ? 'Neue SD-Karte formatieren' : 'SD-Karte formatieren'}><FormatHilfe backupAt={backupAt} /></AufklappZeile>
             </div>
@@ -321,7 +361,7 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
           <div class="list-group boxed mb-2" aria-live="polite">
             {zeilen.map((r) => {
               const c = r.check, ok = !!c && canRestoreTo(c.judgement);
-              return <Row key={r.volume.id} icon={ok ? 'check-circle' : 'exclamation-triangle'} iconTone={ok ? 'success' : 'warning'} title={r.volume.label} subtitle={c ? verdictText(c.judgement, { browser: !auto, start: start === 'backup' ? undefined : start, oldCard: c.sameBox }) : r.error}
+              return <Row key={r.volume.id} icon={ok ? 'check-circle' : 'exclamation-triangle'} iconTone={ok ? 'success' : 'warning'} title={r.volume.label} subtitle={c ? verdictText(c.judgement, { browser: !auto, start: start === 'backup' ? undefined : start, oldCard: c.sameBox, unread: saved.manifest.unreadable }) : r.error}
                 suffix={ok ? <Knopf art="suggested" onClick={() => void zurueckspielen(c!)}>{c!.judgement.verdict === 'resume' ? 'Weiter zurückspielen' : 'Zurückspielen'}</Knopf> : undefined} />;
             })}
           </div>
@@ -343,14 +383,40 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
     inhalt = <Fortschritt titel="Sicherung wird zurückgespielt …" warn="SD-Karte nicht herausziehen und Dudelino nicht schließen, bis alles fertig ist." />;
     rechts = <AnhaltenKnopf icon="stop-fill" onClick={() => ctrl.current?.abort()} />;
   } else if (view === 'gesichert' && saved) {
-    inhalt = <Callout tone="success">Gesichert und geprüft ({formatBytes(saved.manifest.planned.bytes)}) in „{wo(saved.place)}“.</Callout>;
-    rechts = <Knopf art="suggested" onClick={zu}>Fertig</Knopf>;
+    const m = saved.manifest, offen = !!m.unreadable?.length;
+    inhalt = (
+      <>
+        {offen ? <><Callout tone="warning">{luecke(m)} Die SD-Karte geht vermutlich kaputt.</Callout><UnlesbarListe paths={m.unreadable!} catalog={namen} /></> : null}
+        <Callout tone="success">{offen ? 'Der Rest ist gesichert und geprüft' : 'Gesichert und geprüft'} ({formatBytes(totalBytes(m.files))}) in „{wo(saved.place)}“.</Callout>
+        <FehlerUndNotiz />
+      </>
+    );
+    rechts = <>{offen ? <Knopf busy={busy} onClick={() => void nochmalLesen()}>Noch einmal lesen</Knopf> : null}<Knopf art="suggested" onClick={zu}>Fertig</Knopf></>;
+  } else if (view === 'luecken' && saved) {
+    // Vor dem Formatieren: erst wenn klar ist, was dabei verloren geht, geht es weiter.
+    const m = saved.manifest, weg = m.unreadable ?? [], n = weg.length;
+    inhalt = (
+      <>
+        <Callout tone="warning">{luecke(m)} {start === 'move' ? `Auf die neue SD-Karte ${n === 1 ? 'kommt das' : 'kommen sie'} nicht, auf der alten ${n === 1 ? 'bleibt es' : 'bleiben sie'}.` : `Nach dem Formatieren ${n === 1 ? 'ist das' : 'sind sie'} weg.`}</Callout>
+        <UnlesbarListe paths={weg} catalog={namen} />
+        <p class="caption dim-label">Manchmal liest ein anderer Kartenleser sie noch.</p>
+        <FehlerUndNotiz />
+      </>
+    );
+    rechts = (
+      <>
+        <Knopf disabled={busy} onClick={() => void fragZu()}>Abbrechen</Knopf>
+        <Knopf busy={busy} onClick={() => void nochmalLesen()}>Noch einmal lesen</Knopf>
+        <Knopf art={start === 'rebuild' ? 'destructive' : 'suggested'} disabled={busy} onClick={() => { setFehler(null); setNotiz(null); setView('target'); }}>{n > 1 ? `Ohne ${unreadCount(weg)} weiter` : /Titel/.test(unreadCount(weg)) ? 'Ohne diesen Titel weiter' : 'Ohne diese Datei weiter'}</Knopf>
+      </>
+    );
   } else if (view === 'done' && saved) {
     const probleme = report ? report.issues.filter((i) => i.severity !== 'info') : [];
     inhalt = (
       <>
         <Callout tone="success">{start === 'rebuild' ? 'Fertig. SD-Karte neu aufgebaut.' : start === 'move' ? 'Fertig. Neue SD-Karte bereit.' : 'Fertig. Sicherung zurückgespielt.'}</Callout>
         <p>{KEEPS_NUMBERS}</p>
+        {saved.manifest.missing ? <Callout tone="warning">{saved.manifest.unreadable?.length ? luecke(saved.manifest) : fehltText(saved.manifest)}</Callout> : null}
         {probleme.length ? <Callout tone="warning">„SD-Karte prüfen“ meldet noch etwas: {probleme[0].title}{probleme.length > 1 ? ' und mehr' : ''}.</Callout> : null}
         <p class="caption dim-label">Die Sicherung bleibt in „{wo(saved.place)}“. Später Hinzugefügtes ist nicht darin.</p>
         <FehlerUndNotiz />
@@ -366,6 +432,17 @@ function AufbauDialog({ start, zu }: { start: Start; zu: () => void }) {
       <Schritte />
       {inhalt}
     </Dialog>
+  );
+}
+
+/** Was sich nicht lesen ließ, mit den Namen aus der Liste der SD-Karte. */
+function UnlesbarListe({ paths, catalog }: { paths: string[]; catalog: Catalog | null }) {
+  const namen = unreadList(paths, catalog);
+  return (
+    <div class="list-group boxed mb-3">
+      {namen.slice(0, 200).map((x, i) => <Row key={i} title={x.title} subtitle={x.where || undefined} />)}
+      {namen.length > 200 ? <Row title={`und ${zahl(namen.length - 200)} weitere`} /> : null}
+    </div>
   );
 }
 

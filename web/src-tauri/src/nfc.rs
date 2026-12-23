@@ -253,8 +253,8 @@ fn pcsc_unavailable(detail: impl Into<String>) -> CmdError {
 fn map_pcsc(e: pcsc::Error, what: &str) -> CmdError {
     use pcsc::Error as E;
     let code = match e {
-        // Windows stops its smart card service while no reader is plugged in.
-        E::NoService | E::ServiceStopped if cfg!(windows) => "no-reader",
+        // Windows and macOS stop their smart card service while no reader is plugged in.
+        E::NoService | E::ServiceStopped if cfg!(any(windows, target_os = "macos")) => "no-reader",
         E::NoService | E::ServiceStopped => return pcsc_unavailable(format!("{what}: {e}")),
         E::NoReadersAvailable | E::UnknownReader | E::ReaderUnavailable => "no-reader",
         E::NoSmartcard | E::RemovedCard | E::UnpoweredCard | E::UnresponsiveCard | E::ResetCard | E::Timeout => "no-card",
@@ -340,6 +340,7 @@ fn wait_card(reader: &str, timeout: Duration) -> CmdResult<Option<CardDto>> {
     let deadline = Instant::now() + timeout;
     let mut first = true;
     let mut saw_mute = false;
+    let mut busy = 0;
     loop {
         let wait = if first { Duration::ZERO } else { deadline.saturating_duration_since(Instant::now()) };
         first = false;
@@ -368,6 +369,12 @@ fn wait_card(reader: &str, timeout: Duration) -> CmdResult<Option<CardDto>> {
                     }
                     // Card lifted again while connecting: keep waiting.
                     Err(e) if e.code == "no-card" => {}
+                    // Windows looks at a new card itself for a moment (certificates): that passes.
+                    Err(e) if e.code == "busy" && busy < 10 => {
+                        busy += 1;
+                        std::thread::sleep(Duration::from_millis(200));
+                        continue;
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -395,9 +402,21 @@ fn read_card(reader: &str) -> CmdResult<ReadDto> {
     Ok(ReadDto { uid: hex_upper(&uid, ":"), card_type, atr: hex_upper(&atr, " "), data: data.to_vec() })
 }
 
-fn write_card(reader: &str, data: &[u8; 16]) -> CmdResult<CardDto> {
+/// `expected`: the card the page read and means; with another one there, nothing is written.
+fn check_same_card(expected: Option<&str>, uid: &[u8]) -> CmdResult<()> {
+    let there = hex_upper(uid, ":");
+    match expected {
+        Some(e) if !e.is_empty() && !e.eq_ignore_ascii_case(&there) => {
+            Err(CmdError::new("wrong-card", format!("expected {e}, the reader has {there}")))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn write_card(reader: &str, data: &[u8; 16], expected: Option<&str>) -> CmdResult<CardDto> {
     let ctx = context()?;
     let c = connect(&ctx, reader)?;
+    check_same_card(expected, &c.uid)?;
     let fam = family(c.card_type)
         .ok_or_else(|| CmdError::new("unsupported-card", format!("ATR {}", hex_upper(&c.atr, " "))))?;
     match write_data(&mut CardTransport(&c.card), fam, data) {
@@ -448,10 +467,10 @@ pub async fn nfc_read(reader: String) -> CmdResult<ReadDto> {
 }
 
 #[tauri::command]
-pub async fn nfc_write(reader: String, data: Vec<u8>) -> CmdResult<CardDto> {
+pub async fn nfc_write(reader: String, data: Vec<u8>, uid: Option<String>) -> CmdResult<CardDto> {
     blocking(move || {
         let data: [u8; 16] = data.try_into().map_err(|_| CmdError::invalid("exactly 16 bytes expected"))?;
-        write_card(&reader, &data)
+        write_card(&reader, &data, uid.as_deref())
     })
     .await
 }
@@ -507,6 +526,14 @@ pub async fn nfc_diagnose() -> CmdResult<Vec<Hint>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_only_the_card_that_was_read() {
+        let b = [0x04, 0xA2, 0x3B, 0x12];
+        assert!(check_same_card(Some("04:A2:3B:12"), &b).is_ok());
+        assert!(check_same_card(None, &b).is_ok());
+        assert_eq!(check_same_card(Some("04:A2:3B:13"), &b).unwrap_err().code, "wrong-card");
+    }
 
     fn atr(name: [u8; 2]) -> Vec<u8> {
         let mut a = vec![0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x03];

@@ -196,4 +196,17 @@ describe('polite requests', () => {
     expect(both.aborted).toBe(true);
     expect(eitherSignal(undefined, a.signal)).toBe(a.signal);
   });
+
+  it('treats Deezer\'s "Quota limit exceeded" with HTTP 200 as busy: asks again and keeps no such answer (N5)', async () => {
+    vi.useRealTimers();
+    resetNet();
+    const quota = { error: { type: 'Exception', message: 'Quota limit exceeded', code: 4 } };
+    let n = 0;
+    const url = 'https://api.deezer.com/search/album?q=tkkg';
+    const fetchFn = async () => json(n++ < 1 ? quota : { data: [] });
+    await expect(serviceJson('deezer', url, { fetchFn, limiter: instant, retries: 0 })).rejects.toThrow('HTTP 429');
+    expect(isDown('deezer')).toBe(false);
+    expect(await serviceJson('deezer', url, { fetchFn, limiter: instant, retries: 0 })).toEqual({ data: [] });
+    expect(n).toBe(2);
+  });
 });

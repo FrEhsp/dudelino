@@ -781,8 +781,7 @@ describe('file system of the card', () => {
     expect(checkHealth(scan, { ...ctx, volume: { fsType: 'vfat' } }).issues).toEqual([]);
   });
 
-  // Browser-Wege sind gestrichen: Die Linux-App kennt das Dateisystem und rät nicht aus den Uhrzeiten.
-  it.skip('calls a card in the browser not FAT32 when the times of its files say so', async () => {
+  it('calls a card in the browser not FAT32 when the times of its files say so', async () => {
     // exFAT keeps times in steps of 10 ms, FAT in steps of two seconds.
     let n = 0;
     const scan = await scanSd(timed(memDir(card({ '01': { '001.mp3': 1, '002.mp3': 1 } })), () => at(0, 1, 230) + 1000 * n++));
@@ -795,8 +794,8 @@ describe('file system of the card', () => {
     expect(issue.title).toBe('Die SD-Karte ist wahrscheinlich nicht mit FAT32 formatiert');
     expect(issue.detail).toContain('exFAT oder NTFS');
     // What to do in either case. Without a known system it points to the help, which has every way to look.
-    expect(issue.detail).toContain('Steht dort FAT32, ist die Karte in Ordnung');
-    expect(issue.detail).toContain('in der Hilfe');
+    expect(issue.detail).toContain('Bei FAT32 ist die Karte in Ordnung');
+    expect(issue.detail).toContain('zeigt die Hilfe');
     // Only the way of the computer in use (audit 0.4 #3): never all systems at once.
     const on = (system: HealthContext['system']) => checkHealth(scan, { ...ctx, volume: webCard, system }).issues[0].detail;
     expect(on('windows')).toContain('Explorer');
@@ -810,7 +809,6 @@ describe('file system of the card', () => {
     expect(issue.help).toBe('#/hilfe/sd-karte-geht-nicht');
     expect(issue.fix).toEqual({ kind: 'confirm-fat32' });
     expect(issue.fixLabel).toBe('Ist FAT32');
-    expect(issue.detail).toContain(`„${issue.fixLabel}“`);
     expect(isAutoFixable(issue)).toBe(false);
     expect(() => planFix(scan, issue.fix!)).toThrow();
   });

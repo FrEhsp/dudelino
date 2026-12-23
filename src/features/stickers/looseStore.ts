@@ -8,6 +8,7 @@
 import { effect } from '@preact/signals';
 import { kv } from '../../platform/web/idb';
 import { loosePictureId, looseStickers, type LooseSticker } from './content';
+import { followNewFolders } from './newFolders';
 import { restoreSheet } from './sheetStore';
 
 const LIST_KEY = 'sticker-loose';
@@ -31,7 +32,7 @@ let writing: Promise<void> = Promise.resolve();
  */
 export function restoreLooseStickers(): Promise<void> {
   // The rest of the half-done sheet too: selection, labels gone, moved stickers, special cards without a card.
-  void restoreSheet();
+  const sheet = restoreSheet();
   restoring ??= (async () => {
     const back: LooseSticker[] = [];
     try {
@@ -56,6 +57,8 @@ export function restoreLooseStickers(): Promise<void> {
       const list = looseStickers.value;
       writing = writing.then(() => save(list)).catch(() => undefined);
     });
+    // With the choice and the pictures back: folders that are new on the card join it.
+    void sheet.then(followNewFolders);
   })();
   return restoring;
 }

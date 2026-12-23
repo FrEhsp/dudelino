@@ -194,15 +194,17 @@
         stats.writeBytes += b.size;
         return at + b.size;
       };
+      // A real card has the bytes; a Blob stays tied to its original, which may go (the copy in the trash of the browser).
+      const kept = async (chunk) => (chunk instanceof Blob ? new Blob([await chunk.arrayBuffer()]) : chunk);
       return {
         async write(arg) {
           if (arg && typeof arg === 'object' && 'type' in arg && !(arg instanceof Blob) && !ArrayBuffer.isView(arg) && !(arg instanceof ArrayBuffer)) {
             if (arg.type === 'seek') pos = arg.position;
             else if (arg.type === 'truncate') data = data.slice(0, arg.size);
-            else pos = put(arg.data, arg.position ?? pos);
+            else pos = put(await kept(arg.data), arg.position ?? pos);
             return;
           }
-          pos = put(arg, pos);
+          pos = put(await kept(arg), pos);
         },
         async seek(p) {
           pos = p;
@@ -262,6 +264,8 @@
       this.node.children.delete(name);
     }
     async resolve(other) {
+      // A real folder of the browser is not on the made-up card.
+      if (!other?.node) return null;
       const mine = pathOf(this.node);
       const theirs = pathOf(other.node);
       return mine.every((p, i) => theirs[i] === p) ? theirs.slice(mine.length) : null;

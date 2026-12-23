@@ -201,6 +201,7 @@ pub async fn volume_eject(app: AppHandle, state: State<'_, SharedState>, mount_p
         let root = PathBuf::from(&volume.mount_path);
         st.writes.close_under(&root);
         st.audio.close_under(&root);
+        st.player.close_under(&root);
         let result = platform::eject(&volume);
         refresh(&app, true);
         result
@@ -232,6 +233,7 @@ pub async fn volume_fix_access(app: AppHandle, state: State<'_, SharedState>, mo
         let root = PathBuf::from(&volume.mount_path);
         st.writes.close_under(&root);
         st.audio.close_under(&root);
+        st.player.close_under(&root);
         let result = platform::remount_for_user(&volume);
         let list = refresh(&app, true);
         result?;
@@ -689,7 +691,8 @@ pub(crate) mod platform {
     pub fn user_mount_options(fs_type: &str, uid: u32, gid: u32) -> String {
         let mut o = format!("uid={uid},gid={gid},umask=022");
         if fs_type == "vfat" || fs_type == "msdos" {
-            o.push_str(",utf8,shortname=mixed");
+            // "flush" as udisks sets it: written files go to the card soon, not after half a minute.
+            o.push_str(",utf8,shortname=mixed,flush");
         }
         o
     }
@@ -804,12 +807,39 @@ pub(crate) mod platform {
         let mount = Path::new(&volume.mount_path);
         syncfs(mount);
         let device = volume.device.clone().ok_or_else(|| CmdError::new("unsupported", "no block device"))?;
-        match Command::new("udisksctl").args(["unmount", "-b", &device]).output() {
-            Ok(out) if out.status.success() => {}
+        // A program that just looked at the card (the preview pictures of the file manager, our own
+        // player) lets go of it within a moment: "busy" counts only when it stays so.
+        let mut tries = 0;
+        loop {
+            match unmount(&device, mount) {
+                Err(e) if e.code == "busy" && tries < BUSY_TRIES => {
+                    tries += 1;
+                    std::thread::sleep(BUSY_PAUSE);
+                }
+                Err(e) => return Err(e),
+                Ok(()) => break,
+            }
+        }
+        if let Some(disk) = block_info(&device).disk.filter(|d| may_power_off(d, removable_medium(d))) {
+            let _ = Command::new("udisksctl")
+                .args(["power-off", "-b", &format!("/dev/{disk}"), "--no-user-interaction"])
+                .output();
+        }
+        Ok(())
+    }
+
+    const BUSY_TRIES: u32 = 4;
+    const BUSY_PAUSE: Duration = Duration::from_millis(400);
+
+    /// Unmounting writes everything to the card; after it the card may be pulled.
+    fn unmount(device: &str, mount: &Path) -> CmdResult<()> {
+        match Command::new("udisksctl").args(["unmount", "-b", device]).output() {
+            Ok(out) if out.status.success() => Ok(()),
             Ok(out) => {
                 let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-                if let Some(code) = udisks_error_code(&stderr) {
-                    return Err(CmdError::new(code, stderr.trim().to_string()));
+                match udisks_error_code(&stderr) {
+                    Some(code) => Err(CmdError::new(code, stderr.trim().to_string())),
+                    None => Ok(()),
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -823,23 +853,37 @@ pub(crate) mod platform {
                     let code = if stderr.contains("busy") { "busy" } else { "unsupported" };
                     return Err(CmdError::new(code, stderr.trim().to_string()));
                 }
-                return Ok(());
+                Ok(())
             }
-            Err(e) => return Err(CmdError::other(format!("udisksctl: {e}"))),
+            Err(e) => Err(CmdError::other(format!("udisksctl: {e}"))),
         }
-        // Power off the whole disk so the card reader LED goes out. Built-in
-        // readers and disks with other mounted partitions refuse: not an error.
-        if let Some(disk) = block_info(&device).disk {
-            let _ = Command::new("udisksctl")
-                .args(["power-off", "-b", &format!("/dev/{disk}"), "--no-user-interaction"])
-                .output();
-        }
-        Ok(())
+    }
+
+    /// Whether the kernel says the medium can be taken out of the drive (a card out of its reader).
+    fn removable_medium(disk: &str) -> Option<bool> {
+        let flag = fs::read_to_string(Path::new("/sys/block").join(disk).join("removable")).ok()?;
+        Some(flag.trim() == "1")
+    }
+
+    /// Whether the whole drive may be switched off after unmounting. Never a card reader: switched
+    /// off, it leaves the USB bus and sees no other card until it is plugged in anew (or the
+    /// computer restarts, for a built-in one). Only a disk whose medium stays in it (a USB hard
+    /// disk) has something from it. Not known counts as a reader.
+    pub fn may_power_off(disk: &str, removable_medium: Option<bool>) -> bool {
+        removable_medium == Some(false) && !disk.starts_with("mmcblk")
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn ejecting_a_card_leaves_the_reader_on() {
+            assert!(!may_power_off("sdb", Some(true)), "a card in a USB reader, a stick");
+            assert!(!may_power_off("mmcblk0", Some(false)), "a card in a built-in slot");
+            assert!(!may_power_off("sdb", None));
+            assert!(may_power_off("sdc", Some(false)), "a USB hard disk");
+        }
 
         #[test]
         fn the_lock_flag_of_a_device_nobody_knows_is_unknown() {
@@ -985,7 +1029,7 @@ pub(crate) mod platform {
 
         #[test]
         fn mount_options_for_the_user() {
-            assert_eq!(user_mount_options("vfat", 1000, 1000), "uid=1000,gid=1000,umask=022,utf8,shortname=mixed");
+            assert_eq!(user_mount_options("vfat", 1000, 1000), "uid=1000,gid=1000,umask=022,utf8,shortname=mixed,flush");
             assert_eq!(user_mount_options("exfat", 1001, 100), "uid=1001,gid=100,umask=022");
         }
 
@@ -1092,7 +1136,8 @@ pub(crate) mod platform {
                     free_bytes: Some(d.available_space()),
                     removable: d.is_removable(),
                     device: None,
-                    can_eject: true,
+                    // Not the partitions of the computer's own disk, which lie under /Volumes too.
+                    can_eject: d.is_removable(),
                     // The lock slider of the card or its adapter mounts it read-only.
                     writable: !d.is_read_only(),
                     read_only: d.is_read_only(),
@@ -1117,7 +1162,7 @@ pub(crate) mod platform {
         if let Some(d) = best {
             dto.fs_type = Some(d.file_system().to_string_lossy().into_owned());
             dto.removable = d.is_removable();
-            dto.can_eject = path == d.mount_point() && is_candidate(&d.mount_point().to_string_lossy(), d.is_removable());
+            dto.can_eject = path == d.mount_point() && d.is_removable() && is_candidate(&d.mount_point().to_string_lossy(), true);
             dto.mount_path = Some(d.mount_point().to_string_lossy().into_owned());
         }
         // Asked of the path itself: a folder in the home folder lies on the
@@ -1276,14 +1321,71 @@ pub(crate) mod platform {
         dto
     }
 
+    /// Closes a handle when dropped.
+    struct Handle(windows_sys::Win32::Foundation::HANDLE);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: a handle this struct alone owns.
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+        }
+    }
+
+    /// Ejects the medium of `drive` ("E:") the documented way: lock the volume (nobody else has
+    /// files open), dismount it (everything is written), unlock the medium, eject it. Only the
+    /// card goes, the reader stays and sees the next one.
+    fn eject_medium(drive: &str) -> CmdResult<()> {
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FlushFileBuffers, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+        use windows_sys::Win32::System::Ioctl::{FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_MEDIA_REMOVAL};
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+        let last = |what: &str| CmdError::io(&std::io::Error::last_os_error(), format!("{what} {drive}"));
+        let name = wide(&format!(r"\\.\{drive}"));
+        // SAFETY: valid NUL-terminated name, no security attributes, no template.
+        let raw = unsafe { CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut()) };
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(last("open"));
+        }
+        let volume = Handle(raw);
+        let control = |code: u32, input: &[u8]| {
+            let mut got = 0u32;
+            // SAFETY: the handle is open, `input` is valid for its length, there is no output buffer.
+            unsafe { DeviceIoControl(volume.0, code, input.as_ptr().cast(), input.len() as u32, std::ptr::null_mut(), 0, &mut got, std::ptr::null_mut()) != 0 }
+        };
+        // SAFETY: the handle is open. Not every volume can flush; the dismount below does it as well.
+        unsafe { FlushFileBuffers(volume.0) };
+        let mut tries = 0;
+        while !control(FSCTL_LOCK_VOLUME, &[]) {
+            tries += 1;
+            if tries == 20 {
+                return Err(CmdError::new("busy", format!("lock {drive}: {}", std::io::Error::last_os_error())));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        if !control(FSCTL_DISMOUNT_VOLUME, &[]) {
+            return Err(last("dismount"));
+        }
+        // PREVENT_MEDIA_REMOVAL { false }. From here on the card may be pulled: a drive that knows
+        // no eject (many sticks and readers) is no failure.
+        control(IOCTL_STORAGE_MEDIA_REMOVAL, &[0]);
+        control(IOCTL_STORAGE_EJECT_MEDIA, &[]);
+        Ok(())
+    }
+
     pub fn eject(volume: &VolumeDto) -> CmdResult<()> {
         let drive = volume.device.clone().unwrap_or_else(|| volume.mount_path.trim_end_matches('\\').to_string());
         if drive.len() != 2 || !drive.ends_with(':') {
             return Err(CmdError::new("unsupported", format!("not a drive letter: {drive}")));
         }
-        // Explorer's "Auswerfen": flushes and safely removes the medium.
+        match eject_medium(&drive) {
+            // This account may not open the drive: Explorer's way below asks for itself.
+            Err(e) if e.code == "permission" || e.code == "unsupported" => {}
+            done => return done,
+        }
+        // Explorer's "Auswerfen": flushes and safely removes the medium. The verb works on its own
+        // after the call, so the process stays until the drive is gone (at most 5 s).
         let script = format!(
-            "$ErrorActionPreference='Stop'; $i=(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{drive}'); if ($null -eq $i) {{ exit 3 }}; $i.InvokeVerb('Eject')"
+            "$ErrorActionPreference='Stop'; $i=(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{drive}'); if ($null -eq $i) {{ exit 3 }}; $i.InvokeVerb('Eject'); for ($n=0; $n -lt 25 -and (Test-Path '{drive}\\'); $n++) {{ Start-Sleep -Milliseconds 200 }}"
         );
         let out = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])

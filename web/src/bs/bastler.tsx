@@ -19,6 +19,7 @@ import { fotoModus } from './foto';
 import { Callout, EntryRow, Group, Icon, Knopf, Menu, Page, Progress, Row, StatusPage } from './ui';
 import { Umschalter } from './druck';
 import { BoxVerbinden, anschlussFreigeben } from './leser';
+import { kopiereText } from './zwischenablage';
 // Andere Werkzeuge über ihren Namen (fenster.tsx), damit sie erst beim Öffnen laden (Audit 2, Nr. 64).
 const boxEinstellen = () => zeigeWerkzeug('einstellen');
 const systemAnsagen = () => zeigeWerkzeug('ansagen');
@@ -188,7 +189,7 @@ function LogbuchSeite() {
     try { if (await plat().files.save(logFileName(m.at), new Blob([exportText(s.book.entries, s.book.info, s.book.issues, m)], { type: 'text/plain' }))) meldung('Logbuch gespeichert'); }
     catch (e) { meldeFehler(`Speichern fehlgeschlagen: ${fehlerText(e)}`); }
   };
-  const forum = () => navigator.clipboard.writeText(forumText(s.book.entries, s.book.info, s.book.issues, meta())).then(() => meldung('Fürs Forum kopiert.'), (e) => meldeFehler(`Kopieren fehlgeschlagen: ${fehlerText(e)}`));
+  const forum = () => kopiereText(forumText(s.book.entries, s.book.info, s.book.issues, meta())).then(() => meldung('Fürs Forum kopiert.'), (e) => meldeFehler(`Kopieren fehlgeschlagen: ${fehlerText(e)}`));
   const oeffnen = async () => {
     let file;
     try { [file] = await plat().pickFiles({ extensions: ['txt', 'log'], multiple: false }); } catch (e) { meldeFehler(`Dateiauswahl fehlgeschlagen: ${fehlerText(e)}`); return; }

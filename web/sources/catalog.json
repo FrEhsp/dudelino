@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updatedAt": "2026-11-24",
+ "updatedAt": "2026-12-22",
  "blocked": [],
  "entries": [
   {
@@ -1484,6 +1484,32 @@
      "about": "Martha, Mikkel und Mats verbringen die Sommerferien bei ihrer Oma, die sie gar nicht kennen. Das Hörspiel zum Film nach Kirsten Boie.",
      "until": "2028-12-03",
      "embed": "https://www.ardsounds.de/embed/episode/11639885/"
+    },
+    {
+     "title": "Es ist ein Elch entsprungen",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:153f07a383f30091/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 7
+     },
+     "durationSec": 3908,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:639cf340fa350141?w=448&ch=605d438a38a57aa2",
+     "about": "Elch Mr. Moose macht bei Bertils Familie eine Bruchlandung und muss zurück zum Weihnachtsmann. Das Hörspiel zum Film nach Andreas Steinhöfel.",
+     "until": "2027-12-17",
+     "embed": "https://www.ardsounds.de/embed/episode/11700719/"
+    },
+    {
+     "title": "Weihnachten in Sommerby",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:bfb46ad8e9167e74/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 6
+     },
+     "durationSec": 3981,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:97631508341add1d?w=448&ch=6413c1bfca2f7aa7",
+     "about": "Martha, Mikkel und Mats feiern Weihnachten bei Oma Inge. Ein Sturm zieht auf, und die Schnasselbude ist in Gefahr. Nach Kirsten Boie.",
+     "until": "2028-12-10",
+     "embed": "https://www.ardsounds.de/embed/episode/11640113/"
     }
    ],
    "category": "hoerspiel",
@@ -2946,6 +2972,52 @@
   {
    "type": "link",
    "status": "active",
+   "id": "br-muenchhausen",
+   "title": "Münchhausen – Geschichten mit Musik",
+   "publisher": "Bayerischer Rundfunk",
+   "pageUrl": "https://www.ardsounds.de/sendung/geschichten-fuer-kinder/urn:ard:show:c6039abe316d4045/",
+   "blurb": "Die Lügengeschichten des Barons als Live-Hörspiel vom BR und vom Bayerischen Staatsschauspiel, knapp eine Stunde lang.",
+   "category": "hoerspiel",
+   "ages": {
+    "min": 8,
+    "source": "publisher",
+    "text": "Eine Geschichte ab 8 Jahren"
+   },
+   "rights": {
+    "kind": "private-use",
+    "holder": "Bayerischer Rundfunk",
+    "termsUrl": "https://www.ardsounds.de/nutzungsbedingungen/"
+   },
+   "note": "Die Geschichte lässt sich hier anhören. Speichern geht auf der Seite von ARD Sounds. Die ARD stellt sie nur eine Zeit lang bereit.",
+   "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:4c7d186f77fffea5?w=448&ch=55fbf5379dc5dadb",
+   "coverFrom": "Bild der Folge bei ARD Sounds (BR)",
+   "items": [
+    {
+     "title": "Münchhausen – Geschichten mit Musik",
+     "pageUrl": "https://www.ardsounds.de/episode/urn:ard:episode:3216a9264c72ab31/",
+     "category": "hoerspiel",
+     "ages": {
+      "min": 8
+     },
+     "durationSec": 3074,
+     "cover": "https://api.ardmediathek.de/image-service/images/urn:ard:image:4c7d186f77fffea5?w=448&ch=55fbf5379dc5dadb",
+     "about": "Der Lügenbaron klettert bis zum Mond und trägt eine ganze Schatzkammer auf dem Rücken. Live gespielt mit Musik und Geräuschen.",
+     "until": "2027-12-18",
+     "embed": "https://www.ardsounds.de/embed/episode/11713367/"
+    }
+   ],
+   "language": "de",
+   "delivery": "browser",
+   "editPolicy": "unchanged",
+   "single": true,
+   "review": {
+    "at": "2026-12-22",
+    "next": "2027-06-22"
+   }
+  },
+  {
+   "type": "link",
+   "status": "active",
    "id": "ndr-lindas-zeitmaschine",
    "title": "Lindas Zeitmaschine",
    "publisher": "NDR",
@@ -3231,6 +3303,7 @@
       "max": 12
      },
      "durationSec": 3558,
+     "embed": "https://www.ardsounds.de/embed/episode/11552993/",
      "until": "2031-11-13"
     }
    ],

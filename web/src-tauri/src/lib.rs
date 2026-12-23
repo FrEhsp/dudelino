@@ -12,6 +12,10 @@
 mod access;
 #[cfg(desktop)]
 mod audio;
+#[cfg(any(windows, target_os = "macos"))]
+mod beenden;
+#[cfg(all(desktop, feature = "quellen", feature = "dienst"))]
+mod dienst;
 #[cfg(desktop)]
 mod chapters;
 // Shared helpers: the Android app's few commands use only some of them.
@@ -21,10 +25,26 @@ mod framing;
 #[cfg(desktop)]
 mod fsops;
 mod http;
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod loetplan;
 #[cfg(desktop)]
 mod loudness;
+// The Mac app: menu bar, SF Symbols, and which macOS it is (src/desk/mac).
+#[cfg(target_os = "macos")]
+mod mac_fenster;
+#[cfg(windows)]
+mod win_fenster;
+#[cfg(all(desktop, feature = "proben"))]
+mod proben;
+#[cfg(target_os = "macos")]
+mod mac_menue;
+#[cfg(target_os = "macos")]
+mod mac_symbole;
 #[cfg(desktop)]
 mod nfc;
+#[cfg(desktop)]
+mod opus;
 #[cfg(desktop)]
 mod pick;
 // "Anhören": the computer's own player (symphonia and cpal), not the WebView's.
@@ -271,6 +291,8 @@ macro_rules! app_handlers {
             pick::dialog_save,
             pick::drop_resolve,
             pick::downloads_recent,
+            pick::workcopy_folder,
+            pick::trash_folder,
             serial::serial_list,
             serial::serial_open,
             serial::serial_write,
@@ -306,6 +328,12 @@ macro_rules! app_handlers {
             print::print_printers,
             print::print_pdf,
             print::print_paper,
+            #[cfg(any(windows, target_os = "macos"))]
+            beenden::beenden_halten,
+            #[cfg(target_os = "macos")]
+            mac_menue::mac_menue_stand,
+            #[cfg(target_os = "macos")]
+            mac_symbole::mac_symbole,
             $($extra)*
         ]
     };
@@ -334,7 +362,21 @@ pub fn run() {
     #[cfg(any(mobile, not(feature = "quellen")))]
     let handlers: Handlers = Box::new(app_handlers!());
     let state: SharedState = Arc::new(AppState::default());
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Must be the first plugin: a second start only brings the open window to the front.
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin({
+            use tauri_plugin_window_state::{Builder, StateFlags};
+            Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
+        });
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
@@ -342,6 +384,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .on_window_event(|window, event| {
+            #[cfg(any(windows, target_os = "macos"))]
+            beenden::fenster(event);
             match event {
                 WindowEvent::DragDrop(e) => note_drop(window.app_handle(), e),
                 // Nothing plays on once the window is gone.
@@ -360,10 +404,20 @@ pub fn run() {
                 note_drop(webview.app_handle(), e);
             }
         });
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(mac_fenster::init()).menu(mac_menue::bauen).on_menu_event(mac_menue::geklickt);
+    #[cfg(windows)]
+    let builder = builder.plugin(win_fenster::init());
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = builder.register_uri_scheme_protocol("loetplan", loetplan::serve);
     builder
         .setup(|app| {
             #[cfg(desktop)]
             volumes::start_watcher(app.handle().clone());
+            #[cfg(any(windows, target_os = "macos"))]
+            beenden::einrichten(app.handle());
+            #[cfg(all(desktop, feature = "proben"))]
+            proben::start(app.handle().clone());
             #[cfg(mobile)]
             let _ = app;
             #[cfg(target_os = "linux")]
@@ -383,6 +437,42 @@ pub fn run() {
             }
             #[cfg(mobile)]
             let _ = (app, event);
+        });
+}
+
+/// The backend without a visible window, for the GTK version (see dienst.rs).
+#[cfg(all(desktop, feature = "quellen", feature = "dienst"))]
+pub fn run_dienst() {
+    let state: SharedState = Arc::new(AppState::default());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .setup(|app| {
+            // No second icon in the Dock next to the app this service belongs to.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            volumes::start_watcher(app.handle().clone());
+            dienst::serve(app.handle());
+            Ok(())
+        })
+        .invoke_handler(app_handlers!(
+            sources_net::sources_fetch,
+            sources_net::sources_cache_read,
+            sources_net::sources_cache_write,
+            cover_net::cover_fetch,
+            dienst::dienst_pick_files,
+            dienst::dienst_pick_folder,
+            dienst::dienst_save,
+            dienst::dienst_drop,
+            dienst::dienst_temp,
+        ))
+        .build(tauri::generate_context!("tauri.dienst.conf.json"))
+        .expect("error while running the TonUINO Studio service")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<SharedState>().player.shutdown();
+            }
         });
 }
 

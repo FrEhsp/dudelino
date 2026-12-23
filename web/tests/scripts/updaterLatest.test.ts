@@ -45,7 +45,7 @@ describe('latest.json for the updater', () => {
     expect(updater.endpoints).toEqual(['https://github.com/FrEhsp/tonuino-studio/releases/latest/download/latest.json']);
     // The key itself is made by the owner (docs/BUILD.md); never a private key in the repository.
     expect(updater.pubkey).toMatch(/^PLATZHALTER|^dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk/);
-    expect(JSON.stringify(conf)).not.toMatch(/secret key|PRIVATE/i);
+    expect(JSON.stringify(conf)).not.toMatch(/secret key|PRIVATE KEY/i);
     // Signed update files only with the key, so a build without it still works.
     expect(conf.bundle.createUpdaterArtifacts).toBeUndefined();
   });

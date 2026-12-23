@@ -2,17 +2,17 @@
 // tauschen (RenumberDialog), Lautstärke und Kleiner machen (SoundDialog), Titelansagen (AnnounceDialog),
 // Titel-Infos (TagsDialog), Zuschneiden (TrimDialog) und Aufnehmen (RecordDialog).
 // Die Arbeit machen dieselben Teile wie in 0.7.4, hier ist nur die Oberfläche neu.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import GdkPixbuf from 'gi://GdkPixbuf';
 import { effect } from '@preact/signals';
 import { stopAutoCovers } from '../../src/features/covers/autoCovers';
-import { card, plat, platform, rescan, runRepair, settings, updateCatalog, renumberCover, swapCover, selection } from '../../src/app/state';
+import { autoCovers, openProposals } from '../../src/features/covers/autoCoverState';
+import { card, needCard, plat, platform, rescan, runRepair, settings, updateCatalog, renumberCover, swapCover, selection, workOnCard } from '../../src/app/state';
+import { isCardGone } from '../../src/app/cardkey';
 import { setCoversAnywhere } from '../../src/app/waiting';
 import { writeGuard } from '../../src/app/writeguard';
 import { formatBytes, formatDuration, plural } from '../../src/app/format';
@@ -23,14 +23,19 @@ import { findPictograms } from '../../src/features/stickers/pictograms';
 import { readTrackInfo } from '../../src/core/library/tags';
 import { searchCovers, downloadCoverImage, keepShownOrder, albumLength } from '../../src/core/stickers/coversearch';
 import { isAbortError } from '../../src/core/stickers/image';
+import { resetServiceHealth } from '../../src/core/covers/net';
 import { routedFetch } from '../../src/core/covers/route';
 import { LinkError, linkIn, pictureFromLink } from '../../src/core/covers/fromLink';
 import { searchVideoPictures, VIDEO_SOURCE } from '../../src/core/covers/videoThumbs';
 import { cleanLevelOffset, folderFingerprint, moveExtraCards, rangeCardsTouching } from '../../src/core/tonuino/catalog';
 import { checkRenumbered, checkSwapped, planFix, planReorder, planRenumberFolder, planSwapFolders, renumberTargets, swapTargets } from '../../src/core/tonuino/repair';
 import { folderName, isOutOfOrder } from '../../src/core/tonuino/sd';
+import { moveTargets, newMoveTarget, planMove } from '../../src/core/tonuino/movetracks';
+import { moveOnCard } from '../../src/features/box/moveRun';
+import type { CleanTitle } from '../../src/core/library/cleantitles';
 import { afterRewrite, messageOf, noRoomFor } from '../../src/features/box/trackEdit';
 import { modeByCode } from '../../src/core/tonuino/modes';
+import { bildEndungen, pixbufGleich, textur } from './bilder';
 import { holen } from './netz';
 import { schnittFlaeche, wellenDaten } from './wellenschnitt';
 import { isMp3, readFolderTags, writeTagChanges, failedFileLine } from '../../src/features/box/tagWrite';
@@ -40,28 +45,37 @@ import { announceTargets, lookForVoice, voice, voiceLabel } from '../../src/feat
 import { isAccessLost, isWriteDenied } from '../../src/features/box/writeDenied';
 import { extraSelection } from '../../src/features/cards/items';
 import { noteWrittenTags } from '../../src/features/cards/trackTitles';
-import { buildFolderSearch, chosenCandidate, dropCandidate, inPool, needsLook, newRows, pickCandidate, rowsToSave, runBulkSearch, SEARCH_CONCURRENCY, searchProgress, setChecked, UnreachableError, withResult, withStatus } from '../../src/core/stickers/bulkcover';
+import { buildFolderSearch, isUnreachable, chosenCandidate, dropCandidate, inPool, needsLook, newRows, pickCandidate, rowsToSave, runBulkSearch, SEARCH_CONCURRENCY, searchProgress, setChecked, UnreachableError, withResult, withStatus } from '../../src/core/stickers/bulkcover';
 import { coverlessOnCard } from '../../src/features/stickers/coverless';
 import { searchOptionsFor } from '../../src/core/covers/autofind';
 import { changedFiles, draftProblem, folderNamesAfter, noteRetagged, setFolderField, setTrackField, settled, suggestTags, withLookup } from '../../src/core/library/tagedit';
 import { lookupAlbumTracks } from '../../src/core/library/tracklookup';
 import { lookupFailureMessage } from '../../src/core/stickers/bulkcover';
 import { tidyName } from '../../src/core/library/tidy';
-import { fixOrder, removeTwins } from '../../src/features/add/session';
-import { takeRecording } from '../../src/features/add/recordingImport';
+import { fixOrder, removeTwins, session } from '../../src/features/add/session';
+import { recordingBlocked, takeRecording } from '../../src/features/add/recordingImport';
 import { MAX_RECORDING_SEC, recordingFileName } from '../../src/core/audio/recording';
 import { hinzufuegen } from './hinzufuegen';
+import { enterDrueckt, schliessFrage, VERWERFEN } from './weg';
+import { klangDa, klangDialog } from './klang';
+import { grundFuer, HERAUSGEZOGEN, kartePruefen, zurKarte } from './kartenwechsel';
+import { withSound } from '../../src/core/library/soundlookup';
+import type { CoverKind, CoverSearchOptions } from '../../src/core/stickers/coversearch';
 
 const AUTO = 'automatisch erkannt';
 const SCHREIBT = 'SD-Karte bis zum Ende stecken lassen.';
 const db = (x: number) => `${Math.abs(x).toLocaleString('de-DE', { maximumFractionDigits: 1 })} dB`;
-const kurz = (t: string) => (t.length > 36 ? `${t.slice(0, 34).trimEnd()} …` : t);
+const kurz = (t: string) => (t.length > 36 ? `${t.slice(0, 34).trimEnd()}…` : t);
 const namen = (rows, files: string[]) => { const t = files.map((f) => `„${rows.find((r) => r.file === f)?.title ?? f}“`); return `${t.slice(0, 3).join(', ')}${t.length > 3 ? ' und weitere' : ''}`; };
 
 // ---------- Bausteine ----------
 
-/** Ein Dialog mit Kopfleiste, Seite, Hinweis oben und Knöpfen unten. Während `beschaeftigt` lässt er sich nicht schließen. */
-function dialog(fe, titel: string, breite = 520, hoehe?: number) {
+/**
+ * Ein Dialog mit Kopfleiste, Seite, Hinweis oben und Knöpfen unten. Während `beschaeftigt` lässt er sich nicht schließen.
+ * Er gehört zur SD-Karte, die beim Öffnen steckt (`k.key` für die Schreibwege), und geht mit ihr zu (kartenwechsel.ts);
+ * mit `eigeneArbeit` oder dem Ergebnis eines Auftrags bleibt er offen, nur der Hauptknopf ist gesperrt. `ohneKarte`: egal welche steckt.
+ */
+export function dialog(fe, titel: string, breite = 520, hoehe?: number, ohneKarte = false) {
   // Mindestgröße: nötig für Breakpoints, sonst warnt Adwaita bei jedem Größenwechsel.
   const d = new Adw.Dialog({ title: titel, content_width: breite, width_request: 360, height_request: 300, ...(hoehe ? { content_height: hoehe } : {}) });
   const tv = new Adw.ToolbarView();
@@ -77,32 +91,59 @@ function dialog(fe, titel: string, breite = 520, hoehe?: number) {
   const fuss = new Gtk.Box({ spacing: 8, halign: Gtk.Align.END, margin_start: 18, margin_end: 18, margin_top: 8, margin_bottom: 14 });
   tv.add_bottom_bar(fuss);
   d.set_child(tv);
-  let halt: (() => void) | null = null;
-  d.connect('close-attempt', () => halt?.());
+  let halt: (() => void) | null = null, wache: (() => void) | null = null, belegt = false, abbr = null;
+  // Einmal angehalten, wartet „Abbrechen“ grau, bis die Arbeit wirklich steht.
+  d.connect('close-attempt', () => { if (!belegt) { wache?.(); return; } if (abbr && halt) abbr.sensitive = false; halt?.(); });
+  // Der Hauptknopf steckt in einer eigenen Box: gesperrt wird die Box, der Knopf behält seinen Zustand.
+  const haupt: Gtk.Box[] = [];
+  let karteWeg: string | null = null, eigen = false, lief = false;
+  const zeigeProblem = (t: string | null) => { const x = t ?? karteWeg; banner.title = x ?? ''; banner.revealed = !!x; };
+  const sperre = (grund: string | null) => {
+    const frei = !banner.revealed || banner.title === karteWeg; // sonst steht dort das Ergebnis des Auftrags
+    karteWeg = grund;
+    for (const b of haupt) b.sensitive = !grund;
+    if (frei) zeigeProblem(null);
+  };
+  const key = ohneKarte ? undefined : zurKarte(fe, d, (grund) => {
+    if (belegt) return true;
+    if (!eigen && !(lief && banner.revealed)) return false;
+    sperre(grund);
+    return true;
+  });
   const weg: string[] = []; // Probe- und Aufnahmedateien in /tmp: beim Schließen löschen (Audit 2, 6)
   d.connect('closed', () => { for (const p of weg) GLib.unlink(p); });
   const k = {
+    /** Etwas fest über den Knöpfen, auch wenn der Inhalt darüber rollt. */
+    unten(w) { tv.remove(fuss); tv.add_bottom_bar(w); tv.add_bottom_bar(fuss); },
     temp(p: string) { weg.push(p); return p; },
-    d, seite, fuss,
+    d, seite, fuss, key,
+    /** Hat etwas, das ohne die Karte nicht verloren gehen soll. */
+    eigeneArbeit() { eigen = true; },
     gruppe(opts = {}) { const g = new Adw.PreferencesGroup(opts); seite.add(g); return g; },
-    knopf(label: string, haupt = false, fn?: () => void) { const b = new Gtk.Button({ label, css_classes: haupt ? ['suggested-action'] : [] }); if (fn) b.connect('clicked', fn); fuss.append(b); return b; },
-    problem(t: string | null) { banner.title = t ?? ''; banner.revealed = !!t; },
+    knopf(label: string, haupt_ = false, fn?: () => void) { const b = new Gtk.Button({ label, css_classes: haupt_ ? ['suggested-action'] : [] }); if (fn) b.connect('clicked', fn); if (!haupt_) { fuss.append(b); return b; } const h = new Gtk.Box(); h.append(b); b.bind_property('visible', h, 'visible', GObject.BindingFlags.SYNC_CREATE); haupt.push(h); fuss.append(h); return b; },
+    problem(t: string | null) { zeigeProblem(t); },
     /** Kurze Meldung im Dialog. */
     meldung(t: string) { toasts.add_toast(new Adw.Toast({ title: GLib.markup_escape_text(t, -1), timeout: 5 })); },
     /** Beschäftigt: Schließen hält an (oder geht nicht). */
-    beschaeftigt(an: boolean, anhalten?: () => void) { d.can_close = !an; halt = an ? (anhalten ?? null) : null; },
-    zeige() { d.present(fe.win); return k; },
+    beschaeftigt(an: boolean, anhalten?: () => void) { belegt = an; d.can_close = !an && !wache; halt = an ? (anhalten ?? null) : null; if (abbr) abbr.sensitive = !an || !!anhalten; if (!an) { lief = true; const grund = key && grundFuer(key); if (grund) sperre(grund); kartePruefen(); } },
+    zeige() { d.present(fe.win); kartePruefen(); return k; },
     zu() { d.can_close = true; d.close(); },
+    /** Schließen fragt erst, wenn `geaendert()` (weg.ts schliessFrage). */
+    frageErst(geaendert: () => boolean, frage = VERWERFEN()) { wache = schliessFrage(d, fe.win, geaendert, frage); d.can_close = false; },
+    /** Wie das X: hält laufende Arbeit an, fragt, wenn nötig, schließt sonst. */
+    abbrechen() { if (d.can_close) d.close(); else d.emit('close-attempt'); },
+    /** „Abbrechen“ für Dialoge, die selbst etwas tun: derselbe Weg wie das X (Prüfung 22.12., R2: schloss nur, das Umwandeln lief weiter). */
+    abbrechenKnopf() { return (abbr = k.knopf('Abbrechen', false, () => k.abbrechen())); },
   };
   return k;
 }
 /** Text als Zeile in einer Gruppe (umbrechend, ohne Markup). */
-function text(g, t: string, art?: 'warning' | 'success' | 'dim') {
+export function text(g, t: string, art?: 'warning' | 'success' | 'dim') {
   const l = new Gtk.Label({ label: t, wrap: true, xalign: 0, css_classes: art === 'dim' ? ['dim-label', 'caption'] : art ? [art] : [], margin_top: 4, margin_bottom: 4 });
   g.add(l);
   return l;
 }
-function fortschritt(g) {
+export function fortschritt(g) {
   const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 6, visible: false });
   const l = new Gtk.Label({ wrap: true, xalign: 0, css_classes: ['caption'] });
   const p = new Gtk.ProgressBar();
@@ -111,9 +152,9 @@ function fortschritt(g) {
   return { zeige(t: string, anteil: number) { box.visible = true; l.label = t; p.fraction = Math.max(0, Math.min(1, anteil)); }, weg() { box.visible = false; } };
 }
 /** Ein Feld zum Umbenennen: Zeiger steht im Feld, Enter speichert, breit genug für lange Namen (Audit 0.4.5, A7). Liefert den Text oder null. */
-export function textDialog(fe, o: { titel: string; feld: string; text?: string; knopf: string }): Promise<string | null> {
+export function textDialog(fe, o: { titel: string; feld: string; text?: string; knopf: string; ohneKarte?: boolean }): Promise<string | null> {
   return new Promise((fertig) => {
-    const k = dialog(fe, o.titel, 520);
+    const k = dialog(fe, o.titel, 520, undefined, o.ohneKarte);
     const e = new Adw.EntryRow({ title: o.feld, text: o.text ?? '' });
     k.gruppe().add(e);
     let ergebnis: string | null = null;
@@ -136,7 +177,6 @@ export function textDialog(fe, o: { titel: string; feld: string; text?: string; 
     e.grab_focus();
   });
 }
-const textur = (bytes: Uint8Array) => { try { return Gdk.Texture.new_from_bytes(new GLib.Bytes(bytes)); } catch { return null; } };
 const leeren = (g, zeilen: any[]) => { for (const z of zeilen.splice(0)) g.remove(z); };
 const verpackt = () => card.value?.volume.access === 'snapshot';
 
@@ -147,6 +187,8 @@ export function coverFetch(url: string, init?: RequestInit) {
   routed ??= routedFetch({ native: p.coverNet ? (u, i) => p.coverNet.fetch(u, i) : undefined, web: (u, i) => p.fetch(u, i) });
   return routed(url, init);
 }
+// Netz wieder da: Dienste, die eben nicht antworteten, gleich wieder fragen (sonst erst nach 10 Minuten).
+Gio.NetworkMonitor.get_default().connect('network-changed', (_m, an) => { if (an) resetServiceHealth(); });
 const QUELLE = { itunes: 'iTunes', deezer: 'Deezer', musicbrainz: 'MusicBrainz' };
 const piktoHolen = (url: string, init?: RequestInit) => plat().fetch(url, init);
 /** Die ersten Wörter eines Titels, wie man ein Piktogramm sucht (pictogramQuery in PictogramCoverSearch.tsx). */
@@ -156,9 +198,7 @@ const pictogramQuery = (title: string) => title.replace(/\b(?:Folge|Teil|Nr\.?)\
 
 /** Ein Vorschaubild als Cover: nur die schwarzen Ränder weg, das Bild bleibt ganz (sonst fehlt Schrift am Rand). */
 function vorschauOhneRand(bytes: Uint8Array): Uint8Array {
-  const ld = GdkPixbuf.PixbufLoader.new();
-  ld.write_bytes(new GLib.Bytes(bytes)); ld.close();
-  const pb = ld.get_pixbuf();
+  const pb = pixbufGleich(bytes, 4096);
   const w = pb.get_width(), h = pb.get_height(), n = pb.get_n_channels(), rs = pb.get_rowstride(), px = pb.get_pixels();
   const hell = (x: number, y: number) => { const i = y * rs + x * n; return px[i] + px[i + 1] + px[i + 2] > 60; };
   const zeile = (y: number) => { let c = 0; for (let x = 0; x < w; x += 4) if (hell(x, y)) c++; return c > w / 200; };
@@ -189,13 +229,13 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   if (namenlos) query = query.replace(/^Ordner \d+\b/i, '').trim();
   if (platzhalter(query)) query = '';
   // Ein Name für beide Cover-Dialoge (Audit R1, Texte T7).
-  const k = dialog(fe, 'Cover suchen', 640, 680);
+  const k = dialog(fe, 'Cover suchen', 640, 680, !!fuer);
   let kandidat = null, wievielte = 0, gewaehlterTitel = '', gewaehlterTreffer = null, offen = true;
   /** Ein Bild, das kein Treffer der Cover-Suche ist: dessen Titel und Interpret gelten nicht mehr (Audit R1, Stabil 3). */
   const trefferVergessen = () => { gewaehlterTreffer = null; gewaehlterTitel = ''; infoZeile.visible = false; };
   /** Ein neues Bild wird geholt: das vorige gilt nicht mehr, „Übernehmen“ erst, wenn das neue da ist (Audit R3, Cover 1),
    *  und ein noch ladender Treffer überschreibt es danach nicht (Cover 5). */
-  const neuesBild = () => { laden?.abort(); laden = null; wievielte++; kandidat = null; ok.sensitive = false; quelle.label = ''; };
+  const neuesBild = () => { laden?.abort(); laden = null; wievielte++; kandidat = null; ok.sensitive = false; quelle.label = ''; k.problem(null); };
   /** Laden ging schief: wieder das Cover von vorher zeigen, nicht das zuletzt gewählte. */
   const zurueck = () => { if (jetzt) bild.paintable = jetzt; vorschau.visible_child_name = jetzt ? 'bild' : 'leer'; quelle.label = ''; };
   const jetzt = fuer ? undefined : fe.coverTextur?.({ number: nr, entry: c?.catalog?.folders[folderName(nr)] });
@@ -217,6 +257,9 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   // Gleich unter der Vorschau, nicht unter der Trefferliste (Audit R2, Cover 6); ohne Treffer keine leere Gruppe (Cover 11).
   const sauber = (t) => String(t ?? '').replace(/\s+-\s+(Single|EP)$/i, '').trim();
   const infoZeile = new Adw.SwitchRow({ title: 'Name und Interpret übernehmen', visible: false, use_markup: false });
+  // Von Hand umgelegt gilt für alle weiteren Treffer, sonst gibt jeder Treffer seine Vorgabe.
+  let infoVorgabe = false, infoVonHand = false;
+  infoZeile.connect('notify::active', () => { if (!infoVorgabe) infoVonHand = true; });
   if (!fuer) { const ig = k.gruppe(); ig.add(infoZeile); infoZeile.bind_property('visible', ig, 'visible', 2 /* SYNC_CREATE */); }
 
   const nimm = async (input, mime: string, source: string, kind = 'cd') => {
@@ -282,7 +325,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   const ytTreffer = new Gtk.FlowBox({ selection_mode: Gtk.SelectionMode.NONE, min_children_per_line: 2, max_children_per_line: 5, column_spacing: 8, row_spacing: 8, homogeneous: true, visible: false });
   const ytFehler = new Gtk.Label({ label: 'Die Bilder von YouTube lassen sich nicht laden.', xalign: 0, wrap: true, css_classes: ['dim-label'], visible: false });
   such.append(ytKopf); such.append(ytTreffer); such.append(ytFehler);
-  const abwaehlen = () => { for (const fb of [treffer, ytTreffer]) for (let x = fb.get_first_child(); x; x = x.get_next_sibling()) x.get_child()?.remove_css_class('gewaehlt'); };
+  const abwaehlen = () => { for (const fb of [treffer, ytTreffer]) for (let x = fb.get_first_child(); x; x = x.get_next_sibling()) (x as Gtk.FlowBoxChild).get_child()?.remove_css_class('gewaehlt'); };
   const ytLeeren = () => { for (let x = ytTreffer.get_first_child(); x; x = ytTreffer.get_first_child()) ytTreffer.remove(x); ytKopf.visible = ytTreffer.visible = ytFehler.visible = false; };
   const hinweis = new Gtk.Label({ wrap: true, xalign: 0, css_classes: ['dim-label', 'caption'], visible: false });
   such.append(hinweis);
@@ -316,7 +359,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
     return { b, p };
   };
   let gezeigt = [], runde = 0;
-  const zeigeTreffer = (liste, fertig: boolean, warnungen: string[], kind: string) => {
+  const zeigeTreffer = (liste, fertig: boolean, warnungen: string[], kind: CoverKind | 'pikto', keiner = false) => {
     gezeigt = keepShownOrder(gezeigt, liste);
     let kinder = treffer.get_first_child(); while (kinder) { const n = kinder.get_next_sibling(); treffer.remove(kinder); kinder = n; }
     // Lässt sich kein einziges Vorschaubild laden, steht „Nichts gefunden“ da statt einer leeren Fläche (Audit R2, Cover 4).
@@ -337,7 +380,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
     leerSeite.visible = nichts || (!fertig && !gezeigt.length);
     suchAnzeige(!fertig, gezeigt.length > 0);
     // Ohne Netz kam „Nichts gefunden“, obwohl gar nicht gesucht werden konnte (Audit R2 B4).
-    const keineAntwort = nichts && warnungen.some((w) => /nicht geklappt/.test(w)); // Warnungen kommen nur, wenn keine Quelle antwortete
+    const keineAntwort = nichts && keiner;
     if (keineAntwort) leerSeite.icon_name = 'network-offline-symbolic';
     leerSeite.title = !fertig ? 'Suche läuft …' : keineAntwort ? 'Suche hat nicht geklappt' : kind === 'cassette' ? 'Keine Kassette mit Bild gefunden' : 'Nichts gefunden';
     leerSeite.description = nichts ? warnungen.join('\n') : '';
@@ -411,7 +454,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
       vorschau.visible_child_name = 'dreh';
       try {
         let roh: Uint8Array | null = null;
-        for (const u of h.pictureUrls) { const r = await holen(u, { signal: ctl.signal }); if (r.ok) { roh = new Uint8Array(await r.arrayBuffer()); break; } }
+        for (const u of h.pictureUrls) { const r = await holen(u, { signal: ctl.signal, maxBytes: 30_000_000 }); if (r.ok) { roh = new Uint8Array(await r.arrayBuffer()); break; } }
         if (!roh) throw new Error('nicht da');
         if (!ctl.signal.aborted) await nimm(vorschauOhneRand(roh), 'image/jpeg', VIDEO_SOURCE);
       } catch (e) { if (!ctl.signal.aborted && !isAbortError(e)) { zurueck(); k.problem('Das Bild ließ sich nicht laden.'); } }
@@ -434,7 +477,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
       void (async () => {
         for (const u of [h.thumbUrl, h.pictureUrls[1]]) {
           try {
-            const r = await holen(u, { signal: ctl.signal });
+            const r = await holen(u, { signal: ctl.signal, maxBytes: 30_000_000 });
             if (!r.ok) continue;
             const tx = textur(vorschauOhneRand(new Uint8Array(await r.arrayBuffer())));
             if (tx) { p.paintable = tx; kind2.visible = true; geladen(true); return; }
@@ -448,6 +491,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   let piktoText: string | null = null, sonstText: string | null = null;
   const suchen = async () => {
     suche?.abort(); const ctl = (suche = new AbortController());
+    resetServiceHealth(); // bewusst gesucht: auch Dienste fragen, die eben nicht antworteten
     ytLeeren();
     if (art.selected === 1) { await piktoSuchen(ctl); return; }
     const kind = 'cd';
@@ -455,7 +499,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
     zeigeTreffer([], false, [], kind);
     let frueh;
     try {
-      const opt = { fetchFn: coverFetch, signal: ctl.signal, kind, onProgress: (teil) => { clearTimeout(frueh); frueh = setTimeout(() => { if (!ctl.signal.aborted) zeigeTreffer(teil.candidates, false, [], kind); }, 700); } };
+      const opt: CoverSearchOptions = { fetchFn: coverFetch, signal: ctl.signal, kind, onProgress: (teil) => { clearTimeout(frueh); frueh = setTimeout(() => { if (!ctl.signal.aborted) zeigeTreffer(teil.candidates, false, [], kind); }, 700); } };
       // Unveränderter Vorschlag aus Name und Interpret: getrennt suchen wie „Fehlende Cover suchen“ (Audit R3, Cover 2).
       const name = namenlos || !eintrag ? '' : String(eintrag.title ?? '').trim();
       const ausEintrag = !!name && feld.text.trim() === query.trim();
@@ -473,10 +517,10 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
         if (ctl.signal.aborted) return;
         if (mitVideo && !r.candidates.length) { suchAnzeige(false); leerSeite.visible = false; status.visible = false; hinweis.visible = true; hinweis.use_markup = false; hinweis.label = 'Nur für eigene Karten.'; return; }
       }
-      zeigeTreffer(r.candidates, true, [...r.warnings, ...(r.notes ?? [])], kind);
+      zeigeTreffer(r.candidates, true, [...r.warnings, ...(r.notes ?? [])], kind, isUnreachable(r));
     } catch (e) {
       clearTimeout(frueh);
-      if (!isAbortError(e) && !ctl.signal.aborted) zeigeTreffer([], true, ['Suche ging nicht. Keine Verbindung.'], kind);
+      if (!isAbortError(e) && !ctl.signal.aborted) zeigeTreffer([], true, ['Keine Verbindung.'], kind, true);
     }
   };
   feld.connect('activate', () => void suchen());
@@ -500,11 +544,16 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
 
   const wahl = new Gtk.Button({ label: 'Bild auswählen …', css_classes: ['pill'], halign: Gtk.Align.CENTER });
   wahl.connect('clicked', async () => {
-    const [file] = await plat().pickFiles({ multiple: false, extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] });
+    let file;
+    try { [file] = await plat().pickFiles({ multiple: false, extensions: bildEndungen(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']) }); }
+    catch (e) { k.problem(`Die Dateiauswahl ging nicht auf: ${messageOf(e)}`); return; }
     // Die Art nach der Endung: ein PNG bleibt ein PNG und heißt nicht „.jpg“ (Audit R2, Cover 8).
     const endung = file?.name.split('.').pop()?.toLowerCase();
     const mime = { png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' }[endung] ?? 'image/jpeg';
-    if (file) { trefferVergessen(); neuesBild(); await nimm(file.blob ?? (await file.read(0, file.size)), mime, 'Datei'); }
+    if (!file) return;
+    let inhalt;
+    try { inhalt = file.blob ?? (await file.read(0, file.size)); } catch (e) { k.problem(`Das Bild ließ sich nicht lesen: ${messageOf(e)}`); return; }
+    trefferVergessen(); neuesBild(); await nimm(inhalt, mime, 'Datei');
   });
   const eigen = wegSeite('image-x-generic-symbolic', 'Am besten quadratisch, ab 600 Pixel.', wahl);
   // Bild aus einem Link oder aus der Zwischenablage (Frank 15.11.: Cover, die die Suche nicht kennt).
@@ -537,7 +586,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   linkFeld.connect('activate', () => { if (linkHol.sensitive) void ausLink(linkFeld.text); });
   const ausTextur = async (t) => { trefferVergessen(); neuesBild(); fehlerZeigen(''); await nimm(t.save_to_png_bytes().toArray(), 'image/png', 'Eingefügt'); };
   const ausAblage = () => {
-    const ablage = k.fenster?.get_clipboard?.() ?? Gdk.Display.get_default().get_clipboard();
+    const ablage = Gdk.Display.get_default().get_clipboard();
     const formate = ablage.get_formats();
     if (formate.contain_gtype(Gdk.Texture.$gtype)) {
       ablage.read_texture_async(null, (_a, r) => { try { const t = ablage.read_texture_finish(r); if (t) void ausTextur(t); } catch { fehlerZeigen('In der Zwischenablage ist kein Bild.'); } });
@@ -552,7 +601,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
   einfuegen.connect('clicked', ausAblage);
   // Strg+V auf der Seite „Eigenes“, außer im Linkfeld (dort fügt es wie gewohnt Text ein).
   const tasten = new Gtk.ShortcutController({ scope: Gtk.ShortcutScope.MANAGED });
-  tasten.add_shortcut(new Gtk.Shortcut({ trigger: Gtk.ShortcutTrigger.parse_string('<Control>v'), action: Gtk.CallbackAction.new(() => { if (linkFeld.has_focus || linkFeld.get_focus_child?.()) return false; ausAblage(); return true; }) }));
+  tasten.add_shortcut(new Gtk.Shortcut({ trigger: Gtk.ShortcutTrigger.parse_string('<Control>v'), action: (Gtk.CallbackAction as any).new(() => { if (linkFeld.has_focus || linkFeld.get_focus_child?.()) return false; ausAblage(); return true; }) }));
   eigen.add_controller(tasten);
   // Ein Bild aus dem Browser oder den Dateien hineinziehen.
   const ziel = Gtk.DropTarget.new(GObject.TYPE_NONE, Gdk.DragAction.COPY);
@@ -607,7 +656,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
     infoZeile.subtitle = [sauber(gewaehlterTreffer.title), gewaehlterTreffer.artist].filter(Boolean).join(' – ');
     // An, wenn der Ordner noch keinen Namen hat, oder nur der Interpret fehlt und der Name gleich bleibt (Audit R1, Stabil 3).
     const gleicherName = !namenlos && sauber(gewaehlterTreffer.title).toLowerCase() === eintrag.title.trim().toLowerCase();
-    if (!infoZeile.visible) infoZeile.active = namenlos || (!eintrag?.artist && !!gewaehlterTreffer.artist && gleicherName);
+    if (!infoVonHand) { infoVorgabe = true; infoZeile.active = namenlos || (!eintrag?.artist && !!gewaehlterTreffer.artist && gleicherName); infoVorgabe = false; }
     infoZeile.visible = true;
   };
 
@@ -619,8 +668,8 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
       const altMime = /\.png$/i.test(altName ?? '') ? 'image/png' : /\.webp$/i.test(altName ?? '') ? 'image/webp' : 'image/jpeg';
       const altQuelle = eintrag?.coverSource, altLage = eintrag?.sticker?.orientation;
       try {
-        await setCoversAnywhere([{ folder: nr, data: null }]);
-        fe.meldung('Cover entfernt', alt ? { aktion: { label: 'Rückgängig', run: () => void setCoversAnywhere([{ folder: nr, data: alt, mimeType: altMime, source: altQuelle, orientation: altLage }]).catch((e) => fe.meldung(`Das Cover ließ sich nicht zurückholen: ${messageOf(e)}`, { fehler: true })) } } : {});
+        await setCoversAnywhere([{ folder: nr, data: null }], { key: k.key });
+        fe.meldung('Cover entfernt', alt ? { aktion: { label: 'Rückgängig', run: () => void setCoversAnywhere([{ folder: nr, data: alt, mimeType: altMime, source: altQuelle, orientation: altLage }], { key: k.key }).catch((e) => fe.meldung(`Das Cover ließ sich nicht zurückholen: ${messageOf(e)}`, { fehler: true })) } } : {});
       } catch (e) { fe.meldung(`Entfernen hat nicht geklappt: ${messageOf(e)}`, { fehler: true }); }
     });
     weg.add_css_class('destructive-action'); weg.halign = Gtk.Align.START;
@@ -649,9 +698,9 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
       // sonst landet das Bild nur im Zip und die Meldung lügt (Audit R2, Cover 1).
       const jetztKarte = card.value, name = folderName(nr);
       if (jetztKarte?.catalog && !jetztKarte.catalog.folders[name] && jetztKarte.scan?.folders.some((x) => x.number === nr)) {
-        await updateCatalog((cc) => { cc.folders[name] ??= emptyEntry(nr); }, { touchFolders: [nr] });
+        await updateCatalog((cc) => { cc.folders[name] ??= emptyEntry(nr); }, { touchFolders: [nr], key: k.key });
       }
-      const gespeichert = await setCoversAnywhere([{ folder: nr, ...kandidat }]);
+      const gespeichert = await setCoversAnywhere([{ folder: nr, ...kandidat }], { key: k.key });
       if (!gespeichert.includes(nr)) throw new Error(card.value ? 'Der Ordner fehlt auf der geöffneten SD-Karte.' : 'Keine SD-Karte offen.');
       let mitInfo = false, infoFehler = '';
       if (infoZeile.visible && infoZeile.active && gewaehlterTreffer) {
@@ -663,7 +712,7 @@ export function coverDialog(fe, nr: number, query: string, fuer?: (bild: { data:
             if (t && !platzhalter(t)) e.title = t;
             if (h.artist) e.artist = h.artist;
             e.updatedAt = Date.now(); mitInfo = true;
-          });
+          }, { key: k.key });
           if (!mitInfo) infoFehler = 'Der Ordner fehlt auf der SD-Karte.';
         } catch (e) { infoFehler = messageOf(e); }
       }
@@ -716,7 +765,7 @@ export function nummerDialog(fe, nr: number) {
     const ranges = s.catalog ? rangeCardsTouching(s.catalog, nr, to) : [];
     const extraLine = extras === 1 ? (swap ? 'Das gilt auch für die weitere Karte der beiden Ordner. ' : 'Das gilt auch für die weitere Karte dieses Ordners. ') : extras > 1 ? `Das gilt auch für die ${extras} weiteren Karten ${swap ? 'der beiden Ordner' : 'dieses Ordners'}. ` : '';
     const paket = verpackt();
-    satz.label = plan.leftovers.length ? plan.leftovers.join(' ') : swap ? `Ordner ${name} wird ${target}, Ordner ${target} wird ${name}. „${title}“ liegt danach in Ordner ${target} und „${other}“ in Ordner ${name}, jeweils mit allen Titeln. Alle anderen Ordner behalten ihre Nummer.${paket ? ' Kommt mit dem nächsten Paket auf die Karte.' : ''}` : `${plan.summary[0] ?? ''}${paket ? ' Kommt mit dem nächsten Paket auf die Karte.' : ''}`;
+    satz.label = plan.leftovers.length ? plan.leftovers.join(' ') : swap ? `Ordner ${name} wird ${target}, Ordner ${target} wird ${name}. „${title}“ liegt danach in Ordner ${target} und „${other}“ in Ordner ${name}, jeweils mit allen Titeln. Alle anderen Ordner behalten ihre Nummer.${paket ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : ''}` : `${plan.summary[0] ?? ''}${paket ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : ''}`;
     warn.label = (swap
       ? `Danach beide Karten neu beschreiben, sonst spielt die Karte von „${title}“ „${other}“ und umgekehrt. ${extraLine}`
       : `Danach die Karte neu beschreiben. Alte Karten suchen weiter Ordner ${name}. ${extraLine}`)
@@ -725,7 +774,7 @@ export function nummerDialog(fe, nr: number) {
     los.label = swap ? `Mit ${target} tauschen` : `Nummer ${target} geben`;
     los.sensitive = !!plan.steps.length;
   };
-  k.knopf('Abbrechen', false, () => k.zu());
+  k.abbrechenKnopf(); // grau, solange die Ordner umbenannt werden: mittendrin geht es nicht zurück
   const los = k.knopf('Nummer ändern', true, async () => {
     const to = ziel(), swap = belegt.includes(to), name = folderName(nr), target = folderName(to);
     if (!plan?.steps.length) return;
@@ -741,9 +790,9 @@ export function nummerDialog(fe, nr: number) {
     let moved = [];
     const fertig = (ok: boolean) => { k.beschaeftigt(false); if (!ok) { los.sensitive = wahl.sensitive = true; lauf.weg(); } };
     try {
-      if (swap && s.catalog?.swap) await updateCatalog((cc) => { delete cc.swap; });
+      if (swap && s.catalog?.swap) await updateCatalog((cc) => { delete cc.swap; }, { key: k.key });
       const run = await runRepair(plan, {
-        kind: 'repair',
+        kind: 'repair', key: k.key,
         onProgress: (p) => lauf.zeige(lauf && `${swap ? 'Die beiden Ordner tauschen ihre Nummern …' : 'Der Ordner bekommt seine neue Nummer …'}`, p.total ? p.done / p.total : 0),
         ...(swap ? {} : { prepare: (cc, done) => { if (done.length) moved = moveExtraCards(cc, nr, to); } }),
         folders: (done) => (done.length ? (swap ? [nr, to] : [to]) : []),
@@ -752,25 +801,177 @@ export function nummerDialog(fe, nr: number) {
       if (run.result.error) {
         if (swap && scan?.tempDirs.some((t) => t.swap)) {
           const fix = planFix(scan, { kind: 'recover-temp' }, { pureNumbers: settings.value.pureNumbers, catalog: card.value?.catalog });
-          if (fix.steps.length) scan = (await runRepair(fix, { kind: 'repair' }).catch(() => undefined))?.scan;
+          if (fix.steps.length) scan = (await runRepair(fix, { kind: 'repair', key: k.key }).catch(() => undefined))?.scan;
         }
         if (!swap || !scan || scan.tempDirs.length || checkSwapped(vorher, vorherB, scan)) {
           k.problem(swap ? (!scan || scan.tempDirs.length ? `Der Tausch wurde unterbrochen: ${run.result.error.message}` : `Ordner ${name} und ${target} haben noch ihre alten Nummern: ${run.result.error.message}`) : `Ordner ${name} hat noch seine alte Nummer: ${run.result.error.message}`);
           return fertig(false);
         }
       }
-      if (swap) await swapCover(nr, to).catch(() => undefined); else await renumberCover(nr, to).catch(() => undefined);
+      // Die Bilder bleiben auch dann bei ihren Ordnern, nur ihre Dateien heißen noch wie vorher: sagen, nicht verschlucken (E4).
+      let cover = '';
+      try { if (swap) await swapCover(nr, to, k.key); else await renumberCover(nr, to, k.key); } catch (e) { cover = messageOf(e); }
       selection.value = new Set(swap ? [nr, to] : [to]);
       extraSelection.value = new Set(swap ? ids : moved);
       fertig(true);
       k.zu();
       fe.zeigeFach?.(to);
-      const problem = scan ? (swap ? checkSwapped(vorher, vorherB, scan) : checkRenumbered(vorher, scan, to)) : 'Die Karte ließ sich danach nicht neu einlesen.';
+      const problem = scan ? (swap ? checkSwapped(vorher, vorherB, scan) : checkRenumbered(vorher, scan, to)) : 'Die SD-Karte ließ sich danach nicht neu einlesen.';
       fe.meldung(problem ? `Ordner ${target} prüfen: ${problem}` : swap ? `„${title}“ ist jetzt Ordner ${target}, „${anderer}“ Ordner ${name}. Karten neu beschreiben.` : `„${title}“ ist jetzt Ordner ${target}. Karte neu beschreiben.`);
+      if (cover) fe.meldung(`${swap ? 'Die Cover ließen' : 'Das Cover ließ'} sich nicht neu ablegen: ${cover}`, { fehler: true });
     } catch (e) { k.problem(`Das hat nicht geklappt: ${messageOf(e)}`); fertig(false); }
   });
   wahl.connect('notify::selected', neu);
   neu();
+  k.zeige();
+}
+
+// ---------- Titel in einen anderen Ordner, Namen aufräumen ----------
+
+/**
+ * „In anderen Ordner …“: Ziel wählen (suchen, oder ein neuer Ordner), kopieren, prüfen, dann erst hier entfernen (moveRun.ts).
+ * `drueben` läuft, sobald die Titel im anderen Ordner liegen und hier weggehen: die Auswahl im Fach ist dann hinfällig.
+ * Dann geht auch der Dialog zu; neu nummeriert wird im Hintergrund, beide Ordner ruhen so lange (fe.ruhe in main.ts).
+ */
+export function verschiebeDialog(fe, nr: number, files: string[], rows, drueben?: () => void) {
+  const s = card.value;
+  if (!s?.scan || !files.length || fe.wartet?.()) return;
+  const ziele = moveTargets(s.scan, s.catalog, nr), frei = newMoveTarget(s.scan, s.catalog);
+  const k = dialog(fe, files.length === 1 ? 'Titel verschieben' : `${files.length} Titel verschieben`, 520, 620);
+  const oben = k.gruppe();
+  const such = new Gtk.SearchEntry({ placeholder_text: 'Ordner suchen', hexpand: true });
+  if (ziele.length > 6) oben.add(such); else oben.visible = false;
+  const g = k.gruppe();
+  const zeilen: { r: any; c: any; nummer: number; suche: string }[] = [];
+  const planFuer = (to: number) => planMove({ scan: s.scan, catalog: s.catalog, from: nr, files, to, pureNumbers: settings.value.pureNumbers, freeBytes: verpackt() ? undefined : s.info?.freeBytes, clusterSize: s.info?.clusterSize });
+  const zeile = (nummer: number, titel: string, unter: string, an: boolean) => {
+    const c = new Gtk.CheckButton({ valign: Gtk.Align.CENTER, ...(zeilen.length ? { group: zeilen[0].c } : {}) });
+    const r = new Adw.ActionRow({ title: titel, subtitle: unter, use_markup: false, title_lines: 2, activatable_widget: c, sensitive: an });
+    r.add_prefix(c);
+    r.add_suffix(new Gtk.Label({ label: folderName(nummer), css_classes: ['dim-label', 'numeric'] }));
+    c.connect('toggled', () => neu());
+    g.add(r); zeilen.push({ r, c, nummer, suche: `${titel} ${folderName(nummer)}`.toLocaleLowerCase('de') });
+  };
+  const name = new Adw.EntryRow({ title: 'Name des neuen Ordners', visible: false });
+  if (frei) { zeile(frei, 'Neuer Ordner', '', true); g.add(name); }
+  for (const z of ziele) {
+    const passt = z.room >= files.length;
+    zeile(z.number, z.title, passt ? plural(z.tracks, 'Titel', 'Titel') : z.room ? `Nur noch Platz für ${plural(z.room, 'Titel', 'Titel')}` : 'Voll', passt);
+  }
+  const nichts = text(k.gruppe(), 'Kein Ordner gefunden', 'dim'); nichts.visible = false;
+  // Fortschritt über den Knöpfen: die Liste darüber kann lang und gerollt sein.
+  const unten = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, margin_start: 18, margin_end: 18, margin_top: 8, visible: false });
+  const lauf = fortschritt({ add: (w) => unten.append(w) });
+  k.unten(unten);
+  such.connect('search-changed', () => {
+    const w = such.text.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
+    for (const z of zeilen) z.r.visible = !w.length || w.every((x) => z.suche.includes(x)) || z.c.active;
+    name.visible = !!zeilen[0]?.c.active && !!frei;
+    nichts.visible = !zeilen.some((z) => z.r.visible);
+  });
+  // Esc im Suchfeld: erst den Text leeren, dann den Dialog schließen, wie in den anderen Dialogen (Fund W11).
+  such.connect('stop-search', () => { if (such.text) such.text = ''; else if (!ctl) k.zu(); });
+  // Enter in der Suche wählt den einzigen Treffer.
+  such.connect('activate', () => { const da = zeilen.filter((z) => z.r.visible && z.r.sensitive); if (da.length === 1) { da[0].c.active = true; if (los.sensitive) los.grab_focus(); } });
+  let ctl: AbortController | null = null;
+  const gewaehlt = () => zeilen.find((z) => z.c.active);
+  const neu = () => {
+    const z = gewaehlt();
+    const neuer = !!z && !!frei && z.nummer === frei;
+    if (name.visible !== neuer) { name.visible = neuer; if (neuer) name.grab_focus(); }
+    const p = z ? planFuer(z.nummer) : null;
+    k.problem(p?.problem ?? null);
+    los.sensitive = !!p && !p.problem;
+  };
+  const abbrechen = k.knopf('Abbrechen', false, () => { if (ctl) { ctl.abort(); abbrechen.sensitive = false; } else k.zu(); });
+  const los = k.knopf('Verschieben', true, async () => {
+    const z = gewaehlt();
+    if (!z || ctl) return;
+    const plan = planFuer(z.nummer);
+    if (plan.problem) { k.problem(plan.problem); return; }
+    const titel = plan.created ? name.text.trim() || `Ordner ${folderName(z.nummer)}` : z.r.title;
+    fe.stoppeWenn?.(fe.imOrdner(nr));
+    ctl = new AbortController();
+    const signal = ctl.signal;
+    k.problem(null); k.beschaeftigt(true, () => { ctl?.abort(); abbrechen.sensitive = false; });
+    los.sensitive = k.seite.sensitive = false; unten.visible = true;
+    lauf.zeige(`Titel werden kopiert … ${SCHREIBT}`, 0);
+    let ruht = false;
+    try {
+      const aus = await moveOnCard(plan, {
+        rows, title: titel, signal, key: k.key,
+        onProgress: (d, t) => lauf.zeige(`Titel werden kopiert … ${formatBytes(d)} von ${formatBytes(t)}. ${SCHREIBT}`, t ? d / t : 0),
+        // Ab hier sind sie geprüft im neuen Ordner: Abbrechen ließe sie doppelt liegen, zu warten gibt es nichts mehr.
+        onTidy: () => { drueben?.(); ruht = true; fe.ruhe([nr, z.nummer], true); k.beschaeftigt(false); k.zu(); },
+      });
+      fe.ruhe([nr, z.nummer], false);
+      const karten = aus.cards ? ` ${aus.cards === 1 ? 'Eine Karte spielt' : `${aus.cards} Karten spielen`} einzelne Titel daraus: neu beschreiben.` : '';
+      if (aus.error) fe.meldung(aus.error, { fehler: true });
+      else fe.meldung(`${plural(files.length, 'Titel', 'Titel')} nach „${kurz(titel)}“ verschoben.${karten}`, { aktion: { label: 'Ordner öffnen', run: () => fe.zeigeFach(z.nummer) } });
+    } catch (e) {
+      if (ruht) { fe.ruhe([nr, z.nummer], false); fe.meldung(`Ordner ${folderName(nr)} ließ sich nicht neu nummerieren: ${messageOf(e)}`, { fehler: true }); return; }
+      k.beschaeftigt(false); ctl = null;
+      los.sensitive = k.seite.sensitive = abbrechen.sensitive = true; unten.visible = false; lauf.weg();
+      if (signal.aborted) fe.meldung('Abgebrochen. Alle Titel liegen noch im alten Ordner.');
+      else k.problem(`Nichts verschoben: ${messageOf(e)}`);
+    }
+  });
+  los.sensitive = false;
+  name.connect('entry-activated', () => { if (los.sensitive) los.emit('clicked'); });
+  k.zeige();
+  if (oben.visible) such.grab_focus();
+}
+
+/** „Namen aufräumen …“: jetzt und danach je Titel, mit Haken (wie die Treffer nach dem Klang in klang.ts). `wer`: Interpret, der vor den Titeln steht und im Ordner noch fehlt. */
+export function namenDialog(fe, nr: number, vorschlaege: CleanTitle[], wer?: string) {
+  if (!vorschlaege.length) return;
+  const k = dialog(fe, 'Namen aufräumen', 560);
+  let werHaken = null;
+  if (wer) {
+    werHaken = new Gtk.CheckButton({ active: true, valign: Gtk.Align.CENTER });
+    const r = new Adw.ActionRow({ use_markup: false, title: wer, subtitle: 'Interpret für den Ordner', title_lines: 0, activatable_widget: werHaken });
+    r.add_prefix(werHaken); k.gruppe().add(r);
+  }
+  const g = k.gruppe({ title: plural(vorschlaege.length, 'Vorschlag', 'Vorschläge') });
+  const haken: { c: any; v: CleanTitle }[] = [];
+  let alle = null;
+  k.knopf('Abbrechen', false, () => k.zu());
+  const ok = k.knopf('Übernehmen', true, () => {
+    const l = haken.filter((h) => h.c.active).map((h) => h.v);
+    if (!l.length) return;
+    ok.sensitive = false;
+    const ordner = folderName(nr);
+    updateCatalog((cat) => {
+      const e = cat.folders[ordner] ?? (cat.folders[ordner] = emptyEntry(nr));
+      for (const v of l) {
+        const t = e.tracks.find((x) => x.file.toLowerCase() === v.file.toLowerCase());
+        if (t) { t.title = v.title; delete t.titleAuto; } else e.tracks.push({ file: v.file, title: v.title });
+      }
+      if (werHaken?.active && !e.artist) e.artist = wer;
+      e.updatedAt = Date.now();
+    }, { touchFolders: [nr], key: k.key })
+      .then(() => { k.zu(); fe.meldung(`${plural(l.length, 'Name', 'Namen')} aufgeräumt`); }, (e) => { ok.sensitive = true; k.problem(`Speichern hat nicht geklappt: ${messageOf(e)}`); });
+  });
+  const zaehle = () => {
+    const n = haken.filter((h) => h.c.active).length;
+    ok.label = n ? `Übernehmen (${n})` : 'Übernehmen'; ok.sensitive = !!n;
+    if (alle) alle.label = n === haken.length ? 'Keine auswählen' : 'Alle auswählen';
+  };
+  if (vorschlaege.length > 2) {
+    alle = new Gtk.Button({ css_classes: ['flat'], valign: Gtk.Align.CENTER });
+    alle.connect('clicked', () => { const an = haken.some((h) => !h.c.active); for (const h of haken) h.c.active = an; });
+    g.set_header_suffix(alle);
+  }
+  for (const v of vorschlaege) {
+    const c = new Gtk.CheckButton({ active: true, valign: Gtk.Align.CENTER });
+    const r = new Adw.ActionRow({ use_markup: false, title: v.title, subtitle: `Jetzt: ${v.was}`, title_lines: 0, subtitle_lines: 0, activatable_widget: c });
+    r.add_prefix(c);
+    r.add_suffix(new Gtk.Label({ label: String(v.number).padStart(3, '0'), css_classes: ['dim-label', 'numeric'] }));
+    c.connect('toggled', zaehle);
+    g.add(r); haken.push({ c, v });
+  }
+  zaehle();
+  k.d.focus_widget = ok;
   k.zeige();
 }
 
@@ -792,33 +993,39 @@ export async function tonDialog(fe, nr: number, job: 'level' | 'shrink', rows) {
   const satz = text(info, '');
   const klein = text(info, '', 'dim');
   const lauf = fortschritt(info);
-  k.knopf('Abbrechen', false, () => k.zu());
+  k.abbrechenKnopf();
   const los = k.knopf(job === 'level' ? 'Angleichen' : 'Kleiner machen', true);
   los.sensitive = false;
+  // Auch wenn der Dialog von außen zugeht: nichts läuft unsichtbar weiter.
+  k.d.connect('closed', () => ctrl?.abort());
 
   const messen = async (analyze: boolean) => {
     const s = card.value; if (!s) return null;
     const c = (ctrl = new AbortController());
     k.problem(null);
-    k.beschaeftigt(true, () => c.abort());
+    // Beim Messen ist noch nichts geändert: Abbrechen schließt gleich.
+    k.beschaeftigt(true, () => { c.abort(); k.zu(); });
     lauf.zeige('Titel werden gemessen …', 0);
     try {
-      const dir = await s.volume.root.dir(name);
-      const files = await Promise.all(mp3s.map(async (r) => ({ file: r.file, source: await dir.source(r.file) })));
-      return await h.measureFolder(files, plat().audio, { analyze, signal: c.signal, onProgress: (f) => lauf.zeige('Titel werden gemessen …', f) });
+      const m = await workOnCard(k.key, async (root) => {
+        const dir = await root.dir(name);
+        const files = await Promise.all(mp3s.map(async (r) => ({ file: r.file, source: await dir.source(r.file) })));
+        return h.measureFolder(files, plat().audio, { analyze, signal: c.signal, onProgress: (f) => lauf.zeige('Titel werden gemessen …', f) });
+      });
+      return c.signal.aborted ? null : m;
     } catch (e) { if (!c.signal.aborted) k.problem(`Die Titel ließen sich nicht lesen. ${messageOf(e)}`); return null; }
     finally { k.beschaeftigt(false); lauf.weg(); }
   };
   const merke = async (wert: number) => {
     if (levelOffsetOf(card.value?.catalog?.folders[name]) === wert) return true;
     const known = !!card.value?.catalog?.folders[name];
-    try { await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); e.levelOffsetDb = cleanLevelOffset(wert); e.updatedAt = Date.now(); }, { touchFolders: known ? [] : [nr] }); return true; }
+    try { await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); e.levelOffsetDb = cleanLevelOffset(wert); e.updatedAt = Date.now(); }, { touchFolders: known ? [] : [nr], key: k.key }); return true; }
     catch (e) { k.problem(`Speichern hat nicht geklappt: ${messageOf(e)}`); return false; }
   };
   const ausfuehren = async (m, p) => {
     const s = card.value;
     const before = s?.scan?.folders.find((x) => x.number === nr);
-    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der Karte.'); return; }
+    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der SD-Karte.'); return; }
     fe.stoppe?.();
     const c = (ctrl = new AbortController());
     const result = { written: [], left: [] };
@@ -827,11 +1034,11 @@ export async function tonDialog(fe, nr: number, job: 'level' | 'shrink', rows) {
     k.beschaeftigt(true, () => c.abort());
     const tun = job === 'level' ? 'Lautstärke wird angepasst' : 'Titel werden kleiner gemacht';
     try {
-      const dir = await s.volume.root.dir(name);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(k.key, async (root) => {
+        const dir = await root.dir(name);
         try { await h.runFolderPlan(dir, m, p, { audio: plat().audio, signal: c.signal, into: result, onFile: (done, total, fraction) => lauf.zeige(`${tun} … ${Math.min(done + 1, total)} von ${total}. ${verpackt() ? 'Dudelino bis zum Ende offen lassen.' : SCHREIBT}`, (done + fraction) / Math.max(1, total)) }); }
-        finally { await afterRewrite(dir, nr, before, result.written); }
-      });
+        finally { await afterRewrite(dir, nr, before, result.written, k.key); }
+      }));
     } catch (e) { failure = e; }
     k.beschaeftigt(false); lauf.weg(); g.sensitive = true;
     const titleOf = (f) => `„${rows.find((r) => r.file === f)?.title ?? f}“`;
@@ -840,9 +1047,10 @@ export async function tonDialog(fe, nr: number, job: 'level' | 'shrink', rows) {
       k.problem(`${messageOf(failure)}${result.written.length ? ` ${plural(result.written.length, 'Titel ist', 'Titel sind')} schon fertig.` : ' Es wurde nichts geändert.'}`);
       los.sensitive = true; return;
     }
-    const n = result.written.length, later = verpackt() ? ' Kommt mit dem nächsten Paket auf die Karte.' : '';
+    const n = result.written.length, later = verpackt() ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : '';
     if (job === 'level' && (n || !c.signal.aborted)) await merke(p.offsetDb);
     if (!n) fe.meldung(`Nichts geändert. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : 'Kein Titel ließ sich ändern.'}${left}`);
+    else if (p.each) fe.meldung(`Lautstärke angeglichen: ${plural(n, 'Titel', 'Titel')} geändert.${later}${left}`);
     else if (job === 'level') { const ch = p.gain?.convertDb ?? 0; fe.meldung(`${p.offsetDb === 0 ? 'Lautstärke angeglichen' : p.offsetDb < 0 ? 'Ordner ist leiser gestellt' : 'Ordner ist lauter gestellt'}: ${plural(n, 'Titel ist', 'Titel sind')} jetzt ${db(ch)} ${ch > 0 ? 'lauter' : 'leiser'}.${later}${left}`); }
     else { const v = result.written.reduce((a, w) => a + w.oldSize, 0), d = result.written.reduce((a, w) => a + w.size, 0); fe.meldung(`Ordner ist kleiner: vorher ${formatBytes(v)}, jetzt ${formatBytes(d)}.${later}${left}`); }
     k.zu();
@@ -861,20 +1069,28 @@ export async function tonDialog(fe, nr: number, job: 'level' | 'shrink', rows) {
       genau.subtitle = formatOffset(offset);
       klein.label = '';
       if (!measured) { satz.label = `${plural(mp3s.length, 'Titel', 'Titel')} werden gemessen.${rest}`; return; }
-      plan = h.planLevel(measured, { boostQuietMp3: settings.value.boostQuietMp3, bitrateKbps: settings.value.bitrateKbps, offsetDb: offset });
+      plan = h.planLevel(measured, { boostQuietMp3: settings.value.boostQuietMp3, bitrateKbps: settings.value.bitrateKbps, offsetDb: offset, groups: h.cardLoudnessGroups(measured, entry) });
       const changes = plan.actions.some((a) => a.kind !== 'keep');
       const keepOnly = !!plan.already && offset !== saved;
       const kept = offset ? 'Gilt auch für Titel, die später dazukommen.' : '';
       los.sensitive = changes || keepOnly;
-      los.label = keepOnly && !changes ? 'Übernehmen' : plan.offsetDb === 0 ? 'Angleichen' : (plan.gain?.convertDb ?? 0) > 0 ? 'Lauter machen' : 'Leiser machen';
+      los.label = keepOnly && !changes ? 'Übernehmen' : plan.offsetDb === 0 || plan.each ? 'Angleichen' : (plan.gain?.convertDb ?? 0) > 0 ? 'Lauter machen' : 'Leiser machen';
       if (plan.lufs === undefined) { satz.label = `Kein Titel ließ sich messen. MP3-Dateien mit Ton?${rest}`; return; }
       if (plan.already) {
         satz.label = !offset ? `Der Ordner hat schon die richtige Lautstärke.${rest}` : `Der Ordner hat schon diese Lautstärke.${rest}`;
         if (offset && offset !== saved) klein.label = kept;
         return;
       }
-      const gn = plan.gain, louder = gn.convertDb > 0, n = plan.actions.filter((a) => a.kind !== 'keep').length;
+      const n = plan.actions.filter((a) => a.kind !== 'keep').length, gn = plan.gain, louder = gn?.convertDb > 0;
       if (!n) { satz.label = `${offset ? 'So laut' : 'So laut wie die anderen Titel'} geht nur mit „Leise MP3-Dateien lauter machen“ (Einstellungen).${rest}`; return; }
+      if (plan.each) {
+        // Lieder aus verschiedenen Alben: jedes für sich, wie beim Hinzufügen.
+        const lauter = plan.each.filter((e) => e.gain?.convertDb > 0).reduce((x, e) => x + e.files.length, 0), neu = plan.actions.filter((a) => a.kind === 'convert').length;
+        const teile = [lauter ? `${lauter} lauter` : '', n - lauter > 0 ? `${n - lauter} leiser` : ''].filter(Boolean).join(', ');
+        satz.label = `Lieder aus verschiedenen Alben, jedes für sich: ${teile}.${n < mp3s.length ? ` ${mp3s.length - n} ${mp3s.length - n === 1 ? 'bleibt' : 'bleiben'}, wie ${mp3s.length - n === 1 ? 'er ist' : 'sie sind'}.` : ''}${rest}`;
+        klein.label = [neu ? `${plural(neu, 'Titel wird', 'Titel werden')} neu umgewandelt, etwas Klangqualität geht verloren.` : 'Ohne Qualitätsverlust (wie MP3Gain).', kept].filter(Boolean).join('\n');
+        return;
+      }
       satz.label = `${offset ? `Etwa ${db(offset)} ${offset < 0 ? 'leiser' : 'lauter'} als die anderen Titel: ` : `${louder ? 'Leiser' : 'Lauter'} als die anderen Titel: `}${n === 1 ? 'der Titel wird' : `${n} Titel werden`} ${db(gn.convertDb)} ${louder ? 'lauter' : 'leiser'}.${rest}`;
       klein.label = [gn.boosted ? 'Wird neu umgewandelt, etwas Klangqualität geht verloren.' : 'Ohne Qualitätsverlust (wie MP3Gain).', gn.quietDb && gn.quietDb >= 1 ? `Bleibt etwa ${db(gn.quietDb)} leiser, sonst übersteuert es.` : '', kept].filter(Boolean).join('\n');
     };
@@ -886,6 +1102,7 @@ export async function tonDialog(fe, nr: number, job: 'level' | 'shrink', rows) {
     zeigePlan();
     k.zeige();
     measured = await messen(true);
+    if (ctrl?.signal.aborted) return;
     zeigePlan();
   } else {
     const wofuer = new Adw.ComboRow({ title: 'Wofür', model: Gtk.StringList.new(['Sprache (Mono)', 'Musik (Stereo)']), selected: speech ? 0 : 1 });
@@ -925,9 +1142,11 @@ export async function ansageDialog(fe, nr: number, mode: 'add' | 'remove', rows)
   const g = k.gruppe();
   const info = k.gruppe();
   const lauf = fortschritt(info);
-  k.knopf('Abbrechen', false, () => k.zu());
+  let offen = true;
+  k.abbrechenKnopf();
   const los = k.knopf(mode === 'add' ? 'Ansagen hinzufügen' : 'Ansagen entfernen', true);
   los.sensitive = false;
+  k.d.connect('closed', () => { offen = false; ctrl?.abort(); });
 
   if (mode === 'add') {
     const stimme = new Adw.ActionRow({ title: 'Stimme', subtitle: 'Stimme wird gesucht …', use_markup: false, subtitle_lines: 0 });
@@ -973,16 +1192,18 @@ export async function ansageDialog(fe, nr: number, mode: 'add' | 'remove', rows)
     const satz = text(info, 'Ansagen werden gesucht …');
     k.zeige();
     const found = [];
+    let unlesbar = 0;
     try {
       const dir = await card.value.volume.root.dir(name);
       for (const r of rows) {
+        if (!offen) return;
         if (!isMp3(r.file)) continue;
-        const { tags } = await readTags(await dir.source(r.file)).catch(() => ({ tags: {} }));
-        if (announce.parseMark(tags.announcement)) found.push(r.file);
+        try { if (announce.parseMark((await readTags(await dir.source(r.file))).tags.announcement)) found.push(r.file); } catch (e) { logError(e); unlesbar++; }
       }
-    } catch { /* keine */ }
+    } catch (e) { unlesbar = -1; k.problem(`Der Ordner ließ sich nicht lesen: ${messageOf(e)}`); }
+    if (unlesbar > 0) k.problem(unlesbar === 1 ? 'Ein Titel ließ sich nicht lesen.' : `${unlesbar} Titel ließen sich nicht lesen.`);
     noted = found;
-    satz.label = found.length ? `${plural(found.length, 'Titel hat', 'Titel haben')} eine Ansage von der App. Danach sind die Titel wie vorher.` : 'Kein Titel hat eine Ansage von Dudelino.';
+    satz.label = found.length ? `${plural(found.length, 'Titel hat', 'Titel haben')} eine Ansage von der App. Danach sind die Titel wie vorher.` : unlesbar ? '' : 'Kein Titel hat eine Ansage von Dudelino.';
     los.sensitive = found.length > 0;
   }
 
@@ -991,7 +1212,7 @@ export async function ansageDialog(fe, nr: number, mode: 'add' | 'remove', rows)
     k.problem(null);
     const s = card.value;
     const before = s?.scan?.folders.find((x) => x.number === nr);
-    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der Karte.'); return; }
+    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der SD-Karte.'); return; }
     const targets = announceTargets(rows, withNumber);
     const files = mode === 'add' ? targets.map((t) => t.file) : (noted ?? []);
     const textOf = new Map(targets.map((t) => [t.file, t.text]));
@@ -1003,8 +1224,8 @@ export async function ansageDialog(fe, nr: number, mode: 'add' | 'remove', rows)
     const sag = (i) => lauf.zeige(`${mode === 'add' ? 'Ansagen werden gesprochen' : 'Ansagen werden entfernt'} … ${i} von ${files.length}. ${verpackt() ? 'Dudelino bis zum Ende offen lassen.' : SCHREIBT}`, i / Math.max(1, files.length));
     sag(0);
     try {
-      const dir = await s.volume.root.dir(name);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(k.key, async (root) => {
+        const dir = await root.dir(name);
         for (let i = 0; i < files.length && !c.signal.aborted; i++) {
           const f = files[i];
           try {
@@ -1021,20 +1242,20 @@ export async function ansageDialog(fe, nr: number, mode: 'add' | 'remove', rows)
             }
           } catch (e) {
             if (isAbortError(e)) break;
-            if (stimmeWeg || isWriteDenied(e) || isAccessLost(e)) { failure = e; break; }
+            if (stimmeWeg || isWriteDenied(e) || isAccessLost(e) || isCardGone(e)) { failure = e; break; }
             skipped.push(f);
           }
           sag(i + 1);
         }
-        await afterRewrite(dir, nr, before, written);
-      });
+        await afterRewrite(dir, nr, before, written, k.key);
+      }));
     } catch (e) { failure ??= e; }
     k.beschaeftigt(false); lauf.weg(); g.sensitive = true;
     if (failure && !isAbortError(failure)) { k.problem(`${messageOf(failure)}${written.length ? ` ${plural(written.length, 'Titel ist', 'Titel sind')} schon fertig.` : ' Es wurde nichts geändert.'}`); los.sensitive = true; return; }
     if (mode === 'add') {
       const rest = skipped.length ? ` Unverändert, weil die Datei dafür nicht passt: ${namen(rows, skipped)}.` : '';
       const again = replaced ? ` ${plural(replaced, 'Titel hatte', 'Titel hatten')} schon eine Ansage, sie ist jetzt neu.` : '';
-      fe.meldung(written.length ? `${plural(written.length, 'Titel hat', 'Titel haben')} jetzt eine Ansage. ${verpackt() ? 'Kommt mit dem nächsten Paket auf die Karte.' : 'Die Box sagt den Titel, bevor er losgeht.'}${again}${rest}` : `Keine Ansage dazugekommen. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : `Die Dateien passen nicht dafür.${rest}`}`);
+      fe.meldung(written.length ? `${plural(written.length, 'Titel hat', 'Titel haben')} jetzt eine Ansage. ${verpackt() ? 'Kommt mit dem nächsten Paket auf die SD-Karte.' : 'Die Box sagt den Titel, bevor er losgeht.'}${again}${rest}` : `Keine Ansage dazugekommen. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : `Die Dateien passen nicht dafür.${rest}`}`);
     } else {
       const rest = skipped.length ? ` Bei ${namen(rows, skipped)} hat sich der Anfang seit der Ansage verändert, darum bleiben sie, wie sie sind.` : '';
       fe.meldung(written.length ? `${plural(written.length, 'Ansage', 'Ansagen')} entfernt. ${written.length === 1 ? 'Der Titel ist' : 'Die Titel sind'} wieder wie vorher.${rest}` : `Nichts entfernt. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : `Keine Ansage ließ sich sicher abschneiden.${rest}`}`);
@@ -1053,10 +1274,11 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
   const title = entry?.title ?? `Ordner ${name}`;
   const artist = entry?.artist;
   const k = dialog(fe, 'Titel-Infos bearbeiten', 600, 680);
+  k.eigeneArbeit();
   const lesen = k.gruppe();
   const lauf = fortschritt(lesen);
   lauf.zeige('Infos werden gelesen …', 0);
-  k.knopf('Abbrechen', false, () => k.zu());
+  k.knopf('Abbrechen', false, () => k.abbrechen());
   const ok = k.knopf('Speichern', true);
   ok.sensitive = false;
   const ctl = new AbortController();
@@ -1075,12 +1297,13 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
   lauf.weg();
   text(lesen, 'Wird in die MP3-Dateien geschrieben.', 'dim');
   let still = false;
-  const felder: { e: any; lies: () => any; key: string }[] = [];
+  const felder: { e: any; lies: () => any; key: string; fest?: boolean }[] = [];
   const titelZu = (t: string, f) => (f?.auto ? `${t} · ${AUTO}` : f?.mixed ? `${t} · verschieden` : t);
   // Felder für denselben Wert laufen mit, „automatisch erkannt“ geht nach dem Tippen weg (Audit 0.4.5, F9).
   const feld = (g, t: string, lies: () => any, schreib: (v: string) => void, key: string) => {
     const e = new Adw.EntryRow({ title: titelZu(t, lies()), text: lies()?.value ?? '' });
     e.connect('changed', () => { if (still) return; schreib(e.text); neuZeigen(e); pruefe(); });
+    enterDrueckt(e, () => ok);
     g.add(e); felder.push({ e, lies, key: t });
     return e;
   };
@@ -1089,7 +1312,7 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
   feld(ordner, 'Album', () => draft.album, (v) => (draft = setFolderField(draft, 'album', v)), 'album');
   const mehr = new Adw.ExpanderRow({ title: 'Mehr' });
   ordner.add(mehr);
-  const mehrFeld = (t, key) => { const e = new Adw.EntryRow({ title: titelZu(t, draft[key]), text: draft[key]?.value ?? '' }); e.connect('changed', () => { if (still) return; draft = setFolderField(draft, key, e.text); neuZeigen(e); pruefe(); }); mehr.add_row(e); felder.push({ e, lies: () => draft[key], key: t }); };
+  const mehrFeld = (t, key) => { const e = new Adw.EntryRow({ title: titelZu(t, draft[key]), text: draft[key]?.value ?? '' }); e.connect('changed', () => { if (still) return; draft = setFolderField(draft, key, e.text); neuZeigen(e); pruefe(); }); enterDrueckt(e, () => ok); mehr.add_row(e); felder.push({ e, lies: () => draft[key], key: t }); };
   mehrFeld('Album-Interpret', 'albumArtist'); mehrFeld('Jahr', 'year'); mehrFeld('Genre', 'genre');
   const suchen = new Gtk.Button({ label: 'Im Internet suchen', css_classes: ['flat'] });
   ordner.set_header_suffix(suchen);
@@ -1098,6 +1321,11 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
   if (focus && idx(focus) >= 0) {
     const fg = k.gruppe({ title: 'Dieser Titel' });
     const i = idx(focus);
+    if (klangDa() && draft.tracks[i].writable) {
+      const hoeren = new Gtk.Button({ label: 'Am Klang erkennen', css_classes: ['flat'] });
+      hoeren.connect('clicked', () => amKlang([focus]));
+      fg.set_header_suffix(hoeren);
+    }
     feld(fg, 'Titel', () => draft.tracks[i].title, (v) => (draft = setTrackField(draft, i, 'title', v)), 'ft');
     feld(fg, 'Nummer', () => draft.tracks[i].track, (v) => (draft = setTrackField(draft, i, 'track', v)), 'fn');
     feld(fg, 'Eigener Interpret', () => draft.tracks[i].artist ?? { value: '' }, (v) => (draft = setTrackField(draft, i, 'artist', v)), 'fa');
@@ -1130,60 +1358,83 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
     if (gesucht || ordner || !getippt.size) return alle;
     return alle.filter((ch) => getippt.has(ch.file));
   };
+  // Getipptes, Gefundenes und am Klang Erkanntes; wieder zurückgetippt zählt nicht.
+  const stand = (d) => JSON.stringify([ORDNERFELDER.map((x) => d[x]?.value ?? ''), d.tracks.map((t) => TITELFELDER.map((x) => t[x]?.value ?? ''))]);
+  const anfang = stand(start);
+  k.frageErst(() => stand(draft) !== anfang);
   const pruefe = () => { const ch = aenderungen(); ok.sensitive = !!ch.length && !draftProblem(draft); const p = draftProblem(draft); k.problem(p ? (p.field === 'year' ? 'Das Jahr ist keine Jahreszahl.' : 'Eine Nummer ist keine Zahl.') : null); };
   pruefe();
+  /** Titel am Klang erkennen; was dort angehakt ist, steht danach in den Feldern. Geschrieben wird erst mit „Speichern“. */
+  const amKlang = (dateien: string[], hinweis?: string) => {
+    const ordnerPfad = GLib.build_filenamev([s.volume.root.path, card.value?.scan?.folders.find((x) => x.number === nr)?.name ?? name]);
+    klangDialog(fe, {
+      titel: dateien.map((file) => { const r = rows.find((x) => x.file === file); return { file, durationSec: r?.durationSec, pfad: GLib.build_filenamev([ordnerPfad, file]) }; }),
+      entwurf: () => draft, hinweis,
+      uebernehmen: (l) => { draft = withSound(draft, l); neuZeigen(); pruefe(); k.meldung(`${plural(l.length, 'Titel', 'Titel')} übernommen. „Speichern“ schreibt ${l.length === 1 ? 'ihn' : 'sie'} in die MP3-Dateien.`); },
+    });
+  };
+  // „Im Internet suchen“ geht zwei Wege: erst das ganze Album nach Namen, Titelzahl und Längen, sonst jeder Titel am Klang.
+  const klangStatt = (hinweis: string) => {
+    const dateien = draft.tracks.filter((t) => t.writable).map((t) => t.file);
+    if (!klangDa() || !dateien.length) return false;
+    amKlang(dateien, hinweis);
+    return true;
+  };
   let suche = null;
   suchen.connect('clicked', async () => {
     suche?.abort(); const c = (suche = new AbortController());
     // Der Knopf ist beim Suchen aus: der Fokus muss danach zurück, sonst schließt Escape den Dialog nicht mehr (Audit R2 B4).
     const fokusHier = suchen.has_focus;
-    suchen.sensitive = false; k.problem(null);
+    suchen.sensitive = false; suchen.label = 'Sucht …'; k.problem(null);
     const album = draft.album.value.trim() || title;
+    resetServiceHealth();
     try {
       const found = await lookupAlbumTracks({ album, artist: draft.artist.value.trim() || artist, durations: rows.map((r) => r.durationSec) }, { fetchFn: coverFetch, signal: c.signal });
       if (c.signal.aborted) return;
+      if (!found && klangStatt(`iTunes und MusicBrainz kennen kein passendes Album „${tidyName(album) ?? album}“.`)) return;
       if (!found) { k.problem(`Nichts Passendes gefunden: Bei iTunes und MusicBrainz gibt es kein Album „${tidyName(album) ?? album}“ mit ${rows.length} Titeln in passender Länge.`); return; }
       const r = withLookup(draft, found);
       draft = r.draft; gesucht = true; neuZeigen(); pruefe();
       const any = r.titles || r.album || r.artist;
       k.meldung(`${r.titles ? `${r.titles === 1 ? 'Ein Titelname' : `${r.titles} Titelnamen`} gefunden` : any ? 'Album gefunden' : 'Album gefunden, die Infos passen schon'}. Von ${found.source}.${any ? ' Vorschläge prüfen.' : ''}`);
-    } catch (e) { if (!c.signal.aborted && !isAbortError(e)) k.problem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
-    finally { suchen.sensitive = true; if (fokusHier && !c.signal.aborted) suchen.grab_focus(); }
+    } catch (e) { if (!c.signal.aborted && !isAbortError(e) && !klangStatt('iTunes und MusicBrainz antworten nicht.')) k.problem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
+    finally { suchen.sensitive = true; suchen.label = 'Im Internet suchen'; if (fokusHier && !c.signal.aborted) suchen.grab_focus(); }
   });
   let stop = false;
   ok.connect('clicked', async () => {
     const changes = aenderungen();
     const before = card.value?.scan?.folders.find((x) => x.number === nr);
-    if (!changes.length || !before) return;
+    if (!changes.length) return;
+    if (!before) { k.problem('Der Ordner ist nicht mehr auf der SD-Karte.'); return; }
     fe.stoppeWenn?.(fe.imOrdner(nr));
     stop = false; ok.sensitive = false; k.problem(null);
     k.beschaeftigt(true, () => (stop = true));
     lauf.zeige('Wird gespeichert …', 0);
-    let r;
+    let r = null, listeFehler = null;
     try {
-      const dir = await s.volume.root.dir(name);
-      r = await writeGuard.during('tags', async () => {
-        const res = await writeTagChanges(dir, changes, { stop: () => stop, onProgress: (done, total) => lauf.zeige(`Wird gespeichert … ${done} von ${total}`, done / Math.max(1, total)) });
+      await writeGuard.during('tags', () => workOnCard(k.key, async (root) => {
+        const dir = await root.dir(name);
+        const res = r = await writeTagChanges(dir, changes, { stop: () => stop, onProgress: (done, total) => lauf.zeige(`Wird gespeichert … ${done} von ${total}`, done / Math.max(1, total)) });
         if (res.written.length) {
           try {
             await removeTwins(dir, res.written.map((w) => w.file)).catch(() => undefined);
-            let scan = await rescan().catch(() => undefined);
-            if (!verpackt() && !isOutOfOrder(before.tracks)) { const now = scan?.folders.find((x) => x.number === nr); if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(s.volume.root, scan, [nr]).catch(() => undefined))?.scan ?? scan; }
+            let scan = await rescan(k.key).catch(() => undefined);
+            if (!verpackt() && !isOutOfOrder(before.tracks)) { const now = scan?.folders.find((x) => x.number === nr); if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(s.volume.root, scan, [nr], k.key).catch(() => undefined))?.scan ?? scan; }
             const after = scan?.folders.find((x) => x.number === nr);
             const sizes = new Map(res.written.map((w) => [w.file.toLowerCase(), w.size]));
             const afterPrint = after ? folderFingerprint(after) : folderFingerprint({ ...before, tracks: before.tracks.map((t) => ({ ...t, size: sizes.get(t.name.toLowerCase()) ?? t.size })) });
             const known = !!card.value?.catalog?.folders[name];
             const names = folderNamesAfter(card.value?.catalog?.folders[name]?.title, start, draft);
-            await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); noteRetagged(e, res.written, { fingerprint: { before: folderFingerprint(before), after: afterPrint }, names }); }, { touchFolders: known ? [] : [nr] });
+            await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); noteRetagged(e, res.written, { fingerprint: { before: folderFingerprint(before), after: afterPrint }, names }); }, { touchFolders: known ? [] : [nr], key: k.key });
             noteWrittenTags(s.volume.id, name, res.written.map((w) => ({ file: w.file, oldSize: w.oldSize, size: w.size, title: w.tags.title, artist: w.tags.artist, albumArtist: w.tags.albumArtist })));
-          } catch (e) { fe.meldung(`Die Dateien haben die neuen Infos, die Liste der App ließ sich aber nicht speichern. ${messageOf(e)}`); }
+          } catch (e) { listeFehler = e; }
         }
-        return res;
-      });
-    } catch (e) { k.beschaeftigt(false); lauf.weg(); k.problem(`Gespeichert wurde nichts. ${messageOf(e)}`); ok.sensitive = true; return; }
+      }));
+    } catch (e) { if (r?.written.length) listeFehler ??= e; else if (!r?.failed.length) { k.beschaeftigt(false); lauf.weg(); k.problem(`Gespeichert wurde nichts. ${messageOf(e)}`); ok.sensitive = true; return; } }
     k.beschaeftigt(false); lauf.weg();
     const total = r.written.length + r.failed.length + r.skipped.length;
-    if (!r.failed.length) { fe.meldung(!r.skipped.length ? `Titel-Infos gespeichert. ${verpackt() ? `${plural(r.written.length, 'Datei kommt', 'Dateien kommen')} mit dem nächsten Paket auf die Karte.` : `${plural(r.written.length, 'Datei hat', 'Dateien haben')} die neuen Infos.`}` : `Angehalten: ${r.written.length} von ${total} Dateien haben die neuen Infos.`); k.zu(); return; }
+    if (listeFehler && !r.failed.length) { ok.sensitive = true; k.problem(`${r.skipped.length ? `Angehalten: ${r.written.length} von ${total}` : 'Die'} Dateien haben die neuen Infos, die Liste der App ließ sich aber nicht speichern. ${messageOf(listeFehler)}`); return; }
+    if (!r.failed.length) { fe.meldung(!r.skipped.length ? `Titel-Infos gespeichert. ${verpackt() ? `${plural(r.written.length, 'Datei kommt', 'Dateien kommen')} mit dem nächsten Paket auf die SD-Karte.` : `${plural(r.written.length, 'Datei hat', 'Dateien haben')} die neuen Infos.`}` : `Angehalten: ${r.written.length} von ${total} Dateien haben die neuen Infos.`); k.zu(); return; }
     draft = settled(draft, new Set(r.written.map((w) => w.file)));
     for (const w of r.written) current.set(w.file, { ...w.tags, track: w.tags.track === undefined ? undefined : String(w.tags.track), disc: w.tags.disc === undefined ? undefined : String(w.tags.disc) });
     const first = r.failed[0];
@@ -1243,51 +1494,71 @@ function vorherWeg(e) {
   vorherSpeichernListe(vorherListe().filter((x) => x.datei !== e.datei));
 }
 /** Schreibt die Originale zurück auf die Karte. Liefert die Zahl der zurückgeholten Titel. */
-async function vorherZurueck(nr: number, eintraege: any[]) {
+async function vorherZurueck(nr: number, eintraege: any[], key) {
   const { scanMp3 } = await import('../../src/core/audio/mp3frames');
   const { fileSource } = await import('../../src/core/audio/source');
+  if (key) needCard(key);
   const s = card.value;
   const before = s?.scan?.folders.find((x) => x.number === nr);
-  if (!s || !before) throw new Error('Der Ordner ist nicht mehr auf der Karte.');
-  const dir = await s.volume.root.dir(folderName(nr));
+  if (!s || !before) throw new Error('Der Ordner ist nicht mehr auf der SD-Karte.');
   const written = [];
-  await writeGuard.during('tracks', async () => {
+  await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+    const dir = await root.dir(folderName(nr));
     for (const e of eintraege) {
       const bytes = vorherLesen(e);
       const alt = await dir.source(e.name).catch(() => null);
-      const durationSec = (await scanMp3(fileSource(new Blob([bytes]), e.name))).durationSec;
+      const durationSec = (await scanMp3(fileSource(new Blob([bytes as BlobPart]), e.name))).durationSec;
       await dir.write(e.name, bytes);
       written.push({ file: e.name, oldSize: alt?.size ?? 0, size: bytes.length, durationSec });
       vorherWeg(e);
     }
-    await afterRewrite(dir, nr, before, written);
-  });
+    await afterRewrite(dir, nr, before, written, key);
+  }));
   return written.length;
 }
 
+let schnittOffen = false;
 export async function schnittDialog(fe, nr: number, file: string, rows, abHier?: number) {
+  // Ein zweiter Klick, bevor der Dialog da ist, öffnet keinen zweiten (Prüfung 22.12., R9).
+  if (schnittOffen) return;
+  schnittOffen = true;
+  try { await schnittZeigen(fe, nr, file, rows, abHier, () => (schnittOffen = false)); } catch (e) { schnittOffen = false; throw e; }
+}
+async function schnittZeigen(fe, nr: number, file: string, rows, abHier: number | undefined, geschlossen: () => void) {
   const [{ scanMp3 }, { sameEndsFor, writeTrimEdit, planTrimEdit }, { fileSource }] = await Promise.all([import('../../src/core/audio/mp3frames'), import('../../src/core/audio/trimedit'), import('../../src/core/audio/source')]);
   const row = rows.find((r) => r.file === file);
   const title = row?.title || file;
   const name = folderName(nr);
   const k = dialog(fe, 'Zuschneiden', 760, 640);
-  const kopf = k.gruppe({ title: GLib.markup_escape_text(`„${title}“`, -1) });
+  k.eigeneArbeit();
+  const kopf = k.gruppe({ title: `„${title}“` });
   const lauf = fortschritt(kopf);
-  k.knopf('Abbrechen', false, () => k.zu());
+  const lesen = new AbortController();
+  let stop = false;
+  k.abbrechenKnopf();
   const los = k.knopf('Speichern', true);
   los.sensitive = false;
-  let idx, welle = null, groesse = 0;
+  k.d.connect('closed', () => { stop = true; lesen.abort(); geschlossen(); });
+  // Lange Titel brauchen Sekunden: der Dialog steht sofort da und sagt, was er tut.
+  lauf.zeige('Titel wird gelesen …', 0);
+  k.zeige();
+  let idx, welle = null, groesse = 0, datei = '';
   try {
     if (!isMp3(file)) throw new Error('Zuschneiden geht nur bei MP3-Dateien.');
-    const dir = await card.value.volume.root.dir(name);
+    const s = card.value;
+    if (!s?.scan) throw new Error(HERAUSGEZOGEN);
+    datei = GLib.build_filenamev([s.volume.root.path, s.scan.folders.find((x) => x.number === nr)?.name ?? name, file]);
+    const dir = await s.volume.root.dir(name);
     const { FrameLevels } = await import('../../src/core/audio/mp3levels');
     const pegel = new FrameLevels();
     const quelle = await dir.source(file);
     groesse = quelle.size;
-    idx = await scanMp3(quelle, { onFrame: pegel.onFrame });
+    idx = await scanMp3(quelle, { onFrame: pegel.onFrame, signal: lesen.signal, onProgress: (f) => lauf.zeige('Titel wird gelesen …', f) });
     try { welle = wellenDaten(pegel.power(), pegel.frameSec); } catch { welle = null; }
     if (idx.layer !== 3) throw new Error('Diese Datei ist eine ältere Variante (MP1 oder MP2). Zuschneiden geht nur bei MP3-Dateien.');
-  } catch (e) { k.zeige(); k.problem(messageOf(e)); return; }
+  } catch (e) { if (!lesen.signal.aborted) { lauf.weg(); k.problem(messageOf(e)); } return; }
+  if (lesen.signal.aborted) return;
+  lauf.weg();
   const lang = idx.durationSec;
   const g = k.gruppe();
   // Schon einmal geschnitten (und seitdem unverändert): das Original zurückholen.
@@ -1298,13 +1569,14 @@ export async function schnittDialog(fe, nr: number, file: string, rows, abHier?:
     b.connect('clicked', async () => {
       b.sensitive = false; los.sensitive = false;
       fe.stoppeWenn?.((p) => p === pfad(), fe.imOrdner(nr));
-      try { await vorherZurueck(nr, [frueher]); fe.meldung(`„${title}“ ist wieder wie vor dem Schnitt.`); k.zu(); }
-      catch (e) { k.problem(`Zurückholen ging nicht: ${messageOf(e)}`); b.sensitive = true; }
+      k.beschaeftigt(true); lauf.zeige(`Wird zurückgeholt … ${SCHREIBT}`, 0);
+      try { await vorherZurueck(nr, [frueher], k.key); fe.meldung(`„${title}“ ist wieder wie vor dem Schnitt.`); k.zu(); }
+      catch (e) { k.beschaeftigt(false); lauf.weg(); k.problem(`Zurückholen ging nicht: ${messageOf(e)}`); b.sensitive = true; }
     });
     z.add_suffix(b);
     kopf.add(z);
   }
-  const pfad = () => GLib.build_filenamev([card.value.volume.root.path, card.value.scan.folders.find((x) => x.number === nr).name, file]);
+  const pfad = () => datei; // auch wenn die Karte inzwischen fehlt
   const andere = rows.filter((r) => isMp3(r.file)).length;
   const alle = new Adw.SwitchRow({ title: 'Bei allen Titeln des Ordners gleich', visible: andere > 1, subtitle_lines: 0 });
   const neu = (e) => {
@@ -1321,13 +1593,11 @@ export async function schnittDialog(fe, nr: number, file: string, rows, abHier?:
   };
   const flaeche = schnittFlaeche(fe, { seite: k.seite, g, d: k.d, lang, abHier, welle, pfad, neu });
   k.gruppe().add(alle);
-  k.zeige();
-  let stop = false;
   los.connect('clicked', async () => {
     fe.stoppeWenn?.((p) => p === pfad(), fe.imOrdner(nr));
     const s = card.value;
     const before = s?.scan?.folders.find((x) => x.number === nr);
-    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der Karte.'); return; }
+    if (!s || !before) { k.problem('Der Ordner ist nicht mehr auf der SD-Karte.'); return; }
     const e = flaeche.edit();
     const targets = alle.active && !e.cuts.length ? rows.map((r) => r.file) : [file];
     const written = [], skipped = [], abgelegt = [];
@@ -1336,8 +1606,8 @@ export async function schnittDialog(fe, nr: number, file: string, rows, abHier?:
     k.beschaeftigt(true, () => (stop = true));
     lauf.zeige(`Schneiden … 0 von ${targets.length}. ${SCHREIBT}`, 0);
     try {
-      const dir = await s.volume.root.dir(name);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(k.key, async (root) => {
+        const dir = await root.dir(name);
         for (let i = 0; i < targets.length && !stop; i++) {
           const f = targets[i];
           try {
@@ -1350,23 +1620,24 @@ export async function schnittDialog(fe, nr: number, file: string, rows, abHier?:
             else if (p.parts.length > 1 || p.parts[0].startFrame > 0 || p.parts[0].endFrame < ix.frameCount) {
               const blob = await writeTrimEdit(src, ix, ed);
               const durationSec = (await scanMp3(fileSource(blob, f))).durationSec;
+              if (stop) break; // bis hier ist nichts geändert
               // Erst das Original sichern; geht das nicht (Platte voll), wird nicht geschnitten.
               vorherAblegen(name, f, await src.read(0, src.size), blob.size);
               abgelegt.push(vorherFinden(name, f, blob.size));
               await dir.write(f, blob);
               written.push({ file: f, oldSize: src.size, size: blob.size, durationSec });
             }
-          } catch (err) { if (isWriteDenied(err) || isAccessLost(err)) { failure = err; break; } skipped.push(f); }
+          } catch (err) { if (isWriteDenied(err) || isAccessLost(err) || isCardGone(err)) { failure = err; break; } skipped.push(f); }
           lauf.zeige(`Schneiden … ${i + 1} von ${targets.length}. ${SCHREIBT}`, (i + 1) / targets.length);
         }
-        await afterRewrite(dir, nr, before, written);
-      });
+        await afterRewrite(dir, nr, before, written, k.key);
+      }));
     } catch (er) { failure ??= er; }
     k.beschaeftigt(false); lauf.weg(); flaeche.sensitiv(true);
     if (failure && !isAbortError(failure)) { k.problem(`${messageOf(failure)}${written.length ? ` ${plural(written.length, 'Titel ist', 'Titel sind')} schon geschnitten.` : ' Es wurde nichts geändert.'}`); los.sensitive = true; return; }
     const zurueckNehmen = abgelegt.filter(Boolean).filter((e) => written.some((w) => w.file === e.name));
-    if (written.length) fe.meldung(`${targets.length > 1 ? `${plural(written.length, 'Titel', 'Titel')} zugeschnitten` : `„${title}“ zugeschnitten`}. ${verpackt() ? 'Kommt mit dem nächsten Paket auf die Karte.' : ''}${skipped.length ? ` Zu kurz oder keine MP3, darum unverändert: ${namen(rows, skipped)}.` : ''}`, zurueckNehmen.length ? { aktion: { label: 'Rückgängig', run: () => void vorherZurueck(nr, zurueckNehmen).then((n) => fe.meldung(n > 1 ? `${n} Titel sind wieder wie vor dem Schnitt.` : `„${title}“ ist wieder wie vor dem Schnitt.`)).catch((e) => fe.meldung(`Zurückholen ging nicht: ${messageOf(e)}`, { fehler: true })) } } : {});
-    else fe.meldung(skipped.length ? 'Nichts geschnitten: Die Titel sind zu kurz dafür oder keine MP3-Dateien.' : 'Nichts geschnitten: Es gab nichts abzuschneiden.');
+    if (written.length) fe.meldung(`${targets.length > 1 ? `${plural(written.length, 'Titel', 'Titel')} zugeschnitten` : `„${title}“ zugeschnitten`}. ${verpackt() ? 'Kommt mit dem nächsten Paket auf die SD-Karte.' : ''}${skipped.length ? ` Zu kurz oder keine MP3, darum unverändert: ${namen(rows, skipped)}.` : ''}`, zurueckNehmen.length ? { aktion: { label: 'Rückgängig', run: () => void vorherZurueck(nr, zurueckNehmen, k.key).then((n) => fe.meldung(n > 1 ? `${n} Titel sind wieder wie vor dem Schnitt.` : `„${title}“ ist wieder wie vor dem Schnitt.`)).catch((e) => fe.meldung(`Zurückholen ging nicht: ${messageOf(e)}`, { fehler: true })) } } : {});
+    else fe.meldung(stop ? 'Nichts geschnitten. Angehalten, bevor ein Titel fertig war.' : skipped.length ? 'Nichts geschnitten: Die Titel sind zu kurz dafür oder keine MP3-Dateien.' : 'Nichts geschnitten: Es gab nichts abzuschneiden.');
     k.zu();
   });
 }
@@ -1381,7 +1652,7 @@ export async function schnittDialog(fe, nr: number, file: string, rows, abHier?:
 export function joinDialog(fe, nr: number, rows, plan, o: { ordnerTitel: string; interpret?: string }): Promise<{ lossless: boolean } | null> {
   return new Promise((fertig) => {
     let ergebnis = null;
-    const byFile = new Map(rows.map((r) => [r.file, r]));
+    const byFile = new Map<string, any>(rows.map((r) => [r.file, r]));
     const gewaehlt = plan.files.map((f) => byFile.get(f)).filter(Boolean);
     const erster = gewaehlt[0];
     const k = dialog(fe, `${plural(gewaehlt.length, 'Titel', 'Titel')} zusammenfügen?`, 560); // Höhe nach Inhalt (Audit 0.4.9, Layout N9)
@@ -1396,7 +1667,7 @@ export function joinDialog(fe, nr: number, rows, plan, o: { ordnerTitel: string;
     const nummer = String(plan.order.indexOf(plan.first) + 1).padStart(3, '0');
     const ruecken = plan.order.filter((f, i) => f !== plan.first && byFile.get(f)?.number !== i + 1).length;
     const ig = k.gruppe();
-    text(ig, `Der neue Titel bekommt die Nummer ${nummer} und ersetzt „${erster?.title ?? plan.first}“. ${plan.removed.length === 1 ? 'Der andere Titel wird' : `Die ${plan.removed.length} anderen Titel werden`} danach ${verpackt() ? 'mit dem nächsten Paket von der Karte gelöscht' : 'von der SD-Karte gelöscht'}${ruecken ? `, ${plural(ruecken, 'Titel dahinter rückt', 'Titel dahinter rücken')} nach vorn.` : '.'} Rückgängig machen geht nicht.`);
+    text(ig, `Der neue Titel bekommt die Nummer ${nummer} und ersetzt „${erster?.title ?? plan.first}“. ${plan.removed.length === 1 ? 'Der andere Titel wird' : `Die ${plan.removed.length} anderen Titel werden`} danach ${verpackt() ? 'mit dem nächsten Paket von der SD-Karte gelöscht' : 'von der SD-Karte gelöscht'}${ruecken ? `, ${plural(ruecken, 'Titel dahinter rückt', 'Titel dahinter rücken')} nach vorn.` : '.'} Rückgängig machen geht nicht.`);
     const c = card.value;
     const nummernKarten = (c?.catalog?.extraCards ?? []).some((x) => x.folder === nr && ['track', 'range'].includes(modeByCode(x.mode)?.params ?? ''))
       || ['track', 'range'].includes(modeByCode(c?.catalog?.folders[folderName(nr)]?.card?.mode ?? 0)?.params ?? '');
@@ -1407,6 +1678,7 @@ export function joinDialog(fe, nr: number, rows, plan, o: { ordnerTitel: string;
     k.knopf('Abbrechen', false, () => { if (!schreibt) { ctl?.abort(); k.zu(); } });
     const los = k.knopf('Zusammenfügen', true);
     los.sensitive = !plan.problem;
+    enterDrueckt(feld, () => los);
     los.connect('clicked', async () => {
       ctl = new AbortController();
       const sig = ctl.signal;
@@ -1414,9 +1686,10 @@ export function joinDialog(fe, nr: number, rows, plan, o: { ordnerTitel: string;
       k.beschaeftigt(true, () => { if (!schreibt) { ctl.abort(); k.beschaeftigt(false); k.zu(); } });
       lauf.zeige('Wird zusammengefügt …', 0);
       try {
+        if (k.key) needCard(k.key);
         const s = card.value;
         const before = s?.scan?.folders.find((x) => x.number === nr);
-        if (!s || !before) throw new Error('Der Ordner ist nicht mehr auf der Karte.');
+        if (!s || !before) throw new Error('Der Ordner ist nicht mehr auf der SD-Karte.');
         // Vorher prüfen, ob die neue Reihenfolge sich speichern lässt: sonst stünde der neue Titel neben seinen Teilen.
         const reorder = planReorder(before, plan.order, { pureNumbers: settings.value.pureNumbers, tempDirs: s.scan?.tempDirs });
         if (reorder.leftovers.length) throw new Error(reorder.leftovers[0]);
@@ -1432,10 +1705,10 @@ export function joinDialog(fe, nr: number, rows, plan, o: { ordnerTitel: string;
         fe.stoppeWenn?.(fe.imOrdner(nr));
         schreibt = true;
         lauf.zeige(`Wird geschrieben … ${SCHREIBT}`, 1);
-        await writeGuard.during('tracks', async () => {
-          await dir.write(plan.first, merged.blob);
-          await afterRewrite(dir, nr, before, [{ file: plan.first, oldSize: quellen[0].size, size: merged.blob.size, durationSec, title: tags.title }]);
-        });
+        await writeGuard.during('tracks', () => workOnCard(k.key, async (root) => {
+          await (await root.dir(folderName(nr))).write(plan.first, merged.blob);
+          await afterRewrite(dir, nr, before, [{ file: plan.first, oldSize: quellen[0].size, size: merged.blob.size, durationSec, title: tags.title }], k.key);
+        }));
         schreibt = false;
         ergebnis = { lossless: !!merged.lossless };
         k.beschaeftigt(false); k.zu();
@@ -1464,9 +1737,10 @@ export function aufnahmeProgramm(): string[] | null {
   return null;
 }
 
-export function aufnahmeDialog(fe, nr: number) {
+export function aufnahmeDialog(fe, nr?: number) {
+  const ziel = nr || undefined;
   const prog = aufnahmeProgramm();
-  const k = dialog(fe, 'Aufnehmen', 480);
+  const k = dialog(fe, 'Aufnehmen', 480, undefined, !nr);
   const g = k.gruppe({ description: nr ? 'Kommt in diesen Ordner.' : 'Kommt in einen neuen Ordner.' });
   const name = new Adw.EntryRow({ title: 'Name der Aufnahme', text: '' });
   g.add(name);
@@ -1486,15 +1760,28 @@ export function aufnahmeDialog(fe, nr: number) {
   const zustand = new Gtk.Label({ label: '', wrap: true, css_classes: ['dim-label'], justify: Gtk.Justification.CENTER });
   hg.add(zustand);
   if (!prog) k.problem('Kein Aufnahmeprogramm gefunden. Nötig: „pulseaudio-utils“ oder „alsa-utils“.');
-  k.knopf('Abbrechen', false, () => k.zu());
+  k.abbrechenKnopf();
+  k.eigeneArbeit();
   const nimm = k.knopf('In den Ordner legen', true);
   nimm.sensitive = false;
-  const pfad = k.temp(GLib.build_filenamev([GLib.get_tmp_dir(), `tonuino-aufnahme-${Date.now()}.wav`]));
+  // Jede Aufnahme in eine eigene Datei: klappt die nächste nicht, bleibt die vorige (Prüfung 22.12., M2).
+  let pfad = '', neuerPfad = '';
   let proc = null, uhr = 0, startZeit = 0, sek = 0;
+  const frage = { titel: 'Aufnahme verwerfen?', text: 'Sie liegt noch in keinem Ordner.', bleiben: 'Behalten' };
+  k.frageErst(() => !!pfad, { ...frage, antworten: [['Verwerfen', Adw.ResponseAppearance.DESTRUCTIVE, () => {}]] });
+  /** Fragt, bevor eine fertige Aufnahme verschwindet. */
+  const darfWeg = () => new Promise<boolean>((ok) => {
+    if (!pfad) { ok(true); return; }
+    const a = new Adw.AlertDialog({ heading: frage.titel, body: frage.text, default_response: 'nein', close_response: 'nein' });
+    a.add_response('nein', frage.bleiben); a.add_response('ja', 'Verwerfen');
+    a.set_response_appearance('ja', Adw.ResponseAppearance.DESTRUCTIVE);
+    a.connect('response', (_a, r) => ok(r === 'ja'));
+    a.present(fe.win);
+  });
   /** Spitze der letzten 100 ms (16 Bit mono, 44,1 kHz), 0 bis 1 in dB-Schritten; null, solange keine Daten da sind. */
   const liesPegel = () => {
     try {
-      const datei = Gio.File.new_for_path(pfad);
+      const datei = Gio.File.new_for_path(neuerPfad);
       const groesse = datei.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null).get_size();
       if (groesse < 44 + 64) return null;
       const n = Math.min(8820, groesse - 44) & ~1;
@@ -1511,12 +1798,19 @@ export function aufnahmeDialog(fe, nr: number) {
   };
   const halt = () => { if (proc) { try { proc.send_signal(2); } catch { proc.force_exit(); } } };
   const fertig = () => { if (uhr) GLib.source_remove(uhr); uhr = 0; proc = null; pegel.opacity = 0; auf.icon_name = 'media-record-symbolic'; auf.tooltip_text = 'Aufnehmen'; k.beschaeftigt(false); };
-  auf.connect('clicked', () => {
+  let dauer = 0;
+  const zeigeStand = () => { anzeige.label = formatDuration(dauer) || '0:00'; zustand.label = ''; hoer.sensitive = neu.sensitive = nimm.sensitive = !!pfad; };
+  auf.connect('clicked', async () => {
     if (proc) { halt(); return; }
     if (!prog) return;
+    // Lieber vor dem Sprechen sagen, dass die Aufnahme nirgends hinkann. Ein laufendes Übertragen ist bis dahin meist fertig.
+    const grund = session.value.phase === 'writing' ? null : recordingBlocked(session.value, ziel);
+    if (grund) { k.problem(grund); return; }
+    if (!(await darfWeg()) || proc) return;
     fe.stoppe?.();
-    try { proc = Gio.Subprocess.new([...prog, pfad], Gio.SubprocessFlags.STDERR_PIPE); }
-    catch (e) { k.problem(`Das Mikrofon ließ sich nicht öffnen. ${messageOf(e)}`); return; }
+    neuerPfad = k.temp(GLib.build_filenamev([GLib.get_tmp_dir(), `tonuino-aufnahme-${Date.now()}.wav`]));
+    try { proc = Gio.Subprocess.new([...prog, neuerPfad], Gio.SubprocessFlags.STDERR_PIPE); }
+    catch (e) { printerr(`aufnehmen: ${messageOf(e)}`); k.problem('Das Mikrofon ließ sich nicht öffnen.'); return; }
     k.problem(null);
     startZeit = Date.now(); sek = 0;
     auf.icon_name = 'media-playback-stop-symbolic'; auf.tooltip_text = 'Stopp';
@@ -1534,44 +1828,60 @@ export function aufnahmeDialog(fe, nr: number) {
     p.wait_async(null, () => {
       const err = (() => { try { const [, , e] = p.communicate_utf8(null, null); return e; } catch { return ''; } })();
       fertig();
-      const da = GLib.file_test(pfad, GLib.FileTest.EXISTS) && sek > 0.5;
-      if (!da) { k.problem(`Das Mikrofon ließ sich nicht öffnen. ${err?.trim() ?? ''}`); zustand.label = ''; return; }
-      zustand.label = `${formatDuration(sek)}`;
-      hoer.sensitive = neu.sensitive = nimm.sensitive = true;
+      const da = GLib.file_test(neuerPfad, GLib.FileTest.EXISTS) && sek > 0.5;
+      if (da) { pfad = neuerPfad; dauer = sek; }
+      // Was das Aufnahmeprogramm dazu sagt, ist englisch und hilft hier niemandem: nur ins Protokoll.
+      else { printerr(`aufnehmen: ${err?.trim() ?? ''}`); k.problem('Das Mikrofon ließ sich nicht öffnen.'); }
+      zeigeStand();
     });
   });
   hoer.connect('clicked', () => fe.spiele(pfad, hoer));
-  neu.connect('clicked', () => { fe.stoppe?.(); anzeige.label = '0:00'; hoer.sensitive = neu.sensitive = nimm.sensitive = false; zustand.label = ''; });
-  nimm.connect('clicked', () => {
+  neu.connect('clicked', async () => { if (!(await darfWeg()) || proc) return; fe.stoppe?.(); pfad = ''; dauer = 0; zeigeStand(); });
+  enterDrueckt(name, () => nimm);
+  nimm.connect('clicked', async () => {
     fe.stoppe?.();
+    const grund = recordingBlocked(session.value, ziel);
+    if (grund) { k.problem(grund); return; }
+    k.problem(null);
+    auf.sensitive = hoer.sensitive = neu.sensitive = nimm.sensitive = false;
+    k.beschaeftigt(true);
     try {
       const [, bytes] = GLib.file_get_contents(pfad);
-      const wav = new Blob([bytes], { type: 'audio/wav' });
+      const wav = new Blob([bytes as BlobPart], { type: 'audio/wav' });
       const file = recordingFileName(name.text.trim() || 'Aufnahme');
-      k.zu();
-      takeRecording(wav, file, nr).catch((e) => fe.meldung(`Die Aufnahme ließ sich nicht übernehmen: ${messageOf(e)}`));
-      hinzufuegen(fe, nr);
-    } catch (e) { k.problem(`Die Aufnahme ließ sich nicht übernehmen: ${messageOf(e)}`); }
+      // Erst zu, wenn sie wirklich übernommen ist: beim Schließen wird die Datei gelöscht.
+      await takeRecording(wav, file, ziel);
+      k.beschaeftigt(false); k.zu();
+      hinzufuegen(fe, ziel);
+    } catch (e) {
+      k.beschaeftigt(false); auf.sensitive = true; zeigeStand();
+      k.problem(`Die Aufnahme ließ sich nicht übernehmen: ${messageOf(e)}`);
+    }
   });
-  k.d.connect('closed', () => { halt(); });
+  k.d.connect('closed', () => { halt(); if (pfad && fe.spielerPfad === pfad) fe.stoppe?.(); });
   k.zeige();
 }
 
+const hatCover = (nr: number) => { const s = card.peek(), e = s?.catalog?.folders[folderName(nr)]; return !!(e?.cover && s.covers?.has(e.cover)); };
+/** Cover, die nebenher gefunden, aber noch nicht übernommen sind (alle oder nur für `nur`). */
+export const coverVorschlaege = (nur?: number[]) => openProposals(autoCovers.peek(), hatCover).filter((p) => !nur || nur.includes(p.folder));
+/** Ein gefundenes Bild in `ziel` laden. Liefert, ob es kam. */
+export const holeBild = (url: string, ziel) => coverFetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((ab) => { const t = textur(new Uint8Array(ab)); if (t) ziel.paintable = t; return !!t; }).catch(() => false);
+
 /** Fehlende Cover suchen: alle Ordner ohne Cover auf einmal (wie BulkCoverDialog.tsx in 0.7.4). Gespeichert wird erst bei „Übernehmen“. */
 export function alleCoverDialog(fe, nur?: number[]) {
-  let zeilen = newRows(coverlessOnCard(nur));
+  // Was nebenher schon gefunden ist, steht gleich da.
+  const schon = new Map(coverVorschlaege(nur).map((p) => [p.folder, [...p.candidates]] as [number, (typeof p.candidates)[number][]]));
+  let zeilen = newRows(coverlessOnCard(nur)).map((r) => { const c = schon.get(r.target.folder); return c ? withResult(r, { candidates: c, warnings: [] }) : r; });
   const k = dialog(fe, 'Fehlende Cover suchen', 640); // ohne feste Höhe (Audit 0.4.5, L11)
   const g = k.gruppe();
   const fs = fortschritt(g);
   const liste = k.gruppe();
   const ui = new Map();
   let suche: AbortController | null = null, laden: AbortController | null = null;
-  /** Liefert, ob das Bild kam. */
-  const holeBild = (url, ziel) => coverFetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((ab) => { const t = textur(new Uint8Array(ab)); if (t) ziel.paintable = t; return !!t; }).catch(() => false);
   const zeile = (nr) => zeilen.find((r) => r.target.folder === nr);
   // Hat der Ordner inzwischen ein Cover (z. B. von der Suche im Hintergrund), gilt er als gespeichert (Audit R2, Cover 3).
-  const hatCover = (nr) => { const s = card.peek(); const e = s?.catalog?.folders[folderName(nr)]; return !!(e?.cover && s.covers?.has(e.cover)); };
-  const schonVersorgt = () => { for (const r of zeilen) if (!r.saved && hatCover(r.target.folder)) aendern(r.target.folder, (x) => ({ ...x, saved: true, checked: false, error: undefined })); };
+  const schonVersorgt = () => { if (k.key && grundFuer(k.key)) return; for (const r of zeilen) if (!r.saved && hatCover(r.target.folder)) aendern(r.target.folder, (x) => ({ ...x, saved: true, checked: false, error: undefined })); };
   const aendern = (nr, fn) => { zeilen = zeilen.map((r) => (r.target.folder === nr ? fn(r) : r)); zeigen(nr); knoepfe(); };
   for (const r of zeilen) {
     const nr = r.target.folder;
@@ -1614,14 +1924,15 @@ export function alleCoverDialog(fe, nur?: number[]) {
       }
     }
   };
-  const suchen = async () => {
+  const suchen = async (alle = true) => {
     suche?.abort(); const ctl = (suche = new AbortController());
     los.sensitive = false; k.problem(null);
+    resetServiceHealth();
     // Die Suche im Hintergrund fragt dieselben Dienste (iTunes nur alle 3 s): solange anhalten (Audit R2, Cover 3).
     stopAutoCovers();
     try {
       // Mehr Suchen gleichzeitig (Audit R2, Cover 3: 47 Ordner brauchten 6 Minuten); schon versorgte Ordner überspringen.
-      await runBulkSearch(zeilen.filter((r) => !r.saved).map((r) => r.target), {
+      await runBulkSearch(zeilen.filter((r) => !r.saved && (alle || r.status === 'waiting')).map((r) => r.target), {
         signal: ctl.signal,
         concurrency: Math.max(SEARCH_CONCURRENCY, 8),
         search: (query, signal, target) => (hatCover(target.folder) ? Promise.resolve({ candidates: [], warnings: [] }) : searchCovers(query, { fetchFn: coverFetch, ...searchOptionsFor(target, signal) })),
@@ -1667,8 +1978,8 @@ export function alleCoverDialog(fe, nur?: number[]) {
         // Ordner, die die tonuino-studio.json noch nicht kennt, erst eintragen (Audit R2, Cover 1).
         const s0 = card.peek();
         const neu = s0?.catalog ? fertig.map((x) => x.folder).filter((n) => !s0.catalog.folders[folderName(n)] && s0.scan?.folders.some((f) => f.number === n)) : [];
-        if (neu.length) await updateCatalog((cc) => { for (const n of neu) cc.folders[folderName(n)] ??= emptyEntry(n); }, { touchFolders: neu });
-        const gespeichert = new Set(await setCoversAnywhere(fertig.sort((a, b) => a.folder - b.folder), { onlyMissing: true }));
+        if (neu.length) await updateCatalog((cc) => { for (const n of neu) cc.folders[folderName(n)] ??= emptyEntry(n); }, { touchFolders: neu, key: k.key });
+        const gespeichert = new Set(await setCoversAnywhere(fertig.sort((a, b) => a.folder - b.folder), { onlyMissing: true, key: k.key }));
         for (const nr of gespeichert) aendern(nr, (x) => ({ ...x, saved: true, checked: false, error: undefined }));
         schonVersorgt();
         const ohne = fertig.filter((x) => !gespeichert.has(x.folder) && !zeile(x.folder)?.saved);
@@ -1688,5 +1999,5 @@ export function alleCoverDialog(fe, nur?: number[]) {
   const ab = effect(() => { card.value; if (!warten) warten = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { warten = 0; schonVersorgt(); knoepfe(); return GLib.SOURCE_REMOVE; }); });
   k.d.connect('closed', () => { suche?.abort(); laden?.abort(); ab(); if (warten) GLib.source_remove(warten); warten = 0; });
   k.zeige();
-  if (zeilen.some((r) => r.target.query)) void suchen();
+  if (zeilen.some((r) => r.target.query && r.status === 'waiting')) void suchen(false);
 }

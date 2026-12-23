@@ -1,7 +1,8 @@
 // „Entdecken“ wie SourcesPage.tsx/EntryView.tsx in 0.7.4: freie Hörspiele, Hörbücher und Lieder, Suche, Art und Alter,
 // Regale je Sendung, die Seite einer Quelle mit Reinhören, Auswahl und „Zur Box hinzufügen“. Laden und Übergabe an
 // „Titel hinzufügen“ macht der Controller der App (features/sources/state.ts), hier nur die GTK-Oberfläche.
-// @ts-nocheck
+import type { Fenster } from './main';
+import { linkOeffnen } from './links';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -29,12 +30,14 @@ import { browseShelves, coverOf, SHELF_MAX, shortTitle, storyMeta } from '../../
 import {
   addFromSources, addSaved, blocker, cancelRun, canUpdateList, cardModeChoice, cardModeFor, confirmBig, continueWithout, currentIndex, dropFallback, ensureIndex, enterSource,
   focusItem, handOffBlocker, indexState, kindChoice, localListMode, offeredKinds, online, packageMode, pickedKeys, prefs, resumeHandOff, retryMissing, run, searchText,
-  setPicked, togglePicked, updatePrefs,
+  setOnline, setPicked, togglePicked, updatePrefs,
 } from '../../src/features/sources/state';
 import { canWatchDownloads, downloadWatch, startWatch, stopWatch } from '../../src/features/sources/downloadsWatch';
 import { markTaken, newMemory, settledFiles, WATCH_POLL_MS } from '../../src/core/sources/downloadsWatch';
 import { hinzufuegen } from './hinzufuegen';
-import { beimWeg } from './weg';
+import { pixbufLesen, texturAusPixbuf } from './bilder';
+import { beimWeg, menueMitTipp } from './weg';
+import { pfadVon } from './dienst';
 import { anleitungZeile } from './ziffer';
 import { seiteAbbauen } from './bastler';
 import { setzeVorladen } from './startkarte';
@@ -50,7 +53,7 @@ const GESEHEN = new Map();
 
 // ---------- Brücke zur App: Adresse, Online, Meldungen ----------
 let F = null;
-function bruecke(f) {
+function bruecke(f: Fenster) {
   if (F) return;
   F = f;
   if (GLib.getenv('TONUINO_DEBUG')) effect(() => printerr(`entdecken: ${JSON.stringify(indexState.value).slice(0, 300)} ${currentIndex.value?.from} ${currentIndex.value?.index.entries.length}`));
@@ -59,14 +62,15 @@ function bruecke(f) {
   Object.defineProperty(globalThis.location, 'hash', { configurable: true, get: () => hash, set: (h) => { hash = h; route.value = parseHash(h); } });
   effect(() => {
     const r = route.value;
-    if (r.page === 'add' || r.page === 'musik') GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { hinzufuegen(f, r.folder); return false; });
+    if (r.page === 'add' || r.page === 'musik') GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { hinzufuegen(f, 'folder' in r ? r.folder : undefined); return false; });
     else if (r.page === 'box') f.stack.set_visible_child_name('box');
   });
   const mon = Gio.NetworkMonitor.get_default();
-  mon.connect('network-changed', (_m, an) => (online.value = an));
+  // Wieder online: eine Liste, die nicht laden konnte, holt setOnline gleich nach. GLib meldet jeden Wechsel mehrmals.
+  mon.connect('network-changed', (_m, an) => { if (an !== online.peek()) setOnline(an); });
 }
 
-const oeffne = (url) => { if (GLib.getenv('TONUINO_DEBUG')) printerr('oeffne ' + url); if (url) void plat().openExternal(url); };
+const oeffne = (url) => { if (GLib.getenv('TONUINO_DEBUG')) printerr('oeffne ' + url); if (url) linkOeffnen(F, url); };
 const label = (text, klassen = [], extra = {}) => new Gtk.Label({ label: text, wrap: true, xalign: 0, css_classes: klassen, ...extra });
 const zeile = (titel, unter?, extra = {}) => new Adw.ActionRow({ title: titel, subtitle: unter ?? '', title_lines: 0, subtitle_lines: 0, use_markup: false, ...extra });
 const vbox = (sp = 12, extra = {}) => new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: sp, ...extra });
@@ -151,16 +155,20 @@ function weiter() {
 const lies = (pfad) => new Promise<Uint8Array | null>((ok) => {
   Gio.File.new_for_path(pfad).load_contents_async(null, (d, r) => { try { const [, b] = d.load_contents_finish(r); ok(b?.length ? b : null); } catch { ok(null); } });
 });
+/** Größtes Cover auf der Seite (200) mal Skalierung des Bildschirms: in voller Größe lägen bis zu 170 MB im Speicher. */
+const COVER_KANTE = 200;
+const skala = () => { let s = 1; const m = Gdk.Display.get_default().get_monitors(); for (let i = 0; i < m.get_n_items(); i++) s = Math.max(s, (m.get_item(i) as Gdk.Monitor).get_scale_factor()); return s; };
+const alsTextur = async (b: Uint8Array) => texturAusPixbuf(await pixbufLesen(b, COVER_KANTE * skala(), true));
 async function ladeCover(url) {
   const datei = GLib.build_filenamev([coverOrdner, GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, url, -1)]);
   const da = await lies(datei); // fehlt die Datei, kommt das Bild aus dem Netz
-  if (da) return Gdk.Texture.new_from_bytes(new GLib.Bytes(da));
+  if (da) return alsTextur(da);
   if (online.value === false) return null;
-  const r = await fetch(url);
+  const r = await fetch(url, { maxBytes: 30_000_000 } as any);
   // Ungelesen hielte die Antwort ihre Verbindung, bis der GC sie findet (die Antwort kommt als Strom).
   if (!r.ok) { void r.body?.cancel?.(); return null; }
   const b = await r.bytes();
-  const t = Gdk.Texture.new_from_bytes(new GLib.Bytes(b));
+  const t = await alsTextur(b);
   try { GLib.mkdir_with_parents(coverOrdner, 0o755); if (b.length <= 1_500_000) { GLib.file_set_contents(datei, b); cacheAufraeumen(); } }
   catch (e) { if (GLib.getenv('TONUINO_DEBUG')) printerr(`cover nicht gemerkt: ${e}`); }
   return t;
@@ -273,7 +281,7 @@ function reinhoerKnopf(key, url, fehler) {
 }
 
 // ---------- Was gerade lädt (RunPanel) ----------
-function laufLeiste(f, hier?: () => string | undefined) {
+function laufLeiste(f: Fenster, hier?: () => string | undefined) {
   const rev = new Gtk.Revealer({ transition_type: Gtk.RevealerTransitionType.SLIDE_UP });
   const box = hbox(12, { css_classes: ['toolbar', 'quelle-leiste'], margin_start: 12, margin_end: 12, margin_top: 8, margin_bottom: 8 });
   rev.set_child(box);
@@ -338,7 +346,7 @@ function laufLeiste(f, hier?: () => string | undefined) {
 }
 
 let grossFrage = null;
-function grosserDownload(f) {
+function grosserDownload(f: Fenster) {
   effect(() => {
     const r = run.value;
     if (r?.phase !== 'confirm') { grossFrage?.force_close(); grossFrage = null; return; }
@@ -397,12 +405,12 @@ function listenHinweise(ready) {
 }
 
 /** Warum „Zur Box hinzufügen“ gerade nicht geht (Hold), mit dem Weg hinaus. */
-function halt(f, b, offline = false, busy = false) {
+function halt(f: Fenster, b, offline = false, busy = false) {
   if (offline) return label(OFFLINE_HINT, ['caption', 'dim-label']);
   if (b) {
     const box = hbox(6);
     box.append(label(blockerText(b, packageMode.value), ['caption', 'dim-label'], { hexpand: false }));
-    const weg = b.kind === 'card' ? ['Zu „Meine Box“', () => { f.nav.pop_to_tag('start'); f.stack.set_visible_child_name('box'); }]
+    const weg: [string, () => void] = b.kind === 'card' ? ['Zu „Meine Box“', () => { f.nav.pop_to_tag('start'); f.stack.set_visible_child_name('box'); }]
       : b.kind === 'folder' ? ['Zur Auswahl', () => hinzufuegen(f, b.folder)]
       : b.kind === 'result' ? ['Ansehen', () => hinzufuegen(f)]
       : b.kind === 'rest' ? ['Zur Übertragung', () => hinzufuegen(f, b.folder)] : null;
@@ -420,7 +428,7 @@ function abzeichen(entry) {
 }
 
 // ---------- Übersicht ----------
-export function entdeckenSeite(f) {
+export function entdeckenSeite(f: Fenster) {
   bruecke(f);
   grosserDownload(f);
   const aussen = vbox(0);
@@ -435,6 +443,7 @@ export function entdeckenSeite(f) {
   // Suche bleibt stehen, damit Tippen den Cursor behält; der Rest darunter baut sich neu.
   const suche = new Gtk.SearchEntry({ placeholder_text: 'Titel oder Name suchen', hexpand: true, text: searchText.peek() });
   suche.connect('search-changed', () => { if (searchText.peek() !== suche.text) searchText.value = suche.text; });
+  suche.connect('stop-search', () => { suche.text = ''; });
   const filter = vbox(10);
   filter.append(suche);
   // Art, Alter und Trefferzahl brechen in schmalen Fenstern um (Audit 2, 1.3).
@@ -476,7 +485,7 @@ export function entdeckenSeite(f) {
     const s = indexState.value;
     const p = prefs.value, kind = kindChoice.value, text = searchText.value;
     const kinds = offeredKinds.value;
-    const k = JSON.stringify([!!ready, ready?.loadedAt, ready?.from, s.status, s.reason, p, kind, text, online.value, kinds]);
+    const k = JSON.stringify([!!ready, ready?.loadedAt, ready?.from, s.status, 'reason' in s && s.reason, p, kind, text, online.value, kinds]);
     if (k === schluessel) return;
     schluessel = k;
     leeren(kopfFehlt); leeren(wahl); leeren(unten);
@@ -549,7 +558,7 @@ export function entdeckenSeite(f) {
 }
 
 /** „Quellenliste speichern“ (wie OriginsSection in 0.7.4): woher die Dateien aus „Entdecken“ auf der Karte kommen. */
-export async function quellenlisteSpeichern(f) {
+export async function quellenlisteSpeichern(f: Fenster) {
   const s = card.value;
   if (!s?.catalog) return;
   const name = s.catalog.name ?? s.volume.label;
@@ -559,7 +568,7 @@ export async function quellenlisteSpeichern(f) {
 }
 const hatQuellen = () => Object.values(card.value?.catalog?.folders ?? {}).some((x: any) => x.origins?.length);
 
-function fusszeile(f, ready) {
+function fusszeile(f: Fenster, ready) {
   const b = hbox(18, { margin_top: 12 });
   b.append(label(`Stand der Liste: ${dayLabel(ready.index.generatedAt)}`, ['caption', 'dim-label'], { wrap: false }));
   const woher = new Gtk.Button({ label: 'Woher kommen die Inhalte?', css_classes: ['flat', 'caption'] });
@@ -575,7 +584,7 @@ function fusszeile(f, ready) {
 }
 
 /** LeadPick: der eine große Tipp. */
-function tipp(f, r) {
+function tipp(f: Fenster, r) {
   const title = pickTitle(r);
   // Bild neben dem Text, im schmalen Fenster darüber (Audit 2, 1.3).
   const b = new Gtk.FlowBox({ selection_mode: Gtk.SelectionMode.NONE, css_classes: ['card'], margin_bottom: 6, min_children_per_line: 1, max_children_per_line: 2, homogeneous: false, column_spacing: 8 });
@@ -634,11 +643,45 @@ function reihe(titel, mehr, mehrKlick, kinder) {
   for (const k of kinder) zeile.append(k);
   const sw = radNachUnten(new Gtk.ScrolledWindow({ child: zeile, vscrollbar_policy: Gtk.PolicyType.NEVER, hscrollbar_policy: Gtk.PolicyType.AUTOMATIC, propagate_natural_height: true }));
   W?.reihe(sw);
+  blaettern(sw, zeile, kopf);
   b.append(sw);
   return b;
 }
 
-function regal(f, s) {
+/** Zwei Pfeile im Kopf der Reihe, nur wenn nicht alles hineinpasst: blättern um ganze Kacheln (Prüfung 22.12., L1). */
+function blaettern(sw, zeile, kopf) {
+  const pfeile = hbox(0, { visible: false, valign: Gtk.Align.CENTER });
+  const a = sw.hadjustment;
+  let lauf = null;
+  const pfeil = (icon, tipp, richtung) => {
+    const p = new Gtk.Button({ icon_name: icon, tooltip_text: tipp, css_classes: ['flat', 'circular'] });
+    p.connect('clicked', () => {
+      const k = zeile.get_first_child(); if (!k) return;
+      const breit = k.get_width() + zeile.spacing;
+      const ziel = Math.round((lauf ? lauf.value_to : a.value) / breit + richtung * Math.max(1, Math.floor((a.page_size + zeile.spacing) / breit))) * breit;
+      lauf?.pause();
+      lauf = new Adw.TimedAnimation({ widget: sw, value_from: a.value, value_to: Math.max(0, Math.min(a.upper - a.page_size, ziel)), duration: 250, target: Adw.PropertyAnimationTarget.new(a, 'value') });
+      lauf.connect('done', () => { lauf = null; });
+      lauf.play();
+    });
+    pfeile.append(p);
+    return p;
+  };
+  const vor = pfeil('go-previous-symbolic', 'Zurückblättern', -1), nach = pfeil('go-next-symbolic', 'Weiterblättern', 1);
+  const stand = () => {
+    const links = a.value > 1, rechts = a.value < a.upper - a.page_size - 1;
+    // Am Ende der Reihe geht der Fokus auf den Pfeil zurück, sonst verlöre die Tastatur ihren Platz.
+    if (vor.has_focus && !links && rechts) { nach.sensitive = true; nach.grab_focus(); }
+    if (nach.has_focus && !rechts && links) { vor.sensitive = true; vor.grab_focus(); }
+    vor.sensitive = links; nach.sensitive = rechts;
+  };
+  a.connect('value-changed', stand);
+  // Erst nach dem Ausmessen umschalten: mitten im Anordnen bliebe der Kopf auf dem alten Stand.
+  a.connect('changed', () => { stand(); const an = a.upper > a.page_size + 1; if (an !== pfeile.visible) GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { pfeile.visible = an; return false; }); });
+  kopf.append(pfeile);
+}
+
+function regal(f: Fenster, s) {
   if (s.kind === 'sources') return reihe('Weitere Quellen', null, null, s.hits.map(({ entry, items }) => kachel(entry.cover, entry.title, countLabel(entry, items), () => quelleOeffnen(f, entry.id))));
   const entry = s.entry;
   const alle = `Alle ${countLabel(entry, entry.items)}`;
@@ -665,7 +708,7 @@ function regal(f, s) {
 }
 
 /** Suchtreffer als Liste (SourceCard, SingleCard). */
-function trefferListe(f, hits) {
+function trefferListe(f: Fenster, hits) {
   const liste = new Gtk.ListBox({ css_classes: ['boxed-list'], selection_mode: Gtk.SelectionMode.NONE });
   for (const h of hits) {
     const { entry, items } = h;
@@ -709,7 +752,7 @@ function passt(entry, item) {
   return (kind === 'alle' || item.category === kind) && (p.band === 'alle' || fitsBand(item.ages ?? entry.ages, p.band));
 }
 
-export function quelleOeffnen(f, id) {
+export function quelleOeffnen(f: Fenster, id) {
   bruecke(f);
   const alt = f.nav.find_page('quelle');
   if (alt) { if (alt._id === id) { f.nav.pop_to_page(alt); return; } f.nav.pop_to_tag('start'); }
@@ -850,7 +893,7 @@ export function quelleOeffnen(f, id) {
   };
 
   /** Die Titel einer Quelle (ItemList, ItemRow). */
-  function liste(f, entry, items, perItem, marked, keys) {
+  function liste(f: Fenster, entry, items, perItem, marked, keys) {
     const selectable = items.filter((it) => deliveryOf(entry, it) === 'direct');
     const thumbs = entry.items.some((it) => it.cover && it.cover !== entry.cover);
     const g = new Adw.PreferencesGroup({ title: `${listHeading(entry)} · ${items.length.toLocaleString('de-DE')}` });
@@ -894,7 +937,7 @@ export function quelleOeffnen(f, id) {
       if ((direct || opensFile(entry, item)) && page) { menu.append('Auf der Webseite öffnen', 'q.web'); const a = new Gio.SimpleAction({ name: 'web' }); a.connect('activate', () => oeffne(page)); ag.add_action(a); }
       const rep = reportHref(entry, item);
       if (rep) { menu.append('Melden', 'q.melden'); const a = new Gio.SimpleAction({ name: 'melden' }); a.connect('activate', () => oeffne(rep)); ag.add_action(a); }
-      if (menu.get_n_items()) { const mb = new Gtk.MenuButton({ icon_name: 'view-more-symbolic', menu_model: menu, valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: `Mehr zu ${item.title}` }); mb.insert_action_group('q', ag); z.add_suffix(mb); }
+      if (menu.get_n_items()) { const mb = menueMitTipp({ icon_name: 'view-more-symbolic', menu_model: menu, valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: `Mehr zu ${item.title}` }); mb.insert_action_group('q', ag); z.add_suffix(mb); }
       if (chosen?.key === item.key) fokusZeile = z;
       g.add(z);
     }
@@ -902,7 +945,7 @@ export function quelleOeffnen(f, id) {
   }
 
   /** Ein Album: als Ganzes, Lieder zum Reinhören (WorkCard). */
-  function werk(f, entry, item) {
+  function werk(f: Fenster, entry, item) {
     const files = filesInOrder(item);
     const seconds = item.durationSec ?? (files.every((x) => x.durationSec) ? files.reduce((s, x) => s + (x.durationSec ?? 0), 0) : undefined);
     const bytes = plannedBytes(picksOf(entry, [item]));
@@ -929,7 +972,7 @@ export function quelleOeffnen(f, id) {
   }
 
   /** Unten am Fenster: wie viel gewählt ist, eine Karte oder je eine, „Zur Box hinzufügen“. */
-  function auswahlLeiste(f, entry) {
+  function auswahlLeiste(f: Fenster, entry) {
     const keys = pickedKeys(entry.id);
     const items = entry.items.filter((it) => keys.has(it.key) && deliveryOf(entry, it) === 'direct');
     if (!items.length) return null;
@@ -950,7 +993,7 @@ export function quelleOeffnen(f, id) {
   }
 
   /** Datei von der Webseite des Anbieters hier ablegen (SaveAndDrop). */
-  function ablage(f, entry) {
+  function ablage(f: Fenster, entry) {
     const folded = isWholeWork(entry);
     const g = new Adw.PreferencesGroup({ title: folded ? 'Lieder selbst herunterladen' : '' });
     const ziel = folded ? new Adw.ExpanderRow({ title: 'So geht’s', expanded: false }) : null;
@@ -984,7 +1027,7 @@ export function quelleOeffnen(f, id) {
     welcheFolge(f, entry, files.filter((x) => x.pick), unknown.map((x, i) => ({ source: x.source, facts: facts[i], choice: guessSavedChoice(entry, facts[i]) ?? '' })), add);
   }
 
-  drop.connect('drop', (_d, wert) => { void globalThis.__ipc.lassFallen(wert.get_files().map((x) => x.get_path()).filter(Boolean)); return true; });
+  drop.connect('drop', (_d, wert: any) => { globalThis.__ipc.lassFallen(wert.get_files().map(pfadVon).filter(Boolean)).catch((e) => f.meldung(`Die Dateien ließen sich nicht lesen: ${fehlerText(e)}`, { fehler: true })); return true; });
   let stopDrop = null;
   const gefallen = (quellen) => { const entry = currentIndex.peek()?.index.entries.find((e) => e.id === id); if (entry) void nimm(entry, quellen); };
 
@@ -1036,7 +1079,7 @@ export function quelleOeffnen(f, id) {
 }
 
 /** „Welche Folge ist das?“ für gespeicherte Dateien, die die Liste nicht am Namen erkennt (WhichDialog). */
-function welcheFolge(f, entry, known, unknown, onAdd) {
+function welcheFolge(f: Fenster, entry, known, unknown, onAdd) {
   const NONE = '-';
   const options = savedChoices(entry);
   const anyway = canAddUnmatched(entry);

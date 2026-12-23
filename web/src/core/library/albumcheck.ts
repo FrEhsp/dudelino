@@ -32,7 +32,9 @@ export interface Gap {
  */
 export function numberGaps(tracks: readonly DraftTrack[]): Gap[] {
   if (tracks.length < 2) return [];
-  const fromTags = tracks.every((t) => t.info?.trackNo);
+  // Songs from several albums keep the numbers they had there.
+  const albums = new Set(tracks.map((t) => t.info?.album?.trim().toLowerCase()).filter(Boolean));
+  const fromTags = albums.size <= 1 && tracks.every((t) => t.info?.trackNo);
   const fromNames = !fromTags && tracks.every((t) => leadingNumber(t.source.name) !== undefined);
   if (!fromTags && !fromNames) return [];
   const discs = new Map<number, { nos: number[]; of: Set<number | undefined> }>();

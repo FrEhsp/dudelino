@@ -8,7 +8,7 @@ export interface ReaderPort {
   /** Resolves true once the card is off the reader; false when the run was stopped. */
   waitForRemoval(uid: string, signal: AbortSignal): Promise<boolean>;
   read(): Promise<{ data: Uint8Array; uid?: string }>;
-  /** Writes the card `uid`; the phone refuses when another card came meanwhile (code 'wrong-card'). */
+  /** Writes the card `uid`; refused when another card came meanwhile (code 'wrong-card'). */
   write(data: Uint8Array, uid: string): Promise<void>;
 }
 
@@ -56,6 +56,14 @@ export type RunEnd = { kind: 'done' } | { kind: 'stopped' } | { kind: 'failed'; 
 
 export function newRunMemory(): RunMemory {
   return { writtenTo: new Map(), done: new Set() };
+}
+
+/**
+ * The items without a card at the end of a run: skipped, or their card was
+ * overwritten with another one in the same run (event 'written', `replaced`).
+ */
+export function withoutTheirCard<T extends { key: string }>(items: T[], memory: RunMemory): T[] {
+  return items.filter((i) => !memory.done.has(i.key));
 }
 
 /**

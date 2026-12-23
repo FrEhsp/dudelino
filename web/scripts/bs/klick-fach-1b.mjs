@@ -1,6 +1,6 @@
-// Klick-Test für das Fach nach Audit-Runde 1b: M1 (Doppelklick auf „Endgültig löschen“ oder „Verschieben“ trifft die
+// Klick-Test für das Fach nach Audit-Runde 1b: M1 (Doppelklick auf „Löschen“ oder „Verschieben“ trifft die
 // Kachel darunter), M2 („Speichern“ in langen Listen aus dem Bild), M3 (Pfeilknöpfe an der Titelzeile), M7 (Satz beim
-// Löschen des letzten Titels), M8 (Fokus nach Enter im Feld „Name“), M10 („Titel dazu“ im Fach), MG1 (Zusammenfügen:
+// Löschen des letzten Titels), M8 (Fokus nach Enter im Feld „Name“), M10 („Titel hinzufügen“ im Fach), MG1 (Zusammenfügen:
 // Liste springt, Leiste aus dem Bild), MG2 (Dateien aufs Fach ziehen fragt erst), MG4 (Zeilenmenü bei vorgemerktem
 // Löschen), CG6 („Ohne Cover“ bei einem neuen Album).
 // DIST=/tmp/bs-musik BENCH_CARD=mia node scripts/bs/klick-fach-1b.mjs   (nur einige: NUR=M1,M3)
@@ -42,7 +42,7 @@ const warte = (p, ms = 300) => p.waitForTimeout(ms);
 const kachel = (p, nr) => p.locator(`.shelf-card[aria-label^="${nr} "]`).first();
 const fach = (p) => p.locator('.split-sidebar');
 const modal = (p) => p.locator('.modal').last();
-const offenesFach = (p) => fach(p).locator('.window-title').first().innerText().catch(() => null);
+const offenesFach = (p) => fach(p).getAttribute('aria-label').catch(() => null);
 const titelZeile = (p, i) => fach(p).locator('.titel-zeile').nth(i);
 const titelNamen = (p) => fach(p).locator('.titel-zeile .row-title').allInnerTexts();
 async function titelMenue(p, i, punkt) {
@@ -75,8 +75,7 @@ if (teil('M1')) {
     let knopf;
     if (was === 'loeschen') {
       await titelMenue(p, 1, 'Löschen');
-      await fach(p).getByRole('button', { name: 'Speichern', exact: true }).click(); await warte(p, 900);
-      knopf = modal(p).getByRole('button', { name: 'Endgültig löschen' });
+      knopf = fach(p).locator('.fach-leiste').getByRole('button', { name: 'Löschen' });
     } else {
       await titelMenue(p, 0, 'An eine andere Stelle'); await warte(p, 900);
       await modal(p).locator('input').first().fill('3');
@@ -86,12 +85,11 @@ if (teil('M1')) {
     await warte(p, 2500);
     const jetzt = await offenesFach(p);
     const dialoge = await p.locator('.modal').count();
-    ok(jetzt === 'Nr. 08' && dialoge === 0, `M1: Doppelklick auf „${was === 'loeschen' ? 'Endgültig löschen' : 'Verschieben'}“ (zweiter Klick detail ${zweiter}) lässt Fach 08 offen (offen: ${jetzt}, Dialoge: ${dialoge})`);
+    ok(jetzt === 'Nr. 08' && dialoge === 0, `M1: Doppelklick auf „${was === 'loeschen' ? 'Löschen' : 'Verschieben'}“ (zweiter Klick detail ${zweiter}) lässt Fach 08 offen (offen: ${jetzt}, Dialoge: ${dialoge})`);
     if (was === 'loeschen') {
       // Der Fix schluckt nur Klicks an derselben Stelle: ein Klick woanders gleich danach geht.
-      await titelMenue(p, 0, 'Löschen');
-      await fach(p).getByRole('button', { name: 'Speichern', exact: true }).click(); await warte(p, 900);
-      await modal(p).getByRole('button', { name: 'Abbrechen' }).click();
+      await titelMenue(p, 0, 'Löschen'); await titelMenue(p, 1, 'Zuschneiden'); await warte(p, 900);
+      await modal(p).getByRole('button', { name: 'Zurück' }).click();
       await warte(p, 100);
       await fach(p).getByRole('button', { name: 'Verwerfen' }).click(); await warte(p, 300);
       ok(!(await fach(p).getByRole('button', { name: 'Verwerfen' }).count()), 'M1: ein Klick an anderer Stelle gleich nach dem Schließen wirkt');
@@ -107,8 +105,8 @@ if (teil('M2')) {
     for (const punkt of ['Nach unten', 'Löschen']) {
       await scrolleZu(p, 19); await warte(p, 200);
       await titelMenue(p, 19, punkt);
-      const speichern = fach(p).getByRole('button', { name: 'Speichern', exact: true });
-      ok(await sichtbar(speichern), `M2 ${g.join('x')}: nach „${punkt}“ bei Titel 20 ist „Speichern“ ohne Scrollen zu sehen`);
+      const speichern = fach(p).locator('.fach-leiste').getByRole('button', { name: punkt === 'Löschen' ? 'Löschen' : 'Speichern', exact: true });
+      ok(await sichtbar(speichern), `M2 ${g.join('x')}: nach „${punkt}“ bei Titel 20 ist der Knopf ohne Scrollen zu sehen`);
       ok(await sichtbar(fach(p).getByRole('button', { name: 'Verwerfen' })), `M2 ${g.join('x')}: „Verwerfen“ daneben`);
       await fach(p).getByRole('button', { name: 'Verwerfen' }).click(); await warte(p, 300);
     }
@@ -118,6 +116,11 @@ if (teil('M2')) {
 
 if (teil('M3')) {
   const { p, ctx } = await neu([1366, 768]);
+  // Mit der Maus nur der Griff (Bewertung 22.12.2026, Nr. 16), am Finger die Pfeile an der Zeile.
+  await kachel(p, '08').click(); await warte(p, 1000);
+  ok(await titelZeile(p, 3).locator('.zieh-griff').count() === 1 && await titelZeile(p, 3).getByRole('button', { name: 'Nach oben', exact: true }).count() === 0, 'M3: mit der Maus Griff ohne Pfeile an der Zeile');
+  await fach(p).getByRole('button', { name: 'Schließen', exact: true }).click(); await warte(p, 500);
+  await p.evaluate(() => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => (/pointer: coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q)); });
   await kachel(p, '08').click(); await warte(p, 1000);
   const vorher = await titelNamen(p);
   const hoch = titelZeile(p, 3).getByRole('button', { name: 'Nach oben', exact: true });
@@ -146,8 +149,7 @@ if (teil('M7')) {
   const { p, ctx } = await neu([1366, 768]);
   await kachel(p, '15').click(); await warte(p, 1000);
   await titelMenue(p, 0, 'Löschen');
-  await fach(p).getByRole('button', { name: 'Speichern', exact: true }).click(); await warte(p, 900);
-  const t = await modal(p).innerText();
+  const t = await fach(p).locator('.fach-leiste').innerText();
   ok(t.includes('Danach ist der Ordner leer.') && t.includes('Karten für diesen Ordner spielen danach nichts.') && !t.includes('andere Titel'), `M7: Satz beim Löschen des letzten Titels (${t.replace(/\s+/g, ' ').slice(0, 160)})`);
   await ctx.close();
 }
@@ -166,7 +168,7 @@ if (teil('M8')) {
 if (teil('M10')) {
   const { p, ctx } = await neu([1366, 768]);
   await kachel(p, '09').click(); await warte(p, 1000);
-  ok(await fach(p).getByRole('button', { name: 'Titel dazu', exact: true }).count() === 1 && !(await fach(p).getByRole('button', { name: 'Titel hinzufügen', exact: true }).count()), 'M10: im Fach heißt der Knopf „Titel dazu“');
+  ok(await fach(p).getByRole('button', { name: 'Titel hinzufügen', exact: true }).count() === 1, 'M10: im Fach heißt der Knopf „Titel hinzufügen“');
   await ctx.close();
 }
 
@@ -174,10 +176,12 @@ if (teil('MG4')) {
   const { p, ctx } = await neu([1366, 768]);
   await kachel(p, '08').click(); await warte(p, 1000);
   await titelMenue(p, 1, 'Löschen');
-  await titelZeile(p, 2).getByRole('button', { name: /^Mehr zu/ }).click(); await warte(p, 200);
-  const gesperrt = async (n) => (await p.locator('.dropdown-menu.show .dropdown-item', { hasText: n }).first().getAttribute('class'))?.includes('disabled') || await p.locator('.dropdown-menu.show .dropdown-item', { hasText: n }).first().isDisabled();
-  ok(await gesperrt('Zuschneiden') && await gesperrt('Titel-Infos bearbeiten'), 'MG4: „Zuschneiden …“ und „Titel-Infos bearbeiten …“ bei vorgemerktem Löschen gesperrt');
-  await p.keyboard.press('Escape');
+  // Nicht mehr grau ohne Grund (Bewertung 22.12.2026, Nr. 1): erst die Frage nach dem Vorgemerkten, dann der Dialog.
+  await titelMenue(p, 2, 'Zuschneiden');
+  const t = (await p.locator('.modal').allInnerTexts()).join('|');
+  ok(t.includes('Nicht gespeichert') && t.includes('zum Löschen vorgemerkt'), `MG4: „Zuschneiden …“ fragt bei vorgemerktem Löschen erst (${t.replace(/\s+/g, ' ').slice(0, 60)})`);
+  await p.locator('.modal').getByRole('button', { name: 'Zurück' }).click(); await warte(p, 300);
+  ok((await fach(p).innerText()).includes('1 Titel löschen?'), 'MG4: „Zurück“ lässt alles vorgemerkt');
   await ctx.close();
 }
 
@@ -247,11 +251,12 @@ if (teil('CG6')) {
   if (!(await suche.inputValue())) { await suche.fill('Testalbum'); await suche.press('Enter'); await warte(p, 2000); }
   await modal(p).locator('.cover-treffer button').first().click(); await warte(p, 1500);
   await modal(p).getByRole('button', { name: 'Übernehmen' }).click(); await warte(p, 1200);
-  const knoepfe = (await kopf.locator('button').allInnerTexts()).filter(Boolean);
+  await kopf.getByRole('button', { name: 'Mehr zum Cover' }).click(); await warte(p, 300);
+  const knoepfe = (await kopf.getByRole('menuitem').allInnerTexts()).map((x) => x.trim());
   ok(knoepfe.includes('Ohne Cover'), `CG6: nach „Übernehmen“ gibt es „Ohne Cover“ (${knoepfe.join(' | ')})`);
   if (knoepfe.includes('Ohne Cover')) {
-    await kopf.getByRole('button', { name: 'Ohne Cover' }).click(); await warte(p, 400);
-    ok((await kopf.innerText()).includes('Noch kein Cover'), 'CG6: „Ohne Cover“ nimmt das Cover weg');
+    await kopf.getByRole('menuitem', { name: 'Ohne Cover' }).click(); await warte(p, 400);
+    ok((await kopf.innerText()).includes('Cover suchen'), 'CG6: „Ohne Cover“ nimmt das Cover weg');
   }
   await ctx.close();
 }

@@ -115,6 +115,41 @@ export function place(keys: readonly string[], perSheet: number, used: Iterable<
   return out;
 }
 
+/**
+ * The labels gone on the last sheet once it is printed: the ones with a sticker and, on the first sheet, those that
+ * were gone before. Null when that sheet is used up, then there is nothing to go on with.
+ */
+export function goneAfterPrint(spots: readonly Spot[], perSheet: number, used: Iterable<number> = []): number[] | null {
+  if (perSheet < 2 || !spots.length) return null;
+  const last = Math.max(...spots.map((s) => s.sheet));
+  const gone = new Set(last === 0 ? blockedSlots(perSheet, used) : []);
+  for (const s of spots) if (s.sheet === last) gone.add(s.slot);
+  return gone.size < perSheet ? [...gone].sort((a, b) => a - b) : null;
+}
+
+/** What the last print leaves behind. */
+export interface PrintedSheet {
+  /** The paper it was printed on. */
+  templateId: string;
+  /** The box (catalog id, empty without one) and the stickers printed. */
+  card: string;
+  keys: readonly string[];
+  /** The labels gone on its last sheet (goneAfterPrint); null: none left. */
+  gone: readonly number[] | null;
+  /** The labels marked as gone still are those of the printed sheet: the next choice starts on a new one. */
+  spent: boolean;
+}
+
+/**
+ * Whether the page now goes on to a new sheet: the choice is another one than the printed one. Printed again as it
+ * is, it has to look the same; nothing chosen is no new choice yet (the SD card may just be out).
+ */
+export function startsNewSheet(printed: PrintedSheet | null, card: string, keys: readonly string[]): boolean {
+  if (!printed?.spent || !keys.length) return false;
+  const before = new Set(printed.keys);
+  return (!!printed.card && !!card && printed.card !== card) || keys.length !== before.size || !keys.every((k) => before.has(k));
+}
+
 /** The sheets for `arrange`'s spots: one array per sheet with `perSheet` entries, null for an empty label. */
 export function layOut<T>(items: readonly T[], spots: readonly Spot[], perSheet: number): (T | null)[][] {
   if (perSheet <= 0 || !items.length) return [];

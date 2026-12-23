@@ -10,6 +10,7 @@
 import { buildSmallId3, measureTags, readTags, replaceTags, type BasicTags } from '../../core/audio/id3';
 import type { TagChange, Retagged } from '../../core/library/tagedit';
 import type { Dir } from '../../platform/types';
+import { isCardGone } from '../../app/cardkey';
 import { isAccessLost, isWriteDenied } from './writeDenied';
 
 /** Tags larger than this (big pictures) are not read; the file then counts as unreadable here. */
@@ -93,7 +94,7 @@ export async function writeTagChanges(dir: Dir, changes: readonly TagChange[], o
       result.written.push({ file: c.file, oldSize: source.size, size: blob.size, title: c.tags.title ?? '', tags: c.tags });
     } catch (e) {
       result.failed.push({ file: c.file, error: e });
-      if (isWriteDenied(e) || isAccessLost(e)) {
+      if (isWriteDenied(e) || isAccessLost(e) || isCardGone(e)) {
         result.skipped.push(...changes.slice(i + 1).map((x) => x.file));
         break;
       }

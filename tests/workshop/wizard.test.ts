@@ -152,6 +152,13 @@ describe('wizard steps', () => {
     expect(nextStep(chooseFirmware(p, download('aioplus', '5')))).toBe('flash');
   });
 
+  it('never uploads a download for other buttons than the chosen ones', () => {
+    // K4, 22.12.2026: the download for 3 buttons came after 5 were chosen.
+    const s = chooseVariant(chooseBoard(initialWizard(), 'aioplus'), '5');
+    expect(canEnter(chooseFirmware(s, download('aioplus', '3')), 'flash')).toBe(false);
+    expect(canEnter(chooseFirmware(s, download('aioplus', '5')), 'flash')).toBe(true);
+  });
+
   it('never offers USB flashing for ESP32 boxes', () => {
     let s = chooseVariant(chooseBoard(initialWizard(), 'esp32nano'), '5f');
     s = goTo(goTo(s, 'variant'), 'source');

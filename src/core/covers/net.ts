@@ -440,16 +440,30 @@ export async function serviceJson(service: Service, url: string, opts: PoliteOpt
     if (kept !== undefined) return kept;
   }
   const json = await politeRequest(service, url, opts, { Accept: 'application/json' }, async (res) => {
+    let json: unknown;
     try {
-      return (await res.json()) as unknown;
+      json = await res.json();
     } catch (err) {
       if (isAbortError(err)) throw err;
       // A web filter's page instead of the answer: as good as no answer.
       throw new FormatError();
     }
+    const status = refusedAs(json);
+    if (status) throw new HttpError(status);
+    return json;
   });
   if (useCache) keepAnswer(url, json);
   return json;
+}
+
+/**
+ * Deezer refuses with HTTP 200 and {"error":{"message":"Quota limit
+ * exceeded","code":4}}: as busy as a 429. Such an answer is not kept.
+ */
+function refusedAs(json: unknown): number | undefined {
+  const error = (json as { error?: { code?: unknown } } | null)?.error;
+  if (!error || typeof error !== 'object') return undefined;
+  return error.code === 4 ? 429 : 500;
 }
 
 /** GET through the service's queue, again after busy answers. Rejects with HttpError for other non-2xx answers. */
@@ -471,12 +485,18 @@ async function politeRequest<T>(service: Service, url: string, opts: PoliteOptio
   for (let attempt = 0; ; attempt++) {
     await limiter.wait(eitherSignal(opts.signal, attempt === 0 ? opts.skip : undefined));
     if (opts.signal?.aborted) throw abortError();
-    let outcome: { res: Response; value?: undefined } | { res?: undefined; value: T };
+    let outcome: { res: Pick<Response, 'status' | 'headers'>; value?: undefined } | { res?: undefined; value: T };
     try {
       outcome = await withTimeout(opts.signal, timeoutMs, async (timed) => {
         const res = await opts.fetchFn(url, { signal: timed, ...(headers ? { headers } : {}) });
         if (!res.ok) return { res };
-        return { value: await read(res) };
+        try {
+          return { value: await read(res) };
+        } catch (err) {
+          // Refused in the answer itself: the service is there.
+          if (err instanceof HttpError) return { res: { status: err.status, headers: res.headers } };
+          throw err;
+        }
       });
     } catch (err) {
       if (opts.signal?.aborted) throw abortError();

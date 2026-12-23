@@ -138,6 +138,8 @@ body {
 .lesbar .row-sub, .lesbar .row-item .row-sub, .lesbar .pref-group-desc { font-size: 1rem; }
 .lesbar .caption { font-size: 0.9rem; }
 .numeric { font-variant-numeric: tabular-nums; }
+/* Die Ziffer vor einer nummerierten Zeile (SchrittNr in ui.tsx). */
+.zeilen-nr { flex: none; width: 1.5em; text-align: center; }
 .text-accent { color: var(--adw-accent-text) !important; }
 .text-warning-adw { color: var(--adw-warning) !important; }
 .text-success-adw { color: var(--adw-success) !important; }
@@ -246,6 +248,9 @@ body {
 
 /* Leiste unten auf dem Handy (AdwViewSwitcherBar). */
 .view-switcher-bar {
+  /* Über allem, was aus dem Inhalt nach unten ragt: jeder Reiter bleibt ganz klickbar. */
+  position: relative;
+  z-index: 1;
   display: flex;
   background: var(--adw-header);
   box-shadow: inset 0 1px var(--adw-shade);
@@ -264,8 +269,11 @@ body {
 .view-switcher-bar .btn.active { color: var(--adw-accent-text); }
 
 /* ---------- Gerüst ---------- */
-.app-window { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--adw-window); }
+/* clip: auch ein Fokus auf etwas Unsichtbares weiter unten schiebt das Fenster nicht. */
+.app-window { display: flex; flex-direction: column; height: 100%; overflow: hidden; overflow: clip; background: var(--adw-window); }
 .app-body { flex: 1; min-height: 0; position: relative; display: flex; }
+/* Am Ende einer inneren Liste (Menü, Lizenztext, Feld) rollt die Seite dahinter nicht mit. */
+.scroller, .modal-body, .dropdown-menu, textarea { overscroll-behavior: contain; }
 .scroller { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; -webkit-overflow-scrolling: touch; }
 .clamp { max-width: 600px; margin-inline: auto; padding: 24px 12px 32px; }
 .clamp.wide { max-width: 860px; }
@@ -280,7 +288,7 @@ body {
 .split { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow-x: clip; }
 .split > .split-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .split > .split-sidebar {
-  width: clamp(320px, 26%, 400px);
+  width: clamp(320px, 29%, 480px);
   flex: none;
   background: var(--adw-sidebar);
   box-shadow: inset 1px 0 var(--adw-shade);
@@ -401,7 +409,9 @@ a.card { text-align: left; color: inherit; text-decoration: none; padding: 0; bo
 button.card:hover,
 a.card:hover { background: color-mix(in srgb, var(--adw-card) 96%, var(--adw-fg)); }
 button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0 0 0 2px var(--bs-focus-ring-color); }
-.card.selected { box-shadow: var(--adw-card-shadow), 0 0 0 2px var(--adw-accent); }
+/* Gewählt wie eine Zeile der Listen: Akzent-Hintergrund, dazu der Rand (Bewertung 22.12., Fund 10). */
+.card.selected,
+button.card.selected:hover { background: color-mix(in srgb, var(--adw-accent) 16%, var(--adw-card)); box-shadow: var(--adw-card-shadow), 0 0 0 2px var(--adw-accent); }
 
 /* ---------- Statusseite (AdwStatusPage) ---------- */
 .status-page {
@@ -430,12 +440,14 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 .modal-header.headerbar { border-radius: 0; padding: 6px; }
 .nav-page:focus,
 .split-sidebar:focus,
-.modal-content:focus { outline: none; }
+.modal-content:focus,
+.modal-body:focus { outline: none; }
 .modal-header.headerbar.flat { background: var(--adw-window); }
 .modal-body { padding: 12px 24px 24px; }
 .modal-body.flush { padding: 0; }
 .modal-footer { padding: 0 24px 24px; gap: 12px; }
 .modal-footer > * { margin: 0; }
+@media (min-width: 641px) and (min-height: 481px) { .fuss-linie > .modal-footer { padding-block: 12px; border-top: 1px solid var(--adw-border); } }
 .modal-sm2 { --bs-modal-width: 420px; }
 .modal-md2 { --bs-modal-width: 560px; }
 .modal-lg2 { --bs-modal-width: 760px; }
@@ -481,8 +493,11 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 }
 [data-bs-theme='dark'] .dropdown-menu { --bs-dropdown-bg: #383838; }
 .dropdown-item { border-radius: 6px; }
+.menue-zahl { padding-inline-start: 10px; }
+.menue-zahl .numeric { min-width: 1.6em; }
 .dropdown-item.text-danger-adw:hover { color: var(--adw-destructive); }
 .dropdown-divider { margin: 6px 4px; }
+.dropdown-header { font-size: 0.8125rem; color: var(--adw-dim); padding: 4px 10px; margin: 0; }
 
 /* ---------- Meldung unten (AdwToast) ---------- */
 .toast-stack { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: max-content; max-width: calc(100vw - 24px); }
@@ -506,6 +521,8 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 .has-bottom-bar .toast-stack { bottom: calc(124px + env(safe-area-inset-bottom)); }
 /* With a dialog open, app.tsx sets the height (above its footer or below it); the tab bar then lies under the dialog. */
 .has-bottom-bar .toast-stack.im-dialog { bottom: calc(24px + env(safe-area-inset-bottom)); }
+/* Eine Fehlermeldung bleibt stehen: so viel Platz am Ende, dass die letzte Zeile darüber hinaus rollt (app.tsx). */
+[data-meldung-platz]::after { content: ''; display: block; flex: none; height: var(--meldung-platz, 0); }
 .toast-adw .toast-text { min-width: 0; overflow-wrap: anywhere; }
 .toast-adw .btn { flex: none; }
 
@@ -570,9 +587,14 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 /* Kachel wie das Fach der GTK-App: Kante mit Nummer, Cover 120 × 120 (ohne Cover ein graues Feld mit Symbol: .cover.leer
    mit <Icon> darin), daneben Name (fett, höchstens 3 Zeilen, mit Interpret 2), Interpret, Dauer. Mindesthöhe statt
    fester Höhe: ein langer Name macht die Kachel höher, statt abgeschnitten an die Zeile darunter zu stoßen. */
-.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.regal-kopf { position: sticky; top: 0; z-index: 3; padding: 14px 24px 10px; background: var(--adw-window); }
+.regal-inhalt { padding: 6px 24px 24px; }
+.scroller:has(> .regal-kopf) { scroll-padding-top: 130px; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(288px, 1fr)); gap: 14px; }
 .shelf-card { display: flex; flex-direction: row; align-items: stretch; min-height: 120px; width: 100%; }
-.shelf-card .edge { width: 34px; flex: none; color: #fff; display: flex; justify-content: center; padding-top: 8px; }
+.shelf-card,
+.regal-inhalt .list-group-item { -webkit-touch-callout: none; user-select: none; }
+.shelf-card .edge { width: 34px; flex: none; display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; }
 .shelf-card .cover { width: 120px; height: 120px; flex: none; align-self: flex-start; object-fit: cover; background: var(--adw-btn); }
 .shelf-card .cover.leer { display: flex; align-items: center; justify-content: center; color: var(--adw-dim); }
 .shelf-card .cover.leer .bi { font-size: 40px; opacity: 0.7; }
@@ -583,11 +605,15 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 .shelf-card .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf-card .meta { margin-top: auto; }
 @media (max-width: 640px) {
-  .shelf { grid-template-columns: 1fr; gap: 10px; }
+  .regal-kopf { padding: 10px 12px 8px; }
+  .regal-inhalt { padding: 4px 12px 20px; }
+  .shelf { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .shelf-card { min-height: 96px; }
   .shelf-card .cover { width: 96px; height: 96px; }
   .shelf-card .cover.leer .bi { font-size: 32px; }
 }
+/* Handy quer: der Platz gehört dem Regal. */
+@media (max-height: 480px) { .regal-kopf { position: static; } }
 
 /* Helfer */
 .min-w-0 { min-width: 0; }
@@ -735,12 +761,11 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 .dudelo-coverlogo { display: block; flex: none; }
 .dudelo-coverlogo .schrift { fill: #23262c; }
 [data-bs-theme='dark'] .dudelo-coverlogo .schrift { fill: #fffef9; }
-.startcover-platz { fill: transparent; }
 .startkarte { display: flex; flex-direction: column; align-items: center; margin-bottom: 1.5rem; }
 /* Schatten um die ganze Karte, nicht je Teil: sonst sah man ihn durch die Lücken zwischen Rücken, Cover und Klappe entstehen (Frank 14.11.). */
 .startkarte-bild { display: block; max-width: 100%; height: auto; border-radius: 9px; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
-.startkarte-knopf { padding: 0; border: 0; border-radius: 6px; }
-.startkarte-titel { margin: .5rem 0 0; max-width: 250px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.startkarte { position: relative; }
+.startkarte-knopf { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 9px; }
 
 /* „Drucker einrichten“: Skizze des gedruckten Stickers, der Druck so verrutscht wie eingetragen (GTK 0.4.56). */
 .streifen-skizze { position: relative; width: 150px; height: 96px; flex: none; background: #fff; border: 1px solid rgb(0 0 0 / .35); border-radius: 6px; }
@@ -752,3 +777,160 @@ button.card:focus-visible { outline: none; box-shadow: var(--adw-card-shadow), 0
 .cover-eigenes.drueber { border-color: var(--adw-accent); background: color-mix(in srgb, var(--adw-accent) 8%, transparent); }
 /* Logo oben links als Knopf zu „Meine Box“ (Frank 01.12.2026). */
 .kopf-logo { padding: 2px 6px; margin-left: -6px; min-height: 0; }
+
+/* ---------- Startseite und Tastenkürzel (Bewertung 22.12.2026, Nr. 10, 12 bis 14) ---------- */
+/* Das Dudelino-Zeichen steht sofort da, das Cover blendet darüber ein. */
+.startcover-zeichen { transition: opacity 0.35s; }
+.startcover-zeichen.weg { opacity: 0; }
+.startcover-ein { animation: startcover-ein 0.35s ease-out; }
+@keyframes startcover-ein { from { opacity: 0; } }
+.startseite { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 28px; padding: 28px 16px; }
+.start-links { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 440px; }
+.start-links .startkarte { margin-bottom: 20px; }
+.start-links .title-1 { margin: 0 0 8px; text-wrap: balance; }
+.start-satz { margin: 0; text-wrap: pretty; }
+.start-knoepfe { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 20px 0 0; }
+.start-links .caption { margin-top: 14px; }
+.start-rechts { width: 100%; max-width: 440px; }
+.start-rechts .pref-group:last-of-type { margin-bottom: 10px; }
+.start-rechts > .caption { padding-inline: 2px; }
+/* Die Zeilen wiegen verschieden: Sticker drucken groß, „Mehr in der Werkstatt“ klein. */
+.start-gross { padding-block: 16px; }
+.start-gross .row-title { font-size: 1.2rem; font-weight: 700; }
+.start-gross .row-prefix .bi { font-size: 1.6rem; }
+.start-klein .row-title { font-size: 0.9rem; color: var(--adw-dim); }
+/* Breit und quer am Handy: nebeneinander. */
+@media (min-width: 900px), (min-width: 641px) and (max-height: 500px) {
+  .startseite { flex-direction: row; justify-content: center; gap: clamp(28px, 6vw, 96px); padding: 24px; }
+  .start-links, .start-rechts { flex: 0 1 440px; }
+}
+@media (max-height: 500px) {
+  .startseite { padding-block: 6px; }
+  .start-links .startkarte { display: none; }
+  .start-knoepfe { margin-top: 12px; }
+  .start-rechts .row-item { padding-block: 4px; }
+}
+/* Tastenkürzel: Zeilen ohne Knopf dürfen niedriger sein; ab 1300 px vier Spalten, alles ohne Rollen (Bewertung Web 22.12.2026, Nr. 11). */
+.kuerzel-spalten { columns: 290px; column-gap: 24px; }
+.kuerzel-spalten .row-item { min-height: 37px; padding-block: 5px; gap: 8px; }
+.kuerzel-spalten .row-suffix { gap: 4px; }
+.kuerzel-spalten .kbd-adw { padding-inline: 6px; }
+@media (min-width: 1300px) { .modal-xl2:has(.kuerzel-spalten) { --bs-modal-width: 1320px; } }
+/* Drei Spalten in 1024 x 768: Zeilen und Ränder etwas niedriger, die Schrift bleibt (Bewertung Web 3, Rest 4). */
+@media (min-width: 992px) and (max-width: 1299.98px) and (pointer: fine) {
+  .kuerzel-spalten { column-gap: 18px; }
+  .kuerzel-spalten .row-item { min-height: 31px; padding-block: 2px; }
+  .kuerzel-spalten > .pref-group { margin-bottom: 14px; }
+}
+.kuerzel-spalten > .pref-group { break-inside: avoid; }
+.banner-adw.beispiel-zeile { flex-wrap: nowrap; }
+@media (max-width: 640px) { .banner-adw.beispiel-zeile { justify-content: space-between; text-align: start; padding-block: 4px; } }
+@media (max-height: 500px) { .banner-adw.beispiel-zeile { padding-block: 2px; } }
+/* Hilfe und Einstellungen: breit in zwei Spalten statt einer schmalen (Nr. 18). */
+@media (min-width: 1000px) {
+  .clamp.zweispaltig { max-width: 1080px; padding-inline: 24px; }
+  .zwei-spalten { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+}
+/* Großes Fenster: die Startseite wächst mit, statt als kleine Insel in der Mitte zu stehen (Bewertung Web 2, Rest 12). */
+@media (min-width: 1400px) and (min-height: 800px) {
+  .start-links, .start-rechts { flex-basis: 520px; max-width: 520px; }
+  .startkarte-bild { width: 330px; }
+  .start-links .title-1 { font-size: 2.3rem; }
+  .start-satz { font-size: 1.125rem; }
+  .start-rechts .row-item { padding-block: 13px; }
+  .start-rechts .start-gross { padding-block: 21px; }
+}
+@media (min-width: 1700px) and (min-height: 950px) {
+  .start-links, .start-rechts { flex-basis: 660px; max-width: 660px; }
+  .startkarte-bild { width: min(460px, 42vh); }
+  .start-links .startkarte { margin-bottom: 28px; }
+  .start-links .title-1 { font-size: 3rem; margin-bottom: 12px; }
+  .start-satz { font-size: 1.375rem; }
+  .start-knoepfe { gap: 14px; margin-top: 28px; }
+  .start-knoepfe .btn { font-size: 1.125rem; padding: 12px 24px; }
+  .start-links .caption, .start-rechts > .caption { font-size: 1rem; }
+  .start-rechts .row-item { padding: 18px 20px; }
+  .start-rechts .row-title { font-size: 1.125rem; }
+  .start-rechts .row-item .row-sub { font-size: 1rem; }
+  .start-rechts .start-klein .row-title { font-size: 1rem; }
+  .start-rechts .start-gross { padding-block: 30px; }
+  .start-rechts .start-gross .row-title { font-size: 1.5rem; }
+  .start-rechts .start-gross .row-prefix .bi { font-size: 2rem; }
+}
+
+/* Tablet hochkant: die Startseite füllt die Höhe, Karte und Zeilen größer (Schlussprüfung 23.12.2026, Nr. 8). */
+@media (min-width: 700px) and (max-width: 1099.98px) and (min-height: 900px) and (orientation: portrait) {
+  .startseite { flex-direction: column; gap: clamp(24px, 4vh, 48px); padding: 24px 40px; }
+  .start-links, .start-rechts { flex: none; width: 100%; max-width: 640px; }
+  .startkarte-bild { width: min(440px, 34vh); }
+  .start-links .startkarte { margin-bottom: 28px; }
+  .start-links .title-1 { font-size: 2.5rem; margin-bottom: 12px; }
+  .start-satz { font-size: 1.25rem; }
+  .start-knoepfe { gap: 14px; margin-top: 28px; }
+  .start-knoepfe .btn { font-size: 1.0625rem; padding: 12px 26px; }
+  .start-rechts .row-item { padding: 15px 18px; }
+  .start-rechts .start-gross { padding-block: 24px; }
+  .start-rechts .start-gross .row-title { font-size: 1.375rem; }
+}
+
+/* ---------- Ordner: Nummern, Liste, große Bildschirme (22.12.2026) ---------- */
+/* Die Nummer in der weißen Pille wie auf dem Sticker, daneben bleibt die Ordnerfarbe zu sehen. */
+.ordner-nr { min-width: 26px; padding: 3px 4px; font-size: 0.8rem; line-height: 1.15; }
+.zeilen-kante { width: 34px; height: 40px; flex: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+/* Kurze Namen ohne einzelnes Wort in der zweiten Zeile; schmale Kacheln (neben dem offenen Ordner, 1024 px) mit kleinerem Cover,
+   damit Interpret und Dauer ganz zu lesen sind. */
+.shelf-card .name,
+.shelf-card .name.zwei,
+.shelf-card .text:has(.artist) .name { text-wrap: balance; -webkit-line-clamp: 3; }
+.shelf-card .text { padding-block: 9px; gap: 2px; }
+/* Das Cover füllt die Höhe der Kachel, auch wenn ein langer Name sie höher macht. */
+.shelf-card .cover { height: auto; align-self: stretch; contain: size; }
+.shelf > div { container-type: inline-size; }
+@media (min-width: 641px) {
+  @container (max-width: 320px) {
+    .shelf-card { min-height: 104px; }
+    .shelf-card .edge { width: 32px; }
+    .shelf-card .cover { width: 100px; }
+    .shelf-card .text { padding: 8px 6px 8px 10px; }
+  }
+}
+/* Kleine graue Angaben auf der lila Fläche einer gewählten Kachel oder Zeile kräftiger (mindestens 4,5:1). */
+.card.selected,
+.list-group-item.active,
+.titel-zeile.titel-gewaehlt,
+.titel-zeile.spielt { --adw-dim: color-mix(in srgb, var(--adw-fg) 80%, transparent); }
+/* Die Liste in „Meine Box“: jede Zeile steckt in ihrem Listenpunkt (für Vorleser), Trennlinien und Ecken wie sonst. */
+.regal-liste > div:first-child { border-radius: 12px 12px 0 0; }
+.regal-liste > div:last-child { border-radius: 0 0 12px 12px; }
+.regal-liste > div:only-child { border-radius: 12px; }
+.regal-liste > div > .list-group-item { border-width: 0 0 1px; border-radius: inherit; }
+.regal-liste > div:last-child > .list-group-item { border-bottom: 0; }
+/* Die Leiste mit dem offenen Ordner etwas breiter: Titelnamen in einer Zeile. Das Regal behält daneben drei Kacheln. */
+.regal-split > .split-sidebar { width: clamp(380px, 31%, 480px); }
+/* Mit offenem Ordner daneben dürfen die Kacheln etwas schmaler sein: bei 1024 px zwei je Reihe, bei 1366 px drei. */
+.regal-split:not(.collapsed):has(> .split-sidebar) .shelf { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+/* Große Bildschirme (ab 1800 x 900): Schrift, Kacheln und Seiten wachsen mit, statt am Rand Platz zu lassen. */
+@media (min-width: 1800px) and (min-height: 900px) {
+  html { font-size: 112.5%; }
+  .clamp { max-width: 760px; }
+  .clamp.wide { max-width: 1080px; }
+  .clamp.full { max-width: none; }
+  .clamp.zweispaltig { max-width: 1400px; }
+  .modal-xl2:has(.kuerzel-spalten) { --bs-modal-width: 1440px; }
+  .kuerzel-spalten { columns: 320px; }
+  .werkstatt { max-width: 1400px; }
+  .regal-split > .split-sidebar { width: 540px; }
+  .shelf, .regal-split:not(.collapsed):has(> .split-sidebar) .shelf { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+  .shelf-card { min-height: 152px; }
+  .shelf-card .edge { width: 40px; }
+  .shelf-card .cover { width: 152px; }
+  .shelf-card .text { padding: 12px 14px; }
+  .ordner-nr { min-width: 30px; }
+}
+
+/* Aufklappzeile mit Knopf daneben (Aufklapp in ui.tsx) */
+.gesund-zeile { padding: 0 !important; gap: 0; flex-wrap: wrap; }
+.gesund-auf { flex: 1 1 15em; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 12px; border: 0; background: none; color: inherit; text-align: left; border-radius: inherit; }
+.gesund-auf:hover { background: var(--adw-row-hover); }
+.gesund-knopf { flex: none; margin-left: auto; padding: 0 12px 8px; }
+@media (min-width: 641px) { .gesund-knopf { padding: 8px 12px; } }

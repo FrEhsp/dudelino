@@ -37,7 +37,21 @@ const TEST_FEEDS: Record<string, string> = {
   'test-gemischt': 'https://www.kakadu.de/test-gemischt.xml',
   'test-wartung': 'https://www.kakadu.de/test-wartung.xml',
 };
-const FEED_IDS = ['kakadu-kinderhoerspiel', ...Object.keys(TEST_FEEDS)];
+const FEED_IDS = [...realCatalog().entries.filter((e) => e.type === 'podcast' && e.status === 'active').map((e) => e.id), ...Object.keys(TEST_FEEDS)];
+
+/** The hosts the released entries need: the feed of a podcast, the series pages of a link entry (as in the Rust test the_catalogue_needs…). */
+function neededHosts(c: SourceCatalog): string[] {
+  const hosts = new Set<string>();
+  for (const e of c.entries) {
+    if (e.status !== 'active' || c.blocked.includes(e.id)) continue;
+    if (e.type === 'podcast') {
+      hosts.add(new URL(e.feedUrl).hostname);
+      if (e.delivery === 'direct') for (const h of e.mediaHosts) hosts.add(h);
+    } else if (e.type === 'link') for (const u of e.series?.urls ?? []) hosts.add(new URL(u).hostname);
+    else throw new Error(`${e.id}: ${e.type} braucht Hosts, die sources_net.rs nicht kennt`);
+  }
+  return [...hosts].sort();
+}
 
 /**
  * The catalogue without its link entries (OHRKA, the ARD links): they need no network and
@@ -46,8 +60,6 @@ const FEED_IDS = ['kakadu-kinderhoerspiel', ...Object.keys(TEST_FEEDS)];
 function networkCatalog(): SourceCatalog {
   const c = clone(realCatalog());
   for (const e of c.entries) if (e.type === 'link' && e.status === 'active') Object.assign(e, { status: 'review', featured: undefined });
-  // The SRF feed has no saved fixture; the answers below are about the Kakadu feed.
-  Object.assign(entryOf(c, 'srf-kids-hoerspiele'), { status: 'review' });
   const kakadu = entryOf(c, 'kakadu-kinderhoerspiel');
   for (const [id, feedUrl] of Object.entries(TEST_FEEDS)) {
     // The copy with the foreign host names another media host than the files in its feed.
@@ -141,7 +153,20 @@ function options(catalog: SourceCatalog, backend: ReturnType<typeof fakeBackend>
 
 describe('the list built on this computer', () => {
   it('reads the Rust allowlist', () => {
-    expect(ALLOWED.map(([h]) => h)).toEqual(['www.kakadu.de', 'www.srf.ch', 'www.ardsounds.de', 'www.ohrka.de']);
+    // Every host a released entry needs, none left over, none twice, and no host with everything below it.
+    expect(ALLOWED.map(([h]) => h).sort()).toEqual(neededHosts(realCatalog()));
+    expect(ALLOWED.filter(([, below]) => below)).toEqual([]);
+  });
+
+  it('is never refused a host: every released entry of the real catalogue, links included', async () => {
+    const catalog = realCatalog();
+    const backend = fakeBackend(() => new Response('nicht da', { status: 404 }));
+    await buildLocalList(options(catalog, backend));
+    expect(backend.refused).toEqual([]);
+    const released = catalog.entries.filter((e) => e.status === 'active');
+    const wanted = released.flatMap((e) => (e.type === 'podcast' ? [e.feedUrl] : e.type === 'link' ? (e.series?.urls ?? []) : []));
+    expect(wanted.length).toBeGreaterThan(0);
+    for (const u of wanted) expect(backend.urls, u).toContain(u);
   });
 
   it('asks only the allowed hosts, for every released entry', async () => {
@@ -151,7 +176,9 @@ describe('the list built on this computer', () => {
     expect(backend.refused).toEqual([]);
     for (const id of FEED_IDS) expect(backend.urls, id).toContain(feedOf(catalog, id));
     // Nothing for entries that are not active.
-    expect(backend.urls.some((u) => u.includes('srf.ch') || u.includes('gitlab.com'))).toBe(false);
+    const idle = catalog.entries.flatMap((e) => (e.status === 'active' ? [] : e.type === 'podcast' ? [e.feedUrl] : e.type === 'link' ? [e.pageUrl, ...(e.series?.urls ?? [])] : [e.pageUrl]));
+    expect(idle.length).toBeGreaterThan(0);
+    expect(backend.urls.filter((u) => idle.includes(u) || u.includes('gitlab.com'))).toEqual([]);
     expect(built.report.failures.map((f) => f.entry).sort()).toEqual([...FEED_IDS].sort());
     expect(built.index.entries).toEqual([]);
     expect(built.gateErrors).toContain('Liste ohne Einträge.');
@@ -253,14 +280,46 @@ describe('the list built on this computer', () => {
     const store = memoryStore();
     const o = options(catalog, backend, store);
     await loadLocalList(o);
-    const kept = store.text;
+    const kept = readLocalCache(store.text);
     // The next day the Kakadu feed is empty: 3 titles become none (publishGates).
     backend.tick(LOCAL_REFRESH_MS + 1);
     emptyFeed = true;
     const r = await loadLocalList(o);
     expect(r).toMatchObject({ status: 'ready', from: 'cache', offline: false });
     expect(r.status === 'ready' && r.index.entries.map((e) => e.id)).toEqual(['kakadu-kinderhoerspiel']);
-    expect(store.text).toBe(kept);
+    const { triedAt, ...after } = readLocalCache(store.text)!;
+    expect(after).toEqual(kept);
+    expect(Date.parse(triedAt!)).toBeGreaterThan(Date.parse(kept!.builtAt));
+
+    // Opened again that day: no second build of some 300 requests (N12); someone asking for it gets one.
+    const asked = backend.urls.length;
+    expect(await loadLocalList(o)).toMatchObject({ status: 'ready', from: 'cache', offline: false });
+    expect(backend.urls.length).toBe(asked);
+    await loadLocalList({ ...o, force: true });
+    expect(backend.urls.length).toBeGreaterThan(asked);
+    // The next day, and the feed is whole again.
+    backend.tick(LOCAL_REFRESH_MS + 1);
+    emptyFeed = false;
+    expect(await loadLocalList(o)).toMatchObject({ status: 'ready', from: 'network' });
+    expect(readLocalCache(store.text)!.triedAt).toBeUndefined();
+  });
+
+  it('does not count sources whose review is long overdue as lost titles (N12)', async () => {
+    const two = networkCatalog();
+    const kakadu = entryOf(two, 'kakadu-kinderhoerspiel');
+    const twin = { ...clone(kakadu), id: 'zweite-quelle', feedUrl: 'https://www.kakadu.de/zweite.xml' } as typeof kakadu;
+    two.entries = [kakadu, twin];
+    const backend = fakeBackend((url) => (url === feedOf(two, 'kakadu-kinderhoerspiel') || url === 'https://www.kakadu.de/zweite.xml' ? xml(KAKADU) : undefined));
+    const file = JSON.parse(readFileSync(new URL('../../sources/released.json', import.meta.url), 'utf8')) as { released: { key: string }[] };
+    const own = file.released.filter((r) => r.key.startsWith('kakadu-kinderhoerspiel/'));
+    const released = { ...file, released: [...own, ...own.map((r) => ({ ...r, key: r.key.replace('kakadu-kinderhoerspiel/', 'zweite-quelle/') }))] };
+    const o = options(two, backend, memoryStore(), { released });
+    const first = await buildLocalList(o);
+    expect(first.index.entries).toHaveLength(2);
+    twin.review = { ...twin.review!, next: '2026-06-01' };
+    const next = await buildLocalList(o, { format: 1, builtAt: NOW.toISOString(), index: first.index, state: first.state });
+    expect(next.index.entries.map((e) => e.id)).toEqual(['kakadu-kinderhoerspiel']);
+    expect(next.gateErrors).toEqual([]);
   });
 
   it('says the sources did not answer when a damaged catalogue stops the build', async () => {

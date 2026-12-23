@@ -113,6 +113,35 @@ describe('a reorder that stops for good', () => {
     }
   });
 
+  it('leaves the catalog alone when the card takes no change at all', async () => {
+    const { card, platform, runRepair } = await import('../../src/app/state');
+    platform.value = { volumes: { info: async () => ({}) } } as unknown as Platform;
+    const inner = memDir(TREE);
+    // Titles only for two of the four: the rest is known to the page, not to the catalog.
+    const catalog = catalogFor(['001.mp3', '002.mp3']);
+    await saveCatalog(inner, catalog);
+    const denied = async () => Promise.reject(new Error('Keine Schreibrechte für die SD-Karte oder den Ordner.'));
+    const locked = (d: Dir): Dir =>
+      new Proxy(d, {
+        get(target, prop, receiver) {
+          if (prop === 'write' || prop === 'remove' || prop === 'move' || prop === 'rename') return denied;
+          if (prop === 'dir') return async (name: string, opts?: { create?: boolean }) => (opts?.create && !(await target.exists(name)) ? denied() : locked(await target.dir(name)));
+          const v = Reflect.get(target, prop, receiver);
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      }) as Dir;
+    const volume: Volume = { id: 'sd', label: 'SD', root: locked(inner), info: {}, canEject: false };
+    card.value = { volume, status: 'ready', scan: await scanSd(inner), catalog, catalogOnCard: true, covers: new Map(), coverUrls: new Map(), info: {} };
+    const plan = planReorder(card.value.scan!.folders[0], ['002.mp3', '004.mp3', '001.mp3'], { pureNumbers: true });
+    const prepare = vi.fn();
+    const run = await runRepair(plan, { kind: 'order', prepare, folders: () => [3] });
+    expect(run.result.error?.message).toContain('Keine Schreibrechte');
+    expect(run.done).toEqual([]);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(card.value!.catalog!.folders['03'].tracks).toEqual(catalogFor(['001.mp3', '002.mp3']).folders['03'].tracks);
+    expect((await scanSd(inner)).folders[0].tracks.map((t) => t.name)).toEqual(['001.mp3', '002.mp3', '003.mp3', '004.mp3']);
+  });
+
   it('stops before the new numbers when the catalog cannot be written', async () => {
     const { card, runRepair } = await import('../../src/app/state');
     const inner = memDir(TREE);

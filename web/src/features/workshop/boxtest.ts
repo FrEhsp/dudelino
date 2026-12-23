@@ -389,6 +389,14 @@ export class BoxTest {
     }
     if (!key) return false;
     this.zuletztTaste = { key, at };
+    // Marked as dead ("Passiert nichts") and here it is after all, in whatever step: it works, the finding goes.
+    // Not while another button came in its place (`statt`): then the wires may be swapped.
+    const tot = this.tastenStand.get(key);
+    if (tot?.status === 'fehler' && !tot.statt) {
+      this.tastenStand.set(key, { ...tot, status: 'ok', at });
+      this.befunde.remove(`taste-tot-${key}`);
+      return true;
+    }
     if (this.schritt !== 'tasten') return false;
     const want = this.wantTaste();
     if (!want) return false;

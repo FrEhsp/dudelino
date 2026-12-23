@@ -7,8 +7,11 @@ import { effect } from '@preact/signals';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './adwaita.css';
-import { boot, settings } from '../app/state';
+import './mobil.css';
+import { boot, card, catalog, settings } from '../app/state';
 import { startServiceWorker } from '../app/pwa';
+import { createWebPlatform } from '../platform/web';
+import type { AudioBackend } from '../platform/types';
 import { App } from './app';
 
 // Hell oder dunkel: wie die Einstellung sagt, sonst wie das System. Die Browserleiste (installiert, am Handy) folgt
@@ -26,10 +29,15 @@ const farbe = () => {
 media.addEventListener('change', farbe);
 effect(farbe);
 
-async function plattform() {
-  const [{ createWebPlatform }, { createBrowserAudioBackend }] = await Promise.all([import('../platform/web'), import('../core/audio/browserBackend')]);
-  return createWebPlatform(createBrowserAudioBackend({ keepWorkersMs: 10_000 }));
-}
+// Die Ton-Verarbeitung lädt beim ersten Titel (mit SD-Karte kommt sie mit kartenteil.tsx), nicht mit dem Start.
+let ton: Promise<AudioBackend> | undefined;
+const mitTon = () => (ton ??= import('../core/audio/browserBackend').then((m) => m.createBrowserAudioBackend({ keepWorkersMs: 10_000 }))
+  .catch((e) => { ton = undefined; throw e; }));
+const audio: AudioBackend = {
+  analyze: async (...a) => (await mitTon()).analyze(...a),
+  check: async (...a) => (await mitTon()).check!(...a),
+  openPcm: async (...a) => (await mitTon()).openPcm(...a),
+};
 
 /** Start gescheitert (kein Netz für ein nachgeladenes Teil, Browser zu alt): ein Satz und „Neu laden“ statt einer weißen Seite. */
 function startFehler(e: unknown) {
@@ -51,19 +59,29 @@ function startFehler(e: unknown) {
   app.append(box);
 }
 
-void plattform().then((p) => {
-  boot(p);
+function starte() {
+  boot({ ...createWebPlatform(audio), coverJsonp: async (url, signal) => (await import('./coverdienst')).frageCoverdienst(url, signal) });
   const app = document.getElementById('app')!;
   // Das Startbild aus bootstrap.html weicht der App.
   app.textContent = '';
   render(<App />, app);
+  // Die Symbole der übrigen Seiten (vite.bs.config.ts, symboleAlsBilder).
+  void import('virtual:bs-symbole-rest.css').catch(() => undefined);
   // Installierbar und ohne Netz zu starten; meldet eine neue Version (Banner in regalextras.tsx).
   startServiceWorker();
-  // Danach holt der Worker Schriften, Logos und Lizenztexte im Hintergrund, für den Betrieb ohne Netz (scripts/bs/sw.js).
+  // Danach holt der Worker Schriften, Logos und Lötpläne im Hintergrund, für den Betrieb ohne Netz (scripts/bs/sw.js).
   try { void navigator.serviceWorker?.ready.then((r) => setTimeout(() => r.active?.postMessage({ type: 'extras' }), 4000)).catch(() => undefined); } catch { /* ohne Service Worker */ }
-  // Fehlende Cover von selbst im Hintergrund, und welches bekannte Werk jeder Ordner ist (wie 0.7.4).
-  setTimeout(() => {
-    void import('../features/covers/autoCovers').then((a) => a.installAutoCovers()).catch(() => undefined);
-    void import('../features/stickers/warmup').then((w) => w.installWarmup()).catch(() => undefined);
-  }, 1500);
-}).catch(startFehler);
+  // Fehlende Cover von selbst im Hintergrund, und welches bekannte Werk jeder Ordner ist (wie 0.7.4). Beides braucht
+  // eine SD-Karte (das zweite auch eine gemerkte Box): vorher laden sie nicht.
+  const einmal = (da: () => boolean, lade: () => Promise<unknown>) => {
+    let los = false;
+    effect(() => { if (!los && da()) { los = true; setTimeout(() => void lade().catch(() => undefined), 1500); } });
+  };
+  // Wieder online: Dienste, die ohne Netz als „antwortet nicht“ galten, sofort wieder fragen (sonst 10 Minuten Pause).
+  // Lädt das Stück nicht, war die Suche in dieser Sitzung auch noch nicht dran: Dann gibt es nichts zu vergessen.
+  window.addEventListener('online', () => void import('../core/covers/net').then((n) => n.resetServiceHealth()).catch(() => undefined));
+  einmal(() => card.value?.status === 'ready', () => import('../features/covers/autoCovers').then((a) => a.installAutoCovers()));
+  einmal(() => !!catalog.value, () => import('../features/stickers/warmup').then((w) => w.installWarmup()));
+}
+
+try { starte(); } catch (e) { startFehler(e); }

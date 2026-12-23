@@ -53,8 +53,8 @@ const NOT_ON_DESKTOP: Partial<Record<AudioErrorCode, string>> = {
 };
 
 /** Containers and codecs (as the demuxers name them) the desktop app reads. */
-const DESKTOP_CONTAINERS = ['mp3', 'wav', 'aiff', 'mp4', 'aac', 'flac', 'ogg'];
-const DESKTOP_CODECS = ['mp3', 'aac', 'alac', 'flac', 'vorbis', 'pcm', 'pcm-float'];
+const DESKTOP_CONTAINERS = ['mp3', 'wav', 'aiff', 'mp4', 'aac', 'flac', 'ogg', 'webm'];
+const DESKTOP_CODECS = ['mp3', 'aac', 'alac', 'flac', 'vorbis', 'opus', 'pcm', 'pcm-float'];
 
 /** Extra facts for the caller, e.g. whether another decoder may still open the file. */
 export interface AudioErrorDetails {
@@ -66,7 +66,7 @@ export interface AudioErrorDetails {
   codec?: string;
 }
 
-/** False when the details show a file the desktop app cannot open either (WebM, WMA, Opus, AC-3, …). */
+/** False when the details show a file the desktop app cannot open either (WMA, AC-3, …). */
 function desktopOpens(details: AudioErrorDetails | undefined): boolean {
   if (!details?.container) return true;
   const codec = details.codec?.toLowerCase();

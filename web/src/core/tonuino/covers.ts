@@ -1,4 +1,5 @@
 import type { Dir } from '../../platform/types';
+import type { Catalog } from './catalog';
 import { COVERS_FILE, folderName } from './sd';
 import { assertWritable, noteRead, UnreadableCardFile } from './unreadable';
 
@@ -13,6 +14,50 @@ const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', '
 
 export function coverEntryName(folder: number, mimeType = 'image/jpeg'): string {
   return `${folderName(folder)}.${EXT[mimeType] ?? 'jpg'}`;
+}
+
+/** The folder a picture's name belongs to ("05.jpg", "05-2.png" → "05"); undefined for other names (episode covers). */
+export function coverFolder(entry: string): string | undefined {
+  return /^(\d\d)(?:-\d+)?\./.exec(entry)?.[1];
+}
+
+/**
+ * A name for a folder's new picture: "05.jpg", and "05-2.jpg" while another
+ * folder or card still shows a picture under the first one (`used`), e.g.
+ * after two folders swapped their numbers.
+ */
+export function freeCoverName(folder: string, mimeType: string | undefined, used: ReadonlySet<string>): string {
+  const first = coverEntryName(Number(folder), mimeType);
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? first : first.replace('.', `-${i}.`);
+    if (!used.has(name)) return name;
+  }
+}
+
+/** The pictures the catalog names, those of `without` (folder names) left out. */
+export function coversInUse(c: Pick<Catalog, 'folders' | 'extraCards'>, without?: ReadonlySet<string>): Set<string> {
+  const used = new Set<string>();
+  for (const [name, f] of Object.entries(c.folders)) if (f.cover && !without?.has(name)) used.add(f.cover);
+  for (const x of c.extraCards) if (x.cover) used.add(x.cover);
+  return used;
+}
+
+/**
+ * Folders whose picture still has the name of another folder ("Bibi" is 12
+ * now, its cover is "05.png"): after a new number or a swap. `to` is a name
+ * nobody shows, so both can be in the zip while the catalog is written.
+ */
+export function coverMoves(c: Pick<Catalog, 'folders' | 'extraCards'>, covers: CoverMap): { folder: string; from: string; to: string }[] {
+  const used = coversInUse(c);
+  const out: { folder: string; from: string; to: string }[] = [];
+  for (const [folder, f] of Object.entries(c.folders)) {
+    const of = f.cover && coverFolder(f.cover);
+    if (!f.cover || !of || of === folder || !covers.has(f.cover)) continue;
+    const to = freeCoverName(folder, coverMimeType(f.cover), used);
+    used.add(to);
+    out.push({ folder, from: f.cover, to });
+  }
+  return out;
 }
 
 export function coverMimeType(entry: string): string {

@@ -3,7 +3,7 @@ import { loadCatalog, newCatalog, serializeCatalog } from '../../src/core/tonuin
 import { BACKUP_MANIFEST, copyEntries, CopyError, entryPath, judgeTarget, markRestoreStarted, planBackup, readBackupManifest, restoreOrder, type BackupManifest } from '../../src/core/tonuino/rebuild';
 import { CATALOG_FILE, scanSd } from '../../src/core/tonuino/sd';
 import { backupErrorText, canRestoreTo, copyErrorText, isDiskFull, restoreErrorText, sizeAndTime, verdictText } from '../../src/features/box/rebuildTexts';
-import { checkTarget, checkTargetAgain, PlaceError, prepareBackupPlace, readCardForBackup, runBackup, TARGET_RECHECK_MS, targetCandidates, tidyAfterRestore, type TargetMemo } from '../../src/features/box/rebuildFlow';
+import { checkTarget, checkTargetAgain, isFolderCard, neverFormat, PlaceError, prepareBackupPlace, readCardForBackup, runBackup, TARGET_RECHECK_MS, targetCandidates, tidyAfterRestore, type TargetMemo } from '../../src/features/box/rebuildFlow';
 import { memDir, type MemTree } from '../../src/platform/memory';
 import type { Dir, FolderInfo, Volume, VolumeInfo } from '../../src/platform/types';
 import { WrapDir } from './dirwrap';
@@ -152,6 +152,15 @@ describe('checkTarget: the card after formatting', () => {
     expect(c.judgement.verdict).toBe('not-formatted');
   });
 
+  it('does not say that all of the backup is on a card that holds part of it', async () => {
+    const { manifest, dir } = await backup();
+    const target = memDir({}, 'NEU');
+    await copyEntries(dir, target, restoreOrder(manifest.files).slice(0, 2), { expected: manifest.files });
+    const c = await checkTarget(volume(target), manifest, FAT);
+    expect(c.judgement.verdict).toBe('not-formatted');
+    expect(verdictText(c.judgement, { start: 'restore' })).toBe('Auf der SD-Karte liegt schon ein Teil aus der Sicherung. Sie muss zuerst formatiert werden.');
+  });
+
   it('knows when the card is too small and when its format is unknown', async () => {
     const { manifest } = await backup();
     const small = await checkTarget(volume(memDir()), manifest, { fsType: 'FAT32', freeBytes: 1000 });
@@ -173,7 +182,7 @@ describe('checkTarget: the old card', () => {
     expect(rebuild).toContain('Nicht in der Sicherung: „Fotos“.');
     expect(rebuild).toContain('Nach dem Formatieren ist es weg.');
     const move = verdictText(c.judgement, { start: 'move', oldCard: c.sameBox });
-    expect(move).toBe('Das ist noch die alte Karte.');
+    expect(move).toBe('Das ist noch die alte SD-Karte.');
     expect(move).not.toMatch(/Formatier/);
     // A new card with something on it is not the old one.
     const other = await checkTarget(volume(memDir({ Fotos: { 'a.jpg': 'x' } }, 'NEU')), manifest, FAT);
@@ -196,7 +205,7 @@ describe('checkTarget: the old card', () => {
     expect(old.judgement.verdict).toBe('not-formatted');
     expect(canRestoreTo(old.judgement)).toBe(false);
     expect(old.sameBox).toBe(true);
-    expect(verdictText(old.judgement, { start: 'move', oldCard: true })).toBe('Das ist noch die alte Karte.');
+    expect(verdictText(old.judgement, { start: 'move', oldCard: true })).toBe('Das ist noch die alte SD-Karte.');
     expect(verdictText(old.judgement, { start: 'restore' })).toMatch(/schon alles aus der Sicherung/);
   });
 });
@@ -339,8 +348,8 @@ describe('what the dialog says about a card', () => {
     expect(isDiskFull(new Error('Auf dem Datenträger ist nicht genügend Speicherplatz vorhanden. (os error 112)'))).toBe(true);
     expect(isDiskFull(new Error('nicht gefunden'))).toBe(false);
     const lines = restoreErrorText(full, { need: 40 * 1024 ** 3 });
-    expect(lines[1]).toBe('Die Karte ist zu klein. Die Sicherung braucht 40 GB. Abhilfe: eine größere Karte mit höchstens 32 GB nehmen, mit FAT32 formatieren und die Sicherung dort zurückspielen.');
-    expect(restoreErrorText(new Error('kaputt'))[1]).toBe('Die Karte ist noch nicht fertig. Ein neuer Versuch macht dort weiter.');
+    expect(lines[1]).toBe('Die SD-Karte ist zu klein. Die Sicherung braucht 40 GB. Abhilfe: eine größere mit höchstens 32 GB nehmen, mit FAT32 formatieren und die Sicherung dort zurückspielen.');
+    expect(restoreErrorText(new Error('kaputt'))[1]).toBe('Die SD-Karte ist noch nicht fertig. Ein neuer Versuch macht dort weiter.');
   });
 
   it('turns an exFAT card down with the FAT32 hint', async () => {
@@ -348,39 +357,79 @@ describe('what the dialog says about a card', () => {
     const c = await checkTarget(volume(memDir({}, 'SD')), manifest, { ...FAT, fsType: 'exfat', totalBytes: 64e9 });
     expect(canRestoreTo(c.judgement)).toBe(false);
     const text = verdictText(c.judgement);
-    expect(text).toBe('Die Karte hat das Format exFAT. Die Box liest nur FAT32. Sie ist größer als 32 GB, dafür gibt es oft kein FAT32.');
+    expect(text).toBe('Die SD-Karte hat das Format exFAT. Die Box liest nur FAT32. Sie ist größer als 32 GB, dafür gibt es oft kein FAT32.');
   });
 
   it('offers the empty FAT card and says when its format is unknown', () => {
     const plan = { ok: true as const, entries: [], files: 0, bytes: 0, resume: false, present: 0 };
     expect(verdictText(judgeTarget(FAT, plan))).toBe('Leer und bereit.');
     expect(verdictText(judgeTarget({}, plan))).toBe('Leer und bereit. Format unbekannt.');
-    expect(verdictText({ verdict: 'not-formatted', big: false, smallClusters: false, fsUnknown: false })).toBe('Auf der Karte liegt noch alles von vorher. Sie muss zuerst formatiert werden.');
+    expect(verdictText({ verdict: 'not-formatted', big: false, smallClusters: false, fsUnknown: false })).toBe('Auf der SD-Karte liegt noch alles von vorher. Sie muss zuerst formatiert werden.');
     expect(verdictText({ verdict: 'not-empty', big: false, smallClusters: false, fsUnknown: false, items: ['Fotos/', 'a', 'b', 'c', 'd'] })).toBe(
-      'Auf der Karte liegt noch etwas: „Fotos“, „a“, „b“, „c“ und 1 mehr. Sie muss zuerst formatiert werden.',
+      'Auf der SD-Karte liegt noch etwas: „Fotos“, „a“, „b“, „c“ und 1 mehr. Sie muss zuerst formatiert werden.',
     );
   });
 
   it('says the folders on the card are unchanged when the backup stops', () => {
     const lines = backupErrorText(new CopyError('„01/001.mp3“ kam nicht heil an: Die Kopie weicht vom Original ab.', '01/001.mp3', 'check'));
-    expect(lines[1]).toMatch(/^An den Ordnern auf der Karte hat sich nichts geändert\./);
-    expect(lines[1]).toContain('Die Karte dann nicht formatieren.');
+    expect(lines[1]).toMatch(/^An den Ordnern auf der SD-Karte hat sich nichts geändert\./);
+    expect(lines[1]).toContain('Die SD-Karte dann nicht formatieren.');
     expect(sizeAndTime(9.4 * 1024 ** 3)).toBe('9,4 GB · etwa 20 Minuten');
   });
 
   it('tells what to do when a file did not arrive whole on the other card', () => {
     const check = new CopyError('„05/001.mp3“ kam nicht heil an: Die Kopie weicht vom Original ab.', '05/001.mp3', 'check');
     expect(copyErrorText(check, 'card')).toEqual([
-      'Auf der anderen Karte ist eine Datei nicht heil angekommen.',
+      'Auf der anderen SD-Karte ist eine Datei nicht heil angekommen.',
       '„05/001.mp3“ kam nicht heil an: Die Kopie weicht vom Original ab.',
-      'Diese Karte ist unverändert. Passiert das wieder, ist die andere Karte vielleicht kaputt.',
+      'Diese SD-Karte ist unverändert. Passiert das wieder, ist die andere SD-Karte vielleicht kaputt.',
     ]);
-    expect(copyErrorText(check, 'folder')[2]).toBe('Diese Karte ist unverändert. Passiert das wieder, ist das Laufwerk vielleicht kaputt.');
+    expect(copyErrorText(check, 'folder')[2]).toBe('Diese SD-Karte ist unverändert. Passiert das wieder, ist das Laufwerk vielleicht kaputt.');
     // Other errors keep the general advice.
     expect(copyErrorText(new Error('Die SD-Karte ist voll.'), 'card')).toEqual([
       'Das Kopieren hat nicht geklappt.',
       'Die SD-Karte ist voll.',
-      'Diese Karte ist unverändert.',
+      'Diese SD-Karte ist unverändert.',
     ]);
+  });
+});
+
+describe('a folder on the computer opened as the card', () => {
+  const at = (path: string, tree: MemTree = {}): Dir => Object.assign(memDir(tree, path.split('/').pop()!), { path });
+  /** Paths under /media/SD are a removable card, all others the computer's own disk. */
+  const desktop = (removable?: boolean) => ({
+    isWithin: async (inner: Dir, outer: Dir) => inner.path === outer.path || inner.path!.startsWith(`${outer.path}/`),
+    folderInfo: async (d: Dir): Promise<FolderInfo> => (d.path!.startsWith('/media/SD') ? { mountPath: '/media/SD', removable, freeBytes: 1e9 } : { mountPath: '/', removable: false, freeBytes: 1e12 }),
+  });
+  const opts = { boxName: 'Emmas Box', catalogId: 'karte-1', bytes: 100, now: new Date(2026, 9, 6) };
+  const place = (parent: string, cardPath: string, removable = true as boolean | undefined) => prepareBackupPlace(desktop(removable), at(parent), at(cardPath, card()), opts);
+
+  it('takes a backup into another folder on the same disk', async () => {
+    expect((await place('/home/a/Sicherung', '/home/a/karte')).resumed).toBe(false);
+    expect((await place('/home/a', '/home/a/karte')).name).toMatch(/^TonUINO-Sicherung/);
+    expect((await place('/home/a/karte2', '/home/a/karte')).resumed).toBe(false);
+  });
+
+  it('never takes one into the folder of the card, nor onto a real SD card', async () => {
+    for (const [parent, c] of [['/home/a/karte', '/home/a/karte'], ['/home/a/karte/alt', '/home/a/karte'], ['/media/SD/alt', '/media/SD'], ['/media/SD/alt', '/media/SD/box']]) {
+      await expect(place(parent, c), parent).rejects.toBeInstanceOf(PlaceError);
+    }
+    // A reader that says nothing about it, or calls itself built in: a whole drive is a card.
+    await expect(place('/media/SD/alt', '/media/SD/box', undefined)).rejects.toBeInstanceOf(PlaceError);
+    await expect(place('/media/SD/alt', '/media/SD', false)).rejects.toBeInstanceOf(PlaceError);
+  });
+
+  it('tells such a folder from a card', async () => {
+    expect(await isFolderCard(desktop(), at('/home/a/karte'))).toBe(true);
+    expect(await isFolderCard(desktop(true), at('/media/SD'))).toBe(false);
+    expect(await isFolderCard(desktop(true), at('/media/SD/box'))).toBe(false);
+    expect(await isFolderCard({}, at('/home/a/karte'))).toBe(false);
+  });
+
+  it('never asks to format where the backup lies, nor a folder on the computer', async () => {
+    const p = desktop(true);
+    expect(await neverFormat(p, at('/media/SD'), at('/media/SD/TonUINO-Sicherung B'))).toMatch(/Hier liegt die Sicherung/);
+    expect(await neverFormat(p, at('/home/a/karte'), at('/home/a/TonUINO-Sicherung B'))).toMatch(/Ordner auf dem Computer/);
+    expect(await neverFormat(p, at('/media/SD'), at('/home/a/TonUINO-Sicherung B'))).toBeUndefined();
   });
 });

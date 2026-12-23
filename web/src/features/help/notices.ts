@@ -75,6 +75,26 @@ export const PACKAGE_NOTICES: readonly PackageNotice[] = [
     note: 'Beruht auf dem MP3-Encoder LAME (lame.sourceforge.net).',
   },
   {
+    name: '@fluentui/react-components',
+    version: '9.75.3',
+    license: 'MIT',
+    copyright: 'Copyright (c) Microsoft Corporation',
+    holders: ['Microsoft Corporation'],
+    use: 'Knöpfe, Menüs und Dialoge der Windows-App.',
+    url: 'https://github.com/microsoft/fluentui',
+    kind: 'code',
+  },
+  {
+    name: '@fluentui/react-icons',
+    version: '2.0.348',
+    license: 'MIT',
+    copyright: 'Copyright (c) Microsoft Corporation',
+    holders: ['Microsoft Corporation'],
+    use: 'Symbole der Windows-App.',
+    url: 'https://github.com/microsoft/fluentui-system-icons',
+    kind: 'code',
+  },
+  {
     name: '@preact/signals',
     version: '2.11.3',
     license: 'MIT',
@@ -104,6 +124,16 @@ export const PACKAGE_NOTICES: readonly PackageNotice[] = [
     url: 'https://github.com/egoroof/browser-id3-writer',
     kind: 'code',
     unused: true,
+  },
+  {
+    name: 'fflate',
+    version: '0.8.3',
+    license: 'MIT',
+    copyright: 'Copyright (c) 2026 Arjun Barrett',
+    holders: ['Arjun Barrett'],
+    use: 'Entpackt die Lötpläne, wo das System es nicht selbst kann.',
+    url: 'https://github.com/101arrowz/fflate',
+    kind: 'code',
   },
   {
     name: 'jspdf',
@@ -505,6 +535,14 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     url: 'https://github.com/pdeljanov/Symphonia',
   },
   {
+    name: 'ropus',
+    version: '0.14.0',
+    license: 'BSD-3-Clause',
+    copyright: 'Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon, Martin Davidson',
+    use: 'Liest Opus-Dateien wie Sprachnachrichten in der Desktop-App.',
+    url: 'https://github.com/0x4D44/ropus',
+  },
+  {
     name: 'cpal',
     version: '0.17.3',
     license: 'Apache-2.0',
@@ -519,6 +557,14 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     copyright: 'David Tolnay',
     use: 'Verständliche Fehlermeldungen im Programm.',
     url: 'https://github.com/dtolnay/thiserror',
+  },
+  {
+    name: 'base64',
+    version: '0.22.1',
+    license: 'MIT OR Apache-2.0',
+    copyright: 'Copyright (c) 2015 Alice Maz, Marshall Pierce',
+    use: 'Überträgt Dateien zwischen der GTK-Oberfläche und dem Programm.',
+    url: 'https://github.com/marshallpierce/rust-base64',
   },
   {
     name: 'libc',
@@ -557,6 +603,46 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
         },
       ]
     : []),
+  {
+    name: 'tauri-plugin-single-instance',
+    version: '2.5.5',
+    license: 'Apache-2.0 OR MIT',
+    copyright: 'Tauri Programme within The Commons Conservancy',
+    use: 'Öffnet das Fenster nur einmal.',
+    url: 'https://tauri.app',
+  },
+  {
+    name: 'tauri-plugin-window-state',
+    version: '2.5.0',
+    license: 'Apache-2.0 OR MIT',
+    copyright: 'Tauri Programme within The Commons Conservancy',
+    use: 'Merkt sich Größe und Platz des Fensters.',
+    url: 'https://tauri.app',
+  },
+  {
+    name: 'objc2',
+    version: '0.6.4',
+    license: 'MIT',
+    copyright: 'Mads Marquart',
+    use: 'Verbindung zu macOS in der Mac-App.',
+    url: 'https://github.com/madsmtm/objc2',
+  },
+  {
+    name: 'objc2-app-kit',
+    version: '0.3.2',
+    license: 'Zlib OR Apache-2.0 OR MIT',
+    copyright: 'Mads Marquart',
+    use: 'Symbole von macOS in der Mac-App.',
+    url: 'https://github.com/madsmtm/objc2',
+  },
+  {
+    name: 'objc2-foundation',
+    version: '0.3.2',
+    license: 'MIT',
+    copyright: 'Mads Marquart',
+    use: 'Verbindung zu macOS in der Mac-App.',
+    url: 'https://github.com/madsmtm/objc2',
+  },
 ];
 
 /**
@@ -565,7 +651,7 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
  * choice, as "(MPL-2.0 OR Apache-2.0)", one of these is enough. The test
  * keeps the sentence on the help page true.
  */
-export const BUNDLED_DEPENDENCY_LICENSES = ['MIT', 'ISC', 'BSD-3-Clause', 'Apache-2.0', 'Zlib'] as const;
+export const BUNDLED_DEPENDENCY_LICENSES = ['MIT', 'ISC', 'BSD-3-Clause', '0BSD', 'Apache-2.0', 'Zlib'] as const;
 
 export interface LicenseInfo {
   id: string;
@@ -579,6 +665,7 @@ export const LICENSES: readonly LicenseInfo[] = [
   { id: 'ISC', name: 'ISC License', url: 'https://spdx.org/licenses/ISC.html' },
   { id: 'Apache-2.0', name: 'Apache License 2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' },
   { id: 'BSD-3-Clause', name: 'BSD 3-Clause License', url: 'https://spdx.org/licenses/BSD-3-Clause.html' },
+  { id: '0BSD', name: 'BSD Zero Clause License', url: 'https://spdx.org/licenses/0BSD.html' },
   { id: 'Zlib', name: 'zlib License', url: 'https://spdx.org/licenses/Zlib.html' },
   { id: 'MPL-2.0', name: 'Mozilla Public License 2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
   { id: 'LGPL-2.1', name: 'GNU Lesser General Public License 2.1', url: 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html' },

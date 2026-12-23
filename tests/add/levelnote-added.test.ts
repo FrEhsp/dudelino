@@ -25,4 +25,9 @@ describe('strayAfterStop (audit 1, PG1)', () => {
     expect(strayAfterStop({ resume: { last: 2 } } as never, folder([{ number: 3, size: 0 }, { number: 4, size: 9 }]))).toEqual([]);
     expect(strayAfterStop({} as never, folder([{ number: 3, size: 0 }]))).toEqual([]);
   });
+
+  it('says when every song got its own change', () => {
+    expect(levelNote([{ title: 'Partylieder', db: 0, each: true }, { title: 'Waldlieder', db: -2 }])).toBe('Gleiche Lautstärke: „Partylieder“ Titel für Titel angeglichen, „Waldlieder“ etwas leiser gemacht.');
+    expect(levelNote(Array(7).fill({ title: 'y', db: 0, each: true }))).toBe('Gleiche Lautstärke: 7 Alben Titel für Titel angeglichen.');
+  });
 });

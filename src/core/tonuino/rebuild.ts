@@ -2,7 +2,7 @@ import type { ByteSource, Dir, DirEntry, VolumeInfo, WriteOptions } from '../../
 import { crc32, crc32OfBlob } from '../zip/crc32';
 import { isFatFilesystem } from './health';
 import { entryOrder } from './package';
-import { CATALOG_FILE, COVERS_FILE, parseFolderNumber, type SdFolder, type SdScan, type SdSystemDir } from './sd';
+import { CATALOG_FILE, COVERS_FILE, parseFolderNumber, scanSd, type SdFolder, type SdScan, type SdSystemDir } from './sd';
 
 /**
  * Rebuilding a card the way the forum advises (13455, 6249, 9690): back up
@@ -27,6 +27,8 @@ export interface BackupEntry {
   dir: string;
   name: string;
   size: number;
+  /** Last change, when the platform knows it: tells a file from another one of the same size that got its name. */
+  modified?: number;
 }
 
 /** A file in the backup, as copied and checked. */
@@ -34,6 +36,8 @@ export interface ManifestFile {
   path: string;
   size: number;
   crc32: number;
+  /** The original's last change when it was copied (BackupEntry.modified). Optional; older versions drop it. */
+  modified?: number;
 }
 
 export interface BackupManifest {
@@ -51,6 +55,10 @@ export interface BackupManifest {
   /** Files and bytes the backup was planned with. */
   planned: { files: number; bytes: number };
   files: ManifestFile[];
+  /** An unfinished backup taken as it is (checkUnfinished): so many of the planned files are not in it. */
+  missing?: number;
+  /** Planned files the card could not read back (CopyOptions.skipUnreadable), part of `missing`; a later backup into this folder tries them again. */
+  unreadable?: string[];
   /**
    * When writing this backup back to a card began. Only then can a card
    * that holds part of the backup be a restore to go on with; before, it
@@ -159,13 +167,18 @@ export function backupFolderName(boxName: string, at: Date): string {
 export const READ_SPEED = 25_000_000;
 export const WRITE_SPEED = 12_000_000;
 
-/** Minutes for backing up and writing back `bytes`, rounded up to whole minutes (formatting not included). */
-export function estimateMinutes(bytes: number): number {
-  return Math.max(1, Math.ceil((bytes / READ_SPEED + bytes / WRITE_SPEED) / 60));
+/**
+ * Minutes for backing up and writing back `bytes`, rounded up to whole minutes
+ * (formatting not included); 0 when it is done within one. `backupOnly`: nothing is written back.
+ */
+export function estimateMinutes(bytes: number, backupOnly = false): number {
+  const minutes = (bytes / READ_SPEED + (backupOnly ? 0 : bytes / WRITE_SPEED)) / 60;
+  return minutes < 1 ? 0 : Math.ceil(minutes);
 }
 
-/** "ein paar Minuten", "etwa 20 Minuten", "etwa 1 Stunde 10 Minuten". */
+/** "unter einer Minute", "ein paar Minuten", "etwa 20 Minuten", "etwa 1 Stunde 10 Minuten". */
 export function durationText(minutes: number): string {
+  if (minutes < 1) return 'unter einer Minute';
   if (minutes < 5) return 'ein paar Minuten';
   if (minutes < 60) return `etwa ${Math.round(minutes / 5) * 5} Minuten`;
   const rounded = Math.round(minutes / 10) * 10;
@@ -192,8 +205,9 @@ export function parseBackupManifest(text: string): BackupManifest | null {
   for (const f of raw.files) {
     if (!isObj(f) || typeof f.path !== 'string' || !isNum(f.size) || !isNum(f.crc32)) return null;
     if (!safePath(f.path)) return null;
-    files.push({ path: f.path, size: f.size, crc32: f.crc32 >>> 0 });
+    files.push({ path: f.path, size: f.size, crc32: f.crc32 >>> 0, ...(isNum(f.modified) ? { modified: f.modified } : {}) });
   }
+  const unreadable = Array.isArray(raw.unreadable) ? raw.unreadable.filter((x): x is string => typeof x === 'string') : [];
   const planned = isObj(raw.planned) && isNum(raw.planned.files) && isNum(raw.planned.bytes) ? { files: raw.planned.files, bytes: raw.planned.bytes } : { files: files.length, bytes: totalBytes(files) };
   return {
     app: 'tonuino-studio',
@@ -206,6 +220,8 @@ export function parseBackupManifest(text: string): BackupManifest | null {
     complete: raw.complete === true,
     planned,
     files,
+    ...(isNum(raw.missing) && raw.missing > 0 ? { missing: raw.missing } : {}),
+    ...(unreadable.length ? { unreadable } : {}),
     ...(isNum(raw.restoreStartedAt) ? { restoreStartedAt: raw.restoreStartedAt } : {}),
   };
 }
@@ -271,6 +287,47 @@ export async function findBackups(parent: Dir): Promise<FoundBackup[]> {
   return out.sort((a, b) => b.manifest.updatedAt - a.manifest.updatedAt);
 }
 
+/** Every planned file was in the backup folder once, whatever its manifest says (see checkUnfinished). */
+export async function holdsAll(dir: Dir, m: BackupManifest): Promise<boolean> {
+  if (m.complete || m.files.length >= m.planned.files) return true;
+  if (m.unreadable?.length) return false;
+  return (await filesThere(dir)).length >= m.planned.files;
+}
+
+async function filesThere(dir: Dir): Promise<BackupEntry[]> {
+  return planBackup(await scanSd(dir), await dir.list());
+}
+
+/**
+ * What an unfinished backup can still give back: its manifest as one to
+ * restore from, with the number of `missing` files when there are any.
+ * Up to 0.5.11 a second backup on the same day went into the folder of the
+ * first; when it failed, the good first one was marked as unfinished, or
+ * noted only the files gone through again. All of its files are still
+ * there: such a backup is whole, the files not noted get their CRC now.
+ * One that really stopped gives back the files copied and checked.
+ */
+export async function checkUnfinished(dir: Dir, m: BackupManifest, opts: { signal?: AbortSignal } = {}): Promise<BackupManifest> {
+  if (m.complete) return m;
+  const there = await filesThere(dir);
+  const noted = new Map(m.files.map((f) => [key(f.path), f]));
+  // With files the card could not read, what is there under their names is no copy of them.
+  const all = !m.unreadable?.length && there.length >= m.planned.files;
+  const files: ManifestFile[] = [];
+  for (const e of there) {
+    const path = entryPath(e);
+    const f = noted.get(key(path));
+    if (f && f.size === e.size) files.push(f);
+    // A file that is there but not noted may be cut short, unless the backup was whole once.
+    else if (all && !f) {
+      const src = await (e.dir ? await dir.dir(e.dir) : dir).source(e.name);
+      files.push({ path, size: src.size, crc32: await crcOfSource(src, opts) });
+    }
+  }
+  const missing = Math.max(0, m.planned.files - files.length);
+  return { ...m, complete: true, files, ...(missing ? { missing } : {}) };
+}
+
 /* ------------------------------------------------------------------ copy */
 
 export interface CopyProgress {
@@ -282,6 +339,10 @@ export interface CopyProgress {
   total: number;
   /** The file being copied or checked. */
   current?: string;
+  /** Nothing is copied right now: something else still writes to the card (runBackup). */
+  waiting?: boolean;
+  /** Files the card did not read so far (CopyOptions.skipUnreadable). */
+  unread?: number;
 }
 
 export interface CopyOptions {
@@ -292,7 +353,15 @@ export interface CopyOptions {
    * there already; each file is checked after copying (size and CRC of
    * original and copy) and noted in the manifest.
    */
-  backup?: { boxName: string; catalogId?: string };
+  backup?: { boxName: string; catalogId?: string; run?: BackupRun };
+  /**
+   * With `backup`: a file the card cannot read does not stop it. It is tried
+   * once more at the end; what still cannot be read is named in the manifest
+   * (`missing`, `unreadable`), and the caller has to say so before anything
+   * is formatted. The backup then stays unfinished on the drive, so the next
+   * one goes on with just these files.
+   */
+  skipUnreadable?: boolean;
   /**
    * Restoring: the size and CRC every file of the backup must have. A file
    * that differs is not written. Files already on `to` with the right size
@@ -306,6 +375,28 @@ export interface CopyOptions {
   verify?: boolean;
   /** Clock for the manifest (tests). */
   now?: () => number;
+}
+
+/**
+ * Several goes at one backup, because the card changed meanwhile (runBackup):
+ * what is right in the backup already, and what has to be copied anew. The
+ * manifest then stays unfinished until finishBackup.
+ */
+export interface BackupRun {
+  /** Files copied and checked in this run, by lower-case path; copyEntries adds to it. */
+  checked: Map<string, ManifestFile>;
+  /** Lower-case paths to copy whatever the manifest says. */
+  again: ReadonlySet<string>;
+  /** Lower-case paths given up in this run: not tried again unless they are in `again`. */
+  unread?: Set<string>;
+}
+
+/** Marks a backup as finished once nothing on the card differs from it any more. */
+export async function finishBackup(dir: Dir, m: BackupManifest, now = Date.now()): Promise<BackupManifest> {
+  const next = { ...m, complete: !m.unreadable?.length, updatedAt: now };
+  await dir.write(BACKUP_MANIFEST, new TextEncoder().encode(serializeBackupManifest(next)));
+  // To restore from, with what is missing, like checkUnfinished.
+  return { ...next, complete: true };
 }
 
 export interface CopyResult {
@@ -378,7 +469,8 @@ export async function copyEntries(from: Dir, to: Dir, list: readonly BackupEntry
   const total = list.reduce((n, e) => n + e.size * weight, 0);
   let done = 0;
   let files = 0;
-  const report = (current?: string, extra = 0) => opts.onProgress?.({ files, totalFiles: list.length, done: Math.min(total, done + extra), total, current });
+  let unreadNow = 0;
+  const report = (current?: string, extra = 0) => opts.onProgress?.({ files, totalFiles: list.length, done: Math.min(total, done + extra), total, current, ...(unreadNow ? { unread: unreadNow } : {}) });
 
   const fromDirs = new Map<string, Dir>();
   const toDirs = new Map<string, Dir>();
@@ -414,122 +506,184 @@ export async function copyEntries(from: Dir, to: Dir, list: readonly BackupEntry
       files: [],
     };
   }
-  const checked = new Map<string, ManifestFile>();
+  const checked = backup?.run?.checked ?? new Map<string, ManifestFile>();
+  /** Files the card did not read, in list order: after the first round to try again, then given up. */
+  let unread: BackupEntry[] = [];
+  const skip = !!backup && !!opts.skipUnreadable;
+  let firstUnread: CopyError | undefined;
+  const givenUp = (e: BackupEntry) => {
+    const p = key(entryPath(e));
+    return !!backup?.run?.unread?.has(p) && !backup.run.again.has(p);
+  };
   let lastSave = 0;
-  const saveManifest = async (complete: boolean) => {
+  const saveManifest = async (complete: boolean, known: ReadonlyMap<string, ManifestFile> = checked) => {
     if (!manifest) return;
     // Only the planned files, in plan order: what the card no longer has does not come back.
-    manifest.files = list.flatMap((e) => checked.get(key(entryPath(e))) ?? []);
-    manifest.complete = complete;
+    manifest.files = list.flatMap((e) => known.get(key(entryPath(e))) ?? []);
+    manifest.complete = complete && !unread.length;
+    manifest.missing = unread.length || undefined;
+    manifest.unreadable = unread.length ? unread.map(entryPath) : undefined;
     manifest.updatedAt = now();
     await to.write(BACKUP_MANIFEST, new TextEncoder().encode(serializeBackupManifest(manifest)));
     lastSave = Date.now();
   };
   // Files found right before stay in the manifest even when this run stops early.
-  const keepRecorded = () => {
+  const withRecorded = () => {
+    const out = new Map(checked);
     for (const e of list) {
       const p = key(entryPath(e));
       const r = recorded.get(p);
-      if (r && !checked.has(p)) checked.set(p, r);
+      if (r && !out.has(p) && !backup?.run?.again.has(p)) out.set(p, r);
     }
+    return out;
   };
 
   let copied = 0;
   let skipped = 0;
-  try {
-    for (const e of list) {
-      opts.signal?.throwIfAborted();
-      const path = entryPath(e);
-      report(path);
-      let src: ByteSource;
-      let srcDir: Dir;
-      try {
-        srcDir = await dirOf(from, fromDirs, e.dir, false);
-        src = await srcDir.source(e.name);
-      } catch (err) {
-        if (isAbort(err)) throw err;
-        throw new CopyError(`„${path}“ ließ sich nicht lesen. ${message(err)}`, path, 'read', { cause: err });
-      }
-      const dstDir = await dirOf(to, toDirs, e.dir, true).catch((err: unknown) => {
-        throw new CopyError(`Der Ordner „${e.dir}“ ließ sich nicht anlegen. ${message(err)}`, path, 'write', { cause: err });
-      });
-      const want = expected.get(key(path));
-      if (opts.expected && !want) throw new CopyError(`„${path}“ fehlt in der Liste der Sicherung.`, path, 'damaged');
+  const copyOne = async (e: BackupEntry): Promise<void> => {
+    const path = entryPath(e);
+    if (backup?.run?.checked.has(key(path))) {
+      done += e.size * weight;
+      files++;
+      skipped++;
+      return;
+    }
+    let src: ByteSource;
+    let srcDir: Dir;
+    try {
+      srcDir = await dirOf(from, fromDirs, e.dir, false);
+      src = await srcDir.source(e.name);
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      throw new CopyError(`„${path}“ ließ sich nicht lesen. ${message(err)}`, path, 'read', { cause: err });
+    }
+    const dstDir = await dirOf(to, toDirs, e.dir, true).catch((err: unknown) => {
+      throw new CopyError(`Der Ordner „${e.dir}“ ließ sich nicht anlegen. ${message(err)}`, path, 'write', { cause: err });
+    });
+    const want = expected.get(key(path));
+    if (opts.expected && !want) throw new CopyError(`„${path}“ fehlt in der Liste der Sicherung.`, path, 'damaged');
 
-      // Done before: in the manifest (backup), or on the card already (restore).
-      const there = await targetSize(dstDir, e.name);
-      const rec = recorded.get(key(path));
-      if (backup && rec && rec.size === src.size && there === rec.size) {
-        // Checked once more, the backup may have been touched since.
-        const crc = await crcOfSource(await dstDir.source(e.name), { signal: opts.signal, onProgress: (b) => report(path, (b * CHECK_WEIGHT * e.size) / Math.max(1, src.size)) });
-        if (crc === rec.crc32) {
-          checked.set(key(path), rec);
-          done += e.size * weight;
-          files++;
-          skipped++;
-          continue;
-        }
-      }
-      if (want && there === want.size) {
+    // Done before: in the manifest (backup), or on the card already (restore).
+    const there = await targetSize(dstDir, e.name);
+    const rec = recorded.get(key(path));
+    // Another file of the same size may have this name by now (a folder sorted anew since): then its time differs.
+    const same = !!rec && rec.size === src.size && there === rec.size && !backup?.run?.again.has(key(path)) && (rec.modified === undefined || e.modified === undefined || rec.modified === e.modified);
+    if (backup && rec && same) {
+      // Checked once more, the backup may have been touched since. A manifest without times: the card's file too.
+      const crc = await crcOfSource(await dstDir.source(e.name), { signal: opts.signal, onProgress: (b) => report(path, (b * CHECK_WEIGHT * e.size) / Math.max(1, src.size)) });
+      const timed = rec.modified !== undefined || e.modified === undefined;
+      if (crc === rec.crc32 && (timed || (await readCrc(src, path, opts.signal, () => undefined)) === crc)) {
+        checked.set(key(path), timed ? rec : { ...rec, modified: e.modified });
         done += e.size * weight;
         files++;
         skipped++;
+        return;
+      }
+    }
+    if (want && there === want.size) {
+      done += e.size * weight;
+      files++;
+      skipped++;
+      return;
+    }
+
+    const base = done;
+    let srcCrc: number | undefined;
+    if (want) {
+      srcCrc = await readCrc(src, path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
+      if (srcCrc !== want.crc32 || src.size !== want.size) {
+        throw new CopyError(`„${path}“ in der Sicherung ist beschädigt. Die Datei wurde nicht auf die SD-Karte geschrieben.`, path, 'damaged');
+      }
+      done = base + src.size * CHECK_WEIGHT;
+    }
+
+    // One more try when a check fails: a copy can go wrong once without the card being bad.
+    let ok: ManifestFile | null = null;
+    for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+      const start = done;
+      await writeOne(srcDir, dstDir, e.name, src, path, opts.signal, (b) => report(path, b));
+      done = start + src.size;
+      const size = await targetSize(dstDir, e.name);
+      if (size !== src.size) {
+        if (attempt === 1) throw new CopyError(`„${path}“ kam nicht vollständig an (${size ?? 0} statt ${src.size} Bytes).`, path, 'check');
+        done = start;
         continue;
       }
-
-      const base = done;
-      let srcCrc: number | undefined;
-      if (want) {
-        srcCrc = await readCrc(src, path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
-        if (srcCrc !== want.crc32 || src.size !== want.size) {
-          throw new CopyError(`„${path}“ in der Sicherung ist beschädigt. Die Datei wurde nicht auf die SD-Karte geschrieben.`, path, 'damaged');
-        }
-        done = base + src.size * CHECK_WEIGHT;
+      if (!compare) {
+        ok = { path, size, crc32: srcCrc ?? 0 };
+        break;
       }
-
-      // One more try when a check fails: a copy can go wrong once without the card being bad.
-      let ok: ManifestFile | null = null;
-      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-        const start = done;
-        await writeOne(srcDir, dstDir, e.name, src, path, opts.signal, (b) => report(path, b));
-        done = start + src.size;
-        const size = await targetSize(dstDir, e.name);
-        if (size !== src.size) {
-          if (attempt === 1) throw new CopyError(`„${path}“ kam nicht vollständig an (${size ?? 0} statt ${src.size} Bytes).`, path, 'check');
-          done = start;
-          continue;
-        }
-        if (!compare) {
-          ok = { path, size, crc32: srcCrc ?? 0 };
-          break;
-        }
-        srcCrc ??= await readCrc(src, path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
-        done = start + src.size * (1 + CHECK_WEIGHT);
-        const dstCrc = await readCrc(await dstDir.source(e.name), path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
-        done = start + src.size * (1 + 2 * CHECK_WEIGHT);
-        if (dstCrc === srcCrc) ok = { path, size, crc32: srcCrc };
-        else if (attempt === 1) throw new CopyError(`„${path}“ kam nicht heil an: Die Kopie weicht vom Original ab.`, path, 'check');
-        else {
-          done = start;
-          srcCrc = undefined;
-        }
+      srcCrc ??= await readCrc(src, path, opts.signal, (b) => report(path, b * CHECK_WEIGHT));
+      done = start + src.size * (1 + CHECK_WEIGHT);
+      const dstCrc = await crcOfSource(await dstDir.source(e.name), { signal: opts.signal, onProgress: (b) => report(path, b * CHECK_WEIGHT) }).catch((err: unknown) => {
+        if (isAbort(err)) throw err;
+        throw new CopyError(`Die Kopie von „${path}“ ließ sich nicht lesen. ${message(err)}`, path, 'check', { cause: err });
+      });
+      done = start + src.size * (1 + 2 * CHECK_WEIGHT);
+      if (dstCrc === srcCrc) ok = { path, size, crc32: srcCrc };
+      else if (attempt === 1) {
+        // A worn card may give other bytes each time it is read: then the original is at fault, not the copy.
+        if ((await readCrc(src, path, opts.signal, () => undefined)) !== srcCrc) throw new CopyError(`„${path}“ ließ sich nicht lesen: Die SD-Karte liefert jedes Mal etwas anderes.`, path, 'read');
+        throw new CopyError(`„${path}“ kam nicht heil an: Die Kopie weicht vom Original ab.`, path, 'check');
       }
-      checked.set(key(path), ok!);
-      done = base + e.size * weight;
-      files++;
-      copied++;
-      if (manifest && Date.now() - lastSave > MANIFEST_EVERY_MS) await saveManifest(false);
+      else {
+        done = start;
+        srcCrc = undefined;
+      }
     }
+    checked.set(key(path), backup && e.modified !== undefined ? { ...ok!, modified: e.modified } : ok!);
+    done = base + e.size * weight;
+    files++;
+    copied++;
+    if (manifest && Date.now() - lastSave > MANIFEST_EVERY_MS) await saveManifest(false);
+  };
+  try {
+    for (const again of [false, true]) {
+      const round = again ? unread : list;
+      const failed: BackupEntry[] = [];
+      for (const e of round) {
+        opts.signal?.throwIfAborted();
+        report(entryPath(e));
+        const before = done;
+        try {
+          if (skip && givenUp(e)) {
+            failed.push(e);
+            if (!again) unreadNow++;
+            continue;
+          }
+          await copyOne(e);
+          if (again) unreadNow--;
+        } catch (err) {
+          // Only a file the card cannot read is left out; a card that is gone fails with every file.
+          if (!skip || !(err instanceof CopyError) || err.stage !== 'read' || !(await holdsAnything(from))) throw err;
+          firstUnread ??= err;
+          failed.push(e);
+          if (!again) unreadNow++;
+          done = before;
+        }
+      }
+      unread = failed;
+      if (!skip || !unread.length) break;
+    }
+    // Not one file: that is no backup.
+    if (unread.length && !checked.size && firstUnread) throw firstUnread;
+    for (const e of unread) backup?.run?.unread?.add(key(entryPath(e)));
   } catch (err) {
     if (manifest) {
-      keepRecorded();
-      await saveManifest(false).catch(() => undefined);
+      await saveManifest(false, withRecorded()).catch(() => undefined);
     }
     throw err;
   }
+  done = total;
   report();
-  if (manifest) await saveManifest(true);
+  if (manifest) await saveManifest(!backup?.run);
+  if (manifest && !backup?.run) manifest = { ...manifest, complete: true };
   return { copied, skipped, manifest };
+}
+
+/** The root lists something: the card is still there. */
+async function holdsAnything(root: Dir): Promise<boolean> {
+  return root.list().then((l) => l.length > 0, () => false);
 }
 
 /** Size of a file in `dir`, undefined when it is not there. */
@@ -551,15 +705,24 @@ async function readCrc(src: ByteSource, path: string, signal: AbortSignal | unde
 }
 
 async function writeOne(srcDir: Dir, dstDir: Dir, name: string, src: ByteSource, path: string, signal: AbortSignal | undefined, onProgress: (b: number) => void): Promise<void> {
-  try {
-    if (hasNativeCopy(dstDir) && src.path) {
-      await dstDir.copyFrom(name, src, { signal, onProgress });
-      return;
+  const native = hasNativeCopy(dstDir) && !!src.path;
+  let data: Uint8Array | Blob | undefined;
+  if (!native) {
+    try {
+      data = src.blob ?? (await srcDir.read(name));
+      if (data instanceof Uint8Array && data.length < src.size) throw new Error(`Nur ${data.length} von ${src.size} Bytes kamen an.`);
+    } catch (err) {
+      if (isAbort(err) || signal?.aborted) throw err;
+      throw new CopyError(`„${path}“ ließ sich nicht lesen. ${message(err)}`, path, 'read', { cause: err });
     }
-    const data = src.blob ?? (await srcDir.read(name));
-    await dstDir.write(name, data, { signal, onProgress });
+  }
+  try {
+    if (data) await dstDir.write(name, data, { signal, onProgress });
+    else await (dstDir as NativeCopyDir).copyFrom(name, src, { signal, onProgress });
   } catch (err) {
     if (isAbort(err) || signal?.aborted) throw err;
+    // Copied in one go (or from a file handle), the error does not say which side failed: reading the original again tells.
+    if (native || src.blob) await readCrc(src, path, signal, () => undefined);
     throw new CopyError(`„${path}“ ließ sich nicht schreiben. ${message(err)}`, path, 'write', { cause: err });
   }
 }
@@ -700,6 +863,8 @@ export interface TargetJudgement {
   smallClusters: boolean;
   /** The format could not be checked (browser). */
   fsUnknown: boolean;
+  /** For 'not-formatted': only part of the backup is on the card. */
+  part?: boolean;
   /** For 'not-empty': what is on the card. */
   items?: string[];
   /** For 'too-small': needed and free bytes. */

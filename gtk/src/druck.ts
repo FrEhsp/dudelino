@@ -1,6 +1,6 @@
 // Drucken in echter Größe (wie SystemPrintDialog.tsx in 0.7.4): Drucker wählen, Farbe, Qualität,
 // dann geht das PDF über den Dienst an CUPS ohne Skalieren. Ohne CUPS öffnet es im PDF-Programm.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -37,8 +37,9 @@ export interface DruckAuftrag {
   pdf: (fortschritt?: (p: any) => void, art?: { probe?: boolean }) => Promise<Blob>;
   /** Etikettenbogen: „Erst auf Normalpapier“ anbieten, danach „Passt alles?“ (wie PrintNotes.tsx in 0.7.4). */
   probe?: boolean;
-  /** Nach dem Druck auf den Bogen (nicht nach dem Probedruck), z. B. „Sitzt es?“. */
-  danach?: () => void;
+  /** Nach dem Druck auf den Bogen (nicht nach dem Probedruck), z. B. „Sitzt es?“. `gedruckt`: beim Drucker angekommen; sonst ist nur
+   *  das PDF offen, und ob und wann daraus gedruckt wird, weiß das Programm nicht. */
+  danach?: (gedruckt: boolean) => void;
   /** „Passt alles?“ mit „Nein“: Drucker einrichten. */
   einrichten?: () => void;
   /** Läuft die Arbeit (mit Fortschritt); ohne: einfach so. */
@@ -63,7 +64,7 @@ export function druckerVorladen(neu = false) {
   vorab = { wann: Date.now(), liste };
 }
 
-export async function druckDialog(f, a: DruckAuftrag) {
+export async function druckDialog(f: Fenster, a: DruckAuftrag) {
   const drucker = plat().printer;
   if (!drucker) return a.ohneDrucker?.();
   let liste;
@@ -83,7 +84,7 @@ export async function druckDialog(f, a: DruckAuftrag) {
     f.meldung(weg === 'sent' ? `An „${printerLabel(extra.printer)}“ geschickt` : (a.echteGroesse ?? !!a.einrichten) ? 'PDF geöffnet. In echter Größe drucken (100 %).' : 'PDF geöffnet');
     // Nach dem Probedruck: passt es, gleich auf den Bogen. Sonst die Frage danach (z. B. „Sitzt es?“).
     // Nach „Passt alles?“ nicht gleich noch „Sitzt es?“: dieselbe Frage zweimal hintereinander (Audit R2 Sticker 11).
-    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { probe ? passtAlles(f, () => void job(extra, false, true), a.einrichten) : nachProbe ? undefined : a.danach?.(); return GLib.SOURCE_REMOVE; });
+    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { probe ? passtAlles(f, () => void job(extra, false, true), a.einrichten) : nachProbe ? undefined : a.danach?.(weg === 'sent'); return GLib.SOURCE_REMOVE; });
   });
   if (gemerkt0) druckerVorladen(true); // fürs nächste Mal frisch
   if (liste.way === 'open') return job({ open: true });
@@ -149,7 +150,7 @@ export async function druckDialog(f, a: DruckAuftrag) {
 }
 
 /** Nach dem Probedruck auf Normalpapier (wie TrialDialog in PrintNotes.tsx, 0.7.4). */
-function passtAlles(f, aufDenBogen: () => void, einrichten?: () => void) {
+function passtAlles(f: Fenster, aufDenBogen: () => void, einrichten?: () => void) {
   const d = new Adw.AlertDialog({
     heading: 'Passt alles?',
     body: 'Blatt auf das Stickerpapier legen und gegen das Licht halten. Liegen alle Bilder in ihren Umrissen?',

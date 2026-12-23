@@ -11,7 +11,9 @@
 //     index-v1.json, z. B. von npm run sources:build), sonst die mitgelieferte Liste sources/snapshot/index-v1.json.
 //     QUELLEN=off legt keine hin (dann gibt es beim Öffnen von „Entdecken“ eine 404 und die App nimmt die mitgelieferte).
 //   - Service Worker und Manifest für bootstrap.html (scripts/bs/pwa.ts): installierbar, startet ohne Netz.
-//   - die benutzten Symbole als Bilder in der CSS, die übrigen gar nicht (symboleAlsBilder).
+//   - die benutzten Symbole als Bilder in der CSS, die übrigen gar nicht (symboleAlsBilder); die des Starts zuerst.
+//   - die Schriften der Sticker als woff2 statt ttf (src/bs/fonts/: dieselben Zeichen, ein Drittel so groß). Gezeichnet
+//     wird immer auf Canvas, auch fürs PDF: eine ttf braucht keine Stelle.
 // Schalter: BS_PROBEN=on|off (Foto-Modi und window.__bsFoto; an mit SOURCES_RELEASE_CHECK=off, sonst aus),
 //   BS_MAPS=on (Source-Maps, ohne Verweis in den Skripten; sonst keine).
 import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -152,15 +154,19 @@ function quellenListe(): Plugin {
  * Schrift mit allen 2078 Symbolen; die Regeln der übrigen fallen weg. Gefunden wird jeder Name in Anführungszeichen und
  * jedes „bi-name“. Die Schrift selbst kommt nicht in den Build: keine Seite lädt sie, der Service Worker kopierte sie
  * aber im Hintergrund (134 kB, Audit-Schleife Runde 1, P7).
+ * Mit dem Start kommen nur die Symbole der Startdateien; die übrigen lädt main.tsx gleich danach (SYMBOLE_REST), sonst
+ * wären sie ein Drittel der Stile, auf die das erste Bild wartet (messung-web.md, M5).
  */
+const START_DATEIEN = ['app.tsx', 'fenster.tsx', 'kartenteil.tsx', 'regal.tsx', 'regalextras.tsx', 'regalsuche.ts', 'regalwahl.tsx', 'startcover.tsx', 'ui.tsx'];
+const SYMBOLE_REST = 'virtual:bs-symbole-rest.css', REST_DATEI = '/virtual/symbole-rest.css';
 function symboleAlsBilder(): Plugin {
   const pkg = new URL('./node_modules/bootstrap-icons/', import.meta.url).pathname;
-  const benutzt = () => {
+  const benutzt = (nurStart: boolean) => {
     const alle = new Set(Object.keys(JSON.parse(readFileSync(join(pkg, 'font/bootstrap-icons.json'), 'utf8'))));
     const namen = new Set<string>();
     const dir = new URL('./src/bs/', import.meta.url).pathname;
     for (const f of readdirSync(dir)) {
-      if (!/\.(tsx?|css)$/.test(f)) continue;
+      if (nurStart ? !START_DATEIEN.includes(f) : !/\.(tsx?|css)$/.test(f)) continue;
       const t = readFileSync(join(dir, f), 'utf8');
       for (const m of t.matchAll(/['"`]([a-z0-9]+(?:-[a-z0-9]+)*)['"`]|bi-([a-z0-9]+(?:-[a-z0-9]+)*)|([a-z0-9]+(?:-[a-z0-9]+)*)\$\{/g)) {
         const n = m[1] ?? m[2] ?? m[3];
@@ -175,20 +181,40 @@ function symboleAlsBilder(): Plugin {
     const voll = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>${innen}</svg>`;
     return `url("data:image/svg+xml,${voll.replace(/[%#<>"]/g, (c) => encodeURIComponent(c))}")`;
   };
+  const regeln = (namen: string[]) => namen.map((n) => `.bi-${n}::before{--bi:${bild(n)}}`).join('')
+    + (namen.length ? `${namen.map((n) => `.bi-${n}::before`).join(',')}{content:"";font-family:inherit!important;width:1em;height:1em;background-color:currentColor;-webkit-mask:var(--bi) center/contain no-repeat;mask:var(--bi) center/contain no-repeat}` : '');
   return {
     name: 'bs-symbole',
     enforce: 'pre',
+    resolveId: (id) => (id === SYMBOLE_REST ? REST_DATEI : null),
+    load(id) {
+      if (id !== REST_DATEI) return null;
+      const start = benutzt(true);
+      return regeln([...benutzt(false)].filter((n) => !start.has(n)).sort());
+    },
     transform(code, id) {
       if (!/bootstrap-icons[\\/]font[\\/]bootstrap-icons(\.min)?\.css/.test(id)) return;
-      const namen = benutzt();
       // Jedes Bild einmal (als --bi), eine gemeinsame Regel für alle mit der Maske; die Schrift-Regeln der übrigen
       // Symbole fallen weg (Audit 2, Nr. 65: vorher stand jedes Bild doppelt da, dazu 1861 Regeln für nie benutzte).
       // Die Schrift selbst fällt weg (@font-face): sonst käme die Datei in den Build und in die Kopien des Workers.
       let css = code.replace(/@font-face\s*\{[^}]*bootstrap-icons[^}]*\}/, '');
-      css = css.replace(/\.bi-([a-z0-9-]+)::before\{content:"[^"]*"\}/g, (_, n: string) => (namen.has(n) ? `.bi-${n}::before{--bi:${bild(n)}}` : ''));
-      const alle = [...namen].sort().map((n) => `.bi-${n}::before`).join(',');
-      if (alle) css += `${alle}{content:"";font-family:inherit!important;width:1em;height:1em;background-color:currentColor;-webkit-mask:var(--bi) center/contain no-repeat;mask:var(--bi) center/contain no-repeat}`;
-      return css;
+      css = css.replace(/\.bi-[a-z0-9-]+::before\{content:"[^"]*"\}/g, '');
+      return css + regeln([...benutzt(true)].sort());
+    },
+  };
+}
+
+/**
+ * Die Schriften der Sticker als woff2 (src/bs/fonts/) statt der ttf aus dem Paket. Das Paket bleibt im Bau genannt,
+ * (als eigenes Modul mit Inhalt), sonst fehlte seine Lizenz in lizenzen.json (scripts/licenses.ts).
+ */
+function schriftenKlein(): Plugin {
+  return {
+    name: 'bs-schriften',
+    enforce: 'pre',
+    load(id) {
+      const m = /@expo-google-fonts\/.*\/(\w+)\.ttf\?url$/.exec(id);
+      return m ? `import datei from ${JSON.stringify(`${new URL('./src/bs/fonts/', import.meta.url).pathname}${m[1]}.woff2?url`)};\nconst adresse = datei;\nexport default adresse;` : null;
     },
   };
 }
@@ -205,9 +231,9 @@ export default defineConfig(async (env) => {
   const c = (await (base as any)(env)) as UserConfig;
   const flat = (c.plugins ?? []).flat(Infinity as 1) as any[];
   // Nicht der Service Worker der alten App (der hängt an index.html) und keine zweite Startseite: nur bootstrap.html.
-  c.plugins = [...flat.filter((p) => p && !/pwa|first-screen|firstScreen/i.test(p.name ?? '')), symboleAlsBilder(), loetplanDaten(), quellenListe(), bsPwaPlugin(env.mode !== 'test')];
+  c.plugins = [...flat.filter((p) => p && !/pwa|first-screen|firstScreen/i.test(p.name ?? '')), symboleAlsBilder(), schriftenKlein(), loetplanDaten(), quellenListe(), bsPwaPlugin(env.mode !== 'test')];
   c.server = { ...c.server, port: 5174, strictPort: true };
   c.build = { ...c.build, outDir: 'dist-bs', sourcemap: MAPS, rolldownOptions: { ...(c.build as any)?.rolldownOptions, input: 'bootstrap.html' } } as any;
-  c.define = { ...c.define, __BS_PROBEN__: JSON.stringify(env.command !== 'build' || PROBEN) };
+  c.define = { ...c.define, __DESK__: JSON.stringify(''), __LOETPLAN__: JSON.stringify(''), __BS_PROBEN__: JSON.stringify(env.command !== 'build' || PROBEN) };
   return c;
 });

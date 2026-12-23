@@ -1,0 +1,47 @@
+{
+ "results": [
+  {
+   "id": "07282ada-20ad-4146-9e9a-200e3ecfa56b",
+   "recordings": [
+    {
+     "artists": [
+      {
+       "id": "713bdabc-8ed8-4efb-9116-5c9b5bb30184",
+       "name": "Bommel und die Bömmelchens"
+      }
+     ],
+     "duration": 145.18,
+     "id": "9d0a0137-8a22-4800-a759-81f0fdd13bac",
+     "releases": [
+      {
+       "country": "XW",
+       "date": {
+        "day": 26,
+        "month": 8,
+        "year": 2014
+       },
+       "id": "f0252f70-4621-4044-97ff-6af84e55993f",
+       "medium_count": 1,
+       "releaseevents": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 26,
+          "month": 8,
+          "year": 2014
+         }
+        }
+       ],
+       "title": "Griff ins Klo",
+       "track_count": 14
+      }
+     ],
+     "sources": 2,
+     "title": "ABC-Lied"
+    }
+   ],
+   "score": 0.9942313
+  }
+ ],
+ "status": "ok"
+}

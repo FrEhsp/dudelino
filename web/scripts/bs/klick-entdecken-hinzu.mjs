@@ -95,7 +95,7 @@ async function bisZurKarte(p, weg) {
 
 if (teil('A')) {
   const { p, ctx } = await neu();
-  const waehlen = p.locator('.nav-page').last().getByRole('button', { name: 'Datei auswählen …' });
+  const waehlen = p.locator('.nav-page').last().locator('.quelle-ablage').getByRole('button', { name: 'Datei auswählen …' });
   ok(await waehlen.count() === 1, 'A: Quelle OHRKA offen, „Datei auswählen …“ da');
   const wahl = p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
   await waehlen.click();

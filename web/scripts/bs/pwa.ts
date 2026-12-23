@@ -4,7 +4,7 @@
  * kommen Version und Liste der Startdateien). Der Service Worker ist ein eigener: scripts/bs/sw.js.
  *
  * - Startet ohne Netz: die Seite, was sie zuerst lädt, und die Skripte und Stile aller Teile, die erst bei Bedarf
- *   laden, liegen nach dem ersten Besuch im Speicher des Workers. Schriften, Bilder und lizenzen.json holt er danach
+ *   laden, liegen nach dem ersten Besuch im Speicher des Workers. Schriften und Bilder holt er danach
  *   im Hintergrund (Audit 2, Nr. 5), wenn die Seite es sagt (main.tsx).
  * - Teile, die erst bei Bedarf laden, kommen zuerst aus dem Speicher (Audit 2, Nr. 4): auch wenn auf dem Server schon
  *   eine neue Version liegt.
@@ -13,6 +13,7 @@
  *   about 140 MB) only what was shown.
  * - Neue Version: das Banner „Neu laden“ (regalextras.tsx) über newVersionWaiting aus src/app/pwa.ts.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { buildVersion, PWA_ICONS, shellFiles } from '../pwa.ts';
@@ -59,9 +60,9 @@ export function kopfZeilen(version: string): string {
   ].map((t) => `    ${t}\n`).join('');
 }
 
-/** Was der Worker im Hintergrund holt: Schriften und Bilder unter assets/, dazu lizenzen.json. */
-export function extras(assets: readonly string[], weitere: readonly string[] = []): string[] {
-  return [...assets.filter((f) => /\.(woff2?|ttf|otf|png|jpe?g|webp|svg|gif)$/i.test(f)), ...weitere];
+/** Was der Worker im Hintergrund holt: Schriften und Bilder unter assets/. */
+export function extras(assets: readonly string[]): string[] {
+  return assets.filter((f) => /\.(woff2?|ttf|otf|png|jpe?g|webp|svg|gif)$/i.test(f));
 }
 
 /** The Lötplan files kept for good (relative to the page): the lists and the base plan of every board, PNG and vector. */
@@ -69,6 +70,33 @@ export function loetplanBasis(ordner = new URL('../../public-bs/bs-loetplan/', i
   if (!existsSync(ordner)) return [];
   const grund = readdirSync(ordner).filter((f) => /^TonUINO-.*\.(png|svgz)$/.test(f)).sort();
   return ['bs-loetplan/extras/zuordnung.json', 'bs-loetplan/quellen.json', 'bs-loetplan/gesamt/gesamtplaene.json', ...grund.map((f) => `bs-loetplan/${f}`)];
+}
+
+/**
+ * Was die Seite laden darf (Content-Security-Policy), gleich hinter dem Zeichensatz: Skripte nur aus dem eigenen Ordner
+ * und die zwei kleinen der Seite selbst (über ihre Prüfsumme). Eingeschleuster Text wird so nie zum Programm, das an die
+ * offene SD-Karte kommt (messung-web.md, M8). Als meta in der Seite, damit es auf jedem Server gilt, auch mit karte.py.
+ * Bilder, Töne und Anfragen dürfen überallhin: Cover, Entdecken, eine Box im Heimnetz (http://192.168…).
+ */
+export function mitRegeln(html: string): string {
+  const kleine = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+  const regeln = [
+    "default-src 'self'",
+    `script-src 'self' ${kleine.join(' ')}`,
+    "worker-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "img-src 'self' data: blob: https: http:",
+    "media-src 'self' data: blob: https: http:",
+    "connect-src 'self' data: blob: https: http:",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  const neu = html.replace(/(<meta charset="UTF-8" ?\/?>)/i, `$1\n    <meta http-equiv="Content-Security-Policy" content="${regeln}" />`);
+  if (neu === html) throw new Error('bootstrap.html: keine Stelle für die Content-Security-Policy');
+  return neu;
 }
 
 /** Der Service Worker der Web-Version (scripts/bs/sw.js) mit Version und Dateien dieses Builds. */
@@ -96,7 +124,7 @@ export function bsPwaPlugin(an = true): Plugin {
         if (!an || options.format !== 'es') return;
         const page = bundle[SEITE];
         if (!page || page.type !== 'asset') return;
-        const html = typeof page.source === 'string' ? page.source : new TextDecoder().decode(page.source);
+        const html = mitRegeln(typeof page.source === 'string' ? page.source : new TextDecoder().decode(page.source));
         const assets = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !f.endsWith('.map')).sort();
         const version = buildVersion(assets, html);
         page.source = html.replace(/\n?[ \t]*<\/head>/, `\n${kopfZeilen(version)}  </head>`);
@@ -104,7 +132,7 @@ export function bsPwaPlugin(an = true): Plugin {
         const teile = assets.filter((f) => /\.(js|css)$/.test(f));
         const first = shellFiles(html);
         const shell = [...new Set([SEITE, 'favicon.svg', 'dudelo-icon.svg', 'manifest.webmanifest', ...first, ...teile])];
-        const extra = extras(assets, bundle['lizenzen.json'] ? ['lizenzen.json'] : []);
+        const extra = extras(assets);
         const template = readFileSync(SW, 'utf8');
         this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerQuelle(template, version, shell, first, extra, assets, loetplanBasis()) });
         this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: manifest() });

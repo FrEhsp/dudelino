@@ -21,9 +21,11 @@ export const WRITE_NOTICE_TITLE = 'SD-Karte schreibgeschützt';
 
 /** Which notice "Meine Box" shows for the open card, if any. */
 export function writeNoticeKind(
-  state: { info: VolumeInfo; writeDenied?: boolean; volume: Pick<Volume, 'access'> },
+  state: { info: VolumeInfo; status?: string; writeDenied?: boolean; volume: Pick<Volume, 'access'> },
   platformCanFix: boolean,
 ): WriteNoticeKind | null {
+  // Gone or not readable: "Meine Box" says that, and it is no matter of rights.
+  if (state.status === 'error') return null;
   // A card read as a snapshot (Firefox, Safari) is never written directly.
   if (state.volume.access === 'snapshot') return null;
   if (state.info.readOnly) return state.info.readOnlyBySystem ? 'read-only-system' : 'read-only';

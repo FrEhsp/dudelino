@@ -1,0 +1,147 @@
+wait 9000
+js window.onerror = (m) => { !/ResizeObserver loop/.test(m) && (window.__f ??= []).push(String(m)); }; window.addEventListener('unhandledrejection', (e) => (window.__f ??= []).push(String(e.reason))); window.k = (t, wo = 'button, a, label, [role=button], .list-group-item') => { const e = [...document.querySelectorAll(wo)].filter((x) => x.offsetParent && x.textContent.trim().includes(t)); if (!e.length) throw new Error('nicht da: ' + t); e.at(-1).click(); return t; }; window.punkt = (t) => { const e = [...document.querySelectorAll('.mac-seitenleiste button, .mac-seitenleiste a')].find((x) => x.textContent.trim() === t); if (!e) throw new Error('kein Punkt ' + t); e.click(); return t; }; window.s = () => document.body.innerText.replace(/\n+/g, ' | ').slice(0, 300); return JSON.stringify([navigator.userAgent, innerWidth, innerHeight, devicePixelRatio, window.__DUDELINO_MAC__, getComputedStyle(document.body).fontFamily])
+size 1280 820
+wait 800
+shot @B@/01-start.png
+js return s()
+js if (!document.querySelector('.shelf-card')) k('TONUINO'); return s()
+wait 2500
+js const b = [...document.querySelectorAll('.modal-footer .btn-primary, .modal-footer .btn-danger')].at(-1); if (b) b.click(); return !!b
+wait 6000
+js if (!document.querySelector('.shelf-card')) throw new Error('kein Regal: ' + s()); return document.querySelectorAll('.shelf-card').length
+shot @B@/03-regal.png
+js document.querySelectorAll('.shelf-card')[1].click()
+wait 1500
+shot @B@/04-ordner.png
+js const f = [...document.querySelectorAll('label')].find((l) => l.textContent.trim() === 'Name'); const i = document.getElementById(f.htmlFor) ?? f.querySelector('input') ?? f.parentElement.querySelector('input'); i.focus(); i.value = 'Testname ä ö ü'; i.dispatchEvent(new Event('input', { bubbles: true })); return i.value
+wait 500
+js document.activeElement.blur()
+wait 2500
+js const t = document.querySelectorAll('.shelf-card')[1].textContent; if (!t.includes('Testname ä ö ü')) throw new Error('Name nicht gespeichert: ' + t); if (document.querySelector('[aria-label="Speichern"]')) throw new Error('Haken steht noch da'); return t
+js document.querySelector('.titel-zeile .btn').click()
+wait 2500
+shot @B@/05-anhoeren.png
+js document.querySelector('.titel-zeile .btn').click()
+js punkt('Sticker drucken')
+wait 7000
+shot @B@/10-sticker.png
+js punkt('Werkstatt')
+wait 1500
+shot @B@/11-werkstatt.png
+js punkt('Entdecken')
+wait 7000
+shot @B@/12-entdecken.png
+js punkt('Hilfe')
+wait 1500
+shot @B@/13-hilfe.png
+osa tell application "System Events" to keystroke "," using command down
+wait 1500
+shot @B@/14-einstellungen.png
+js const l = [...document.querySelectorAll('select')].find((x) => x.offsetParent && [...x.options].some((o) => o.textContent === 'Dunkel')); l.value = [...l.options].find((o) => o.textContent === 'Dunkel').value; l.dispatchEvent(new Event('change', { bubbles: true })); return l.value
+wait 1500
+js const d = [document.documentElement.dataset.bsTheme, matchMedia('(prefers-color-scheme: dark)').matches, getComputedStyle(document.body).backgroundColor]; if (d[0] !== 'dark' || !d[1]) throw new Error('nicht dunkel: ' + d); return 'dunkel: ' + d
+shot @B@/20-dunkel-einstellungen.png
+js punkt('Meine Box')
+wait 1500
+shot @B@/21-dunkel-regal.png
+js document.querySelectorAll('.shelf-card')[1].click()
+wait 1500
+shot @B@/21-dunkel-ordner.png
+js k('Titel hinzufügen', '.regal-kopf .btn')
+wait 2500
+shot @B@/21-dunkel-dialog.png
+osa tell application "System Events" to key code 53
+wait 1000
+js if (document.querySelector('.modal-content')) throw new Error('Dialog noch offen'); punkt('Sticker drucken')
+wait 4000
+shot @B@/21-dunkel-sticker.png
+osa tell application "System Events" to tell process "Dudelino" to click menu bar item 5 of menu bar 1
+wait 800
+shot @B@/22-menue-darstellung.png
+osa tell application "System Events" to key code 53
+wait 500
+js punkt('Einstellungen')
+wait 1500
+js if (document.querySelector('[aria-label="Zurück"]')) throw new Error('Zurück-Pfeil in den Einstellungen')
+js const l = [...document.querySelectorAll('select')].find((x) => x.offsetParent && [...x.options].some((o) => o.textContent === 'Dunkel')); l.value = [...l.options].find((o) => o.textContent === 'Automatisch').value; l.dispatchEvent(new Event('change', { bubbles: true })); return l.value
+wait 1200
+js return 'dunkel: ' + matchMedia('(prefers-color-scheme: dark)').matches
+js punkt('Werkstatt')
+wait 1500
+shot @B@/23-werkstatt.png
+js k('Lötplan', '.list-group-item')
+wait 6000
+shot @B@/24-loetplan.png
+js const i = document.querySelector('.lp-plan img, .lp-plan svg'); if (!i || (i.matches('img') && !i.naturalWidth)) throw new Error('kein Plan: ' + s()); return 'Plan da'
+js dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+wait 800
+osa tell application "System Events" to tell process "Dudelino" to click menu item "Karte einrichten …" of menu 1 of menu bar item 3 of menu bar 1
+wait 1500
+js if (!document.querySelector('.modal-content')) throw new Error('Ablage > Karte einrichten öffnet nichts')
+shot @B@/25-karte.png
+js dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+wait 800
+js punkt('Meine Box')
+wait 1500
+shot @B@/26-regal.png
+js document.querySelector('.regal-kopf [aria-label="Suchen"]').click()
+wait 500
+js const i = document.querySelector('.regal-kopf input[type=search]'); i.value = 'qqxx'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1
+wait 1000
+js if (document.querySelector('.shelf-card')) throw new Error('Suche zeigt noch Ordner')
+shot @B@/27-suche-leer.png
+js document.querySelector('.regal-kopf [aria-label="Suchen"]').click()
+wait 800
+js document.querySelector('[aria-label="Mehr zur Box"]').click()
+wait 1200
+shot @B@/28-box-menue.png
+osa tell application "System Events" to key code 53
+wait 800
+size 1024 700
+wait 1200
+shot @B@/30-fenster-1024.png
+size 900 560
+wait 1200
+shot @B@/31-fenster-900.png
+size 1280 820
+wait 1200
+js if (window.__f) throw new Error(window.__f.join(' / ')); return 'keine Fehler'
+js punkt('Meine Box')
+wait 800
+osa tell application "System Events" to tell process "Dudelino" to click menu item "Als Liste" of menu 1 of menu bar item 5 of menu bar 1
+wait 1000
+js if (document.querySelector('.shelf-card')) throw new Error('Darstellung > Als Liste tut nichts')
+osa tell application "System Events" to keystroke "s" using {control down, command down}
+wait 1000
+shot @B@/32-liste-ohne-leiste.png
+js if (!document.documentElement.matches('.ohne-leiste')) throw new Error('Seitenleiste noch da')
+osa tell application "System Events" to keystroke "s" using {control down, command down}
+osa tell application "System Events" to tell process "Dudelino" to click menu item "Als Symbole" of menu 1 of menu bar item 5 of menu bar 1
+wait 1000
+js k('Titel hinzufügen', '.btn-primary')
+wait 3000
+shot @B@/40-hinzufuegen.png
+osa tell application "System Events" to key code 53
+wait 1500
+js const c = document.querySelectorAll('.shelf-card')[3], r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 60, clientY: r.y + 40 })); return 1
+wait 1500
+shot @B@/06-rechtsklick.png
+osa tell application "System Events" to keystroke "Karte"
+wait 300
+osa tell application "System Events" to key code 36
+wait 2000
+js if (!document.querySelector('.modal-content')) throw new Error('Rechtsklick > Karte einrichten öffnet nichts')
+osa tell application "System Events" to key code 53
+wait 1000
+# Ohne offenen Ordner: mit ihm speichert die Seite Getipptes und schließt das Fenster selbst, weil sie hier nicht wirklich schreibt.
+js history.replaceState(null, '', location.pathname); location.reload()
+wait 7000
+js if (document.querySelector('.split-sidebar input')) throw new Error('Ein Ordner ist noch offen'); return location.hash
+js const t = window.__TAURI_INTERNALS__; t.invoke('plugin:event|listen', { event: 'tauri://close-requested', target: { kind: 'Window', label: 'main' }, handler: t.transformCallback(() => { window.__gefragt = 1; }) }).then(() => { window.__hoert = 'ja'; }, (e) => { window.__hoert = 'nein: ' + e; }); t.invoke('beenden_halten', { an: true }); return 1
+wait 800
+js if (window.__hoert !== 'ja') throw new Error('Kein Zuhörer: ' + window.__hoert); return window.__hoert
+osa tell application "@APP@" to quit
+wait 2500
+js if (!window.__gefragt) throw new Error('Beenden im Dock fragt nicht'); return 'Dock > Beenden fragt'
+js window.__TAURI_INTERNALS__.invoke('beenden_halten', { an: false }); return 1
+wait 500

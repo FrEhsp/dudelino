@@ -47,18 +47,34 @@ export function WoMarke({ wo }: { wo: 'firmware' | 'box' }) {
   return <span class={`caption-heading text-nowrap ${wo === 'firmware' ? 'text-accent' : 'text-success-adw'}`}>{wo === 'firmware' ? 'kommt in die Firmware' : 'an der Box einstellen'}</span>;
 }
 
+let wahlNr = 0;
 /**
- * Eine Reihe Antworten. Gedrückt (blau) ist die gewählte Antwort, solange keine gewählt ist die jetzige Einstellung
+ * Eine Reihe Antworten. Gedrückt mit Haken ist die gewählte Antwort (farbig), solange keine gewählt ist die jetzige Einstellung
  * (jetzt): so ist immer zu sehen, was gilt (GTK 0.4.96, Audit 0.4.95: „nicht zu sehen, was gewählt ist“).
  */
-function Wahl<T>({ werte, wert, onChange, label, jetzt }: { werte: [T, string][]; wert: T | undefined; onChange: (v: T) => void; label: string; jetzt?: T }) {
+function Wahl<T>({ werte, wert, onChange, onWeg, label, jetzt }: { werte: [T, string][]; wert: T | undefined; onChange: (v: T) => void; /** nur eine Antwort: wieder abgewählt */ onWeg?: () => void; label: string; jetzt?: T }) {
   const gilt = wert !== undefined ? wert : jetzt;
+  const [name] = useState(() => `satz${++wahlNr}`);
+  // Am Mac Auswahlpunkte (ein Kästchen, wenn es nur eine Antwort gibt) statt Knöpfe.
+  if (__DESK__ === 'mac') return (
+    <div class="satz-wahl satz-punkte" role={onWeg ? undefined : 'radiogroup'} aria-label={label}>
+      {werte.map(([v, l]) => {
+        const an = gilt !== undefined && v === gilt;
+        return (
+          <label key={String(v)} class="satz-punkt">
+            <input type={(onWeg ? 'checkbox' : 'radio') as any} class="form-check-input" name={name as any} checked={an} onChange={(e) => { if (!e.currentTarget.checked) onWeg?.(); else if (v !== gilt) onChange(v); }} />
+            <span>{l}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
   return (
     <div class="satz-wahl" role="radiogroup" aria-label={label}>
       {werte.map(([v, l]) => {
         const an = gilt !== undefined && v === gilt;
         return (
-          <button key={String(v)} type="button" role="radio" aria-checked={an} class={`btn ${an ? 'btn-primary active' : 'btn-secondary'} rounded-pill`} onClick={() => { if (v !== gilt) onChange(v); }}>
+          <button key={String(v)} type="button" role="radio" aria-checked={an} class={`btn ${an && wert !== undefined ? 'btn-primary active' : an ? 'btn-secondary active' : 'btn-secondary'} rounded-pill`} onClick={() => { if (v !== gilt) onChange(v); }}>
             {an ? <Icon name="check-lg" /> : null}{l}
           </button>
         );
@@ -165,7 +181,7 @@ export function Saetze(p: SaetzeProps) {
   const mehrNamen = ['Ausschalten nach …', visible.buttons ? (p.invert === 'five' && p.keys === 5 ? 'Tasten tauschen' : 'Tasten kurz drücken') : '', 'Admin-Menü schützen', 'Kurzwahl', 'Klang', p.reset ? 'Zurücksetzen' : ''].filter(Boolean);
   const switchesOff = kontext.board === 'aio' || kontext.board === 'aioplus';
   const fuenf = p.keys === 5 && p.invert === 'five';
-  const slots = shortcutSlots(prof);
+  const slots = shortcutSlots(prof, p.keys);
   const sc = d.shortcut;
   const modus = SHORTCUT_MODES.find((m) => m.mode === sc.mode);
 
@@ -244,13 +260,13 @@ export function Saetze(p: SaetzeProps) {
                 <Text klasse="dim-label">{modus ? `${modus.name}: ${modus.text}. ` : ''}Die Kurzwahl startet nur, wenn gerade nichts läuft.</Text>
               </>
             ) : null}
-            inhalt={<Wahl label="Kurzwahl" werte={[[true, 'startet eine Nummer']]} wert={d.on.shortcut ? true : undefined} onChange={() => answer('shortcut', {})} />} />
+            inhalt={<Wahl label="Kurzwahl" werte={[[true, 'startet eine Nummer']]} wert={d.on.shortcut ? true : undefined} onWeg={lassen('shortcut')} onChange={() => answer('shortcut', {})} />} />
           <Satz wenn={<>Der <b>Klang</b> ist …</>} ort={ortVon('eq', kontext)} an={d.on.eq} jetzt={jetzt(values.eq !== undefined, EQ_LABELS[(values.eq ?? 1) - 1] ?? 'Normal')} onLassen={lassen('eq')}
             inhalt={<Wahl label="Klang" werte={EQ_LABELS.map((l, i) => [i + 1, l])} wert={d.on.eq ? d.eq : undefined} jetzt={d.eq} onChange={(eq) => answer('eq', { eq })} />} />
           {p.reset ? (
             <Satz wenn={<>Vorher <b>alles zurücksetzen</b>?</>} ort={ortVon('reset', kontext)} an={d.on.reset} onLassen={lassen('reset')}
               folge={d.on.reset ? <Text klasse="text-warning-adw">Die Box vergisst alle Einstellungen: Lautstärke, Timer, Sperre und Kurzwahlen sind danach wie ab Werk. Hörbücher fangen wieder vorn an. Karten und SD-Karte bleiben, wie sie sind.</Text> : null}
-              inhalt={<Wahl label="Zurücksetzen" werte={[[true, 'ja, zuerst alles löschen']]} wert={d.on.reset ? true : undefined} onChange={() => answer('reset', {})} />} />
+              inhalt={<Wahl label="Zurücksetzen" werte={[[true, 'ja, zuerst alles löschen']]} wert={d.on.reset ? true : undefined} onWeg={lassen('reset')} onChange={() => answer('reset', {})} />} />
           ) : null}
         </>
       ) : null}

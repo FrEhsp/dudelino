@@ -42,6 +42,23 @@ export interface StickerGeometry {
   /** Keep text this far from the edge. */
   safeMm: number;
   shape: 'rect' | 'round';
+  /** A label larger than the card (LabelTemplate.overCard); missing: laid out over the whole label. */
+  over?: OverCard;
+}
+
+/**
+ * What of a label sticks out over the card, on each side, and is cut off at the card's edge. The sticker is then laid
+ * out for the card and its colours and pictures run on to the label's edge; `safeMm` counts from the card's edge.
+ */
+export interface OverCard {
+  xMm: number;
+  yMm: number;
+  safeMm: number;
+}
+
+/** How far text keeps from the label's edge, across and down. */
+export function safeInset(g: StickerGeometry): { x: number; y: number } {
+  return g.over ? { x: g.over.xMm + g.over.safeMm, y: g.over.yMm + g.over.safeMm } : { x: g.safeMm, y: g.safeMm };
 }
 
 export interface LayoutInput {
@@ -100,7 +117,7 @@ export interface StickerLayout {
   /** `maxSize`: largest font size, mm, where the default would shout (the narrow flap of "Kassette"). */
   /** `aside`: the subtitle is a small line that never makes the title smaller (the flap of "Kassette"). */
   /** `cap`: the largest title size in mm (5.4 unless said; bigger on a Kassette without a cover). */
-  text?: Slot & { maxLines: number; up?: boolean; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number };
+  text?: Slot & { maxLines: number; up?: boolean; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number; wise?: boolean };
   /**
    * "big": large digits on the background; "pill": small label with its own
    * background; "plate": on the number plate of the style "Kassette"
@@ -155,7 +172,40 @@ export function isCompact(g: StickerGeometry): boolean {
 
 export function stickerLayout(g: StickerGeometry, input: LayoutInput): StickerLayout {
   if (isCompact(g)) return compactLayout(g, input);
+  if (g.over) return overCardLayout(g, g.over, input);
   return g.widthMm >= g.heightMm ? landscapeLayout(g, input) : portraitLayout(g, input);
+}
+
+/**
+ * A label larger than the card: the layout of a sticker of the card's size, in the middle of the label. Edges in the
+ * bleed go on to the label's own bleed. A margin wide enough for the overhang on every side had left the number plate
+ * and the writing in the strip of "Kassette" next to no room (S1, 22.12.2026: 99,1 × 67,7 mm).
+ */
+function overCardLayout(g: StickerGeometry, over: OverCard, input: LayoutInput): StickerLayout {
+  const B = g.bleedMm;
+  const inner: StickerGeometry = { widthMm: g.widthMm - 2 * over.xMm, heightMm: g.heightMm - 2 * over.yMm, bleedMm: B, safeMm: over.safeMm, shape: g.shape };
+  const l = g.widthMm >= g.heightMm ? landscapeLayout(inner, input) : portraitLayout(inner, input);
+  const edge = (v: number, size: number, by: number) => (v <= -B + 1e-6 ? v : v >= size + B - 1e-6 ? v + 2 * by : v + by);
+  const on = <T extends Box>(b: T): T => {
+    const x = edge(b.x, inner.widthMm, over.xMm);
+    const y = edge(b.y, inner.heightMm, over.yMm);
+    // An empty box (no strip) stays empty.
+    const width = b.width > 0 ? edge(b.x + b.width, inner.widthMm, over.xMm) - x : b.width;
+    const height = b.height > 0 ? edge(b.y + b.height, inner.heightMm, over.yMm) - y : b.height;
+    return { ...b, x, y, width, height };
+  };
+  const t = l.tape;
+  return {
+    ...l,
+    picture: on(l.picture),
+    pictureFit: l.pictureFit && on(l.pictureFit),
+    text: l.text && on(l.text),
+    badge: l.badge && on(l.badge),
+    logo: l.logo && on(l.logo),
+    scrim: l.scrim && on(l.scrim),
+    band: l.band && on(l.band),
+    tape: t && { ...t, band: on(t.band), foot: t.foot && on(t.foot), lines: t.lines.map(on), plate: t.plate && on(t.plate), head: t.head && on(t.head) },
+  };
 }
 
 /** Round and square labels have room for a logo only when square and at least this wide, mm. */
@@ -417,12 +467,12 @@ function tapeLandscape(g: StickerGeometry, input: LayoutInput): StickerLayout {
     if (input.title) {
       const top = S + 0.4;
       // As many lines as the flap holds: a long title is never cut short while there is room (TODO #127).
-      layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP };
+      layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP, wise: true };
     }
     tape.head = { ...along, up: true };
   } else if (input.title) {
     // The title along the spine, read from the bottom like a cassette on the shelf.
-    layout.text = { ...along, maxLines: 2, up: true };
+    layout.text = { ...along, maxLines: 2, up: true, wise: true };
   } else {
     tape.head = { ...along, up: true };
   }
@@ -448,7 +498,7 @@ function tapeFlapOnly(g: StickerGeometry, input: LayoutInput, layout: StickerLay
   if (input.logo) layout.logo = { x: fx, y: H - S - logoH, width: fw, height: logoH, align: 'left', valign: 'bottom' };
   if (input.title) {
     const top = tape.plate ? tape.plate.y + tape.plate.height + 1.4 : S + 0.4;
-    layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP };
+    layout.text = { x: fx, y: top, width: fw, height: Math.max(1, H - S - top - (input.logo ? logoH + 1 : 0)), align: 'left', valign: 'top', maxLines: FLAP_LINES, maxSize: FLAP_TITLE * fw, cap: FLAP_CAP, wise: true };
   }
   return layout;
 }
@@ -473,7 +523,7 @@ function tapeFootOnly(g: StickerGeometry, input: LayoutInput, layout: StickerLay
   if (logo) layout.logo = { x: S + (W - 2 * S) * 0.3, y: H - S - logoH, width: (W - 2 * S) * 0.7, height: logoH, align: 'right', valign: 'bottom' };
   if (input.title) {
     const right = tape.plate ? tape.plate.width + 1.5 : 0;
-    layout.text = { x: S, y: textTop, width: W - 2 * S - right, height: Math.max(1, H - S - textTop - (logo ? logoH + 1.2 : 0)), align: 'left', valign: 'top', maxLines: 3 };
+    layout.text = { x: S, y: textTop, width: W - 2 * S - right, height: Math.max(1, H - S - textTop - (logo ? logoH + 1.2 : 0)), align: 'left', valign: 'top', maxLines: 3, wise: true };
   }
   return layout;
 }
@@ -530,7 +580,7 @@ function tapePortrait(g: StickerGeometry, input: LayoutInput): StickerLayout {
   if (logo) layout.logo = { x: S + (W - 2 * S) * 0.3, y: H - S - logoH, width: (W - 2 * S) * 0.7, height: logoH, align: 'right', valign: 'bottom' };
   if (input.title) {
     // A title in two lines keeps clear of the wordmark (final audit 17.10.2026: 1.7 mm were too close).
-    layout.text = { x: S, y: textTop, width: W - 2 * S, height: Math.max(1, H - S - textTop - (logo ? logoH + 1.2 : 0)), align: 'left', valign: 'top', maxLines: 3 };
+    layout.text = { x: S, y: textTop, width: W - 2 * S, height: Math.max(1, H - S - textTop - (logo ? logoH + 1.2 : 0)), align: 'left', valign: 'top', maxLines: 3, wise: true };
   }
   return layout;
 }
@@ -620,13 +670,15 @@ function fullLayout(g: StickerGeometry, input: LayoutInput): StickerLayout {
  * reached into it. In between the area grows back into the bleed, so the
  * slider moves without a jump.
  */
-export function pictureFrame(box: Box, g: Pick<StickerGeometry, 'widthMm' | 'heightMm'>, zoom: number): Box {
+export function pictureFrame(box: Box, g: Pick<StickerGeometry, 'widthMm' | 'heightMm' | 'over'>, zoom: number): Box {
   const z = Number.isFinite(zoom) ? clamp(zoom, 0, 1) : 1;
   if (z >= 1) return box;
-  const left = Math.max(box.x, 0);
-  const top = Math.max(box.y, 0);
-  const right = Math.min(box.x + box.width, g.widthMm);
-  const bottom = Math.min(box.y + box.height, g.heightMm);
+  // On a label larger than the card the picture shown whole stays on the card: the rest is cut off like bleed.
+  const [ox, oy] = [g.over?.xMm ?? 0, g.over?.yMm ?? 0];
+  const left = Math.max(box.x, ox);
+  const top = Math.max(box.y, oy);
+  const right = Math.min(box.x + box.width, g.widthMm - ox);
+  const bottom = Math.min(box.y + box.height, g.heightMm - oy);
   if (right <= left || bottom <= top) return box;
   const towards = (inside: number, outside: number) => inside + (outside - inside) * z;
   const x = towards(left, box.x);
@@ -640,7 +692,7 @@ export function pictureFrame(box: Box, g: Pick<StickerGeometry, 'widthMm' | 'hei
  * pictureFrame keeps a picture shown whole out of the bleed. Render, print
  * resolution and the edit dialog all use this.
  */
-export function placementBox(layout: Pick<StickerLayout, 'picture' | 'pictureFit'>, g: Pick<StickerGeometry, 'widthMm' | 'heightMm'>, zoom: number): Box {
+export function placementBox(layout: Pick<StickerLayout, 'picture' | 'pictureFit'>, g: Pick<StickerGeometry, 'widthMm' | 'heightMm' | 'over'>, zoom: number): Box {
   const z = Number.isFinite(zoom) ? zoom : 1;
   return pictureFrame(layout.pictureFit && z >= 1 ? layout.pictureFit : layout.picture, g, zoom);
 }
@@ -663,7 +715,7 @@ export function orientGeometry(g: StickerGeometry, orientation: Orientation): St
   if (isCompact(g)) return g;
   const land = g.widthMm >= g.heightMm;
   if ((orientation === 'landscape') === land) return g;
-  return { ...g, widthMm: g.heightMm, heightMm: g.widthMm };
+  return { ...g, widthMm: g.heightMm, heightMm: g.widthMm, ...(g.over ? { over: { ...g.over, xMm: g.over.yMm, yMm: g.over.xMm } } : {}) };
 }
 
 /** All boxes of a layout that must stay inside the safe area (for tests and debugging). */

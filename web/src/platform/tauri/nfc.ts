@@ -47,11 +47,12 @@ export class TauriNfc implements NfcAccess {
     return { ...toCardInfo(dto), data: Uint8Array.from(dto.data) };
   }
 
-  async write(reader: string, data: Uint8Array): Promise<void> {
+  /** `uid`: refused with code 'wrong-card' when another card lies there by now (nfc.rs compares right before writing). */
+  async write(reader: string, data: Uint8Array, uid?: string): Promise<void> {
     if (data.length !== 16) {
       throw platformError('invalid-argument', 'nfc', `expected 16 bytes, got ${data.length}`);
     }
-    await this.bridge.call<CardDto>('nfc', 'nfc_write', { reader, data: Array.from(data) });
+    await this.bridge.call<CardDto>('nfc', 'nfc_write', { reader, data: Array.from(data), ...(uid ? { uid } : {}) });
   }
 
   /** Desktop extra: setup problems of the reader (Linux: pcscd, driver, pn533). */

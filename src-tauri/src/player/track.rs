@@ -136,6 +136,10 @@ pub trait Decode: Send {
     fn seek(&mut self, sec: f64) -> CmdResult<()>;
     /// Length in seconds, and whether it is exact (an MP3 whose frames are all read).
     fn duration(&self) -> (f64, bool);
+    /// The file it reads from, if any.
+    fn file(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// The MP3 facts a jump needs.
@@ -261,6 +265,13 @@ impl Decode for Track {
             }
         }
         (self.estimate, false)
+    }
+
+    fn file(&self) -> Option<&Path> {
+        match &self.media {
+            Media::File(p) => Some(p),
+            Media::Memory { .. } => None,
+        }
     }
 }
 

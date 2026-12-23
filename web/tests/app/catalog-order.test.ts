@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { boot, card, closeCard, openVolume, setCover, updateCatalog } from '../../src/app/state';
-import { newCatalog, parseCatalog, serializeCatalog, type Catalog } from '../../src/core/tonuino/catalog';
+import { buildShelf, forgetFolder, newCatalog, parseCatalog, serializeCatalog, type Catalog } from '../../src/core/tonuino/catalog';
 import { loadCovers } from '../../src/core/tonuino/covers';
 import { memDir, type MemDir } from '../../src/platform/memory';
 import type { Dir, Platform, Volume } from '../../src/platform/types';
@@ -60,6 +60,21 @@ beforeAll(() => {
 });
 
 afterEach(() => closeCard());
+
+describe('a deleted folder (Prüfung 22.12. B3)', () => {
+  it('never shows as an unnamed folder between leaving the catalog and the next reading of the card', async () => {
+    const t = slowCard('A', 'Lenas Box');
+    await openVolume(t.volume);
+    const seen: string[][] = [];
+    const stop = card.subscribe((s) => void (s?.scan && seen.push(buildShelf(s.scan, s.catalog ?? null).map((x) => `${x.name} ${x.state}`))));
+    await t.volume.root.remove('01', { recursive: true });
+    await updateCatalog((c) => void forgetFolder(c, 1), { gone: [1] });
+    stop();
+    expect(seen.at(-1)).toEqual(['02 ok']);
+    expect(seen.flat()).not.toContain('01 unknown');
+    expect(card.value?.report?.issues.some((i) => i.folder === 1)).toBe(false);
+  });
+});
 
 describe('catalog changes in quick succession', () => {
   it('keeps both of two quick edits (a title, then a click on a kind)', async () => {

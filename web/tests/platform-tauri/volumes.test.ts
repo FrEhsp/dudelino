@@ -51,6 +51,32 @@ describe('TauriVolumes', () => {
     expect(ipc.listenerCount('volumes-changed')).toBe(0);
   });
 
+  it('opens a working copy as a volume, but only when its folder is there', async () => {
+    const { ipc, bridge } = fakeBridge();
+    const there = new Set<string>();
+    ipc.on('volumes_list', () => []);
+    ipc.on('volume_info', () => ({ fsType: 'ext4', clusterSize: 4096, totalBytes: 5e11, freeBytes: 2e11, removable: false, device: null, mountPath: '/', canEject: false }));
+    ipc.on('workcopy_folder', (args: any) => {
+      if (args.create) there.add(args.name);
+      return { path: `/home/anna/Musik/Dudelino${args.name ? `/${args.name}` : ''}`, name: args.name ?? 'Dudelino', exists: there.has(args.name) };
+    });
+    const watcher = new TauriVolumes(bridge);
+    let list: Volume[] = [];
+    const stop = watcher.subscribe((v) => (list = v));
+    await flush();
+    expect(await watcher.workcopy.home()).toBe('/home/anna/Musik/Dudelino');
+    expect(await watcher.workcopy.open('Lenas Box')).toBeNull();
+    expect((await watcher.workcopy.folder('Lenas Box', { create: true }))?.path).toBe('/home/anna/Musik/Dudelino/Lenas Box');
+    // Reading the folder for a comparison does not list it as a card.
+    expect(list).toEqual([]);
+    const v = (await watcher.workcopy.open('Lenas Box'))!;
+    expect(list).toEqual([v]);
+    expect(v).toMatchObject({ label: 'Lenas Box', canEject: false, info: { removable: false } });
+    await watcher.forget(v);
+    expect(list).toEqual([]);
+    stop();
+  });
+
   it('keeps picked folders in the list until their card goes away', async () => {
     const { ipc, bridge } = fakeBridge();
     ipc.on('volumes_list', () => [dto('/media/anna/USB')]);
@@ -147,7 +173,7 @@ describe('TauriVolumes', () => {
     expect(list[0]).toBe(fresh);
   });
 
-  it('says why mounting again failed, with the next step', async () => {
+  it('says why mounting again failed', async () => {
     const { ipc, bridge } = fakeBridge();
     ipc.on('volumes_list', () => [dto('/media/root/TONUINO', { writable: false, canFixAccess: true })]);
     ipc.on('volume_fix_access', () => {
@@ -159,7 +185,7 @@ describe('TauriVolumes', () => {
     await flush();
     const err = await watcher.fixAccess(list[0]).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'permission' });
-    expect((err as Error).message).toMatch(/im Dateimanager aus, ziehe sie heraus und stecke sie neu ein/);
+    expect((err as Error).message).toBe('Das System hat es nicht erlaubt.');
   });
 
   it('reports writes the card refused, with the card they were on', async () => {

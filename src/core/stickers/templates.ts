@@ -10,6 +10,7 @@
  */
 
 import { slotRects } from './slots';
+import { isCompact, type OverCard } from './layout';
 
 export type LabelShape = 'rect' | 'round';
 
@@ -70,6 +71,8 @@ export interface LabelTemplate {
   defaultBleedMm: number;
   /** Keep text and important picture parts this far inside the label edge. */
   safeMarginMm: number;
+  /** Own sizes larger than the card: what sticks out on each side (across, down) and the margin from the card's edge. */
+  overCard?: OverCard;
   /** false: geometry not confirmed with a real sheet; the UI says "bitte mit Testdruck prüfen". */
   verified: boolean;
   /** German notes for the user: paper, cutting, known quirks. */
@@ -324,9 +327,16 @@ export function getTemplate(id: string): LabelTemplate | undefined {
  * on centred (landscape or portrait). That part is cut off at the card edge.
  */
 export function cardOverhangMm(widthMm: number, heightMm: number): number {
-  const long = Math.max(widthMm, heightMm);
-  const short = Math.min(widthMm, heightMm);
-  return round4(Math.max(0, (long - CARD_WIDTH_MM) / 2, (short - CARD_HEIGHT_MM) / 2));
+  const { xMm, yMm } = cardOverhangs(widthMm, heightMm);
+  return Math.max(xMm, yMm);
+}
+
+/** The overhang across and down on its own; the card lies with its longer side along the label's. */
+function cardOverhangs(widthMm: number, heightMm: number): { xMm: number; yMm: number } {
+  const over = (label: number, card: number) => round4(Math.max(0, (label - card) / 2));
+  return widthMm >= heightMm
+    ? { xMm: over(widthMm, CARD_WIDTH_MM), yMm: over(heightMm, CARD_HEIGHT_MM) }
+    : { xMm: over(widthMm, CARD_HEIGHT_MM), yMm: over(heightMm, CARD_WIDTH_MM) };
 }
 
 /** Print settings that suit the template; the user may still change them. */
@@ -475,7 +485,9 @@ export function customTemplate(params: CustomTemplateParams): LabelTemplate {
   const bleed = Math.max(0, params.bleedMm ?? defaultBleed);
   // What sticks out over the card is cut off, so text keeps clear of it. At most a quarter of the label keeps the template valid.
   const overhang = cardOverhangMm(w, h);
-  const safe = Math.max(0, params.safeMarginMm ?? Math.min(Math.min(3, Math.min(w, h) / 6) + overhang, Math.min(w, h) / 4));
+  const ownSafe = Math.min(3, Math.min(w, h) / 6);
+  const safe = Math.max(0, params.safeMarginMm ?? Math.min(ownSafe + overhang, Math.min(w, h) / 4));
+  const overCard = overhang > 0 && params.safeMarginMm === undefined && !isCompact({ widthMm: w, heightMm: h, bleedMm: 0, safeMm: 0, shape }) ? { ...cardOverhangs(w, h), safeMm: ownSafe } : undefined;
   const label: LabelGeometry = { widthMm: w, heightMm: h, cornerRadiusMm, shape };
   const sizeText = shape === 'round' ? `Ø ${fmtMm(w)} mm` : `${fmtMm(w)} × ${fmtMm(h)} mm`;
 
@@ -528,6 +540,7 @@ export function customTemplate(params: CustomTemplateParams): LabelTemplate {
     output,
     defaultBleedMm: bleed,
     safeMarginMm: safe,
+    ...(overCard ? { overCard } : {}),
     verified: params.verified ?? kind !== 'die-cut',
     notes: params.notes ?? notes.filter(Boolean).join(' '),
   };

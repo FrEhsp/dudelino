@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_KINDS } from '../../src/core/tonuino/catalog';
-import { MODES, describeCard, foldersInRowAfter, specialSummary, modifierNeeds, modifiersFor, modifierUnsupportedFor, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
+import { MODES, describeCard, describeReadCard, foldersInRowAfter, meansTwoThings, modeByCode, modesFor, specialSummary, modifierNeeds, modifiersFor, modifierUnsupportedFor, TNG_SEPTEMBER_2026 } from '../../src/core/tonuino/modes';
 
 describe('describeCard', () => {
   it('Hörbuch over several folders is a random folder, not a continuation', () => {
@@ -8,6 +8,37 @@ describe('describeCard', () => {
     expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 2 })).toBe('Hörbuch: zufällig eine der Nummern 05 bis 07.');
     expect(describeCard({ folder: 3, mode: 10, special: 1, special2: 2 })).toBe('Hörbuch einzeln: zufällig eine der Nummern 03 bis 05, 2 Titel pro Auflegen.');
     expect(describeCard({ folder: 5, mode: 5, special: 0, special2: 0 })).toBe('Hörbuch: Nr. 05.');
+  });
+});
+
+describe('describeReadCard', () => {
+  const card = (mode: number, folder = 5) => ({ folder, mode, special: 3, special2: 7 });
+
+  it('gives both meanings of modes 7 to 9 while the firmware is not known (forum 8467)', () => {
+    expect(describeReadCard(card(7), 'tng', false)).toBe('Hörspiel von-bis oder Album von-bis, je nach Firmware: Nr. 05, Titel 3 bis 7.');
+    expect(describeReadCard(card(8), 'tng', false)).toBe('Album von-bis oder Party von-bis, je nach Firmware: Nr. 05, Titel 3 bis 7.');
+    expect(describeReadCard(card(9), 'classic21', false)).toBe('Party von-bis oder Admin-Menü, je nach Firmware: Nr. 05, Titel 3 bis 7.');
+  });
+
+  it('says what the box does once its firmware is known', () => {
+    for (const p of ['tng', 'classic21'] as const) {
+      expect(describeReadCard(card(7), p, true)).toBe('Hörspiel von-bis: Nr. 05, Titel 3 bis 7.');
+      expect(describeReadCard(card(8), p, true)).toBe('Album von-bis: Nr. 05, Titel 3 bis 7.');
+      expect(describeReadCard(card(9), p, true)).toBe('Party von-bis: Nr. 05, Titel 3 bis 7.');
+    }
+  });
+
+  it('knows mode 6 as a card of another firmware, but offers it nowhere', () => {
+    for (const known of [true, false]) expect(describeReadCard(card(6), 'tng', known)).toBe('Hörspiel von-bis (nicht für TonUINO TNG und 2.1): Nr. 05, Titel 3 bis 7.');
+    expect(modeByCode(6)?.params).toBe('range');
+    expect([...MODES, ...modesFor('tng', { advanced: true }), ...modesFor('classic21', { advanced: true })].some((m) => m.code === 6)).toBe(false);
+  });
+
+  it('leaves the modes 1 to 5 and special cards alone', () => {
+    for (const c of [card(1), card(5), card(16), card(6, 0), card(7, 0), card(0xff, 0)]) {
+      expect(describeReadCard(c, 'tng', false)).toBe(describeCard(c, 'tng'));
+      expect(meansTwoThings(c)).toBe(false);
+    }
   });
 });
 

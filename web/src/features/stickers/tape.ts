@@ -33,12 +33,13 @@ export function runningTime(sec: number): string {
  * not say it), else the number of songs (not for a story, whose tracks are
  * parts), and the running time. Empty when nothing is known.
  */
-export function flapParts(o: { series?: string; length?: { tracks: number; durationSec?: number; story: boolean } }, withEpisode: boolean): string[] {
-  const episode = withEpisode && o.series ? splitEpisode(o.series).episode : undefined;
+export function flapParts(o: { series?: string; episode?: string; length?: { tracks: number; durationSec?: number; story: boolean } }, withEpisode: boolean): string[] {
+  const number = withEpisode && o.series ? splitEpisode(o.series).episode : undefined;
+  const episode = number ? `Folge ${number}` : o.episode;
   const l = o.length;
   // Beside an episode the songs are not counted: "Folge 8 · 46 Min." fits the flap in one line.
   const songs = l && !l.story && !episode && l.tracks > 1 ? `${l.tracks} Titel` : undefined;
-  return [episode && `Folge ${episode}`, songs, l?.durationSec ? runningTime(l.durationSec) : undefined].filter((x): x is string => !!x);
+  return [episode, songs, l?.durationSec ? runningTime(l.durationSec) : undefined].filter((x): x is string => !!x);
 }
 
 /** The parts in one line; a part never breaks ("16 Titel"), a line break comes after a dot (tokenize). */

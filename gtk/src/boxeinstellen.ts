@@ -1,6 +1,6 @@
 // Box einstellen (wie BoxSettingsTool.tsx in 0.7.4): in Sätzen wählen, dann zeigt die Seite,
 // welche Tasten du an der Box drückst. Die Regeln sind settingsguide.ts und verhalten.ts aus 0.7.4.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -13,7 +13,7 @@ import { NOTHING_ON, applied, currentValues, doneNote, draftFrom, knowledge, ver
 import { knownBuild } from '../../src/features/workshop/boxbuild';
 import { HEADPHONE_PRESETS, hasHeadphoneDetection, headphoneGuide } from '../../src/features/workshop/headphones';
 import { logSession } from '../../src/features/workshop/logsession';
-import { saetze } from './saetze';
+import { antwortKnopf, saetze } from './saetze';
 import { seiteAbbauen } from './bastler';
 
 const accessLabel = (a) => ADMIN_ACCESS.find((c) => c.value === a)?.label ?? a;
@@ -35,19 +35,27 @@ export function schrittZeilen(g, steps) {
   }
 }
 
-export function boxEinstellen(f) {
-  const seite = new Adw.PreferencesPage();
-  let gruppen = [], mehrOffen = undefined, kh = { an: false, preset: 'leise', own: { max: 15, min: 1, init: 5 } };
-  const add = (g) => { seite.add(g); gruppen.push(g); return g; };
+export function boxEinstellen(f: Fenster) {
+  // Breit: links die Antworten, rechts gleich daneben die Schritte dazu, jede Spalte rollt für sich: die Schritte bleiben
+  // auch bei den unteren Fragen im Bild (Bewertung 21.12. Nr. 7). Schmal: alles untereinander, wie „Karte einrichten“.
+  const spalte = () => new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 24, margin_start: 24, margin_end: 24, margin_top: 24, margin_bottom: 24 });
+  const links = spalte(), rechts = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL }), rechtsRand = spalte();
+  const rolle = (child) => new Gtk.ScrolledWindow({ hscrollbar_policy: Gtk.PolicyType.NEVER, vexpand: true, hexpand: true, child });
+  const seite = rolle(links), seiteRechts = rolle(rechtsRand);
+  rechtsRand.append(rechts);
+  const beide = new Gtk.Box({ homogeneous: true });
+  beide.append(seite); beide.append(seiteRechts);
+  let breit = true, gruppen = [], mehrOffen = undefined, kh = { an: false, preset: 'leise', own: { max: 15, min: 1, init: 5 } };
+  const add = (g, wohin = links) => { if (wohin === links && rechts.get_parent() === links) links.insert_child_after(g, rechts.get_prev_sibling()); else wohin.append(g); gruppen.push(g); return g; };
   let geplant = 0;
   const neu = () => { if (geplant) return; geplant = GLib.idle_add(0, () => { geplant = 0; zeichne(); return false; }); };
   const anleitung = { g: null };
 
   const zeichne = () => {
     // Beim Neubau springt der Fokus auf den ersten Knopf oben, und der Bildlauf folgte ihm (Klicktest 17.11.).
-    { const sw = seite.get_first_child(); const vp = sw?.get_child?.(); if (vp && 'scroll_to_focus' in vp) vp.scroll_to_focus = false; }
-    const pos = seite.get_first_child()?.get_vadjustment?.()?.value;
-    for (const g of gruppen.splice(0)) seite.remove(g);
+    { const vp = seite.get_child(); if (vp && 'scroll_to_focus' in vp) vp.scroll_to_focus = false; }
+    const pos = seite.vadjustment.value;
+    for (const g of gruppen.splice(0)) g.get_parent()?.remove(g);
     const prof = profile.value, box = knowledge();
     const d = verhalten.value ?? draftFrom(box.values, box.invert);
     const keys = keyCount(box.buttons), visible = visibleParts(prof, keys, box.invert);
@@ -60,11 +68,8 @@ export function boxEinstellen(f) {
     const fw = new Adw.ActionRow({ title: 'Firmware' });
     const lk = new Gtk.Box({ css_classes: ['linked'], valign: Gtk.Align.CENTER });
     let erste = null;
-    for (const [v, l] of [['tng', 'TonUINO TNG'], ['classic21', 'TonUINO 2.1']]) {
-      const b = new Gtk.ToggleButton({ label: l, active: prof === v });
-      // Die gewählte Firmware blau, wie bei den Sätzen (Audit 0.4.95).
-      if (b.active) b.add_css_class('suggested-action');
-      b.connect('toggled', () => { if (b.active) b.add_css_class('suggested-action'); else b.remove_css_class('suggested-action'); });
+    for (const [v, l] of [['tng', 'TonUINO TNG'], ['classic21', 'TonUINO 2.1']] as const) {
+      const b = antwortKnopf(l, prof === v, false);
       if (erste) b.set_group(erste); else erste = b;
       b.connect('toggled', () => { if (b.active && profile.value !== v) setProfile(v).then(neu, (e) => f.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`)); });
       lk.append(b);
@@ -126,7 +131,7 @@ export function boxEinstellen(f) {
         const problem = kh.preset === 'eigene' ? volumeProblem(vol) : undefined;
         const r = problem ? undefined : headphoneGuide(prof, vol, now, { access, open: box.cardOnly ? 'card' : undefined, buttons: keys });
         if (problem) ex.add_row(new Adw.ActionRow({ title: problem, title_lines: 0, css_classes: ['warning'] }));
-        else if (!r.ok) ex.add_row(new Adw.ActionRow({ title: r.reason, title_lines: 0, css_classes: ['error'] }));
+        else if (r.ok === false) ex.add_row(new Adw.ActionRow({ title: r.reason, title_lines: 0, css_classes: ['error'] }));
         else if (!r.guide.steps.length) ex.add_row(new Adw.ActionRow({ title: 'Der Kopfhörer hat schon diese Grenzen.', title_lines: 0, css_classes: ['success'] }));
         else {
           const gg = new Adw.PreferencesGroup({ margin_top: 6, margin_bottom: 6, margin_start: 6, margin_end: 6 });
@@ -138,11 +143,13 @@ export function boxEinstellen(f) {
     }
 
     anleitungZeilen = [];
-    anleitung.g = add(new Adw.PreferencesGroup({ title: 'So geht’s an der Box' }));
+    anleitung.g = add(new Adw.PreferencesGroup({ title: 'So geht’s an der Box' }), rechts);
+    // Mit Beschreibung sitzt die Überschrift einer Gruppe 8 Punkte höher als ohne: auf einer Höhe mit „Die Box“ links.
+    anleitung.g.connect('notify::description', (g) => { g.margin_top = breit && g.description ? 8 : 0; });
     zeigeAnleitung();
     // Erst wenn die neuen Gruppen Platz haben, hält die Stelle; im ersten Leerlauf ist die Seite noch kurz und
     // der Wert springt auf 0 (Klicktest 17.11.: jeder Klick unter „Mehr“ sprang nach oben).
-    if (pos) { let n = 0; seite.add_tick_callback(() => { const a = seite.get_first_child()?.get_vadjustment?.(); if (!a) return false; a.set_value(pos); return Math.abs(a.value - pos) > 1 && ++n < 30; }); }
+    if (pos) { let n = 0; seite.add_tick_callback(() => { const a = seite.vadjustment; if (!a) return false; a.set_value(pos); return Math.abs(a.value - pos) > 1 && ++n < 30; }); }
   };
 
   // Die Schritte unten: nur diese Gruppe wird neu gefüllt.
@@ -160,9 +167,11 @@ export function boxEinstellen(f) {
     const zeile = (t, icon?, klasse?) => { const r = new Adw.ActionRow({ title: t, title_lines: 0, use_markup: false }); if (icon) r.add_prefix(new Gtk.Image({ icon_name: icon, css_classes: klasse ? [klasse] : [] })); dazu(r); };
     if (doneNote.value) zeile(doneNote.value, 'emblem-ok-symbolic', 'success');
     // Ohne Wahl gibt es keine Schritte: dann keine leere Gruppe (Audit 0.5.4, W2).
-    g.visible = !!doneNote.value || Object.keys(wish).length > 0;
-    if (!Object.keys(wish).length) { g.description = ''; return; }
-    if (!result.ok) { g.description = ''; zeile(result.reason, 'dialog-error-symbolic', 'error'); return; }
+    // Breit steht in der rechten Spalte dann, was dort hinkommt.
+    const leer = !Object.keys(wish).length;
+    g.visible = breit || !!doneNote.value || !leer;
+    if (leer) { g.description = doneNote.value ? '' : 'Bei einer geänderten Antwort stehen hier die Schritte.'; return; }
+    if (result.ok === false) { g.description = ''; zeile(result.reason, 'dialog-error-symbolic', 'error'); return; }
     if (!result.guide.steps.length) { g.description = ''; zeile('Schon so eingestellt.', 'emblem-ok-symbolic', 'success'); return; }
     g.description = `${result.guide.steps.length} Schritte. ${prof === 'tng' ? '' : 'Admin-Menü jedes Mal neu öffnen.'}`;
     let n = 0;
@@ -188,7 +197,14 @@ export function boxEinstellen(f) {
     dazu(b);
   };
 
-  const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar()); tv.set_content(seite);
+  const klammer = new Adw.Clamp({ maximum_size: 1140, tightening_threshold: 1140, child: beide });
+  const bin = new Adw.BreakpointBin({ width_request: 360, height_request: 300, child: klammer });
+  const schmal = new Adw.Breakpoint({ condition: Adw.BreakpointCondition.parse('max-width: 860sp') });
+  schmal.connect('apply', () => { breit = false; seiteRechts.visible = false; rechtsRand.remove(rechts); links.append(rechts); klammer.maximum_size = 640; zeigeAnleitung(); });
+  schmal.connect('unapply', () => { breit = true; links.remove(rechts); rechtsRand.append(rechts); seiteRechts.visible = true; klammer.maximum_size = 1140; zeigeAnleitung(); });
+  bin.add_breakpoint(schmal);
+
+  const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar()); tv.set_content(bin);
   const page = new Adw.NavigationPage({ title: 'Box einstellen', child: tv });
   seiteAbbauen(page); // Audit 0.4.8, T1/F2
   f.nav.push(page);

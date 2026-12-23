@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   card, chooseOtherCard, closeCard, isBuiltInDrive, startOverUnreadable, looksLikeCard, NEEDS_CARD, needsPermission, openVolume, platform, profile, rescan, settings, shownMemory, startingUp, transferredToCard, updateCatalog, volumes,
 } from '../app/state';
-import { canChangeCard, cardChangedElsewhere, cardNote, chooseCardFolder, makePackage, openSnapshot, packageState, plan, snapshotOfCard, startPackageDownload, takeCardReading } from '../app/pending';
+import { canChangeCard, cardChangedElsewhere, cardNote, chooseCardFolder, makePackage, openSnapshot, packageState, plan, snapshotOfCard, startPackageDownload, systemSoundsPending, takeCardReading } from '../app/pending';
 import { answerOffer, closeMemory, loadMemories, markOffered, memories, offerRemember, showMemory } from '../app/remembered';
 import { formatBytes, formatDuration, plural } from '../app/format';
 import { APP_VERSION } from '../app/version';
@@ -22,24 +22,28 @@ import { checkForUpdate, dismissUpdate, pendingUpdate, updateCheck, updateCheckO
 import { newVersionWaiting, reloadToNewest } from '../app/pwa';
 import { buildShelf, trackRows, type ShelfItem } from '../core/tonuino/catalog';
 import { isStale, rememberedDate } from '../core/tonuino/remember';
-import { MAX_FOLDER, CATALOG_FILE } from '../core/tonuino/sd';
+import { folderName, MAX_FOLDER, CATALOG_FILE } from '../core/tonuino/sd';
+import { writeGuard } from '../app/writeguard';
 import { autoCovers, searchLine } from '../features/covers/autoCoverState';
 import { setShelfView, shelfView } from '../features/box/shelfView';
 import { canFixOn, CHECK_HELP, FIX_LABEL, fixing, runFix, WRITE_HELP, WRITE_NOTICE_TITLE, writeNoticeKind, writeNoticeText } from '../features/box/writeAccess';
-import { FixKnopf, zeileMitFix } from './kopieren';
+import { FixKnopf, gesundheit, hinzuStand, karteAufbauen, paket, paketWartet, zeileMitFix } from './kartenteil';
 import { LOOKS_EMPTY_TEXT, fromText, pickedSubfolderText, problemText, waitingText } from '../features/box/packageTexts';
 import { pickedSubfolder, snapshotFromFiles, type SnapshotItem } from '../platform/snapshot';
-import { LOGO_GROSS } from './app';
 import { StartKarte } from './startcover';
 
 const startkarteOeffnen = (id: string, folge?: string) => void import('./entdecken').then((m) => m.folgeOeffnen(id, folge));
-import { dialog, dialoge, fehlerText, frage, meldung, minuten, nachladen, neuLaden, nr2, oeffnen, schmal, seiten, stickerFuer, tab, zeigeHilfe, zeigeKarteEinrichten, meldeFehler } from './fenster';
+import { beispielOffen, beispielZu, flach, dialog, dialoge, fehlerText, frage, meldung, minuten, nachladen, neuLaden, nr2, oeffnen, schmal, seiten, stickerFuer, tab, zeigeHilfe, zeigeKarteEinrichten, zeigeWerkzeug, meldeFehler, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
-import { Banner, Dialog, EntryRow, Group, Icon, Knopf, Progress, Row, StatusPage } from './ui';
-import { Fach, kantenFarbe, zuTun } from './regal';
+import { kopieZeile } from './kopiezustand';
+import { Banner, Dialog, EntryRow, Group, Icon, Knopf, Menu, Progress, Row, StatusPage } from './ui';
+import { Fach, kantenFarbe, nameInLeiste, OrdnerNr, useOrdnerKontext, zuTun } from './regal';
+import { regalBis, regalDazu, regalGewaehlt, regalKlick, RegalLeiste, regalWahl, useRegalTasten } from './regalwahl';
 import { coverUrlFor } from '../app/state';
-import { paket, paketWartet } from './paket';
-import { karteAufbauen } from './aufbauen';
+import { useKey } from './kartenwechsel';
+import { anzeigen, artUndSpiel, OHNE, sortiere, SORTIERUNGEN, sortierung, sucheTrifft, type Anzeigen, type Ohne } from './regalsuche';
+import { loadPrinted, neverPrinted, printedRecord } from '../features/stickers/printedStore';
+import { loadWritten, withoutCard, writtenRecord } from '../features/cards/writtenStore';
 // Die Systemansagen erst bei Bedarf laden: ansagen.tsx zieht die Werkstatt-Werkzeuge mit (Audit 1, Nr. 77).
 const ansagenModul = () => import('./ansagen');
 const ansagenDialog = () => nachladen(ansagenModul).then((m) => m?.ansagenDialog());
@@ -173,16 +177,40 @@ export function MerkZeile() {
   );
 }
 
+/** Fehlen die Systemansagen, bleibt die Box stumm: als Banner über dem Regal, nicht unter „Noch zu tun“ (wie ansagenZeigen in main.ts der GTK-App). */
+export function ansagenFehlen(c: typeof card.value): boolean {
+  return c?.status === 'ready' && !!c.report?.issues.some((i) => i.id === 'system-missing') && !systemSoundsPending.value && einrichtLauf.value?.volume !== c.volume.id;
+}
+
+/** Eine Übertragung in diese Ordner brach mittendrin ab (Tab geschlossen, Absturz): die Marke liegt noch auf der SD-Karte. Läuft gerade eine oder wartet ihr Rest, zählt sie nicht. */
+function abgebrochen(c: typeof card.value): number[] {
+  const da = c?.status === 'ready' && c.volume.access !== 'snapshot' ? (c.scan?.interruptedTransfers ?? []) : [];
+  if (!da.length || writeGuard.running.value.length) return [];
+  const st = hinzuStand();
+  return da.filter((n) => !(st?.phase === 'done' && st.result?.rest.some((a) => a.target === n)));
+}
+
 /** Alles, was über dem Regal steht. Höchstens ein paar Zeilen, jede mit dem einen Knopf, der weiterhilft. */
+/** Die Arbeitskopie auf dem Computer (arbeitskopie.tsx): was sie tut, und was auf die Karte wartet. */
+function KopieHinweis() {
+  const z = kopieZeile.value;
+  if (!z) return null;
+  return <Banner knopf={z.knopf ? <Knopf onClick={z.tun}>{z.knopf}</Knopf> : undefined}><span>{z.text}</span></Banner>;
+}
+
 export function Hinweise() {
   const s = card.value;
+  const weg = abgebrochen(s);
   return (
     <>
       <KartenNotiz />
       <Schreibschutz />
       <Unlesbar />
       <PaketHinweis />
+      <KopieHinweis />
       {s && einrichtLauf.value?.volume === s.volume.id ? <AnsagenLauf /> : null}
+      {ansagenFehlen(s) ? <Banner knopf={<Knopf onClick={() => aendern(() => void ansagenDialog())}>Aufspielen …</Knopf>}><span>Systemansagen fehlen</span></Banner> : null}
+      {weg.length ? <Banner knopf={<Knopf onClick={() => gesundheit()}>Aufräumen …</Knopf>}><span>Übertragung in {weg.length === 1 ? 'Ordner' : 'die Ordner'} {weg.map((n) => folderName(n)).join(', ')} abgebrochen</span></Banner> : null}
     </>
   );
 }
@@ -236,17 +264,18 @@ function AnsagenLauf() {
 /** Erster Kontakt mit einer leeren Karte oder einer mit anderen Dateien (SetupCard in BoxPage.tsx). */
 export function Einrichten({ leer }: { leer: boolean }) {
   const s = card.value!;
+  const key = useKey();
   const [name, setName] = useState(s.catalog?.name ?? 'Meine TonUINO-Box');
   const [busy, setBusy] = useState(false);
   const paketWeg = s.volume.access === 'snapshot';
   const start = (ansagen: 'jetzt' | 'fragen' | 'ohne') => aendern(async () => {
     setBusy(true);
     try {
-      await updateCatalog((c) => { c.name = name.trim() || 'Meine TonUINO-Box'; c.profile = settings.value.profile; });
+      await updateCatalog((c) => { c.name = name.trim() || 'Meine TonUINO-Box'; c.profile = settings.value.profile; }, { key });
       // TonUINO 2.1 braucht eigene Ansagen als ZIP: dann der Dialog. Sonst war der Klick das Ja.
       const jetzt = ansagen === 'jetzt' && profile.value !== 'classic21' && canChangeCard();
       if (jetzt) einrichtLauf.value = { volume: s.volume.id, phase: { kind: 'download', received: 0 } };
-      await rescan();
+      await rescan(key);
       if (jetzt) void ansagenAufspielen(s.volume.id);
       else if (ansagen !== 'ohne') void ansagenDialog();
     } catch (e) {
@@ -262,19 +291,19 @@ export function Einrichten({ leer }: { leer: boolean }) {
       <div class="scroller">
         <StatusPage compact={schmal.value} icon="sd-card" title={leer ? 'Leere SD-Karte' : 'SD-Karte mit anderen Dateien'}
           desc={leer
-            ? paketWeg ? 'Die Systemansagen kommen mit ins Paket.' : 'Die Systemansagen werden danach geladen (etwa 20 MB).'
+            ? paketWeg ? 'Die Systemansagen kommen mit ins Paket.' : 'Nach dem Einrichten lädt Dudelino die Systemansagen aus dem Internet (etwa 20 MB).'
             : 'Keine TonUINO-Ordner gefunden. Fremde Ordner können den MP3-Player stören.'}>
           <div class="list-group boxed w-100 text-start">
             <EntryRow title="Name der Box" value={name} placeholder="z. B. Emmas TonUINO" onInput={setName} onEnter={() => start('jetzt')} />
           </div>
           <Knopf art="suggested" pill busy={busy} onClick={() => start('jetzt')}>{leer ? 'SD-Karte einrichten' : 'Trotzdem einrichten'}</Knopf>
-          <div class="d-flex flex-wrap justify-content-center gap-1">
-            <Knopf art="flat" disabled={busy} onClick={() => start('ohne')}>Ohne Ansagen</Knopf>
-            <Knopf art="flat" disabled={busy} onClick={() => start('fragen')}>Eigene Ansagen?</Knopf>
-          </div>
-          <div class="d-flex flex-wrap justify-content-center gap-1 caption">
-            <Knopf art="flat" class="btn-sm dim-label" disabled={busy} onClick={() => { if (paketWeg) chooseCardFolder('card'); else { schliesseVonHand(); void chooseOtherCard(); } }}>Andere SD-Karte …</Knopf>
-            {leer && !paketWeg ? <Knopf art="flat" class="btn-sm dim-label" onClick={() => karteAufbauen('restore')}>Sicherung zurückspielen …</Knopf> : null}
+          <div class="d-inline-flex flex-wrap justify-content-center gap-2">
+            <Menu icon="chevron-down" text="Anders einrichten …" label="Anders einrichten …" end={false} items={[
+              { label: 'Ohne Ansagen einrichten', disabled: busy, onClick: () => void start('ohne') },
+              { label: 'Eigene Ansagen wählen …', disabled: busy, onClick: () => void start('fragen') },
+              ...(leer && !paketWeg ? [{ label: 'Sicherung zurückspielen …', disabled: busy, onClick: () => karteAufbauen('restore') }] : []),
+            ]} />
+            <Knopf art="flat" disabled={busy} onClick={() => { if (paketWeg) chooseCardFolder('card'); else { schliesseVonHand(); void chooseOtherCard(); } }}>Andere SD-Karte …</Knopf>
           </div>
         </StatusPage>
       </div>
@@ -292,7 +321,31 @@ export function mussEingerichtetWerden(c: typeof card.value): 'leer' | 'fremd' |
 
 // ---------- Ohne Karte: Startseite ----------
 
-/** Die Startseite ohne Karte (Welcome, PackageWelcome und RememberedBoxes in 0.7.4). */
+const beispielAnsehen = () => void nachladen(() => import('./beispiel')).then((m) => m?.beispielOeffnen()).catch((e) => meldeFehler(`Beispiel lässt sich nicht öffnen: ${fehlerText(e)}`));
+
+/**
+ * Was auch ohne SD-Karte geht, das Wichtigste zuerst und größer: Sticker drucken als große Zeile, Lötplan und Entdecken als
+ * gewöhnliche, der Rest hinter „Werkstatt“. `handy`: Sticker drucken ist dort schon der Hauptknopf, dafür steht das
+ * Beispiel in der Liste.
+ */
+function OhneSd({ handy }: { handy?: boolean }) {
+  return (
+    <Group title={handy ? undefined : 'Ohne SD-Karte'}>
+      {handy ? null : <Row class={__DESK__ ? undefined : 'start-gross'} icon="printer" iconTone={__DESK__ ? undefined : 'accent'} title="Sticker drucken" subtitle="Cover suchen oder eigene Bilder nehmen, als PDF oder auf den Drucker" chevron onClick={() => (tab.value = 'sticker')} />}
+      <Row icon="diagram-3" title="Lötplan" subtitle="Die Box Schritt für Schritt verkabeln" chevron onClick={() => zeigeWerkzeug('loetplan')} />
+      <Row icon={__DESK__ === 'win' ? 'compass' : __DESK__ ? 'bookshelf' : 'download'} title="Entdecken" subtitle="Kostenlose Hörspiele und Geschichten" chevron onClick={() => (tab.value = 'entdecken')} />
+      {handy ? <Row icon="collection-play" title="Beispiel ansehen" subtitle="Eine erfundene Box zum Ausprobieren" chevron onClick={beispielAnsehen} /> : null}
+      <Row class={__DESK__ ? undefined : 'start-klein'} icon={__DESK__ ? 'wrench' : undefined} title="Mehr in der Werkstatt" chevron onClick={() => (tab.value = 'werkstatt')} />
+    </Group>
+  );
+}
+
+const WAS_ES_IST = 'Dudelino bringt Hörspiele und Musik auf die SD-Karte der TonUINO-Musikbox und druckt die Sticker für die Karten.';
+
+/**
+ * Die Startseite ohne Karte (Welcome, PackageWelcome und RememberedBoxes in 0.7.4): links die Startkarte, was Dudelino ist,
+ * und die Hauptaktion, rechts (schmal darunter) was ohne SD-Karte geht (Bewertung 22.12.2026, Nr. 13 und 14).
+ */
 export function OhneKarte() {
   const p = platform.value;
   useEffect(() => void loadMemories(), []);
@@ -306,57 +359,61 @@ export function OhneKarte() {
   const waehlen = async () => {
     try { const v = await p!.volumes.pick(); if (v) await openVolume(v); } catch (e: any) { if (e?.name !== 'AbortError') meldeFehler(`SD-Karte lässt sich nicht öffnen: ${fehlerText(e)}`); }
   };
+  const laufwerkZeilen = laufwerke.map((v) => (
+    <Row key={v.id} icon={isBuiltInDrive(v) ? 'device-hdd' : 'sd-card'} title={v.label}
+      subtitle={isBuiltInDrive(v) ? 'fest eingebaut' : !looksLikeCard(v) ? 'wohl keine SD-Karte' : v.info.totalBytes ? formatBytes(v.info.totalBytes) : undefined}
+      chevron onClick={() => void openVolume(v)} />
+  ));
   const gemerkt = memories.value ?? [];
   const gemerkteBoxen = gemerkt.length ? (
-    <div class="w-100 text-start mt-3">
-      <Group title="Ohne SD-Karte ansehen">
-        {gemerkt.map((m) => (
-          <Row key={m.id} icon="bookmark-check" title={m.name} subtitle={`${plural(m.folders, 'Ordner', 'Ordner')} · gemerkt am ${rememberedDate(m.at)}`} chevron
-            onClick={() => void showMemory(m.id).catch((e) => meldeFehler(fehlerText(e)))} />
-        ))}
-      </Group>
-    </div>
+    <Group title="Gemerkte Boxen">
+      {gemerkt.map((m) => (
+        <Row key={m.id} icon="bookmark-check" title={m.name} subtitle={`${plural(m.folders, 'Ordner', 'Ordner')} · gemerkt am ${rememberedDate(m.at)}`} chevron
+          onClick={() => void showMemory(m.id).catch((e) => meldeFehler(fehlerText(e)))} />
+      ))}
+    </Group>
   ) : null;
-  // Weder Ordnerzugriff noch Einlesen (Handy-Browser, alte Browser): eine eigene Seite statt eines Knopfs, der nur eine
-  // Meldung bringt (NoSdSupport in 0.7.4; Audit 1, Nr. 15). Der Zustand als Titel, das Warum in der Hilfe.
-  if (p && !caps?.sd && !p.cardSnapshot) {
-    return (
-      <div class="scroller">
-        <StatusPage bild={<StartKarte alt={LOGO_GROSS} oeffne={startkarteOeffnen} />} title={p.handheld ? 'SD-Karte im Handy-Browser nicht möglich' : 'Dieser Browser kann keine SD-Karte lesen'}>
-          <Knopf art="suggested" pill icon="printer" onClick={() => (tab.value = 'sticker')}>Ohne SD-Karte Sticker drucken</Knopf>
-          <Knopf art="flat" onClick={() => zeigeHilfe('browser')}>Mehr dazu</Knopf>
-          {gemerkteBoxen}
-        </StatusPage>
-      </div>
-    );
-  }
+  // Weder Ordnerzugriff noch Einlesen (Handy-Browser, alte Browser): zuerst, was geht; dass die SD-Karte an den Computer
+  // gehört, klein am Ende (NoSdSupport in 0.7.4; Audit 1, Nr. 15). Das Warum in der Hilfe.
+  const ohneSd = !!p && !caps?.sd && !p.cardSnapshot;
   return (
     <>
       <KartenNotiz />
       <div class="scroller">
-        <StatusPage bild={<StartKarte alt={LOGO_GROSS} oeffne={startkarteOeffnen} />} title="SD-Karte der Box einstecken"
-          desc={paketWeg ? 'Änderungen kommen in ein Paket zum Entpacken auf die SD-Karte.' : undefined}>
-          {zugriff ? <Knopf art="suggested" pill icon="shield-check" onClick={() => void p!.volumes.requestPermission!().catch(() => false)}>Zugriff erlauben</Knopf> : null}
-          {auto ? (
-            <span class="d-flex align-items-center gap-2 dim-label"><span class="spinner-border spinner-border-sm" aria-hidden="true" /> Warten auf die SD-Karte …</span>
-          ) : (
-            <Knopf art={zugriff ? 'default' : 'suggested'} pill onClick={() => void oeffnen()}>{paketWeg ? 'SD-Karte einlesen …' : zugriff ? 'Andere SD-Karte …' : 'SD-Karte öffnen …'}</Knopf>
-          )}
-          {auto ? <Knopf art="flat" icon="folder2-open" onClick={() => void waehlen()}>Ordner selbst wählen</Knopf> : null}
-          <Knopf art="flat" onClick={() => (tab.value = 'sticker')}>Ohne SD-Karte Sticker drucken</Knopf>
-          {laufwerke.length ? (
-            <div class="w-100 text-start mt-3">
-              <Group title="Welches Laufwerk ist die SD-Karte?" desc={laufwerke.some((v) => isBuiltInDrive(v) || !looksLikeCard(v)) ? 'Fest eingebaute Laufwerke und große Festplatten werden nicht von selbst geöffnet.' : undefined}>
-                {laufwerke.map((v) => (
-                  <Row key={v.id} icon={isBuiltInDrive(v) ? 'device-hdd' : 'sd-card'} title={v.label}
-                    subtitle={isBuiltInDrive(v) ? 'fest eingebaut' : !looksLikeCard(v) ? 'wohl keine SD-Karte' : v.info.totalBytes ? formatBytes(v.info.totalBytes) : undefined}
-                    chevron onClick={() => void openVolume(v)} />
-                ))}
-              </Group>
+        <div class="startseite">
+          <div class="start-links">
+            <StartKarte oeffne={startkarteOeffnen} />
+            <h1 class="title-1">{ohneSd ? 'Sticker drucken und Box bauen' : __DESK__ && laufwerke.length ? 'Welches Laufwerk ist die SD-Karte?' : auto && !__DESK__ ? 'Keine SD-Karte' : 'SD-Karte der Box einstecken'}</h1>
+            {__DESK__ ? (laufwerke.length ? <div class="list-group boxed start-laufwerke">{laufwerkZeilen}</div> : null) : <p class="start-satz">{WAS_ES_IST}</p>}
+            {/* Der Weg in den Worten der Knöpfe, die danach kommen (E1). */}
+            {ohneSd ? null : <p class="dim-label mt-2 mb-0">{['Titel hinzufügen', 'Karte einrichten', 'Sticker drucken'].flatMap((x, i) => [<span key={x} class="text-nowrap mx-2">{i + 1}. {x}</span>, ' '])}</p>}
+            <div class="start-knoepfe">
+              {ohneSd ? <Knopf art="suggested" pill icon="printer" onClick={() => (tab.value = 'sticker')}>Sticker drucken</Knopf> : null}
+              {zugriff ? <Knopf art="suggested" pill icon="shield-check" onClick={() => void p!.volumes.requestPermission!().catch(() => false)}>Zugriff erlauben</Knopf> : null}
+              {auto || ohneSd ? null : (
+                <Knopf art={zugriff ? 'default' : 'suggested'} pill onClick={() => void oeffnen()}>{paketWeg ? 'SD-Karte einlesen …' : zugriff ? 'Andere SD-Karte …' : 'SD-Karte öffnen …'}</Knopf>
+              )}
+              {auto ? <Knopf art={__DESK__ ? (zugriff ? 'default' : 'suggested') : 'flat'} pill={!!__DESK__} icon={__DESK__ ? undefined : 'folder2-open'} onClick={() => void waehlen()}>{__DESK__ ? 'SD-Karte wählen …' : 'SD-Karte selbst wählen …'}</Knopf> : null}
+              {ohneSd ? null : <Knopf art="default" pill onClick={beispielAnsehen}>Beispiel ansehen</Knopf>}
             </div>
-          ) : null}
-          {gemerkteBoxen}
-        </StatusPage>
+            {paketWeg ? <p class="caption dim-label mb-0">Änderungen kommen in ein Paket zum Entpacken auf die SD-Karte.</p> : null}
+          </div>
+          <div class="start-rechts">
+            {laufwerke.length && !__DESK__ ? (
+              <Group title="Welches Laufwerk ist die SD-Karte?" desc={laufwerke.some((v) => isBuiltInDrive(v) || !looksLikeCard(v)) ? 'Fest eingebaute Laufwerke und große Festplatten werden nicht von selbst geöffnet.' : undefined}>
+                {laufwerkZeilen}
+              </Group>
+            ) : null}
+            {gemerkteBoxen}
+            <OhneSd handy={ohneSd} />
+            {ohneSd ? (
+              <p class="caption dim-label mb-0">
+                {p!.handheld ? 'Die SD-Karte füllen geht nur am Computer.' : 'Dieser Browser kann keine SD-Karte lesen.'}{' '}
+                <button type="button" class="btn btn-link caption p-0 align-baseline" onClick={() => zeigeHilfe('browser')}>Mehr dazu</button>
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
     </>
   );
@@ -396,24 +453,28 @@ export function GemerktesRegal() {
         <span>Gemerkter Stand vom {tag}.{isStale(view.memory.at, Date.now()) ? ' Neuere Änderungen fehlen.' : ''}</span>
       </Banner>
       <div class="scroller">
-        <div style={{ padding: eng ? '14px 12px 20px' : '18px 24px 24px' }}>
-          <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+        <div class="regal-kopf">
+          <div class="d-flex align-items-center gap-3 flex-wrap">
             <div class="flex-grow-1 min-w-0">
               <div class="d-flex align-items-center gap-2">
-                <h1 class="title-1 text-break">{view.catalog.name}</h1>
+                <h1 class={`title-1 ${__DESK__ ? 'text-truncate' : 'text-break'}`}>{view.catalog.name}</h1>
                 {suche.knoepfe}
+                {!eng ? suche.filter : null}
               </div>
               {/* Dass es der gemerkte Stand ist und von wann, sagt das Band oben; hier nur, was drauf ist, wie im Regal (Audit 2, Nr. 53). */}
-              <div class="dim-label">{sachen === 1 ? '1 Sache drauf' : `${sachen} Sachen drauf`}</div>
+              <div class="dim-label d-flex flex-wrap column-gap-3 row-gap-1 align-items-center"><span>{sachen} Ordner</span>{eng ? suche.filter : null}</div>
             </div>
             {!eng ? <Knopf pill onClick={() => meldung(NEEDS_CARD)}>Titel hinzufügen</Knopf> : null}
             {!eng ? <Knopf art="suggested" pill icon="printer" onClick={() => (tab.value = 'sticker')}>Sticker drucken</Knopf> : null}
           </div>
           {suche.leiste}
+        </div>
+        <div class="regal-inhalt">
           {suche.inhalt}
         </div>
       </div>
-      {eng ? <div class="px-3 pb-2 pt-1 fuss-sicher"><Knopf art="suggested" pill icon="printer" class="w-100" onClick={() => (tab.value = 'sticker')}>Sticker drucken</Knopf></div> : null}
+      {suche.auswahl}
+      {eng && !suche.auswahl ? <div class="px-3 pb-2 pt-1 fuss-sicher"><Knopf art="suggested" pill icon="printer" class="w-100" onClick={() => (tab.value = 'sticker')}>Sticker drucken</Knopf></div> : null}
     </div>
   );
 }
@@ -421,13 +482,15 @@ export function GemerktesRegal() {
 // ---------- Suche und Listenansicht ----------
 
 /** Ein Fach als Zeile der Liste (Row in ShelfViews.tsx). */
-function Zeile({ s, aktiv, onOpen }: { s: ShelfItem; aktiv: boolean; onOpen: (s: ShelfItem) => void }) {
+function Zeile({ s, aktiv, halt, onClick }: { s: ShelfItem; aktiv: boolean; halt: boolean; onClick: (e: MouseEvent) => void }) {
+  const kontext = useOrdnerKontext(s);
+  const art = schmal.value ? '' : artUndSpiel(s).join(' · ');
   const cover = s.entry?.cover ? coverUrlFor(s.number) : undefined;
   const meta = s.state === 'missing' ? 'Fehlt auf der SD-Karte' : [s.entry?.artist, s.trackCount === 1 ? '1 Titel' : `${s.trackCount} Titel`, minuten(s.durationSec)].filter(Boolean).join(' · ');
   return (
-    <Row active={aktiv} onClick={() => onOpen(s)} title={s.title} subtitle={meta}
-      prefix={<span class="d-flex align-items-center gap-2"><span class="badge numeric caption-heading" style={{ background: kantenFarbe(s), color: '#fff', minWidth: 30 }}>{nr2(s.number)}</span>{cover ? <img src={cover} alt="" width={40} height={40} loading="lazy" style={{ objectFit: 'cover', borderRadius: 6 }} /> : <span class="regal-zeile-leer"><Icon name="collection-play" /></span>}</span>}
-      suffix={zuTun(s) ? <Icon name="exclamation-triangle" class="text-warning-adw" label={zuTun(s)!} /> : undefined} />
+    <Row active={aktiv} knopfAttrs={{ ...kontext, 'data-ordner': s.number, tabIndex: halt ? 0 : -1 }} onClick={onClick} title={s.title} subtitle={meta}
+      prefix={<span class="d-flex align-items-center gap-2"><span class="zeilen-kante" style={{ background: kantenFarbe(s) }}><OrdnerNr nr={s.number} /></span>{cover ? <img src={cover} alt="" width={40} height={40} loading="lazy" style={{ objectFit: 'cover', borderRadius: 6 }} /> : <span class="regal-zeile-leer"><Icon name="collection-play" /></span>}</span>}
+      suffix={art || zuTun(s) ? <span class="d-flex align-items-center gap-3 flex-none">{art ? <span class="caption dim-label">{art}</span> : null}{zuTun(s) ? <Icon name="exclamation-triangle" class="text-warning-adw" label={zuTun(s)!} /> : null}</span> : undefined} />
   );
 }
 
@@ -435,10 +498,16 @@ function Zeile({ s, aktiv, onOpen }: { s: ShelfItem; aktiv: boolean; onOpen: (s:
  * Pfeiltasten im Regal wie in der Gtk.FlowBox der GTK-App: links und rechts zur nächsten Kachel, hoch und runter eine
  * Reihe weiter (die Spaltenzahl aus dem Raster), Pos1 und Ende zur ersten und letzten (G4). In der Liste hoch und runter.
  */
-function pfeileImRegal(e: KeyboardEvent) {
+const pfeileImRegal = (sichtbar: readonly ShelfItem[]) => (e: KeyboardEvent) => {
+  // Strg+Leertaste nimmt die Kachel dazu oder weg; die Pfeile davor lassen die Auswahl stehen.
+  if (e.key === ' ' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    const nr = Number((e.target as Element).closest<HTMLElement>('[data-ordner]')?.dataset.ordner ?? NaN);
+    if (nr) { e.preventDefault(); if (!e.repeat) regalDazu(nr); }
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
   const box = e.currentTarget as HTMLElement;
-  const alle = [...box.querySelectorAll<HTMLElement>(':scope > [role="listitem"] > button, :scope > .list-group-item')];
+  const alle = [...box.querySelectorAll<HTMLElement>(':scope > [role="listitem"] > button')];
   const i = alle.indexOf(document.activeElement as HTMLElement);
   if (i < 0) return;
   const oben = alle.map((el) => Math.round(el.getBoundingClientRect().top));
@@ -448,21 +517,59 @@ function pfeileImRegal(e: KeyboardEvent) {
   e.preventDefault();
   alle[n].focus();
   alle[n].scrollIntoView({ block: 'nearest' });
+  // Mit Umschalt wächst die Auswahl mit.
+  if (e.shiftKey) regalBis(Number(alle[i].dataset.ordner), Number(alle[n].dataset.ordner), sichtbar);
+};
+
+/** Welche Ordner kein Cover, keinen Sticker, keine Karte haben (zeigenAuswahl in main.ts der GTK-App). Eine gemerkte Box kennt nur ihre Cover. */
+function useOhne(regal: ShelfItem[]): Ohne {
+  useEffect(() => { void loadPrinted(); void loadWritten(); }, []);
+  const c = card.value;
+  const id = c?.status === 'ready' ? c.catalog?.id : undefined;
+  const gedruckt = printedRecord.value, geschrieben = writtenRecord.value;
+  return useMemo(() => {
+    const da = regal.filter((s) => s.state !== 'missing');
+    const nrn = (l: { folder: number }[] | null) => (l ? new Set(l.map((x) => x.folder)) : null);
+    return {
+      cover: new Set(da.filter((s) => !s.entry?.cover || !coverUrlFor(s.number)).map((s) => s.number)),
+      sticker: id ? nrn(neverPrinted(gedruckt, id, da.map((s) => ({ folder: s.number, title: s.title })))) : null,
+      karte: id ? nrn(withoutCard(geschrieben, id, da.map((s) => ({ folder: s.number, addedAt: s.entry?.addedAt })))) : null,
+    };
+  }, [regal, c?.covers, id, gedruckt, geschrieben]);
 }
 
-/** Wonach die Suche sucht: Nummer, Name, Interpret und die Namen der Titel (wie _suche in main.ts der GTK-App). */
-const suchText = (s: ShelfItem) => [nr2(s.number), s.title, s.entry?.artist, ...(s.entry?.tracks ?? []).map((t) => t?.title)].filter(Boolean).join(' ').toLocaleLowerCase('de');
-
 /**
- * Suche und Ansicht des Regals wie in der GTK-App 0.4.9: zwei Knöpfe neben dem Namen der Box (`knoepfe`), das Suchfeld
- * erscheint über dem Regal (`leiste`), Strg+F öffnet es. `inhalt` ist das Regal selbst (Kacheln oder Liste).
+ * Suche, Ansicht und Sortieren des Regals wie in der GTK-App: Knöpfe neben dem Namen der Box (`knoepfe`), der Filter mit
+ * x (`filter`, nur wenn einer an ist), das Suchfeld über dem Regal (`leiste`), Strg+F öffnet es. `inhalt` ist das Regal
+ * selbst (Kacheln oder Liste).
  */
-export function useSuche(regal: ShelfItem[], aktiv: number | null, onOpen: (s: ShelfItem) => void): { knoepfe: VNode; leiste: VNode | null; inhalt: VNode } {
+export function useSuche(regal: ShelfItem[], aktiv: number | null, onOpen: (s: ShelfItem) => void): { knoepfe: VNode; filter: VNode | null; leiste: VNode | null; inhalt: VNode; auswahl: VNode | null } {
   const [frage, setFrage] = useState('');
   const [offen, setOffen] = useState(false);
   const feld = useRef<HTMLInputElement>(null);
   const q = offen ? frage.trim().toLocaleLowerCase('de') : '';
-  const treffer = q ? regal.filter((i) => suchText(i).includes(q)) : regal;
+  const ohne = useOhne(regal);
+  const wahl = OHNE.filter(([k]) => ohne[k]?.size);
+  const zeigt = wahl.find(([k]) => k === anzeigen.value);
+  // Der letzte ist erledigt: wieder alle zeigen.
+  useEffect(() => { if (regal.length && anzeigen.peek() !== 'alle' && !zeigt) anzeigen.value = 'alle'; }, [regal, zeigt]);
+  const treffer = useMemo(
+    () => sortiere(regal, sortierung.value).filter((s) => (!zeigt || ohne[zeigt[0]]!.has(s.number)) && (!q || sucheTrifft(q, s))),
+    [regal, sortierung.value, zeigt?.[0], ohne, q],
+  );
+  const gewaehlt = regalGewaehlt(treffer);
+  useRegalTasten(treffer, nameInLeiste);
+  const markiert = (s: ShelfItem) => (regalWahl.value.nrn.size ? regalWahl.value.nrn.has(s.number) : aktiv === s.number);
+  // Ein Halt für Tab im ganzen Regal: die Kachel, die zuletzt den Fokus hatte, sonst die offene, sonst die erste.
+  const [zuletzt, setZuletzt] = useState<number | null>(null);
+  const halt = [zuletzt, aktiv].find((n) => n !== null && treffer.some((s) => s.number === n)) ?? treffer[0]?.number;
+  const merkeHalt = (e: FocusEvent) => { const n = Number((e.target as Element).closest<HTMLElement>('[data-ordner]')?.dataset.ordner ?? NaN); if (n) setZuletzt(n); };
+  const klick = (s: ShelfItem) => (e: MouseEvent) => regalKlick(e, s, treffer, onOpen);
+  const auswahl = gewaehlt.length ? <RegalLeiste gewaehlt={gewaehlt} fest={!!shownMemory.value} /> : null;
+  // Neue Reihenfolge oder anderer Filter: oben anfangen.
+  const kopf = useRef<HTMLSpanElement>(null);
+  const nachOben = () => kopf.current?.closest('.scroller')?.scrollTo({ top: 0 });
+  const zeige = (k: Anzeigen) => { anzeigen.value = k; nachOben(); };
   const liste = shelfView.value === 'liste';
   const zu = () => { setOffen(false); setFrage(''); };
   // Strg+F öffnet das Suchfeld (vor dem Kürzel in app.tsx, das sonst nach „Entdecken“ ginge), solange nichts darüber liegt.
@@ -479,15 +586,29 @@ export function useSuche(regal: ShelfItem[], aktiv: number | null, onOpen: (s: S
   }, []);
   useEffect(() => { if (offen) feld.current?.focus(); }, [offen]);
   const knoepfe = (
-    <span class="d-inline-flex align-items-center flex-none">
+    <span class="d-inline-flex align-items-center flex-none" ref={kopf}>
       <Knopf art="flat" circular icon="search" label="Suchen" aria-pressed={offen} class={offen ? 'active' : undefined} onClick={() => (offen ? zu() : setOffen(true))} />
       <Knopf art="flat" circular icon={liste ? 'grid-3x2-gap' : 'list-ul'} label={liste ? 'Als Kacheln' : 'Als Liste'} onClick={() => setShelfView(liste ? 'sticker' : 'liste')} />
+      {/* Anders sortiert als nach Nummer: dann steht am Knopf, wonach. */}
+      <Menu icon="sort-down" label="Sortieren und anzeigen" circular={sortierung.value === 'nummer'}
+        text={sortierung.value === 'nummer' ? undefined : SORTIERUNGEN.find(([k]) => k === sortierung.value)?.[1]}
+        items={[
+          { header: 'Sortieren' },
+          ...SORTIERUNGEN.map(([k, t]) => ({ label: t, checked: sortierung.value === k, onClick: () => { sortierung.value = k; nachOben(); } })),
+          ...(wahl.length ? [{ header: 'Anzeigen' }, { label: 'Alle', checked: !zeigt, onClick: () => zeige('alle') },
+            ...wahl.map(([k, t]) => ({ label: `${t} (${ohne[k]!.size})`, checked: zeigt?.[0] === k, onClick: () => zeige(k) }))] : []),
+        ]} />
     </span>
   );
+  const filter = zeigt ? (
+    <Knopf class="flex-none" title="Alle zeigen" aria-label={`${zeigt[1]}, alle zeigen`} onClick={() => zeige('alle')}>
+      <span class="d-inline-flex align-items-center gap-2">{`${zeigt[1]}: ${ohne[zeigt[0]]!.size}`}<Icon name="x-lg" /></span>
+    </Knopf>
+  ) : null;
   const leiste = offen ? (
-    <div class="search-entry mb-3" style={{ maxWidth: schmal.value ? undefined : 480 }}>
+    <div class="search-entry mt-2" style={{ maxWidth: schmal.value ? undefined : 480 }}>
       <Icon name="search" />
-      <input ref={feld} class="form-control" type="search" placeholder="Name, Interpret oder Titel" aria-label="Im Regal suchen" value={frage}
+      <input ref={feld} class="form-control" type="search" placeholder="Name, Nummer, Art oder Titel" aria-label="Im Regal suchen" value={frage}
         onInput={(e) => setFrage(e.currentTarget.value)}
         // Escape im leeren Feld schließt die Suche (mit Text leert der Browser erst das Feld). Enter öffnet den ersten
         // Treffer, wie die Suche der Hilfe (G7).
@@ -498,16 +619,16 @@ export function useSuche(regal: ShelfItem[], aktiv: number | null, onOpen: (s: S
     </div>
   ) : null;
   const inhalt = q && !treffer.length ? (
-    <p class="dim-label mt-4">Nichts gefunden</p>
+    <StatusPage compact icon="search" title={`Nichts gefunden für „${frage.trim()}“`} />
   ) : liste ? (
-    <div class="list-group boxed" role="list" onKeyDown={pfeileImRegal}>{treffer.map((s) => <Zeile key={s.number} s={s} aktiv={aktiv === s.number} onOpen={onOpen} />)}</div>
+    <div class="list-group boxed regal-liste" role="list" aria-label="Ordner" onFocusIn={merkeHalt} onKeyDown={pfeileImRegal(treffer)}>{treffer.map((s) => <div role="listitem" key={s.number}><Zeile s={s} aktiv={markiert(s)} halt={s.number === halt} onClick={klick(s)} /></div>)}</div>
   ) : (
-    <div class="shelf" role="list" onKeyDown={pfeileImRegal}>{treffer.map((s) => <div role="listitem" key={s.number} class="d-flex"><Fach s={s} aktiv={aktiv === s.number} onOpen={onOpen} /></div>)}</div>
+    <div class="shelf" role="list" aria-label="Ordner" onFocusIn={merkeHalt} onKeyDown={pfeileImRegal(treffer)}>{treffer.map((s) => <div role="listitem" key={s.number} class="d-flex"><Fach s={s} aktiv={markiert(s)} halt={s.number === halt} onClick={klick(s)} /></div>)}</div>
   );
-  return { knoepfe, leiste, inhalt };
+  return { knoepfe, filter, leiste, inhalt, auswahl };
 }
 
-/** „· noch 3 Ordner frei“ hinter der Zahl der Sachen, erst wenn es knapp wird (wie die GTK-App: ab 10). */
+/** „· noch 3 Ordner frei“ hinter der Zahl der Ordner, erst wenn es knapp wird (wie die GTK-App: ab 10). */
 export function freiText(regal: ShelfItem[]): string {
   const frei = MAX_FOLDER - regal.filter((i) => i.state !== 'missing').length;
   if (frei > 10) return '';
@@ -521,6 +642,25 @@ export function CoverSuche() {
   const zeile = !snapshotOfCard.value ? searchLine(autoCovers.value) : null;
   if (!zeile) return null;
   return <span class="d-inline-flex align-items-center gap-1 caption dim-label" role="status"><span class="spinner-border" style={{ width: 12, height: 12 }} aria-hidden="true" />{zeile}</span>;
+}
+
+// ---------- Beispiel ----------
+
+/** Die Marke über allem, auf jedem Reiter, solange die erfundene Box offen ist (für app.tsx). Handy quer: BeispielMarke. */
+export function BeispielZeile() {
+  if (!beispielOffen.value || flach.value) return null;
+  return (
+    <div class="banner-adw beispiel-zeile" role="note">
+      <span><strong>Beispiel.</strong> {schmal.value ? 'Nichts wird gespeichert.' : 'Erfundene Box mit stillen Titeln, nichts wird gespeichert.'}</span>
+      {platform.value?.capabilities.sd ? <Knopf onClick={() => void oeffnen()}>SD-Karte öffnen …</Knopf> : null}
+      <Knopf onClick={beispielZu}>{schmal.value ? 'Schließen' : 'Beispiel schließen'}</Knopf>
+    </div>
+  );
+}
+/** Handy quer: dasselbe als kleiner Knopf in der Kopfleiste, damit der Inhalt die Höhe bekommt. */
+export function BeispielMarke() {
+  if (!beispielOffen.value || !flach.value) return null;
+  return <Knopf class="beispiel-marke" aria-label="Beispiel schließen" onClick={beispielZu}>Beispiel<Icon name="x-lg" /></Knopf>;
 }
 
 // ---------- Neue Version ----------
@@ -543,7 +683,7 @@ export function NeueVersion() {
   const next = pendingUpdate(updateCheck.value, APP_VERSION);
   if (!next) return null;
   return (
-    <Banner knopf={<><Knopf onClick={() => void p?.openExternal(next.url)}>Ansehen</Knopf><Knopf art="flat" circular icon="x-lg" label="Hinweis schließen" onClick={() => dismissUpdate(next.version)} /></>}>
+    <Banner knopf={<><Knopf onClick={() => linkOeffnen(next.url)}>Ansehen</Knopf><Knopf art="flat" circular icon="x-lg" label="Hinweis schließen" onClick={() => dismissUpdate(next.version)} /></>}>
       <span>Dudelino {next.version} ist da.</span>
     </Banner>
   );
@@ -558,6 +698,8 @@ function tueSo(patch: (c: NonNullable<typeof card.value>) => Partial<NonNullable
 }
 fotoModus('leer', (a) => tueSo((c) => ({ scan: { ...c.scan!, kind: a === 'fremd' ? 'foreign' : 'empty', folders: [] }, catalogOnCard: false, catalog: undefined })));
 fotoModus('liste', () => setShelfView('liste'));
+/** Eine SD-Karte ohne Systemansagen: Banner über dem Regal. */
+fotoModus('ohneansagen', () => tueSo((c) => ({ report: { ...c.report!, issues: [{ id: 'system-missing', severity: 'error', title: 'Die Systemansagen fehlen (Ordner mp3 und advert)', detail: '', fix: { kind: 'install-system-sounds' } }, ...c.report!.issues.filter((i) => !i.id.startsWith('system-'))] } as any })));
 fotoModus('suche', async (a) => {
   (document.querySelector('[aria-label="Suchen"]') as HTMLElement | null)?.click();
   await new Promise((r) => setTimeout(r, 100));

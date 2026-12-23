@@ -1,7 +1,6 @@
-import { tidyFolder } from '../core/library/tidy';
-import { computed, effect, signal } from '@preact/signals';
+import { computed, effect, signal, untracked } from '@preact/signals';
 import type { FirmwareProfile } from '../core/tonuino/card';
-import { afterBoxReport, decideProfile, profileFromBox, tngReleaseOf, type ProfileDecision } from '../core/tonuino/firmwaredetect';
+import { afterBoxReport, decideProfile, decideRelease, firmwareKnown, profileFromBox, tngReleaseOf, type ProfileDecision } from '../core/tonuino/firmwaredetect';
 import type { AdminAccess, TngRelease } from '../core/tonuino/boxguide';
 import { modeByCode } from '../core/tonuino/modes';
 import {
@@ -20,17 +19,18 @@ import {
   type Catalog,
   type StickerTweaks,
 } from '../core/tonuino/catalog';
-import { coverEntryName, coverMimeType, loadCovers, renumberCovers, saveCovers, swapCovers, type CoverMap } from '../core/tonuino/covers';
+import { coverFolder, coverMimeType, coverMoves, coversInUse, freeCoverName, loadCovers, saveCovers, type CoverMap } from '../core/tonuino/covers';
 import { setAsideUnreadable, unreadableFiles } from '../core/tonuino/unreadable';
-import { checkHealth, type FormatSystem, type HealthContext, type HealthReport } from '../core/tonuino/health';
-import { doneSteps, executePlan, touchedFolders, type ExecuteProgress, type ExecuteResult, type PlanStep, type RepairPlan } from '../core/tonuino/repair';
-import { CATALOG_FILE, folderName, helperFolders, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
+import type { FormatSystem, HealthContext, HealthReport } from '../core/tonuino/health';
+import type { ExecuteProgress, ExecuteResult, PlanStep, RepairPlan } from '../core/tonuino/repair';
+import { CATALOG_FILE, COVERS_FILE, folderName, helperFolders, isJunk, parseTempDir, scanSd, type ScanProgress, type SdScan } from '../core/tonuino/sd';
 import { macTidyText, tidyMacJunk } from '../core/tonuino/macjunk';
 import type { BoxMemory } from '../core/tonuino/remember';
 import { SNAPSHOT_LISTING_IS_FAT_ORDER } from '../platform/snapshot';
-import type { Platform, Volume, VolumeInfo } from '../platform/types';
+import type { Dir, Platform, Volume, VolumeInfo } from '../platform/types';
 import { kv } from '../platform/web/idb';
-import { discoverFolder } from '../features/box/discover';
+import { isAccessLost, isWriteDenied } from '../features/box/writeDenied';
+import { CardChangedError, guardDir, isCard, isCardGone, keyOf, memoryKey, OtherCardError, readingAgain, type CardKey } from './cardkey';
 import { closeHostFor, writeGuard, type WriteKind } from './writeguard';
 import { keepAwakeWhileWriting } from './wakelock';
 import { STIL } from '../ui/stil';
@@ -277,6 +277,8 @@ export const boxScan = computed<SdScan | undefined>(() => card.value?.scan ?? sh
 export const NEEDS_CARD = 'SD-Karte nicht eingesteckt. Zu sehen ist der gemerkte Stand der Box.';
 /** The firmware family the last box connected over USB named in this session (Box-Logbuch, „Box erkennen“, a firmware just put on). */
 export const boxProfile = signal<FirmwareProfile | null>(null);
+/** The version it named with that. */
+const boxVersion = signal<{ version?: string; date?: string } | undefined>(undefined);
 
 /**
  * Which firmware the open card is for, and how the app knows (#29): chosen by
@@ -298,21 +300,39 @@ export const profileDecision = computed<ProfileDecision>(() => {
   return decideProfile(stored, c.scan, settings.value.profile);
 });
 export const profile = computed<FirmwareProfile>(() => profileDecision.value.profile);
+/** Whether a card read from the reader can be told by that firmware, or may mean something else (firmwareKnown). */
+export const firmwareIsKnown = computed<boolean>(() => firmwareKnown(profileDecision.value));
 
 /**
  * Whether the box of the open card runs TNG of 17.09.2026 or newer: what the
- * box named at its start (kept in the card's catalog, „automatisch erkannt“),
- * else the setting.
+ * box named at its start (kept in the card's catalog or said in this session,
+ * „automatisch erkannt“), else the setting.
  */
 export const releaseDecision = computed<{ release: TngRelease; detected: boolean }>(() => {
-  const detected = tngReleaseOf(catalog.value?.firmware);
-  return detected ? { release: detected, detected: true } : { release: settings.value.tngRelease, detected: false };
+  return decideRelease(catalog.value?.firmware, boxVersion.value, settings.value.tngRelease);
 });
 
 let unsubscribe: (() => void) | null = null;
 let stopDenied: (() => void) | null = null;
 let stopAwake: (() => void) | null = null;
+let stopChanged: (() => void) | null = null;
 let openSeq = 0;
+
+type CardWork = typeof import('./cardwork');
+let work: Promise<CardWork> | undefined;
+/** The part for an open SD card (cardwork.ts), loaded once; openVolume waits for it before the card is ready. */
+function cardWork(): Promise<CardWork> {
+  return (work ??= import('./cardwork')
+    // A browser never asks again for a script that failed once: the second try goes to a new address (as nochEinmal() in src/bs/fenster.tsx).
+    .catch((e) => {
+      const url = /(https?:\/\/[^\s'"]+?\.js)\b/.exec(String(e?.message ?? ''))?.[1];
+      return url ? (import(/* @vite-ignore */ `${url}?n=${Date.now()}`) as Promise<CardWork>) : Promise.reject(e);
+    })
+    .catch(() => {
+      work = undefined;
+      throw new Error('Ein Teil der App ließ sich nicht laden.');
+    }));
+}
 
 export function boot(p: Platform) {
   platform.value = p;
@@ -328,10 +348,12 @@ export function boot(p: Platform) {
   let selecting: Promise<void> | undefined;
   unsubscribe = p.volumes.subscribe((list) => {
     volumes.value = list;
+    // A drive that went away may come back as another card (Windows gives it the same letter): look at it anew.
+    for (const id of setAside) if (!list.some((v) => v.id === id)) setAside.delete(id);
     needsPermission.value = !!p.volumes.needsPermission;
     const current = card.value?.volume;
-    // A card read as a snapshot (Firefox, Safari) is never in the list, and it stays open without the card.
-    if (current && current.access !== 'snapshot' && !list.some((v) => v.id === current.id)) {
+    // A card read as a snapshot (Firefox, Safari) is never in the list, and it stays open without the card; so is the example box.
+    if (current && current.access !== 'snapshot' && !current.example && !list.some((v) => v.id === current.id)) {
       closeCard();
     }
     if (!card.value && list.length) selecting = autoSelect(list).catch(() => undefined);
@@ -344,6 +366,18 @@ export function boot(p: Platform) {
   void Promise.race([looked, new Promise((r) => setTimeout(r, START_LOOK_MS))]).then(() => (lookingForCard.value = false));
   stopDenied?.();
   stopDenied = p.volumes.onWriteDenied?.((id) => void noteWriteDenied(id)) ?? null;
+  p.volumes.holdWhile?.(writesOnCard);
+  stopChanged?.();
+  stopChanged = p.volumes.onChanged?.((id) => void readChanged(id)) ?? null;
+}
+
+/** A job runs that changes the card (downloads and a selection only wait in the app). */
+const writesOnCard = () => writeGuard.running.peek().some((k) => k !== 'firmware' && k !== 'downloads' && k !== 'selection');
+
+/** Another tab wrote on the open card: what it did shows here, too. A tab in the background waits until it is looked at (autoRefresh.ts). */
+async function readChanged(volumeId: string): Promise<void> {
+  if (writesOnCard() || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+  if (card.peek()?.status === 'ready' && card.peek()?.volume.id === volumeId) await rescan().catch(() => undefined);
 }
 
 /**
@@ -367,9 +401,22 @@ export async function fixCardAccess(): Promise<void> {
   const s = card.value;
   const v = plat().volumes;
   if (!s || !v.fixAccess) return;
+  const hadCatalog = s.catalogOnCard;
   const fresh = await v.fixAccess(s.volume);
+  // The system needs a moment after mounting again: the volume list settles (the watcher polls
+  // every 1.5 s) and the card is read in full only then. Read too early, the card looked empty:
+  // folders without names, covers and tags (Frank 14.11.).
+  await new Promise((r) => setTimeout(r, FIX_SETTLE_MS));
   await openVolume(fresh);
+  // A catalog that was there before and is not found now was not read: read once more.
+  for (let i = 0; i < 3 && hadCatalog && card.value?.volume.id === fresh.id && card.value.status === 'ready' && !card.value.catalogOnCard; i++) {
+    await new Promise((r) => setTimeout(r, FIX_SETTLE_MS));
+    await openVolume(card.value.volume);
+  }
 }
+
+/** How long "Schreibrechte holen" waits for the card to be mounted for good. */
+export const FIX_SETTLE_MS = 2000;
 
 /** A drive the system reports as built in, e.g. a second partition mounted under /media. */
 export function isBuiltInDrive(v: Volume): boolean {
@@ -422,23 +469,34 @@ function fileSystemOfACard(v: Volume): boolean {
  * really are the card.
  */
 async function autoSelect(all: Volume[]) {
+  const v = await cardAmong(all);
+  if (v && !card.value) return openVolume(v);
+}
+
+/**
+ * The drive autoSelect opens, if any. `overFolder`: a folder of the computer is open in place of the card
+ * (the working copy). Then a single drive with other files on it, a USB stick, is no reason to leave it;
+ * an empty one may be a new card.
+ */
+export async function cardAmong(all: readonly Volume[], overFolder = false): Promise<Volume | undefined> {
   // Only drives the box could read: a Linux disk named "SD" that once got a tonuino-studio.json
   // (a big disk with games and system backups) was opened by itself and read for minutes.
   const list = all.filter((v) => !isBuiltInDrive(v) && !setAside.has(v.id) && fileSystemOfACard(v));
+  const others = new Set<Volume>();
   for (const v of list) {
     try {
       const names = (await v.root.list()).map((e) => e.name.toLowerCase());
       const box = names.some((n) => n === 'mp3' || n === 'advert' || n === 'tonuino-studio.json');
       // On a disk bigger than any card, folders 01–12 are more likely photos sorted by month (Testlabor #69).
-      if (box || (looksLikeCard(v) && names.some((n) => /^\d\d$/.test(n)))) {
-        if (card.value) return;
-        return openVolume(v);
-      }
+      if (box || (looksLikeCard(v) && names.some((n) => /^\d\d$/.test(n)))) return v;
+      if (overFolder && names.some((n) => !isJunk(n))) others.add(v);
     } catch {
       // Unreadable drive: skip.
+      if (overFolder) others.add(v);
     }
   }
-  if (list.length === 1 && looksLikeCard(list[0]) && !card.value) return openVolume(list[0]);
+  const left = list.filter((v) => !others.has(v));
+  return left.length === 1 && looksLikeCard(left[0]) ? left[0] : undefined;
 }
 
 function revokeCovers(state: CardState | null) {
@@ -452,6 +510,9 @@ function coverUrls(covers: CoverMap): Map<string, string> {
 }
 
 export function closeCard() {
+  // A reading under way is of a card that is gone: it must not open it again at its end.
+  openSeq++;
+  lastRead = undefined;
   revokeCovers(card.value);
   card.value = null;
   selection.value = new Set();
@@ -517,28 +578,70 @@ function formatSystem(): FormatSystem | undefined {
  * and the health check must not judge the format by them (fileTimesFromCard).
  */
 export async function volumeInfo(volume: Volume, fallback: VolumeInfo = volume.info): Promise<VolumeInfo> {
-  if (volume.access === 'snapshot') return volume.info;
+  if (volume.access === 'snapshot' || volume.example) return volume.info;
   return plat().volumes.info(volume).catch(() => fallback);
 }
 
+/** The open card as it was before "Neu einlesen", until it is closed or another drive is opened: what is changed meanwhile is meant for it. */
+let lastRead: { key: CardKey; catalogOnCard: boolean; scan?: SdScan } | undefined;
+
+/** The open card, also while it is being read again (then as it was known before). */
+function keyNow(): CardKey | undefined {
+  const s = card.peek();
+  return keyOf(s) ?? (s?.status === 'scanning' ? lastRead?.key : undefined);
+}
+
+/** The key for a change made without one. While a card is read for the first time there is none: say so, a change never goes without a word. */
+function keyForChange(): CardKey | undefined {
+  const key = keyNow();
+  if (!key && card.peek()?.status === 'scanning') throw new Error('Die SD-Karte wird gerade eingelesen.');
+  return key;
+}
+
+/** Both empty, or one file in common: a card without tonuino-studio.json that was read again, not the next one in the same reader. */
+function sameFiles(a: SdScan, b: SdScan): boolean {
+  const names = (s: SdScan) => s.folders.flatMap((f) => f.tracks.map((t) => `${f.name}/${t.name}/${t.size}`));
+  const old = new Set(names(a));
+  const now = names(b);
+  return old.size ? now.some((x) => old.has(x)) : !now.length;
+}
+
 export async function openVolume(volume: Volume) {
+  // Another card found in its place (cardgate.ts): the watcher has a new entry for it, the old one opens nothing any more.
+  volume = volumes.peek().find((v) => v.id === volume.id && !!v.claim) ?? volume;
   const seq = ++openSeq;
+  const before = card.value;
+  const beforeKey = keyOf(before);
+  if (before && beforeKey) lastRead = { key: beforeKey, catalogOnCard: before.catalogOnCard, scan: before.scan };
+  if (lastRead?.key.volumeId !== volume.id) lastRead = undefined;
   revokeCovers(card.value);
   card.value = { volume, status: 'scanning', catalogOnCard: false, covers: new Map(), coverUrls: new Map(), info: volume.info };
+  const loading = cardWork();
+  loading.catch(() => undefined); // told below, once the card is read
   try {
+    const known = lists.get(volume.root);
     const info = await volumeInfo(volume);
     const scan = await scanSd(volume.root, {
       onProgress: (progress) => {
         if (seq === openSeq && card.value) card.value = { ...card.value, progress };
       },
     });
+    const { checkHealth, tidyFolder } = await loading;
+    const listed = await listText(volume.root).catch(() => undefined);
     let catalog = await loadCatalog(volume.root).catch(() => null);
     const catalogOnCard = !!catalog;
     // Downloader names in titles go without a word; the card gets the clean names with the next change.
-    if (catalog) catalog = tidyCatalog(catalog);
+    if (catalog) catalog = tidyCatalog(catalog, tidyFolder);
     if (!catalog) catalog = (await restoreFromLibrary(scan)) ?? newCatalog('Meine TonUINO-Box', settings.value.profile);
-    const covers = await loadCovers(volume.root).catch(() => new Map() as CoverMap);
+    // Without the file on the card the catalog gets a new id each time: the same card keeps the one it had, so nothing takes it for another.
+    if (!catalogOnCard && seq === openSeq && lastRead && !lastRead.catalogOnCard && lastRead.scan && sameFiles(lastRead.scan, scan)) catalog = { ...catalog, id: lastRead.key.catalogId };
+    const covers = volume.exampleCovers && !(await volume.root.exists(COVERS_FILE)) ? new Map(volume.exampleCovers) : await loadCovers(volume.root).catch(() => new Map() as CoverMap);
     if (seq !== openSeq) return;
+    // A change begun before wrote the list after it was read here: once more, what was read is older (K9).
+    const stored = lists.get(volume.root);
+    if (stored !== known && stored !== listed) return openVolume(volume);
+    if (listed === undefined) lists.delete(volume.root);
+    else lists.set(volume.root, listed);
     const state: CardState = { volume, status: 'ready', scan, catalog, catalogOnCard, covers, coverUrls: coverUrls(covers), info };
     const unreadable = unreadableFiles(volume.root);
     if (unreadable.length) state.unreadable = unreadable;
@@ -550,8 +653,99 @@ export async function openVolume(volume: Volume) {
   }
 }
 
+/**
+ * The list of the box (tonuino-studio.json) as the app last read or wrote it, by the root of its card; null: the card
+ * had none. What is on the card says before every change whether it is still that card (X2) and whether another tab
+ * or program changed the names meanwhile (X3).
+ */
+const lists = new WeakMap<Dir, string | null>();
+const listText = async (root: Dir): Promise<string | null> => ((await root.exists(CATALOG_FILE)) ? new TextDecoder().decode(await root.read(CATALOG_FILE)) : null);
+
+/** Writes the catalog of the open card and remembers it as the one there. */
+async function storeCatalog(root: Dir, c: Catalog): Promise<void> {
+  lists.set(root, await saveCatalog(root, c));
+}
+
+/**
+ * Before a change of the open card, once per job, not per file: reads its
+ * list on the card. Another card: it is opened, and this throws
+ * (OtherCardError). The same one, changed meanwhile by another tab: its names
+ * and covers count from now on, so the change goes on top of them. Runs in
+ * `inOrder`. True when something had changed.
+ */
+async function freshCard(key: CardKey, change = true): Promise<boolean> {
+  const s = card.peek();
+  if (!isCard(s, key) || s.status !== 'ready') return false;
+  const root = s.volume.root;
+  const known = lists.get(root);
+  if (known === undefined) return false;
+  if (change) await s.volume.claim?.();
+  const now = await listText(root).catch(async (e: unknown) => {
+    throw await cardError(root, { lost: () => undefined }, e);
+  });
+  // "Neu einlesen" began meanwhile: wait for it like any change, then compare with what it found (K3).
+  if (readingAgain(card.peek(), key)) return freshAfter(key, change);
+  if (!isCard(card.peek(), key)) throw new OtherCardError(card.peek());
+  if (now === known) return false;
+  const c = now === null ? null : parseCatalog(now);
+  if (!c || known === null || c.id !== key.catalogId) {
+    exchanged(s.volume);
+    // Another card was seen, not an empty reader (that is what no open card would say).
+    throw new OtherCardError(card.peek() ?? s);
+  }
+  const { checkHealth, tidyFolder } = await cardWork();
+  const covers = await loadCovers(root).catch(() => null);
+  const s2 = card.peek();
+  if (readingAgain(s2, key)) return freshAfter(key, change);
+  if (!isCard(s2, key)) throw new OtherCardError(s2);
+  lists.set(root, now!);
+  const next: CardState = { ...s2, catalog: tidyCatalog(c, tidyFolder), catalogOnCard: true };
+  if (covers) {
+    next.covers = covers;
+    next.coverUrls = coverUrls(covers);
+    revokeCovers(s2);
+  }
+  next.report = next.scan ? checkHealth(next.scan, healthContext(next)) : next.report;
+  card.value = next;
+  return true;
+}
+
+/** freshCard once more when the reading that began meanwhile is done. */
+async function freshAfter(key: CardKey, change: boolean): Promise<boolean> {
+  await readAgain(key);
+  if (!isCard(card.peek(), key)) throw new OtherCardError(card.peek());
+  return freshCard(key, change);
+}
+
+/** Another card is where `volume` was, and nobody saw the first one go: it goes now, the other one is opened. */
+function exchanged(volume: Volume): void {
+  const v = platform.peek()?.volumes;
+  if (v?.exchanged) return v.exchanged(volume);
+  closeCard();
+  void openVolume(volume);
+}
+
+/**
+ * Before a job that moves, renames or deletes files: they must still be as
+ * they were read, else the plan was made for something else. Throws
+ * CardChangedError when they are not; they are read again then.
+ */
+async function sureOfFiles(key: CardKey | undefined): Promise<void> {
+  const s = card.peek();
+  if (!key || !isCard(s, key)) return;
+  if (!(await inOrder(() => freshCard(key)))) return;
+  const before = s.scan;
+  const scan = await rescan(key);
+  if (before && scan && JSON.stringify([before.folders, before.tempDirs]) !== JSON.stringify([scan.folders, scan.tempDirs])) throw new CardChangedError();
+}
+
+/** Before a job that adds files: the open card is still the one on the reader, no other tab writes on it, and the app knows what is there now. */
+export async function upToDate(key: CardKey | undefined): Promise<void> {
+  if (key && (await inOrder(() => freshCard(key)))) await rescan(key);
+}
+
 /** The catalog with its folders' names tidied (tidyFolder); the same object when nothing changes. */
-function tidyCatalog(c: Catalog): Catalog {
+function tidyCatalog(c: Catalog, tidyFolder: CardWork['tidyFolder']): Catalog {
   let folders: Catalog['folders'] | undefined;
   for (const [key, f] of Object.entries(c.folders)) {
     const t = tidyFolder(f);
@@ -567,13 +761,99 @@ export function sameScan(a: SdScan, b: SdScan): boolean {
   return JSON.stringify({ ...a, scannedAt: 0 }) === JSON.stringify({ ...b, scannedAt: 0 });
 }
 
-/** Reads the card again after changes. Keeps the catalog in memory. */
-export async function rescan(): Promise<SdScan | undefined> {
+/** The card open now (or the remembered box shown in its place), for a job or a dialog that writes later (cardkey.ts). */
+export function openCardKey(): CardKey | undefined {
+  return keyNow() ?? (card.peek() ? undefined : memoryKey(shownMemory.peek()));
+}
+
+/** Throws unless the card of the key is the open one: nothing may be written onto another. */
+export function needCard(key: CardKey): void {
+  const s = card.peek();
+  if (isCard(s, key)) return;
+  throw readingAgain(s, key) ? new Error('Die SD-Karte wird gerade neu eingelesen.') : new OtherCardError(s);
+}
+
+/** Like needCard, for a change that is kept for later while the remembered box is shown without its card. */
+export function needBox(key: CardKey): void {
+  if (key.volumeId || card.peek()) needCard(key);
+}
+
+/**
+ * Follows the card of a running job: `signal` is aborted as soon as the card
+ * is pulled or another one is open, and `lost()` says so in words; it stays
+ * lost, also when a card comes back. `check` throws then. `stop` ends it. Without a key (a card without catalog) nothing is followed.
+ */
+export function watchCard(key: CardKey | undefined): { signal: AbortSignal; lost: () => OtherCardError | undefined; check: () => void; stop: () => void } {
+  const ctrl = new AbortController();
+  let lost: OtherCardError | undefined;
+  const stop = effect(() => {
+    const s = card.value;
+    if (!key || lost || isCard(s, key) || readingAgain(s, key)) return;
+    lost = new OtherCardError(s);
+    untracked(() => ctrl.abort(lost));
+  });
+  const check = () => {
+    if (lost) throw lost;
+  };
+  return { signal: ctrl.signal, lost: () => lost, check, stop };
+}
+
+/**
+ * Why a job on a card failed: a pulled card makes the first write fail before
+ * the platform says it is gone, with words of its own ("Auf diesen Ort darf …").
+ */
+export async function cardError(root: Dir, watch: { lost: () => OtherCardError | undefined }, e: unknown): Promise<unknown> {
+  // The gate (cardgate.ts) saw another card: it says so better than "no card open" while that one is not read yet.
+  if (isCardGone(e)) return e;
+  if (isAccessLost(e) || isWriteDenied(e)) return watch.lost() ?? e;
+  const there = await root.list().then(
+    () => true,
+    () => false,
+  );
+  return watch.lost() ?? (there ? e : new OtherCardError(null));
+}
+
+/**
+ * Runs `work`, which writes file after file, on the card of `key`. Once that
+ * card is gone nothing goes through `root` any more, also not onto the next
+ * card under the same path, and the job fails with the reason.
+ */
+export async function workOnCard<T>(key: CardKey | undefined, work: (root: Dir, signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (key) needCard(key);
+  const s = card.peek();
+  if (!s) throw new OtherCardError(null);
+  await sureOfFiles(key);
+  const watch = watchCard(key);
+  try {
+    const r = await work(guardDir(s.volume.root, watch.check), watch.signal);
+    watch.check();
+    return r;
+  } catch (e) {
+    throw await cardError(s.volume.root, watch, e);
+  } finally {
+    watch.stop();
+  }
+}
+
+/**
+ * Reads the card again after changes. Keeps the catalog in memory. With
+ * `key`, only that card. While "Neu einlesen" runs it waits: the card is not
+ * ready before its catalog is there, and what that reading saw may be older
+ * than the changes.
+ */
+export async function rescan(key = keyNow()): Promise<SdScan | undefined> {
+  while (key && readingAgain(card.peek(), key)) await readAgain(key);
   const s = card.value;
-  if (!s) return;
+  if (s?.status !== 'ready' || (key && !isCard(s, key))) return;
+  const seq = openSeq;
+  const own = keyOf(s);
+  // The names and covers with it, when another tab changed them.
+  if (own) await inOrder(() => freshCard(own, false));
   const scan = await scanSd(s.volume.root);
   const info = await volumeInfo(s.volume, s.info);
-  if (card.value?.volume.id !== s.volume.id) return;
+  const { checkHealth } = await cardWork();
+  if (key && seq !== openSeq) return rescan(key);
+  if (seq !== openSeq || !card.value || (key && !isCard(card.value, key))) return;
   // Nothing changed on the card (the usual case when the window gets the focus again): the state stays
   // as it is, so the shelf, the open folder and the sidebar are not all drawn again for nothing.
   const prev = card.value;
@@ -604,12 +884,38 @@ async function restoreFromLibrary(scan: SdScan): Promise<Catalog | null> {
   return match ? { ...match, id: newId(), formatChecked: undefined } : null;
 }
 
-/** Changes the catalog, writes it to the card and keeps a copy on this computer. */
-export async function updateCatalog(mutate: (c: Catalog) => void, opts: { touchFolders?: number[] } = {}) {
-  const key = keyOf(card.value);
-  if (key) await inOrder(() => changeCatalog(key, mutate, opts));
+/**
+ * Changes the catalog, writes it to the card and keeps a copy on this
+ * computer. `key`: the card the change is meant for, taken when the job or
+ * the dialog began; with another card open by now nothing is written and it
+ * throws (OtherCardError). Without it, the card open at the call counts.
+ * `gone`: folders just deleted from the card. They leave the last reading of
+ * the card in the same step; else each shows as an unnamed folder
+ * („Ordner 01“) until the card is read again, which takes seconds.
+ */
+export async function updateCatalog(mutate: (c: Catalog) => void, opts: { touchFolders?: number[]; gone?: number[]; key?: CardKey } = {}) {
   // The remembered box is never changed: say so instead of doing nothing.
-  else if (shownMemory.value) throw new Error(NEEDS_CARD);
+  if (!card.value && shownMemory.value) throw new Error(NEEDS_CARD);
+  const key = opts.key ?? keyForChange();
+  if (!key) return;
+  // Made while the card was read again: that it did not reach the card has to be said as well.
+  const say = opts.key || card.value?.status === 'scanning';
+  await inOrder(async () => {
+    await readAgain(key);
+    if (!(await changeCatalog(key, mutate, opts)) && say) throw new OtherCardError(card.value);
+  });
+}
+
+/** Waits while the card of the key is being read again: its catalog is not there meanwhile. */
+function readAgain(key: CardKey): Promise<void> {
+  if (!readingAgain(card.peek(), key)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = effect(() => {
+      if (readingAgain(card.value, key)) return;
+      queueMicrotask(() => stop());
+      resolve();
+    });
+  });
 }
 
 /**
@@ -625,29 +931,11 @@ function inOrder<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/**
- * The card a change was made for: the drive and the box catalog open on it.
- * The drive alone is not enough, since another card in the same reader comes
- * back under the same drive.
- */
-interface CardKey {
-  volumeId: string;
-  catalogId: string;
-}
-
-function keyOf(s: CardState | null): CardKey | undefined {
-  return s?.catalog ? { volumeId: s.volume.id, catalogId: s.catalog.id } : undefined;
-}
-
-function isCard(s: CardState | null, key: CardKey): s is CardState & { catalog: Catalog } {
-  return !!s?.catalog && s.volume.id === key.volumeId && s.catalog.id === key.catalogId;
-}
-
-/** One catalog change, made to the catalog as it is now. Runs in `inOrder`. */
-async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: { touchFolders?: number[] } = {}) {
+/** One catalog change, made to the catalog as it is now. Runs in `inOrder`. False when another card is open by now: the change was meant for the one before. */
+async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: { touchFolders?: number[]; gone?: number[] } = {}): Promise<boolean> {
+  if (isCard(card.value, key)) await freshCard(key);
   const s = card.value;
-  // Another card is open by now: the change was meant for the one before.
-  if (!isCard(s, key)) return;
+  if (!isCard(s, key)) return false;
   const c: Catalog = structuredClone(s.catalog);
   mutate(c);
   // Files of an interrupted change still wait in a helper folder: noting such a folder now would drop their titles.
@@ -656,12 +944,15 @@ async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: {
     const f = s.scan?.folders.find((x) => x.number === n);
     if (f && !waiting.has(n)) touchFolder(c, f);
   }
-  await saveCatalog(s.volume.root, c);
+  await storeCatalog(s.volume.root, c);
   void kv.set(LIBRARY_PREFIX + c.id, serializeCatalog(c)).catch(() => undefined);
-  if (!isCard(card.value, key)) return;
+  const { checkHealth } = await cardWork();
+  if (!isCard(card.value, key)) return true;
   const next: CardState = { ...card.value, catalog: c, catalogOnCard: true };
+  if (opts.gone?.length && next.scan) next.scan = { ...next.scan, folders: next.scan.folders.filter((f) => !opts.gone!.includes(f.number)) };
   next.report = next.scan ? checkHealth(next.scan, healthContext(next)) : next.report;
   card.value = next;
+  return true;
 }
 
 /**
@@ -674,9 +965,10 @@ async function changeCatalog(key: CardKey, mutate: (c: Catalog) => void, opts: {
  * Returns the names the broken files are kept under (empty: nothing to do).
  */
 export async function startOverUnreadable(): Promise<string[]> {
-  const key = keyOf(card.value);
+  const key = keyForChange();
   if (!key) return [];
   return inOrder(async () => {
+    await readAgain(key);
     const s = card.value;
     if (!isCard(s, key) || !s.unreadable?.length) return [];
     return writeGuard.during('repair', async () => {
@@ -688,9 +980,10 @@ export async function startOverUnreadable(): Promise<string[]> {
       const files = new Set(kept.map((k) => k.file));
       // The catalog shown meanwhile, filled up from the card (rebuiltCatalog), is what the card gets now.
       if (files.has(CATALOG_FILE)) {
-        await saveCatalog(s.volume.root, fresh);
+        await storeCatalog(s.volume.root, fresh);
         void kv.set(LIBRARY_PREFIX + fresh.id, serializeCatalog(fresh)).catch(() => undefined);
       }
+      const { checkHealth } = await cardWork();
       const now = card.value;
       if (isCard(now, key)) {
         const left = unreadableFiles(now.volume.root);
@@ -718,6 +1011,7 @@ export async function startOverUnreadable(): Promise<string[]> {
  */
 async function rebuiltCatalog(s: CardState & { catalog: Catalog }, broken: string): Promise<Catalog> {
   const c: Catalog = structuredClone(s.catalog);
+  const { discoverFolder } = await cardWork();
   const left = salvageCatalog(broken);
   const copyText = left.id ? await kv.get<string>(LIBRARY_PREFIX + left.id).catch(() => undefined) : undefined;
   const copy = copyText ? parseCatalog(copyText) : null;
@@ -743,7 +1037,7 @@ async function rebuiltCatalog(s: CardState & { catalog: Catalog }, broken: strin
     }
     const e = c.folders[f.name];
     if (!(e.cover && s.covers.has(e.cover))) {
-      const pic = [...s.covers.keys()].find((k) => k.slice(0, k.lastIndexOf('.')) === f.name);
+      const pic = [...s.covers.keys()].find((k) => k.slice(0, k.lastIndexOf('.')) === f.name) ?? [...s.covers.keys()].find((k) => coverFolder(k) === f.name);
       if (pic) e.cover = pic;
       else delete e.cover;
     }
@@ -757,13 +1051,22 @@ export async function setProfile(p: FirmwareProfile) {
   // The remembered box follows a choice by hand while it shows; it is never written.
   const r = shownMemory.peek();
   if (r && (r.catalog.profile !== p || r.catalog.profileFrom !== 'manual')) remembered.value = { ...r, catalog: { ...r.catalog, profile: p, profileFrom: 'manual' } };
-  const c = card.value?.catalog;
+  // While the card is read again its catalog is not there: the choice waits for it.
+  const key = keyNow();
+  if (key) await readAgain(key);
+  const c = key && isCard(card.value, key) ? card.value.catalog : undefined;
   if (c && (c.profile !== p || c.profileFrom !== 'manual')) {
     await updateCatalog((cat) => {
       cat.profile = p;
       cat.profileFrom = 'manual';
     });
   }
+}
+
+/** A firmware that names no version went on the box: what it said before does not count any more. */
+export function forgetBoxFirmware(): void {
+  boxProfile.value = null;
+  boxVersion.value = undefined;
 }
 
 /**
@@ -775,6 +1078,7 @@ export async function noteBoxFirmware(info: { firmware?: FirmwareProfile; versio
   const p = profileFromBox(info);
   if (!p) return;
   boxProfile.value = p;
+  boxVersion.value = { version: info.version, date: info.versionDate };
   const s = card.value;
   const c = s?.catalog;
   if (!c || s.status !== 'ready' || s.volume.access === 'snapshot') return;
@@ -795,18 +1099,28 @@ export async function noteBoxFirmware(info: { firmware?: FirmwareProfile; versio
  * Keeps titles with their files after a repair ran; `done` are the steps that
  * went through. `prepare` can record more as it was before the files moved.
  * Runs in turn with the other catalog changes, so a title saved meanwhile
- * is neither lost nor replayed onto the wrong file.
+ * is neither lost nor replayed onto the wrong file. `key`: the card the
+ * repair ran on; throws when another one is open by now.
  */
-export async function catalogAfterRepair(plan: RepairPlan, done: PlanStep[], prepare?: (c: Catalog) => void): Promise<void> {
-  const key = keyOf(card.value);
+export async function catalogAfterRepair(plan: RepairPlan, done: PlanStep[], prepare?: (c: Catalog) => void, key = keyForChange()): Promise<void> {
   if (!key) return;
   await inOrder(async () => {
+    await readAgain(key);
+    // Names changed elsewhere since come first, then the plan on top, and at once onto the card: a list read there
+    // later (freshCard) would bring the old numbers back (K4). The files have moved already, so when the card cannot
+    // be read or written now, the names wait here for saveAfterRepair.
+    const read = await freshCard(key).then(() => true, (e: unknown) => {
+      if (e instanceof OtherCardError) throw e;
+      return false;
+    });
     const s = card.value;
-    if (!isCard(s, key)) return;
+    if (!isCard(s, key)) throw new OtherCardError(s);
     const c = structuredClone(s.catalog);
     prepare?.(c);
     applyPlanToCatalog(c, plan, done);
-    card.value = { ...s, catalog: c };
+    const stored = read && (await storeCatalog(s.volume.root, c).then(() => true, () => false));
+    const now = card.value;
+    if (isCard(now, key)) card.value = { ...now, catalog: c, catalogOnCard: now.catalogOnCard || stored };
   });
 }
 
@@ -817,12 +1131,13 @@ export async function catalogAfterRepair(plan: RepairPlan, done: PlanStep[], pre
  * tracks whenever the run stops: closed app, pulled card, power cut.
  * Throws when the catalog cannot be written; the plan stops then.
  */
-async function commitRepairCatalog(plan: RepairPlan, done: PlanStep[], prepare?: (c: Catalog) => void): Promise<void> {
-  const key = keyOf(card.value);
+async function commitRepairCatalog(plan: RepairPlan, done: PlanStep[], key: CardKey | undefined, prepare?: (c: Catalog) => void): Promise<void> {
   if (!key || plan.commitAt === undefined) return;
   await inOrder(async () => {
+    await readAgain(key);
+    await freshCard(key);
     const s = card.value;
-    if (!isCard(s, key)) throw new Error('Inzwischen ist eine andere SD-Karte geöffnet. Abgebrochen.');
+    if (!isCard(s, key)) throw new OtherCardError(s);
     const c = structuredClone(s.catalog);
     prepare?.(c);
     const step = plan.steps[plan.commitAt!];
@@ -832,7 +1147,7 @@ async function commitRepairCatalog(plan: RepairPlan, done: PlanStep[], prepare?:
     const entry = n ? c.folders[folderName(n)] : undefined;
     if (entry) entry.renumbered = true;
     try {
-      await saveCatalog(s.volume.root, c);
+      await storeCatalog(s.volume.root, c);
     } catch (e) {
       // The cause in its own sentence, without the file name the web platform puts in front ("tonuino-studio.json schreiben: …").
       const cause = (e instanceof Error ? e.message : String(e)).replace(/^[^:]*tonuino-studio\.json[^:]*:\s*/i, '').trim();
@@ -851,13 +1166,17 @@ export interface RepairRun {
   done: PlanStep[];
   /** Undefined when the card could not be read again. */
   scan?: SdScan;
+  /** Why the covers of moved folders could not get their new names (they show all the same), in words. */
+  coverError?: string;
 }
 
 /**
  * Runs a repair plan on the open card and keeps the catalog with the files
  * (see catalogAfterRepair and commitRepairCatalog), then reads the card
  * again and notes the touched folders. Closing the app asks first until
- * the catalog is written too.
+ * the catalog is written too. `key`: the card the plan was made for
+ * (openCardKey when the dialog opened); once another card is open, the run
+ * stops, also in the middle: the other card may lie under the same path.
  */
 export async function runRepair(
   plan: RepairPlan,
@@ -868,28 +1187,58 @@ export async function runRepair(
     /** Folders to note afterwards; by default those the steps touched. */
     folders?: (done: PlanStep[]) => number[];
     onProgress?: (p: ExecuteProgress) => void;
+    key?: CardKey;
   },
 ): Promise<RepairRun> {
+  if (opts.key) needCard(opts.key);
   const s = card.value;
   if (!s) throw new Error('Es ist keine SD-Karte geöffnet.');
+  const key = opts.key ?? keyOf(s);
   return writeGuard.during(opts.kind, async () => {
+    try {
+      await sureOfFiles(key);
+    } catch (e) {
+      // Said like a step that failed: nothing is done yet.
+      return { result: { completed: 0, skipped: [], error: { step: plan.steps[0], message: e instanceof Error ? e.message : String(e) } }, done: [] };
+    }
     let committed = false;
+    const { doneSteps, executePlan, touchedFolders } = await cardWork();
+    const watch = watchCard(key);
     const result = await executePlan(s.volume.root, plan, {
       onProgress: opts.onProgress,
+      check: watch.check,
       beforeCommit: async (sofar) => {
-        await commitRepairCatalog(plan, sofar, opts.prepare && ((c) => opts.prepare!(c, sofar)));
+        await commitRepairCatalog(plan, sofar, key, opts.prepare && ((c) => opts.prepare!(c, sofar)));
         committed = true;
       },
-    });
+    }).finally(watch.stop);
+    if (result.error) result.error.message = await cardError(s.volume.root, watch, new Error(result.error.message)).then((e) => (e as Error).message);
     const done = doneSteps(plan, result);
     // After the commit the catalog has the new names already: only the steps after it still count.
-    if (committed) await catalogAfterRepair(plan, done.slice(plan.commitAt));
-    else await catalogAfterRepair(plan, done, opts.prepare && ((c) => opts.prepare!(c, done)));
-    const scan = await rescan().catch(() => undefined);
-    await saveAfterRepair(opts.folders?.(done) ?? touchedFolders(done), scan).catch(() => undefined);
-    return { result, done, scan };
+    const after = async () => {
+      if (committed) await catalogAfterRepair(plan, done.slice(plan.commitAt), undefined, key);
+      // Nothing done (write protected card): the catalog stays as it is, the files kept their names too.
+      else if (done.length) await catalogAfterRepair(plan, done, opts.prepare && ((c) => opts.prepare!(c, done)), key);
+    };
+    try {
+      await after();
+    } catch (e) {
+      // The card went meanwhile: said like a step that failed, what is on the card has its helper folder.
+      if (!(e instanceof OtherCardError)) throw e;
+      result.error ??= { step: done.at(-1) ?? plan.steps[0], message: e.message };
+      return { result, done };
+    }
+    const scan = await rescan(key).catch(() => undefined);
+    let coverError: string | undefined;
+    await saveAfterRepair(opts.folders?.(done) ?? touchedFolders(done), scan, key).catch((e: unknown) => {
+      if (e instanceof CoverNamesError) coverError = e.message;
+    });
+    return { result, done, scan, ...(coverError ? { coverError } : {}) };
   });
 }
+
+/** Everything else of a repair is done, only the covers of moved folders kept their old names in the cover file. */
+export class CoverNamesError extends Error {}
 
 /**
  * Writes the catalog after a repair and notes how the touched folders look
@@ -897,23 +1246,29 @@ export async function runRepair(
  * look at the card no folder is noted, because the scan from before the
  * repair would drop the titles of renamed tracks. A folder whose files still
  * wait in a helper folder is left alone too (see updateCatalog), so its
- * titles are still there when the files come back.
+ * titles are still there when the files come back. Covers of folders that
+ * have another number now get the name of that number, also after a swap
+ * that was interrupted and finished later (CoverNamesError when that fails).
  */
-export async function saveAfterRepair(folders: number[], scan: SdScan | undefined): Promise<void> {
+export async function saveAfterRepair(folders: number[], scan: SdScan | undefined, key?: CardKey): Promise<void> {
   // With no helper folder of a swap left on the card, its note in the catalog has done its job (Catalog.swap).
   const swapDone = !!scan && !scan.tempDirs.some((t) => t.swap);
   await updateCatalog(
     (c) => {
       if (swapDone) delete c.swap;
     },
-    { touchFolders: scan ? folders : [] },
+    { touchFolders: scan ? folders : [], key },
   );
+  if (!swapDone) return;
+  await nameCovers(key).catch((e: unknown) => {
+    throw new CoverNamesError(e instanceof Error ? e.message : String(e));
+  });
 }
 
 /** Stores a cover for a folder on the card (zip) and in the catalog. */
 /** Whether the folder's cover is now noted on the card (false: another card was opened meanwhile, or the folder is neither noted nor on the card). */
-export async function setCover(folder: number, data: Uint8Array | null, mimeType = 'image/jpeg', source?: string, orientation?: StickerTweaks['orientation']): Promise<boolean> {
-  return (await setCovers([{ folder, data, mimeType, source, orientation }])).includes(folder);
+export async function setCover(folder: number, data: Uint8Array | null, mimeType = 'image/jpeg', source?: string, orientation?: StickerTweaks['orientation'], key?: CardKey): Promise<boolean> {
+  return (await setCovers([{ folder, data, mimeType, source, orientation }], { key })).includes(folder);
 }
 
 /** One cover for setCovers; `data` null removes the folder's cover. */
@@ -937,15 +1292,23 @@ export interface CoverChange {
  * by hand) gets an entry first, so the cover is noted and shows.
  * Returns the folders whose cover is noted in the catalog now: none for a
  * folder that is neither in the catalog nor on the card, and none at all
- * when another card was opened meanwhile.
+ * when another card was opened meanwhile. With `key` (the card the covers
+ * were chosen for) that is an error (OtherCardError), as in updateCatalog.
  */
-export async function setCovers(changes: readonly CoverChange[], opts: { onlyMissing?: boolean } = {}): Promise<number[]> {
-  const key = keyOf(card.value);
-  if (!key || !changes.length) return [];
+export async function setCovers(changes: readonly CoverChange[], opts: { onlyMissing?: boolean; key?: CardKey } = {}): Promise<number[]> {
+  if (!changes.length) return [];
+  const key = opts.key ?? keyForChange();
+  if (!key) return [];
+  const say = opts.key || card.value?.status === 'scanning';
   return inOrder(async () => {
+    await readAgain(key);
+    if (isCard(card.value, key)) await freshCard(key);
     // Taken only now, so changes saved while this waited stay.
     const s = card.value;
-    if (!isCard(s, key)) return [];
+    if (!isCard(s, key)) {
+      if (say) throw new OtherCardError(s);
+      return [];
+    }
     const todo = opts.onlyMissing
       ? changes.filter((ch) => {
           const f = s.catalog.folders[folderName(ch.folder)];
@@ -957,16 +1320,24 @@ export async function setCovers(changes: readonly CoverChange[], opts: { onlyMis
     if (!todo.length) return [];
     const covers: CoverMap = new Map(s.covers);
     const entries = new Map<number, string | undefined>();
+    // Pictures another folder or card shows stay, whatever their name says (after an interrupted swap "05.png" may be the one of 12).
+    const mine = new Set(todo.map((ch) => folderName(ch.folder)));
+    const used = coversInUse(s.catalog, mine);
+    for (const name of [...covers.keys()]) if (mine.has(coverFolder(name) ?? '') && !used.has(name)) covers.delete(name);
+    for (const folder of mine) {
+      const old = s.catalog.folders[folder]?.cover;
+      if (old && !used.has(old)) covers.delete(old);
+    }
     for (const ch of todo) {
-      const prefix = `${folderName(ch.folder)}.`;
-      for (const name of [...covers.keys()]) if (name.startsWith(prefix)) covers.delete(name);
-      const entry = ch.data ? coverEntryName(ch.folder, ch.mimeType ?? 'image/jpeg') : undefined;
+      const entry = ch.data ? freeCoverName(folderName(ch.folder), ch.mimeType, used) : undefined;
       if (entry && ch.data) covers.set(entry, ch.data);
       entries.set(ch.folder, entry);
     }
     const noted = new Set<number>();
     await writeGuard.during('covers', async () => {
       await saveCovers(s.volume.root, covers);
+      // A reading that began meanwhile may have seen the old pictures; without its end the cover would not be noted.
+      await readAgain(key);
       const now = card.value;
       if (!isCard(now, key)) return;
       revokeCovers(now);
@@ -1006,31 +1377,55 @@ function onCard(s: CardState, folder: number): boolean {
 }
 
 /**
- * Carries a folder's cover over to its new number (audit 0.4 #6): in the
- * cover zip and in the catalog, so a later folder under the old number
- * neither shows the picture nor removes it with its own. Does nothing when
- * the folder has no cover stored under the old number.
+ * Gives covers whose folder has another number now the name of that number
+ * (audit 0.4 #6), in the cover zip and in the catalog, so a later folder
+ * under the old number neither shows the picture nor removes it with its
+ * own. The pictures are in the zip under both names while the catalog is
+ * written and the old ones go last: wherever it stops, every folder shows
+ * its own picture. Does nothing when all names fit.
  */
-export async function renumberCover(from: number, to: number): Promise<void> {
-  const key = keyOf(card.value);
+async function nameCovers(key = keyForChange()): Promise<void> {
   if (!key) return;
   await inOrder(async () => {
+    await readAgain(key);
+    if (isCard(card.value, key)) await freshCard(key);
     const s = card.value;
-    if (!isCard(s, key)) return;
-    const { covers, entry } = renumberCovers(s.covers, from, to);
-    if (!entry) return;
-    await writeGuard.during('covers', async () => {
+    if (!isCard(s, key)) throw new OtherCardError(s);
+    const moves = coverMoves(s.catalog, s.covers);
+    if (!moves.length) return;
+    const store = async (covers: CoverMap): Promise<void> => {
       await saveCovers(s.volume.root, covers);
+      await readAgain(key);
       const now = card.value;
-      if (!isCard(now, key)) return;
+      if (!isCard(now, key)) throw new OtherCardError(now);
       revokeCovers(now);
       card.value = { ...now, covers, coverUrls: coverUrls(covers) };
+    };
+    await writeGuard.during('covers', async () => {
+      const both: CoverMap = new Map(s.covers);
+      for (const m of moves) both.set(m.to, s.covers.get(m.from)!);
+      await store(both);
       await changeCatalog(key, (c) => {
-        const f = c.folders[folderName(to)];
-        if (f) f.cover = entry;
+        for (const m of moves) {
+          const f = c.folders[m.folder];
+          if (f?.cover === m.from) f.cover = m.to;
+        }
       });
+      const now = card.value;
+      if (!isCard(now, key)) throw new OtherCardError(now);
+      const used = coversInUse(now.catalog);
+      const left: CoverMap = new Map(both);
+      const moved = new Set(moves.map((m) => m.folder));
+      // Pictures left under the new number from a folder that is gone, too.
+      for (const name of both.keys()) if (!used.has(name) && (moves.some((m) => m.from === name) || moved.has(coverFolder(name) ?? ''))) left.delete(name);
+      await store(left);
     });
   });
+}
+
+/** The cover of a folder that has a new number (nameCovers); runRepair does this already, this is for trying again. */
+export function renumberCover(_from: number, _to: number, key?: CardKey): Promise<void> {
+  return nameCovers(key);
 }
 
 /**
@@ -1039,10 +1434,11 @@ export async function renumberCover(from: number, to: number): Promise<void> {
  * under names of their own first, the old folders' ones go at the end).
  * False when the card changed meanwhile and nothing was written.
  */
-export async function changeCovers(change: (covers: CoverMap) => void): Promise<boolean> {
-  const key = keyOf(card.value);
+export async function changeCovers(change: (covers: CoverMap) => void, key = keyForChange()): Promise<boolean> {
   if (!key) return false;
   return inOrder(async () => {
+    await readAgain(key);
+    if (isCard(card.value, key)) await freshCard(key);
     const s = card.value;
     if (!isCard(s, key)) return false;
     const covers: CoverMap = new Map(s.covers);
@@ -1051,6 +1447,7 @@ export async function changeCovers(change: (covers: CoverMap) => void): Promise<
     let written = false;
     await writeGuard.during('covers', async () => {
       await saveCovers(s.volume.root, covers);
+      await readAgain(key);
       const now = card.value;
       if (!isCard(now, key)) return;
       revokeCovers(now);
@@ -1061,34 +1458,9 @@ export async function changeCovers(change: (covers: CoverMap) => void): Promise<
   });
 }
 
-/**
- * Swaps the covers of two folders that swapped their numbers
- * (planSwapFolders), in the cover zip and in the catalog, like
- * renumberCover. Run after the catalog has the folders swapped.
- */
-export async function swapCover(a: number, b: number): Promise<void> {
-  const key = keyOf(card.value);
-  if (!key) return;
-  await inOrder(async () => {
-    const s = card.value;
-    if (!isCard(s, key)) return;
-    const { covers, renamed } = swapCovers(s.covers, a, b);
-    if (!renamed.size) return;
-    await writeGuard.during('covers', async () => {
-      await saveCovers(s.volume.root, covers);
-      const now = card.value;
-      if (!isCard(now, key)) return;
-      revokeCovers(now);
-      card.value = { ...now, covers, coverUrls: coverUrls(covers) };
-      await changeCatalog(key, (c) => {
-        for (const n of [a, b]) {
-          const f = c.folders[folderName(n)];
-          const entry = f?.cover ? renamed.get(f.cover) : undefined;
-          if (f && entry) f.cover = entry;
-        }
-      });
-    });
-  });
+/** The covers of two folders that swapped their numbers (nameCovers), like renumberCover. */
+export function swapCover(_a: number, _b: number, key?: CardKey): Promise<void> {
+  return nameCovers(key);
 }
 
 export function coverUrlFor(folder: number): string | undefined {

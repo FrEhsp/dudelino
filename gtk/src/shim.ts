@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './schriften';
 import './polyfill';
 const g = globalThis as any;

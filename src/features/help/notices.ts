@@ -485,6 +485,14 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     url: 'https://github.com/pdeljanov/Symphonia',
   },
   {
+    name: 'ropus',
+    version: '0.14.0',
+    license: 'BSD-3-Clause',
+    copyright: 'Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon, Martin Davidson',
+    use: 'Liest Opus-Dateien wie Sprachnachrichten in der Desktop-App.',
+    url: 'https://github.com/0x4D44/ropus',
+  },
+  {
     name: 'cpal',
     version: '0.17.3',
     license: 'Apache-2.0',

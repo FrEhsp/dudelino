@@ -4,14 +4,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { downloadWithProgress, installSystemSounds, readSoundPackage, TNG_SOUNDS_URL } from '../core/tonuino/soundsinstall';
 import { checkSystemSounds, CLASSIC21_SOUNDS_URL, TNG_SYSTEM_SOUNDS } from '../core/tonuino/systemsounds';
-import { card, openVolume, plat, platform, profile, releaseDecision, rescan, updateCatalog } from '../app/state';
+import { card, openCardKey, openVolume, plat, platform, profile, releaseDecision, rescan, updateCatalog, workOnCard } from '../app/state';
 import { formatBytes } from '../app/format';
 import { writeGuard } from '../app/writeguard';
 import { canChangeCard, systemSoundsPending } from '../app/pending';
 import { istStill, stillesMp3 } from '../core/tonuino/stillerTon';
 import { soundsSummary } from '../features/workshop/sounds';
 import { openPlayer } from '../ui/nativeAudio';
-import { dialog, fehlerText, meldeFehler, meldung, oeffnen, push, zeigeHilfe } from './fenster';
+import { dialog, fehlerText, meldeFehler, meldung, oeffnen, push, zeigeHilfe, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import { Banner, Callout, Dialog, ExpanderRow, Group, Knopf, Page, Progress, Row, Spinner, StatusPage } from './ui';
 import { Kopf, Knoepfe } from './leser';
@@ -25,6 +25,7 @@ const PAKET_HILFE = { label: 'Hilfe', tun: () => zeigeHilfe('paket') };
 /** Lädt die Ansagen (oder liest eine ZIP-Datei) und schreibt mp3/ und advert/. False, wenn keine Datei gewählt wurde. */
 export async function ansagenInstallieren(ausDatei: boolean, fortschritt: (p: Fortschritt) => void): Promise<boolean> {
   const s = card.value!;
+  const key = openCardKey();
   const paket = s.volume.access === 'snapshot';
   let zip: Uint8Array;
   if (ausDatei) {
@@ -38,9 +39,9 @@ export async function ansagenInstallieren(ausDatei: boolean, fortschritt: (p: Fo
   }
   const pkg = await readSoundPackage(zip);
   fortschritt({ kind: 'install', done: 0, total: pkg.files.length });
-  await writeGuard.during('sounds', () => installSystemSounds(s.volume.root, pkg, { onProgress: (p) => fortschritt({ kind: 'install', done: p.done, total: p.total }) }));
-  await rescan();
-  await updateCatalog((c) => { c.systemSounds = { version: ausDatei ? 'eigene' : TNG_SYSTEM_SOUNDS.version, installedAt: Date.now() }; });
+  await writeGuard.during('sounds', () => workOnCard(key, (root) => installSystemSounds(root, pkg, { onProgress: (p) => fortschritt({ kind: 'install', done: p.done, total: p.total }) })));
+  await rescan(key);
+  await updateCatalog((c) => { c.systemSounds = { version: ausDatei ? 'eigene' : TNG_SYSTEM_SOUNDS.version, installedAt: Date.now() }; }, { key });
   const scan = card.value?.scan;
   const st = ausDatei && !paket && scan ? checkSystemSounds(scan, profile.value, releaseDecision.value.release) : null;
   if (paket) meldung('Ansagen im Paket, noch nicht auf der SD-Karte.', PAKET_HILFE);
@@ -92,7 +93,7 @@ function AnsagenDialog({ zu }: { zu: (ok?: boolean) => void }) {
           {classic ? (
             <div class="list-group boxed mb-3">
               <Row title="TonUINO 2.1: Die Ansagen von TNG passen nicht dazu. Die Ansagen für 2.1 gibt es als ZIP-Datei beim ursprünglichen TonUINO-Projekt."
-                suffix={<Knopf icon="box-arrow-up-right" onClick={() => void plat().openExternal(CLASSIC21_SOUNDS_URL)}>Ansagen für 2.1</Knopf>} />
+                suffix={<Knopf icon="box-arrow-up-right" onClick={() => linkOeffnen(CLASSIC21_SOUNDS_URL)}>Ansagen für 2.1</Knopf>} />
             </div>
           ) : (
             <div class="list-group boxed mb-0">
@@ -186,8 +187,9 @@ function AnsagenSeite() {
     if (!canChangeCard()) { meldung(PAKET_WARTET, PAKET_HILFE); return; }
     setPiepBusy(true);
     try {
-      await writeGuard.during('sounds', async () => { const dir = await s.volume.root.dir(mp3!.dirName); await dir.write(piep!.name, stillesMp3()); });
-      await rescan();
+      const key = openCardKey();
+      await writeGuard.during('sounds', () => workOnCard(key, async (root) => { const dir = await root.dir(mp3!.dirName); await dir.write(piep!.name, stillesMp3()); }));
+      await rescan(key);
       if (s.volume.access === 'snapshot') meldung('Piepton aus, im Paket. Noch nicht auf der SD-Karte.', PAKET_HILFE); else meldung('Piepton aus.');
     } catch (e) { meldeFehler(`Ausschalten fehlgeschlagen: ${fehlerText(e)}`); }
     setPiepBusy(false);

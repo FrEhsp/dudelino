@@ -1,0 +1,65 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Dudelino",
+  "mainBinaryName": "Dudelino",
+  "identifier": "de.tonuino.dudelino",
+  "build": {
+    "frontendDist": "../dist-desk/win",
+    "devUrl": "http://localhost:5175",
+    "beforeDevCommand": "npm run dev:desk",
+    "beforeBuildCommand": "npm run build:desk"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Dudelino",
+        "url": "bootstrap.html",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 760,
+        "minHeight": 560,
+        "resizable": true,
+        "center": true,
+        "dragDropEnabled": true,
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        }
+      }
+    ]
+  },
+  "bundle": {
+    "resources": {
+      "../dist-desk/win-dateien/bs-loetplan": "bs-loetplan"
+    },
+    "publisher": "Dudelino",
+    "shortDescription": "SD-Karte, Karten und Sticker für TonUINO-Boxen",
+    "longDescription": "Dudelino füllt die SD-Karte einer TonUINO-Box, druckt die Sticker und richtet die Karten ein.",
+    "copyright": "GPL-3.0",
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/dudelino/icon.png",
+      "icons/dudelino/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
+      "nsis": {
+        "languages": [
+          "German"
+        ],
+        "installerIcon": "icons/dudelino/icon.ico",
+        "headerImage": "windows/kopf.bmp",
+        "sidebarImage": "windows/seite.bmp",
+        "installerHooks": null
+      }
+    }
+  }
+}

@@ -304,9 +304,131 @@ fn read_moov(f: &mut File) -> Option<Vec<u8>> {
             f.read_exact(&mut moov).ok()?;
             return Some(moov);
         }
-        pos += size;
+        pos = pos.checked_add(size)?;
     }
     None
+}
+
+/// Whether the tables of an MP4 file can be as long as they say. Each names
+/// its number of entries; symphonia reserves memory for that number before it
+/// reads the first one, so eight wrong bytes ask for 16 GB. A table longer
+/// than its own box is damaged in any case (symphonia fails on it later).
+/// `head` is the start of the file: other known formats are not looked at.
+pub fn mp4_tables_fit<R: Read + Seek + ?Sized>(f: &mut R, head: &[u8], len: u64) -> Result<(), &'static str> {
+    const OTHER: &[&[u8]] = &[b"ID3", b"OggS", b"fLaC", b"RIFF", b"FORM"];
+    if OTHER.iter().any(|m| head.starts_with(m)) || matches!(head, [0xFF, b, ..] if b & 0xE0 == 0xE0) {
+        return Ok(());
+    }
+    let mut start = 0;
+    if head.get(4..8) != Some(b"ftyp") {
+        // symphonia looks for the type box in the first megabyte, so bytes in front of it do not hide it.
+        let mut first = Vec::new();
+        if f.seek(SeekFrom::Start(0)).is_err() || (&mut *f).take(1 << 20).read_to_end(&mut first).is_err() {
+            return Ok(());
+        }
+        match first.windows(4).position(|w| w == b"ftyp") {
+            Some(at) if at >= 4 => start = at as u64 - 4,
+            _ => return Ok(()),
+        }
+    }
+    let mut boxes_left = 1_000_000;
+    walk_tables(f, start, len, len, &[0; 4], &mut boxes_left)
+}
+
+/// A sample is read in one piece of the size the file names: refused when that is far more than
+/// the file holds. A smaller wrong size does no harm, the reading ends there as in a file cut short.
+fn sample_limit(file: u64) -> u64 {
+    file.max(64 * 1024 * 1024)
+}
+
+/// The boxes from `pos` to `end`, and those inside them, as symphonia walks them. Only the boxes
+/// it reads are judged, and only for what it would fail over anyway.
+fn walk_tables<R: Read + Seek + ?Sized>(f: &mut R, mut pos: u64, end: u64, file: u64, parent: &[u8; 4], boxes_left: &mut u32) -> Result<(), &'static str> {
+    while pos.saturating_add(8) <= end.min(file) && *boxes_left > 0 {
+        *boxes_left -= 1;
+        let mut h = [0u8; 48];
+        let got = (file - pos).min(48) as usize;
+        // What cannot be read is symphonia's to report.
+        if f.seek(SeekFrom::Start(pos)).is_err() || f.read_exact(&mut h[..got]).is_err() {
+            return Ok(());
+        }
+        let (size, header) = match be32(&h, 0).unwrap_or(0) as u64 {
+            0 => (end - pos, 8),
+            1 => (be64(&h, 8).unwrap_or(0), 16),
+            s => (s, 8),
+        };
+        if size < header {
+            return Ok(());
+        }
+        let kind: [u8; 4] = [h[4], h[5], h[6], h[7]];
+        let (payload, at, next) = (size - header, pos + header, pos.saturating_add(size));
+        let body = &h[header as usize..];
+        let number = |i: usize| u64::from(be32(body, i).unwrap_or(0));
+        // `count` entries of `entry` bytes after the first `before` bytes of the box.
+        let fits = |count: u64, entry: u64, before: u64| count.saturating_mul(entry).saturating_add(before) <= payload.min(file - pos);
+        let limit = sample_limit(file);
+        let ok = match (parent, &kind) {
+            (b"stbl", b"stco") => fits(number(4), 4, 8),
+            (b"stbl", b"co64" | b"stts") => fits(number(4), 8, 8),
+            (b"stbl", b"stsc") => fits(number(4), 12, 8),
+            // One size for all samples, or a table of them.
+            (b"stbl", b"stsz") if number(4) != 0 => number(4) <= limit,
+            (b"stbl", b"stsz") => fits(number(8), 4, 12) && sizes_fit(f, at + 12, number(8), 4, 0, limit),
+            // Fragments: the usual sample size, and tables with a varying number of fields.
+            (b"mvex", b"trex") => number(16) <= limit,
+            (b"traf", b"tfhd") if number(0) & 0x10 != 0 => {
+                let skip = [(0x1, 8), (0x2, 4), (0x8, 4)].iter().filter(|(flag, _)| number(0) & flag != 0).map(|(_, n)| n).sum::<usize>();
+                number(8 + skip) <= limit
+            }
+            (b"traf", b"trun") if number(0) & 0x200 != 0 => {
+                let flags = number(0);
+                let before = 8 + 4 * u64::from((flags & 0x5).count_ones());
+                let entry = 4 * u64::from((flags & 0xF00).count_ones());
+                sizes_fit(f, at + before, number(4).min(payload / entry), entry, if flags & 0x100 != 0 { 4 } else { 0 }, limit)
+            }
+            // Read in one piece as long as the box says.
+            (b"mdia", b"hdlr") | (b"tag ", b"mean" | b"name" | b"data") => next <= file,
+            _ => true,
+        };
+        if !ok {
+            return Err("a table does not fit into its box");
+        }
+        let skip = match (parent, &kind) {
+            ([0, 0, 0, 0], b"moov" | b"moof") | (b"moov", b"trak" | b"udta" | b"mvex") | (b"moof", b"traf") | (b"trak", b"mdia") | (b"mdia", b"minf") | (b"minf", b"stbl") => Some(0),
+            ([0, 0, 0, 0] | b"moov" | b"udta", b"meta") => Some(4),
+            (b"meta", b"ilst") | (b"ilst", _) => Some(0),
+            _ => None,
+        };
+        if let Some(skip) = skip {
+            // The entries of the tag list go by many names ("©nam", "covr", "----"); inside they are alike.
+            let kind = if parent == b"ilst" { b"tag " } else { &kind };
+            walk_tables(f, at + skip, next.min(end), file, kind, boxes_left)?;
+        }
+        pos = next;
+    }
+    Ok(())
+}
+
+/// Whether every sample size of a table (`count` entries of `entry` bytes, the size `field` bytes
+/// into each) is within `limit`.
+fn sizes_fit<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, count: u64, entry: u64, field: usize, limit: u64) -> bool {
+    if entry == 0 || f.seek(SeekFrom::Start(pos)).is_err() {
+        return true;
+    }
+    let entry = entry as usize;
+    let mut buf = vec![0u8; 4096 * entry];
+    let mut left = count;
+    while left > 0 {
+        let n = left.min(4096) as usize;
+        if f.read_exact(&mut buf[..n * entry]).is_err() {
+            return true;
+        }
+        if buf[..n * entry].chunks_exact(entry).any(|e| u64::from(be32(e, field).unwrap_or(0)) > limit) {
+            return false;
+        }
+        left -= n as u64;
+    }
+    true
 }
 
 fn mp4_chapters(f: &mut File) -> Option<Vec<Chapter>> {
@@ -532,6 +654,58 @@ fn id3_chapters(f: &mut File) -> Option<Vec<Chapter>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    }
+
+    /// An MP4 whose sample table holds just `table`.
+    fn mp4_with(table: Vec<u8>) -> Vec<u8> {
+        let moov = [b"stbl", b"minf", b"mdia", b"trak", b"moov"].iter().fold(table, |inner, kind| bx(kind, &inner));
+        [bx(b"ftyp", b"M4A \0\0\0\0"), moov].concat()
+    }
+
+    fn fits(file: &[u8]) -> bool {
+        mp4_tables_fit(&mut std::io::Cursor::new(file), &file[..12], file.len() as u64).is_ok()
+    }
+
+    #[test]
+    fn tables_longer_than_their_box_are_found_before_memory_is_asked_for() {
+        let table = |count: u32, body: usize| [&[0u8; 4][..], &count.to_be_bytes(), &vec![0u8; body]].concat();
+        for (kind, entry) in [(b"stco", 4), (b"co64", 8), (b"stts", 8), (b"stsc", 12)] {
+            assert!(fits(&mp4_with(bx(kind, &table(3, 3 * entry)))));
+            assert!(!fits(&mp4_with(bx(kind, &table(4, 3 * entry)))));
+            assert!(!fits(&mp4_with(bx(kind, &table(u32::MAX, 3 * entry)))));
+        }
+        let stsz = |one: u32, count: u32, sizes: &[u32]| bx(b"stsz", &[&[0u8; 4][..], &one.to_be_bytes(), &count.to_be_bytes(), &sizes.iter().flat_map(|s| s.to_be_bytes()).collect::<Vec<_>>()].concat());
+        assert!(fits(&mp4_with(stsz(0, 2, &[100, 200]))));
+        assert!(fits(&mp4_with(stsz(4, u32::MAX, &[]))), "one size for all: no table, whatever the number");
+        assert!(!fits(&mp4_with(stsz(0, 0x4000_0000, &[100, 200]))));
+        assert!(!fits(&mp4_with(stsz(0, 2, &[100, 0xF000_0000]))), "a sample of 4 GB");
+        // A fragment with a sample of 4 GB (flags 0x301: offset, duration and size of each).
+        let trun = |size: u32| bx(b"moof", &bx(b"traf", &bx(b"trun", &[&0x301u32.to_be_bytes()[..], &1u32.to_be_bytes(), &[0; 4], &1024u32.to_be_bytes(), &size.to_be_bytes()].concat())));
+        let head = mp4_with(bx(b"stco", &table(0, 0)));
+        assert!(fits(&[head.clone(), trun(300)].concat()));
+        assert!(!fits(&[head.clone(), trun(0xF000_0000)].concat()));
+        // Bytes in front of the type box do not hide the tables: symphonia finds them too.
+        let bad = mp4_with(bx(b"stco", &table(u32::MAX, 4)));
+        assert!(!fits(&[b"garbage in front".to_vec(), bad.clone()].concat()));
+        // Other formats are not looked at, and nothing here goes on forever.
+        assert!(fits(&[b"ID3\x04\0\0\0\0\0\0\0\0".to_vec(), bad].concat()));
+        let endless = [head, [&1u32.to_be_bytes()[..], b"free", &u64::MAX.to_be_bytes()].concat()].concat();
+        assert!(fits(&endless));
+    }
+
+    #[test]
+    fn a_box_of_impossible_size_does_not_send_the_reader_in_circles() {
+        let ftyp = bx(b"ftyp", b"M4A \0\0\0\0");
+        let free = [&1u32.to_be_bytes()[..], b"free", &(u64::MAX - ftyp.len() as u64 + 1).to_be_bytes()].concat();
+        let path = std::env::temp_dir().join(format!("tonuino-kreis-{}.m4b", std::process::id()));
+        std::fs::write(&path, [ftyp, free, vec![0; 100]].concat()).unwrap();
+        assert!(read_chapters(&path).is_empty());
+        assert!(!mp4_is_protected(&path));
+        let _ = std::fs::remove_file(&path);
+    }
 
     fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut b = ((payload.len() + 8) as u32).to_be_bytes().to_vec();

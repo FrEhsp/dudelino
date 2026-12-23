@@ -162,8 +162,8 @@ function KopierenDialog({ zu }: { zu: () => void }) {
     </Callout>
   ) : null;
 
-  const rahmen = (inhalt: any, fuss: any, fest = false) => (
-    <Dialog titel={TITEL} zu={fest ? () => undefined : zu} fest={fest} groesse="lg" footer={fuss}>{inhalt}</Dialog>
+  const rahmen = (inhalt: any, fuss: any, fest = false, enter?: () => void) => (
+    <Dialog titel={TITEL} zu={fest ? () => undefined : zu} fest={fest} groesse="lg" footer={fuss} enter={enter}>{inhalt}</Dialog>
   );
 
   if (view === 'choose') {
@@ -246,6 +246,7 @@ function KopierenDialog({ zu }: { zu: () => void }) {
       ...plan.system.filter((x) => x.taken).map((x) => ({ key: x.name as number | SystemDirName, text: `Ansagen schon vorhanden (${x.targetName ?? x.name})`, action: x.action })),
       ...plan.folders.filter((f) => f.taken).map((f) => ({ key: f.number as number | SystemDirName, text: takenText(f), action: f.action })),
     ];
+    const weiter = () => (replacing.length ? setView('confirm') : void los());
     return rahmen(
       <>
         <p class="heading text-break">{ziel.kind === 'folder' ? 'Ordner auf dem Computer' : 'Ziel'}: {ziel.label}{ziel.info?.freeBytes !== undefined ? ` · ${formatBytes(ziel.info.freeBytes)} frei` : ''}</p>
@@ -281,8 +282,10 @@ function KopierenDialog({ zu }: { zu: () => void }) {
       </>,
       <>
         <Knopf onClick={() => { setFehler(null); setView('target'); }}>Zurück</Knopf>
-        <Knopf art="suggested" icon={replacing.length ? undefined : 'copy'} disabled={!plan.files || tooSmall} onClick={() => (replacing.length ? setView('confirm') : void los())}>{replacing.length ? 'Weiter' : 'Kopieren'}</Knopf>
+        <Knopf art="suggested" icon={replacing.length ? undefined : 'copy'} disabled={!plan.files || tooSmall} onClick={weiter}>{replacing.length ? 'Weiter' : 'Kopieren'}</Knopf>
       </>,
+      false,
+      plan.files && !tooSmall ? weiter : undefined,
     );
   }
 

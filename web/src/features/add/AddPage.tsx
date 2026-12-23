@@ -85,8 +85,8 @@ import { BackToWorkshop } from '../../ui/components/BackToWorkshop';
 // The trim editor comes when it is opened.
 const TrimPendingDialog = lazyPage(() => import('./TrimPendingDialog').then((m) => m.TrimPendingDialog));
 
-/** Formats named in the drop zone; the desktop app has no Opus decoder. */
-const FORMATS = { web: 'MP3, M4A, M4B, AAC, FLAC, OGG, OPUS, WAV und mehr, auch als ZIP', desktop: 'MP3, M4A, M4B, AAC, FLAC, OGG, WAV und mehr, auch als ZIP' };
+/** Formats named in the drop zone. */
+const FORMATS = 'MP3, M4A, M4B, AAC, FLAC, OGG, OPUS, WAV und mehr, auch als ZIP';
 
 /** Opens the SD card from "Hinzufügen" without a card: read once in Firefox and Safari, otherwise chosen and opened. */
 async function pickCard(reads: boolean) {
@@ -305,7 +305,7 @@ function PickStep({ folder }: { folder?: number }) {
       <div class={`ablage leer add-ablage ${over ? 'over' : ''}`}>
         <p class="gross-satz">{platform.value?.handheld ? 'Suche die Dateien aus.' : folder ? 'Ziehe die neuen Folgen hier hinein.' : 'Ziehe ein Hörspiel oder Musik hier hinein.'}</p>
         <p>
-          {FORMATS[plat().kind]}
+          {FORMATS}
           {/* Parents often start with a CD in hand, and nothing here said how it becomes files (Prüfrunde 0.5-1). */}
           {' · '}
           <a href="#/hilfe/cd-und-streaming">Von einer CD?</a>

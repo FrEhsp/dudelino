@@ -13,7 +13,7 @@ const ok = (wahr, was) => { console.log(`${wahr ? 'ok  ' : 'FEHL'} ${was}`); if 
 
 /** Is the first numbered step inside the window, above the bottom bar? */
 const ersterSchrittImBild = (p) => p.evaluate(() => {
-  const nr = document.querySelector('.nav-page .schritt-nr');
+  const nr = document.querySelector('.nav-page .zeilen-nr');
   if (!nr) return 'kein Schritt';
   const r = nr.getBoundingClientRect();
   const fuss = document.querySelector('.nav-page .be-fuss')?.getBoundingClientRect().top ?? innerHeight;

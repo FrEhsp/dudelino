@@ -7,3 +7,5 @@
 }
 /* Große Symbole im Blatt beim Schreiben. */
 .bs-karte .blatt-symbol { font-size: 56px; line-height: 1; }
+/* „Liste einfügen“: das Feld wächst mit den Zeilen. */
+.bs-karte #bs-liste { field-sizing: content; min-height: 9.5rem; max-height: 20rem; }

@@ -1,6 +1,6 @@
 // Werkstatt: Tastenzettel (ManualTool) und Tasten-Sticker (KeyStickerTool) aus 0.7.4, mit GTK.
 // Was die Box über USB verraten hat (Box-Logbuch), steht als „automatisch erkannt“ dabei.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
@@ -12,11 +12,11 @@ import { manualPdf } from '../../src/features/manual/manualpdf';
 import { extras } from '../../src/features/cards/items';
 import { knownBuild } from '../../src/features/workshop/boxbuild';
 import { logSession } from '../../src/features/workshop/logsession';
-import { fillSheet, keyStickers, sheetSets } from '../../src/core/stickers/keysymbols';
+import { fillSheet, keyStickers, sheetSets, type ThreeKeyMarks } from '../../src/core/stickers/keysymbols';
 import { isIdentityCalibration } from '../../src/core/stickers/calibration';
 import { getTemplate } from '../../src/core/stickers/templates';
 import { calibrationFor } from '../../src/features/stickers/design';
-import { keySheetPdf, keySheetPicture, renderKeySticker } from '../../src/features/stickers/keystickers';
+import { type KeyColor, keySheetPdf, keySheetPicture, renderKeySticker } from '../../src/features/stickers/keystickers';
 import { canvasToBlob } from '../../src/core/stickers/image';
 import { druckDialog } from './druck';
 import { seiteAbbauen } from './bastler';
@@ -38,7 +38,7 @@ function wahlZeile(titel: string, namen: string[], wert: number, an: (i: number)
   return z;
 }
 
-function knoepfe(f, drucken: () => void, speichern: () => void) {
+function knoepfe(f: Fenster, drucken: () => void, speichern: () => void) {
   // Fußleiste wie „Karte einrichten“ und „Viele Karten“: runde Knöpfe in der Mitte, der Hauptknopf lila (Audit 0.4.8, L11).
   const b = new Gtk.Box({ spacing: 12, halign: Gtk.Align.CENTER, margin_top: 8, margin_bottom: 10, margin_start: 12, margin_end: 12 });
   const d = new Gtk.Button({ label: 'Drucken …', css_classes: ['pill', 'suggested-action'] });
@@ -51,9 +51,9 @@ function knoepfe(f, drucken: () => void, speichern: () => void) {
 }
 
 // ---------- Tastenzettel ----------
-export function tastenzettel(f) {
+export function tastenzettel(f: Fenster) {
   const info = logSession.source.kind === 'live' ? logSession.book.info : undefined;
-  const st = { choice: {}, kurz: {} as Record<number, string>, kontakt: '' };
+  const st = { choice: {} as Parameters<typeof manualFacts>[0]['choice'], kurz: {} as Record<number, string>, kontakt: '' };
   const fakten = () => manualFacts({ info, profile: profile.value, build: knownBuild.value, specials: extras.value, choice: st.choice });
   const boxVon = () => ({ ...fakten().box, shortcuts: st.kurz });
 
@@ -64,9 +64,10 @@ export function tastenzettel(f) {
 
   const box = new Adw.PreferencesGroup({ title: 'Die Box' });
   const fa = fakten();
-  const fw = wahlZeile('Firmware', ['TonUINO TNG', 'TonUINO 2.1'], fa.box.profile === 'tng' ? 0 : 1, (i) => { st.choice = { ...st.choice, profile: i ? 'classic21' : 'tng' }; neu(); }, fa.detected.has('profile') ? ERKANNT : NICHT);
-  const ta = wahlZeile('Tasten', ['3 Tasten', '5 Tasten'], fa.box.buttons === 5 ? 1 : 0, (i) => { st.choice = { ...st.choice, buttons: i ? 5 : 3 }; neu(); }, fa.detected.has('buttons') ? ERKANNT : NICHT);
-  const ku = wahlZeile('Kurz drücken', ['Lauter und leiser', 'Nächster Titel'], fa.box.shortPressVolume ? 0 : 1, (i) => { st.choice = { ...st.choice, shortPressVolume: i === 0 }; neu(); }, fa.detected.has('shortPressVolume') ? ERKANNT : 'Wie ab Werk.');
+  const fw = wahlZeile('Firmware', ['TonUINO TNG', 'TonUINO 2.1'], fa.box.profile === 'tng' ? 0 : 1, (i) => { st.choice = { ...st.choice, profile: i ? 'classic21' : 'tng', shortPressVolume: undefined }; neu(); }, fa.detected.has('profile') ? ERKANNT : NICHT);
+  const ta = wahlZeile('Tasten', ['3 Tasten', '5 Tasten'], fa.box.buttons === 5 ? 1 : 0, (i) => { st.choice = { ...st.choice, buttons: i ? 5 : 3, shortPressVolume: undefined }; neu(); }, fa.detected.has('buttons') ? ERKANNT : NICHT);
+  let kuStill = false; // neu() stellt die Zeile selbst nach
+  const ku = wahlZeile('Kurz drücken', ['Lauter und leiser', 'Nächster Titel'], fa.box.shortPressVolume ? 0 : 1, (i) => { if (kuStill) return; st.choice = { ...st.choice, shortPressVolume: i === 0 }; neu(); }, fa.detected.has('shortPressVolume') ? ERKANNT : 'Wie ab Werk.');
   box.add(fw); box.add(ta); box.add(ku);
   links.add(box);
 
@@ -94,8 +95,13 @@ export function tastenzettel(f) {
 
   function neu(alles = true) {
     const b = boxVon();
-    ku.visible = b.buttons === 3;
-    const keys = shortcutKeys(b.profile);
+    // Mit 5 Tasten nur, wo sich die Tasten tauschen lassen (TNG ab 26.10.2026 und 2.1).
+    const { invertWorks, detected } = fakten();
+    ku.visible = invertWorks;
+    ku.title = b.buttons === 5 ? 'Vor und Zurück' : 'Kurz drücken';
+    ku.subtitle = detected.has('shortPressVolume') ? ERKANNT : st.choice.shortPressVolume === undefined ? 'Wie ab Werk.' : NICHT;
+    kuStill = true; ku.selected = b.shortPressVolume ? 0 : 1; kuStill = false;
+    const keys = shortcutKeys(b.profile, b.buttons);
     kurzZeilen.forEach((e, i) => { const slot = i + 1; e.title = slot === 4 ? keys[4] : `${keys[slot]}, wenn nichts läuft`; });
     for (const g of vorschauGruppen) rechts.remove(g);
     vorschauGruppen = [];
@@ -113,7 +119,7 @@ export function tastenzettel(f) {
   return unterseite(f, 'Tastenzettel drucken', links, fuss);
 }
 
-export function unterseite(f, titel: string, kind, fuss?) {
+export function unterseite(f: Fenster, titel: string, kind, fuss?) {
   const tv = new Adw.ToolbarView();
   tv.add_top_bar(new Adw.HeaderBar());
   tv.set_content(kind);
@@ -125,10 +131,10 @@ export function unterseite(f, titel: string, kind, fuss?) {
 }
 
 // ---------- Tasten-Sticker ----------
-const FARBEN = [['white', 'Weiß'], ['black', 'Schwarz'], ['red', 'Rot'], ['yellow', 'Gelb'], ['green', 'Grün'], ['blue', 'Blau']];
-export function tastenSticker(f) {
+const FARBEN: [KeyColor, string][] = [['white', 'Weiß'], ['black', 'Schwarz'], ['red', 'Rot'], ['yellow', 'Gelb'], ['green', 'Grün'], ['blue', 'Blau']];
+export function tastenSticker(f: Fenster) {
   const info = logSession.source.kind === 'live' ? logSession.book.info : undefined;
-  const st = { choice: {}, groesse: 'round-30', farbe: 'white', zeichen: 'both' };
+  const st: { choice: any; groesse: string; farbe: KeyColor; zeichen: ThreeKeyMarks } = { choice: {}, groesse: 'round-30', farbe: 'white', zeichen: 'both' };
   const fakten = () => manualFacts({ info, profile: profile.value, build: knownBuild.value, choice: st.choice });
   const bogen = () => {
     const box = fakten().box, template = getTemplate(st.groesse);
@@ -142,7 +148,7 @@ export function tastenSticker(f) {
   g.add(wahlZeile('Tasten', ['3 Tasten', '5 Tasten'], fa.box.buttons === 5 ? 1 : 0, (i) => { st.choice = { ...st.choice, buttons: i ? 5 : 3 }; neu(); }, fa.detected.has('buttons') ? ERKANNT : NICHT));
   g.add(wahlZeile('Größe', ['Ø 25 mm', 'Ø 30 mm'], 1, (i) => { st.groesse = i ? 'round-30' : 'round-25'; neu(); }, 'Etwas kleiner als die Taste.'));
   g.add(wahlZeile('Farbe', FARBEN.map((x) => x[1]), 0, (i) => { st.farbe = FARBEN[i][0]; neu(); }));
-  const zeichen = wahlZeile('Zeichen auf Vor und Zurück', ['Beides', 'Vor und zurück', 'Lauter und leiser'], 0, (i) => { st.zeichen = ['both', 'skip', 'volume'][i]; neu(); });
+  const zeichen = wahlZeile('Zeichen auf Vor und Zurück', ['Beides', 'Vor und zurück', 'Lauter und leiser'], 0, (i) => { st.zeichen = (['both', 'skip', 'volume'] as const)[i]; neu(); });
   g.add(zeichen);
   links.add(g);
   const pdf = () => keySheetPdf(bogen());

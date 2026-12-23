@@ -3,10 +3,11 @@ import { singleTrackRuns, type TngRelease } from '../../core/tonuino/boxguide';
 import { ADMIN_MODE, type CardData, type FirmwareProfile } from '../../core/tonuino/card';
 import { asFormat20, format20, FORMAT20_NOTE } from './format20';
 import { buildShelf, CONTENT_KINDS, newId, type Catalog, type CatalogFolder, type ContentKind, type ExtraCard, type FolderCard, type StickerTweaks } from '../../core/tonuino/catalog';
-import { checkCardAgainstSd, describeCard, modeByCode, modifierNeeds, modifiersFor, modifierUnsupportedFor, QUIZ_VARIANTS, sleepMinutesOf, specialSummary, TNG_SEPTEMBER_2026 } from '../../core/tonuino/modes';
+import { checkCardAgainstSd, describeCard, FORK_MODE_NOTE, modeByCode, modifierNeeds, modifiersFor, modifierUnsupportedFor, QUIZ_VARIANTS, sleepMinutesOf, specialSummary, TNG_SEPTEMBER_2026 } from '../../core/tonuino/modes';
 import { folderName, MAX_FOLDER, type SdScan } from '../../core/tonuino/sd';
 import { toastError } from '../../ui/components/Toast';
-import { boxScan, cardCatalog, catalog, profile, selection, settings, shownMemory, updateCatalog } from '../../app/state';
+import type { CardKey } from '../../app/cardkey';
+import { boxScan, card, cardCatalog, catalog, firmwareIsKnown, needBox, profile, releaseDecision, selection, shownMemory, updateCatalog } from '../../app/state';
 
 /** One card the page can write: a folder's card or a special card. */
 export interface CardItem {
@@ -64,8 +65,8 @@ export function applyFolderCard(e: Pick<CatalogFolder, 'card' | 'kind'>, value: 
   else e.card = value;
 }
 
-/** Why the box cannot use this card, in plain German; undefined when it can. `release`: TNG only. */
-export function supportProblem(data: CardData, prof: FirmwareProfile, release: TngRelease = 'unknown'): string | undefined {
+/** Why the box cannot use this card, in plain German; undefined when it can. `release`: TNG only. `known`: the box's firmware is (firmwareKnown). */
+export function supportProblem(data: CardData, prof: FirmwareProfile, release: TngRelease = 'unknown', known = true): string | undefined {
   const box = prof === 'tng' ? 'Die Box' : 'TonUINO 2.1';
   if (data.folder === 0) {
     if (data.mode === ADMIN_MODE) return undefined;
@@ -75,6 +76,8 @@ export function supportProblem(data: CardData, prof: FirmwareProfile, release: T
   }
   const mode = modeByCode(data.mode);
   if (!mode) return `${box} kennt diesen Modus nicht.`;
+  // A card of another firmware (mode 6): may still be copied while the firmware of the box is not known (firmwareNeeds).
+  if (!mode.profiles.length) return known ? FORK_MODE_NOTE : undefined;
   if (!mode.profiles.includes(prof)) return `${box} kennt den Modus „${mode.name}“ nicht.`;
   if (prof === 'classic21' && data.mode === 5 && data.special2 > 0) return 'Einen zufälligen Ordner aus mehreren kennt TonUINO 2.1 nicht.';
   if (prof === 'tng' && release === 'older' && randomFolder(data)) return `Die Box ist älter als TNG ${TNG_SEPTEMBER_2026} und spielt mit dieser Karte nur Ordner ${folderName(data.folder)}.`;
@@ -92,6 +95,7 @@ export function firmwareNeeds(data: CardData, prof: FirmwareProfile, release: Tn
   if (prof === 'tng' && release === 'unknown' && randomFolder(data)) {
     return `Einen zufälligen Ordner aus mehreren gibt es erst ab TNG ${TNG_SEPTEMBER_2026}. Ältere Boxen spielen mit dieser Karte nur Ordner ${folderName(data.folder)}.`;
   }
+  if (data.folder !== 0 && modeByCode(data.mode)?.profiles.length === 0) return FORK_MODE_NOTE;
   if (data.folder !== 0 || data.mode === ADMIN_MODE) return undefined;
   const mod = modifiersFor(prof).find((m) => m.code === data.mode);
   return mod ? modifierNeeds(mod, release) : undefined;
@@ -172,7 +176,8 @@ export function extraLabel(data: CardData, prof: FirmwareProfile, trackTitle?: (
 export function cardSummary(data: CardData, tracks?: number): string {
   const mode = modeByCode(data.mode);
   if (!mode) return `Unbekannter Modus ${data.mode}`;
-  const parts = [mode.name];
+  // Mode 6 is another firmware's: with its number, it would look like mode 7.
+  const parts = [mode.profiles.length ? mode.name : `${mode.name} (Modus ${data.mode})`];
   const pad = (n: number) => String(n).padStart(2, '0');
   switch (mode.params) {
     case 'track':
@@ -223,7 +228,7 @@ export function trackCounts(scan: SdScan | undefined): Map<number, number> {
   return counts;
 }
 
-export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, extraCards: ExtraCard[], prof: FirmwareProfile, release: TngRelease = 'unknown'): CardItem[] {
+export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, extraCards: ExtraCard[], prof: FirmwareProfile, release: TngRelease = 'unknown', known = true): CardItem[] {
   const counts = trackCounts(scan);
   const check = (data: CardData) => (scan ? checkCardAgainstSd(data, (n) => counts.get(n)) : []);
   const out: CardItem[] = [];
@@ -239,7 +244,7 @@ export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, ex
         summary: cardSummary(data, counts.get(s.number)),
         data,
         problems: check(data),
-        unsupported: supportProblem(data, prof, release),
+        unsupported: supportProblem(data, prof, release, known),
         needs: firmwareNeeds(data, prof, release),
       });
     }
@@ -266,7 +271,7 @@ export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, ex
       summary: (data.version === 1 ? `${FORMAT20_NOTE} · ` : '') + (forFolder ? folderExtraSummary(data, x.label, counts.get(data.folder)) : specialSummary(data, prof)),
       data,
       problems: check(data),
-      unsupported: supportProblem(data, prof, release),
+      unsupported: supportProblem(data, prof, release, known),
       needs: firmwareNeeds(data, prof, release) ?? otherMeaning(x, prof),
       ...(duplicate ? { duplicate } : {}),
     });
@@ -275,7 +280,7 @@ export function buildCardItems(scan: SdScan | undefined, cat: Catalog | null, ex
 }
 
 export const cardItems = computed(() => {
-  const items = buildCardItems(boxScan.value, catalog.value, extras.value, profile.value, settings.value.tngRelease);
+  const items = buildCardItems(boxScan.value, catalog.value, extras.value, profile.value, releaseDecision.value.release, firmwareIsKnown.value);
   return format20.value ? asFormat20(items) : items;
 });
 
@@ -330,12 +335,13 @@ export function selectAll(items: CardItem[], on: boolean) {
 }
 
 /** Adds a special card (saved with the SD card when one is open) and selects it. */
-export async function addExtraCard(data: CardData, label: string) {
-  await addExtraCards([{ data, label }]);
+export async function addExtraCard(data: CardData, label: string, key?: CardKey) {
+  await addExtraCards([{ data, label }], key);
 }
 
-/** Adds several cards in one go, e.g. one per track of a folder, and selects them. */
-export async function addExtraCards(cards: { data: CardData; label: string }[]) {
+/** Adds several cards in one go, e.g. one per track of a folder, and selects them. `key`: only into the list of that box. */
+export async function addExtraCards(cards: { data: CardData; label: string }[], key?: CardKey) {
+  if (key) needBox(key);
   const added: ExtraCard[] = cards.map(({ data, label }) => {
     const x: ExtraCard = { id: newId(), label, folder: data.folder, mode: data.mode, special: data.special, special2: data.special2 };
     if (data.version === 1) x.version = 1;
@@ -344,25 +350,31 @@ export async function addExtraCards(cards: { data: CardData; label: string }[]) 
   if (cardCatalog.value) {
     await updateCatalog((c) => {
       c.extraCards.push(...added);
-    });
+    }, { key });
   } else {
     looseExtras.value = [...looseExtras.value, ...added];
   }
   extraSelection.value = new Set([...extraSelection.value, ...added.map((x) => x.id)]);
 }
 
+/** A card of the SD card's list, also while the SD card is read again and its list is not there (updateCatalog waits). */
+function inCardList(id: string): boolean {
+  return !!cardCatalog.value || (card.peek()?.status === 'scanning' && !looseExtras.value.some((x) => x.id === id));
+}
+
 /** Its own sticker for a further card of a folder ("Sticker anpassen"): text, section, colour; undefined follows the folder. */
-export async function updateExtraSticker(id: string, sticker: StickerTweaks | undefined, color: string | undefined) {
+export async function updateExtraSticker(id: string, sticker: StickerTweaks | undefined, color: string | undefined, key?: CardKey) {
+  if (key) needBox(key);
   const apply = (x: ExtraCard): ExtraCard => {
     const next: ExtraCard = { ...x, sticker, color };
     if (!sticker) delete next.sticker;
     if (!color) delete next.color;
     return next;
   };
-  if (cardCatalog.value) {
+  if (inCardList(id)) {
     await updateCatalog((c) => {
       c.extraCards = c.extraCards.map((x) => (x.id === id ? apply(x) : x));
-    });
+    }, { key });
   } else if (shownMemory.value?.catalog.extraCards.some((x) => x.id === id)) {
     // A card of the remembered box: onto the SD card when it is open again.
     // Loaded only here: waiting.ts watches the card, which pages without stickers need not start.
@@ -374,7 +386,7 @@ export async function updateExtraSticker(id: string, sticker: StickerTweaks | un
 }
 
 export async function removeExtraCard(id: string) {
-  if (cardCatalog.value) {
+  if (inCardList(id)) {
     await updateCatalog((c) => {
       c.extraCards = c.extraCards.filter((x) => x.id !== id);
     });

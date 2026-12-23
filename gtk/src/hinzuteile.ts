@@ -1,10 +1,9 @@
 // Teile für „Titel hinzufügen“ (hinzufuegen.ts): Anhören, Cover, Zuschneiden, Zusammenfügen, Schnitte eines ganzen
 // Albums in einer Datei, Namen suchen, Folgen-Planung und die Stelle im Ordner. Die Logik kommt aus 0.7.4
 // (session.ts, AlbumCut.tsx, EpisodePlanner.tsx, NameLookup.tsx, TrimPendingDialog.tsx, MusikScreen.tsx placeNewTitles).
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
-import Gdk from 'gi://Gdk?version=4.0';
 import GLib from 'gi://GLib';
 import { card, plat, runRepair, settings, updateCatalog } from '../../src/app/state';
 import { formatBytes, formatDuration, plural } from '../../src/app/format';
@@ -24,15 +23,20 @@ import { normalizeCover } from '../../src/ui/image';
 import { insertAt } from '../../src/features/add/musik';
 import { cueFor, measuredOf, rememberMeasured, setShopAnswer, shopAnswers } from '../../src/features/add/wholeAlbum';
 import { gatherInto, plannedRanges, session, setCoverFor, shownTitle, spreadOut, trackCountOf, trimPendingProblem, trimTracks, untrimTrack, updateAlbum, updateTracks, waitingFolders, type ImportAlbum } from '../../src/features/add/session';
+import { resetServiceHealth } from '../../src/core/covers/net';
+import { bildEndungen, textur } from './bilder';
 import { coverFetch } from './fachdialoge';
+import type { CardKey } from '../../src/app/cardkey';
+import { grundFuer, zurKarte } from './kartenwechsel';
+import { klangDa, klangDialog } from './klang';
+import { enterDrueckt, schliessFrage, VERWERFEN } from './weg';
 import { schnittFlaeche, wellenDaten } from './wellenschnitt';
+import type { CoverKind } from '../../src/core/stickers/coversearch';
 
 export const nr2 = (n: number) => String(n).padStart(2, '0');
 export const fehlerText = (e: any) => (e instanceof Error ? e.message : typeof e === 'string' ? e : e?.message ?? String(e));
 const kurz = (t: string, max = 34) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
 const QUELLE = { itunes: 'iTunes', deezer: 'Deezer', musicbrainz: 'MusicBrainz' };
-
-export const textur = (bytes?: Uint8Array) => { if (!bytes) return null; try { return Gdk.Texture.new_from_bytes(new GLib.Bytes(bytes)); } catch { return null; } };
 
 // ---------- Anhören ----------
 
@@ -41,7 +45,8 @@ const temp = new WeakMap<object, string>();
 const tempListe = new Set<string>();
 let tempNr = 0;
 async function hoerPfad(src): Promise<string> {
-  if (src.path) return src.path;
+  // Ein Name, der kein UTF-8 ist, kommt als Adresse (siehe pfadVon in dienst.ts): der Spieler bekommt eine Kopie.
+  if (src.path && !src.path.startsWith('file://')) return src.path;
   const da = temp.get(src);
   // Beim Schließen des Dialogs gelöscht, die Auswahl aber noch da: neu anlegen.
   if (da && GLib.file_test(da, GLib.FileTest.EXISTS)) return da;
@@ -55,7 +60,7 @@ async function hoerPfad(src): Promise<string> {
 export function hoerAufraeumen() { for (const p of tempListe) GLib.unlink(p); tempListe.clear(); }
 
 /** Spielt `src` ab `ab()` Sekunden; derselbe Knopf hält wieder an. Ein anderer Knopf auf dieselbe Datei springt dorthin. */
-export function hoerKnopf(f, src, tip = 'Anhören', ab?: () => number) {
+export function hoerKnopf(f: Fenster, src, tip = 'Anhören', ab?: () => number) {
   const b = new Gtk.Button({ icon_name: 'media-playback-start-symbolic', tooltip_text: tip, css_classes: ['flat', 'circular'], valign: Gtk.Align.CENTER });
   b.connect('clicked', async () => {
     try {
@@ -70,7 +75,7 @@ export function hoerKnopf(f, src, tip = 'Anhören', ab?: () => number) {
 // ---------- Cover ----------
 
 /** „Cover suchen“ für ein Album vor dem Übertragen: das Bild wartet beim Album und kommt mit ihm auf die Karte. */
-export function coverSuchen(f, a: ImportAlbum) {
+export function coverSuchen(f: Fenster, a: ImportAlbum) {
   // Kurz halten: „, gelesen von …“ und Untertitel des Interpreten („OHRKA – Hörabenteuer für Kinder“) verderben die Suche (Audit R2 Cover 12).
   const titel = a.title.replace(/,?\s*(vor)?(gelesen|erzählt|gesprochen) von\b.*$/i, '').trim() || a.title;
   const wer = a.artist?.split(/\s+[–—-]\s+/)[0];
@@ -103,7 +108,7 @@ export function coverSuchen(f, a: ImportAlbum) {
   d.set_child(tv);
   let suche: AbortController | null = null, laden: AbortController | null = null, gezeigt = [];
   const problem = (t: string | null) => { fehler.title = t ?? ''; fehler.revealed = !!t; };
-  const nimm = async (input, mime: string, source: string, kind?: string, hit?) => {
+  const nimm = async (input, mime: string, source: string, kind?: CoverKind, hit?) => {
     const img = await normalizeCover(input, mime);
     setCoverFor(a.id, { data: img.data, mimeType: img.mimeType }, { source, kind, hit });
     d.close();
@@ -143,6 +148,7 @@ export function coverSuchen(f, a: ImportAlbum) {
     suche?.abort(); const ctl = (suche = new AbortController());
     const kind = 'cd';
     gezeigt = []; zeige([], false, []);
+    resetServiceHealth(); // bewusst gesucht: auch Dienste fragen, die eben nicht antworteten
     try {
       const r = await searchCovers({ query: feld.text }, { fetchFn: coverFetch, signal: ctl.signal, kind });
       if (!ctl.signal.aborted) zeige(r.candidates, true, [...r.warnings, ...(r.notes ?? [])]);
@@ -152,7 +158,7 @@ export function coverSuchen(f, a: ImportAlbum) {
   los.connect('clicked', () => void suchen());
   datei.connect('clicked', async () => {
     try {
-      const [q] = await plat().pickFiles({ multiple: false, extensions: ['jpg', 'jpeg', 'png', 'webp'] });
+      const [q] = await plat().pickFiles({ multiple: false, extensions: bildEndungen(['jpg', 'jpeg', 'png', 'webp']) });
       if (!q) return;
       const ext = extensionOf(q.name);
       await nimm(q.blob ?? (await q.read(0, q.size)), ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg', 'Datei');
@@ -167,7 +173,7 @@ export function coverSuchen(f, a: ImportAlbum) {
 // ---------- Zuschneiden vor dem Übertragen ----------
 
 /** Zuschneiden, bevor der Titel auf die Karte kommt (wie TrimPendingDialog): dieselbe Fläche mit Wellenbild wie im Fach. */
-export async function zuschneiden(f, a: ImportAlbum, t) {
+export async function zuschneiden(f: Fenster, a: ImportAlbum, t) {
   const p = trimPendingProblem(a, t);
   if (p) { f.meldung(`${p.title}. ${p.text}`); return; }
   const [{ scanMp3 }, { sameEndsFor, planTrimEdit }] = await Promise.all([import('../../src/core/audio/mp3frames'), import('../../src/core/audio/trimedit')]);
@@ -182,7 +188,7 @@ export async function zuschneiden(f, a: ImportAlbum, t) {
   const lang = idx.durationSec;
   const d = new Adw.Dialog({ title: 'Zuschneiden', content_width: 760, content_height: 620, width_request: 360, height_request: 300 });
   const seite = new Adw.PreferencesPage();
-  const g = new Adw.PreferencesGroup({ title: GLib.markup_escape_text(kurz(t.title || t.source.name, 48), -1), description: `${formatDuration(lang)} lang` });
+  const g = new Adw.PreferencesGroup({ title: kurz(t.title || t.source.name, 48), description: `${formatDuration(lang)} lang` });
   seite.add(g);
   const andere = a.tracks.filter((x) => x !== t && !trimPendingProblem(a, x));
   const alle = new Adw.SwitchRow({ title: 'Bei allen Titeln gleich', visible: andere.length > 0, subtitle_lines: 0 });
@@ -233,7 +239,7 @@ export { untrimTrack };
 // ---------- Titel zusammenfügen (Zusatzfunktion „Titel zusammenfügen“) ----------
 
 /** Mehrere Titel des Albums werden vor dem Übertragen ein Titel (mp3join im Kern). */
-export function zusammenfuegen(f, a: ImportAlbum) {
+export function zusammenfuegen(f: Fenster, a: ImportAlbum) {
   const d = new Adw.Dialog({ title: 'Titel zusammenfügen', content_width: 560, content_height: 620 });
   const seite = new Adw.PreferencesPage();
   const ng = new Adw.PreferencesGroup();
@@ -257,6 +263,7 @@ export function zusammenfuegen(f, a: ImportAlbum) {
   const balken = new Gtk.ProgressBar({ hexpand: true, valign: Gtk.Align.CENTER, visible: false });
   const abbr = new Gtk.Button({ label: 'Abbrechen' });
   const los = new Gtk.Button({ label: 'Zusammenfügen', css_classes: ['suggested-action'], sensitive: false });
+  enterDrueckt(name, () => los);
   fuss.append(balken); fuss.append(abbr); fuss.append(los);
   const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar()); tv.add_top_bar(fehler); tv.set_content(seite); tv.add_bottom_bar(fuss);
   d.set_child(tv);
@@ -288,7 +295,7 @@ export function zusammenfuegen(f, a: ImportAlbum) {
       // Ohne Nummer im Namen und in den Tags: sonst sähe die Liste danach Lücken (numberGaps).
       const src = fileSource(merged.blob, `${titel.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Titel'}.mp3`);
       const durationSec = (await scanMp3(src, { signal: ctl.signal })).durationSec;
-      const neuerTitel = { source: src, title: titel, info: { ...(w[0].info ?? {}), durationSec, codec: 'mp3', mp3Check: undefined, chapters: undefined, trackNo: undefined, trackOf: undefined, discNo: undefined }, origin: w[0].origin };
+      const neuerTitel = { source: src, title: titel, info: { ...(w[0].info ?? {}), durationSec, codec: 'mp3', mp3Check: undefined, cutOffOfSec: undefined, chapters: undefined, trackNo: undefined, trackOf: undefined, discNo: undefined }, origin: w[0].origin };
       const weg = new Set(w.slice(1).map((t) => t.source));
       updateTracks(a.id, (list) => list.filter((t) => !weg.has(t.source)).map((t) => (t.source === w[0].source ? neuerTitel : t)));
       d.close();
@@ -335,11 +342,12 @@ function angebotsTitel(a: ImportAlbum) {
 
 const suchen = new Map<object, AbortController>();
 /** Sucht die Titelliste im Netz (erst das Album des gewählten Covers, dann nach Namen). */
-async function titellisteSuchen(f, a: ImportAlbum, t, byClick: boolean, text?: string) {
+async function titellisteSuchen(f: Fenster, a: ImportAlbum, t, byClick: boolean, text?: string) {
   if (!t?.info?.durationSec) return;
   suchen.get(t.source)?.abort();
   const c = new AbortController(); suchen.set(t.source, c);
   const total = t.info.durationSec;
+  if (byClick) resetServiceHealth();
   const opts = { fetchFn: coverFetch, signal: c.signal };
   const hit = a.coverFrom?.hit;
   setShopAnswer(t.source, { state: 'searching', query: text });
@@ -362,7 +370,7 @@ export function suchenStoppen() { for (const c of suchen.values()) c.abort(); su
  * Zeilen für ein Album, dessen eine Datei ein ganzes Album sein kann: Cue-Datei daneben (gleich geteilt), Titelliste im
  * Netz (mit „Fehlende Cover selbst suchen“ von selbst, sonst auf Klick), „Schnitte ansehen“, wenn schon geteilt.
  */
-export function schnittZeilen(f, a: ImportAlbum): Gtk.Widget[] {
+export function schnittZeilen(f: Fenster, a: ImportAlbum): Gtk.Widget[] {
   const out = [];
   // Schon an den Titeln geteilt: die Schnitte ansehen und verschieben.
   const ganz = a.split === 'tracks' ? a.tracks.find(hasAlbumCuts) : undefined;
@@ -426,11 +434,11 @@ export function schnittZeilen(f, a: ImportAlbum): Gtk.Widget[] {
 const VORLAUF = 3;
 
 /** Die Schnitte vor dem Teilen: je Titel Anfang, Länge, Anhören und ein Feld zum Verschieben. */
-function schnitteDialog(f, a: ImportAlbum, t, source) {
+function schnitteDialog(f: Fenster, a: ImportAlbum, t, source) {
   const total = t.info?.durationSec ?? 0;
   let titles = [...source.titles];
   let times: number[] | null = source.final ? source.starts.slice(1) : null;
-  let missed: boolean[] = [];
+  let missed: boolean[] = [], geaendert = false;
   const d = new Adw.Dialog({ title: 'An den Titeln teilen', content_width: 620, content_height: 640 });
   const seite = new Adw.PreferencesPage();
   const kopf = new Adw.PreferencesGroup({ description: `Liste von ${source.from === 'Cue-Datei' ? 'der Cue-Datei' : source.from}.` });
@@ -461,13 +469,13 @@ function schnitteDialog(f, a: ImportAlbum, t, source) {
     titles.forEach((title, i) => {
       const at = starts[i];
       const r = new Adw.EntryRow({ title: zeilenTitel(i), text: title });
-      r.connect('changed', () => { titles[i] = r.text; });
+      r.connect('changed', () => { titles[i] = r.text; geaendert = true; });
       r.add_prefix(hoerKnopf(f, t.source, i ? `In den Schnitt vor Titel ${i + 1} hören` : 'Den Anfang anhören', () => Math.max(0, (i ? times[i - 1] : 0) - (i ? VORLAUF : 0))));
       if (i > 0) {
         const lo = (i > 1 ? times[i - 2] : 0) + 1, hi = (i < times.length ? times[i] : total) - 1;
         const s = new Gtk.SpinButton({ adjustment: new Gtk.Adjustment({ lower: Math.min(lo, at), upper: Math.max(hi, at), step_increment: 0.5, page_increment: 5, value: at }), digits: 1, valign: Gtk.Align.CENTER, tooltip_text: `Schnitt vor Titel ${i + 1} in Sekunden`, width_chars: 6 });
         // Beide Nachbarn ändern ihre Länge: Anfang und Länge gleich mitziehen.
-        s.connect('value-changed', () => { times[i - 1] = Math.round(s.value * 1000) / 1000; r.title = zeilenTitel(i); if (zeilen[i - 1]) zeilen[i - 1].title = zeilenTitel(i - 1); });
+        s.connect('value-changed', () => { geaendert = true; times[i - 1] = Math.round(s.value * 1000) / 1000; r.title = zeilenTitel(i); if (zeilen[i - 1]) zeilen[i - 1].title = zeilenTitel(i - 1); });
         // Nachbarn begrenzen erst beim Loslassen neu: so springt nichts beim Tippen.
         s.connect('notify::has-focus', () => { if (!s.has_focus) zeichne(); });
         r.add_suffix(s);
@@ -515,16 +523,18 @@ function schnitteDialog(f, a: ImportAlbum, t, source) {
       }
     })();
   }
+  d.can_close = false;
+  d.connect('close-attempt', schliessFrage(d, f.win, () => geaendert && !nurPausen, VERWERFEN()));
   abbr.connect('clicked', () => d.close());
   los.connect('clicked', () => {
-    if (nurPausen) { updateAlbum(a.id, { split: 'pauses' }); d.close(); return; }
+    if (nurPausen) { updateAlbum(a.id, { split: 'pauses' }); d.force_close(); return; }
     if (!times) return;
     // Schnitte in Reihenfolge und mit Abstand, wie nudgeCut sie hält.
     const sortiert = [...times].sort((x, y) => x - y);
     if (sortiert.some((x, i) => x <= (i ? sortiert[i - 1] : 0) + 0.5 || x >= total - 0.5)) { fehler.title = 'Zwei Schnitte liegen zu dicht beieinander.'; fehler.revealed = true; return; }
     f.stoppeWenn?.((p) => f.nichtAufKarte(p));
     nimmSchnitte(a, t, source, titles, sortiert);
-    d.close();
+    d.force_close();
   });
   d.connect('closed', () => ctl.abort());
   d.present(f.win);
@@ -537,15 +547,43 @@ export function willNamen(a: ImportAlbum): boolean {
   return a.tracks.some((t) => isNamelessTitle(t.title)) || looksBrokenTitleCase(a.title);
 }
 
-export function namenZeile(f, a: ImportAlbum) {
+/** Titel am Klang erkennen, wenn die Suche nach dem Album nichts findet (wie bei „Titel-Infos bearbeiten“); false, wenn das hier nicht geht. */
+function namenAmKlang(f: Fenster, id: string, hinweis: string): boolean {
+  const a = session.peek().albums.find((x) => x.id === id);
+  if (!a || !klangDa()) return false;
+  const datei = (t) => t.source.relativePath ?? t.source.name;
+  // Ein geschnittener Titel liegt nur im Speicher: seine Datei von vorher klingt genauso.
+  const pfad = (t) => t.source.path ?? t.trimmed?.source.path;
+  const namenlos = a.tracks.some((t) => isNamelessTitle(t.title));
+  const dran = a.tracks.filter((t) => pfad(t) && !hasAlbumCuts(t) && (!namenlos || isNamelessTitle(t.title)));
+  if (!dran.length) return false;
+  klangDialog(f, {
+    ohneKarte: true,
+    titel: dran.map((t) => ({ file: datei(t), durationSec: (t.source.path ? t.info : t.trimmed.info)?.durationSec, pfad: pfad(t) })), hinweis,
+    entwurf: () => ({ artist: { value: a.artist ?? '' }, tracks: a.tracks.map((t, i) => ({ file: datei(t), number: i + 1, writable: true, guessed: !!t.titleAuto, title: { value: isNamelessTitle(t.title) ? '' : t.title } })) }),
+    uebernehmen: (l) => {
+      const neu = new Map(l.map((v) => [v.file, v.title]));
+      updateTracks(id, (list) => list.map((t) => (neu.has(datei(t)) ? { ...t, title: neu.get(datei(t)), titleAuto: false } : t)));
+      // Derselbe Interpret bei allen: er fehlt dem Album noch.
+      const wer = l[0].artist;
+      if (!a.artist && wer && l.length === a.tracks.length && l.every((v) => v.artist === wer)) updateAlbum(id, { artist: wer });
+      f.meldung(`${plural(l.length, 'Titelname', 'Titelnamen')} am Klang erkannt`);
+    },
+  });
+  return true;
+}
+
+export function namenZeile(f: Fenster, a: ImportAlbum) {
   const ohne = a.tracks.filter((t) => isNamelessTitle(t.title)).length;
   const r = new Adw.ActionRow({ title: ohne ? (ohne === a.tracks.length ? 'Titel ohne Namen' : `${ohne} Titel ohne Namen`) : 'Titelnamen prüfen', use_markup: false });
   r.add_prefix(new Gtk.Image({ icon_name: 'system-search-symbolic' }));
   const b = new Gtk.Button({ label: 'Im Internet suchen', valign: Gtk.Align.CENTER });
   b.connect('clicked', async () => {
     b.sensitive = false; b.label = 'Sucht …';
+    resetServiceHealth();
     try {
       const found = await lookupAlbumTracks({ album: a.title, artist: a.artist, durations: a.tracks.map((t) => t.info?.durationSec) }, { fetchFn: coverFetch });
+      if (!found && namenAmKlang(f, a.id, `iTunes und MusicBrainz kennen kein passendes Album „${tidyName(a.title) ?? a.title}“.`)) return;
       if (!found) { f.meldung(`Nichts Passendes gefunden: kein Album „${tidyName(a.title) ?? a.title}“ mit ${a.tracks.length} Titeln in passender Länge`); return; }
       const rows = a.tracks.map((t) => ({ file: t.source.relativePath ?? t.source.name, title: t.title, untitled: isNamelessTitle(t.title), titleAuto: t.titleAuto }));
       const names = new Map(titlesFromMatch(rows, found).map((n) => [n.file, n.title]));
@@ -553,7 +591,7 @@ export function namenZeile(f, a: ImportAlbum) {
       const title = recase(a.title, found.album);
       if (title !== a.title || (!a.artist && found.artist)) updateAlbum(a.id, { title, artist: a.artist ?? tidyName(found.artist) });
       f.meldung(names.size ? `${plural(names.size, 'Titelname', 'Titelnamen')} von ${found.source}` : `Name von ${found.source}`);
-    } catch (e) { if (!isAbortError(e)) f.meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`, { fehler: true }); }
+    } catch (e) { if (!isAbortError(e) && !namenAmKlang(f, a.id, 'iTunes und MusicBrainz antworten nicht.')) f.meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`, { fehler: true }); }
     finally { b.sensitive = true; b.label = 'Im Internet suchen'; }
   });
   r.add_suffix(b);
@@ -566,10 +604,10 @@ export function namenZeile(f, a: ImportAlbum) {
  * Zusatzfunktion „Mehr als 99 Hörspiele“, und immer, wenn kein Ordner mehr frei ist: Alben als Folgen hintereinander in
  * einen Ordner. Was schon im Ordner ist, behält seine Nummern.
  */
-export function folgenGruppe(f): Adw.PreferencesGroup | null {
+export function folgenGruppe(f: Fenster): Adw.PreferencesGroup | null {
   const s = card.value, sess = session.value, scan = s?.scan;
   if (!scan) return null;
-  const albums = sess.albums;
+  const albums = sess.albums.filter((a) => a.tracks.length);
   const byFolder = new Map<number, ImportAlbum[]>();
   for (const a of albums) if (a.target) byFolder.set(a.target, [...(byFolder.get(a.target) ?? []), a]);
   const gathered = [...byFolder].filter(([, list]) => list.length > 1 || list.some((a) => a.append));
@@ -623,10 +661,12 @@ export function folgenGruppe(f): Adw.PreferencesGroup | null {
  * Nach dem Übertragen: Die neuen Titel stehen hinten im Ordner und rücken an ihre Stelle, so wie das Fach eine neue
  * Reihenfolge speichert. Karten für einzelne Titel folgen ihren Titeln. Gibt eine Meldung zurück (oder nichts).
  */
-export async function anDieStelle(folder: number, oldMax: number, at: number): Promise<{ text: string; fehler?: boolean } | undefined> {
+export async function anDieStelle(folder: number, oldMax: number, at: number, key?: CardKey): Promise<{ text: string; fehler?: boolean } | undefined> {
   const r = session.value.result;
   const spaeter = 'Die neuen Titel stehen jetzt hinten. Die Stelle lässt sich im Ordner ändern.';
   if (!r || !r.folders.includes(folder) || r.cancelled || r.partial?.folder === folder) return r?.folders.includes(folder) ? { text: spaeter, fehler: true } : undefined;
+  const grund = key && grundFuer(key);
+  if (grund) return { text: `${spaeter} ${grund}`, fehler: true };
   const scan = card.value?.scan;
   const fo = scan?.folders.find((x) => x.number === folder);
   if (!scan || !fo) return undefined;
@@ -636,11 +676,11 @@ export async function anDieStelle(folder: number, oldMax: number, at: number): P
   const plan = planReorder(fo, list, { pureNumbers: settings.value.pureNumbers, tempDirs: scan.tempDirs });
   if (plan.leftovers.length) return { text: `${spaeter} ${plan.leftovers[0]}`, fehler: true };
   try {
-    const run = await runRepair(plan, { kind: 'order', folders: () => [folder] });
+    const run = await runRepair(plan, { kind: 'order', key, folders: () => [folder] });
     let moved: string[] = [];
     if (run.done.some((x) => x.op === 'mkdir' && x.path[1] === REORDER_DONE_MARKER)) {
       const { remapCards } = await import('../../src/core/tonuino/pack');
-      await updateCatalog((c) => { moved = remapCards(c, folder, list); });
+      await updateCatalog((c) => { moved = remapCards(c, folder, list); }, { key });
     }
     if (run.result.error) return { text: `${spaeter} ${fehlerText(run.result.error)}`, fehler: true };
     return moved.length ? { text: `${plural(moved.length, 'Karte für einen einzelnen Titel spielt', 'Karten für einzelne Titel spielen')} jetzt eine andere Nummer. Neu beschreiben.` } : undefined;
@@ -661,7 +701,7 @@ const nummernListe = (l: readonly number[]) => { const n = l.map(folderName); re
  * ankreuzen; Reihenfolge mit Pfeilen. Danach: welche Karten neu zu beschreiben sind, mit „Karten einrichten“.
  * `gepackt` läuft, wenn etwas gepackt wurde (Hinzufügen gibt den Alben die frei gewordenen Nummern).
  */
-export async function packDialog(f, gepackt?: () => void) {
+export async function packDialog(f: Fenster, gepackt?: () => void) {
   const s = card.value;
   if (!s?.scan) return;
   const [{ buildShelf, rangeCardsTouching }, { planPack }, { episodeOrder, findSeries, seriesOfTitle }, { packOnCard }, { modeByCode }, { canChangeCard }, { extraSelection }, { selection, profile }] = await Promise.all([
@@ -677,6 +717,8 @@ export async function packDialog(f, gepackt?: () => void) {
   let verschoben: number[] | null = null;
 
   const d = new Adw.Dialog({ title: 'Reihe in einen Ordner packen', content_width: 600, content_height: 680 });
+  let laeuft = false, gelaufen = false; // danach steht das Ergebnis da
+  const key = zurKarte(f, d, () => laeuft || gelaufen);
   const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar());
   const fehler = new Adw.Banner({ revealed: false }); tv.add_top_bar(fehler);
   const seite = new Adw.PreferencesPage(); tv.set_content(seite);
@@ -745,7 +787,7 @@ export async function packDialog(f, gepackt?: () => void) {
       const mit = (sc.catalog?.extraCards ?? []).filter((x) => freiSet.has(x.folder) && ['track', 'range'].includes(modeByCode(x.mode)?.params ?? '')).length;
       const neuKarten = plan.episodes + mit;
       text(`Danach ${neuKarten === 1 ? 'die Karte' : `die ${neuKarten} Karten`} dieser Reihe neu beschreiben: Jede Folge bekommt eine eigene Karte „von … bis …“.`, 'warning');
-      if (sc.catalog) for (const r of new Map(plan.freed.flatMap((n) => rangeCardsTouching(sc.catalog, n, n)).map((r) => [r.folder, r])).values()) text(`Die Karte von „${r.title}“ spielt zufällig einen der Ordner ${folderName(r.folder)} bis ${folderName(r.last)}.`, 'warning');
+      if (sc.catalog) for (const r of new Map<number, any>(plan.freed.flatMap((n) => rangeCardsTouching(sc.catalog, n, n)).map((r) => [r.folder, r])).values()) text(`Die Karte von „${r.title}“ spielt zufällig einen der Ordner ${folderName(r.folder)} bis ${folderName(r.last)}.`, 'warning');
     }
     if (nummern.length) for (const p of plan.problems) text(p, 'error');
     if (eng) text(`Zu wenig Platz frei: nötig bis zu ${formatBytes(plan.largest + PACK_RESERVE)}, frei ${formatBytes(frei)}.`, 'error');
@@ -754,18 +796,23 @@ export async function packDialog(f, gepackt?: () => void) {
   };
   reihe.connect('notify::selected', () => { welche = reihe.selected < gefunden.length ? reihe.selected : -1; getippt = null; verschoben = null; gewaehlt = new Set(welche >= 0 ? gefunden[welche].folders : []); zeige(); });
   name.connect('changed', () => { if (still) return; getippt = name.text; zeige(); });
+  enterDrueckt(name, () => los);
 
-  let ctl: AbortController | null = null, laeuft = false;
+  let ctl: AbortController | null = null;
   abbr.connect('clicked', () => { if (laeuft) { ctl?.abort(); abbr.sensitive = false; abbr.label = 'Hält an …'; } else d.close(); });
   d.connect('close-attempt', () => { if (laeuft) { ctl?.abort(); abbr.sensitive = false; abbr.label = 'Hält an …'; } });
+  d.connect('closed', () => ctl?.abort());
   const losId = los.connect('clicked', async () => {
     let p = plan;
     if (!p) return;
     // Titel, die nur in den Titel-Infos stehen, behalten ihren Namen (Klicktest 17.11.: danach „Titel 1, 2, 3“).
     los.sensitive = false;
-    try { const mit = planPack({ ...planArgs, trackTitles: await (await import('./fach')).tagTitel(card.value, planArgs.numbers) }); if (!mit.problems.length) p = mit; } catch { /* ohne Titel-Infos packen */ }
-    f.stoppeWenn?.((p) => f.nichtAufKarte(p));
+    // „Abbrechen“ gilt schon, während die Titel-Infos gelesen werden (Prüfung 22.12., R2: packte danach trotzdem).
     laeuft = true; d.can_close = false; ctl = new AbortController();
+    try { const mit = planPack({ ...planArgs, trackTitles: await (await import('./fach')).tagTitel(card.value, planArgs.numbers) }); if (!mit.problems.length) p = mit; } catch { /* ohne Titel-Infos packen */ }
+    if (ctl.signal.aborted) { laeuft = false; d.can_close = true; d.close(); return; }
+    gelaufen = true;
+    f.stoppeWenn?.((p) => f.nichtAufKarte(p));
     los.visible = false; gWahl.sensitive = false; gListe.sensitive = false; fehler.revealed = false;
     for (const z of summe) gSumme.remove(z);
     summe = [];
@@ -775,6 +822,7 @@ export async function packDialog(f, gepackt?: () => void) {
     let o;
     try {
       o = await packOnCard(p, {
+        key,
         signal: ctl.signal,
         onProgress: (x) => { zeile.title = `„${x.title}“ kommt dazu …`; balken.fraction = x.total ? x.done / x.total : 0; balken.text = `${Math.round((x.total ? x.done / x.total : 0) * 100)} %`; },
         onOrder: () => { zeile.title = 'Folgen werden sortiert …'; balken.show_text = false; balken.pulse(); },

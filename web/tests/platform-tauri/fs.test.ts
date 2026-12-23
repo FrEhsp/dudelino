@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TauriDir, PathByteSource, READ_CHUNK, WRITE_CHUNK, writeSource } from '../../src/platform/tauri/fs';
 import { TauriPlatformError } from '../../src/platform/tauri/errors';
 import { fakeBridge } from './fake-ipc';
@@ -108,6 +108,40 @@ describe('TauriDir', () => {
       { path: '/home/anna/a.mp3', start: READ_CHUNK, length: 10 },
     ]);
     expect(await src.read(size, 10)).toEqual(new Uint8Array(0));
+  });
+
+  it('names files with composed umlauts, reads them where macOS says they are', async () => {
+    const { ipc, bridge } = fakeBridge('macos');
+    ipc.on('fs_read_range', () => new Uint8Array([1]).buffer);
+    const nfd = 'Ho\u0308rspiel.mp3';
+    const src = new PathByteSource(bridge, { path: `/Users/anna/${nfd}`, name: nfd, size: 1, relativePath: `Ma\u0308rchen/${nfd}` });
+    expect([src.name, src.relativePath]).toEqual(['H\u00f6rspiel.mp3', 'M\u00e4rchen/H\u00f6rspiel.mp3']);
+    await src.read(0, 1);
+    expect(ipc.calls[0].args).toMatchObject({ path: `/Users/anna/${nfd}` });
+  });
+
+  it('"Abbrechen" does not wait for a card that no longer answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ipc, bridge } = fakeBridge();
+      ipc.on('fs_copy', () => new Promise(() => undefined));
+      ipc.on('fs_write', () => new Promise(() => undefined));
+      ipc.on('fs_copy_cancel', () => null);
+      const dir = new TauriDir(bridge, '/media/a/C/02');
+      const source = new PathByteSource(bridge, { path: '/home/anna/01.mp3', name: '01.mp3', size: 100 });
+      const stop = new AbortController();
+      const copy = dir.copyFrom('001.mp3', source, { signal: stop.signal }).catch((e: unknown) => e);
+      const write = dir.write('002.mp3', new Uint8Array(3), { signal: stop.signal }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(10);
+      stop.abort();
+      // At most 3 s: a write that still ends is over before anybody cleans up after it.
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await write).toMatchObject({ name: 'AbortError' });
+      expect(await copy).toMatchObject({ name: 'AbortError' });
+      expect(ipc.callsOf('fs_copy_cancel')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('moves entries by full path and copies files natively with progress', async () => {

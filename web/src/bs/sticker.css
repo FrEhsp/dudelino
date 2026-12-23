@@ -1,42 +1,97 @@
 /* „Sticker drucken“ und die Druck-Dialoge: nur Anordnung, Farben aus Bootstrap- und --adw-Variablen. */
 
-/* Links die Fragen (Seitenleiste), rechts das Blatt; wie Adw.NavigationSplitView der GTK-App. */
-.sticker-split > .split-sidebar { width: clamp(340px, 32%, 420px); }
-/* Tablet (641–1100 px): die Fragen brauchen Platz für Titel und Auswahl, sonst brechen Wörter mitten durch. */
-@media (max-width: 1100px) { .sticker-split > .split-sidebar { width: min(420px, 55%); } }
-.sticker-leiste { min-height: 0; }
-.sticker-fragen-innen { padding: 18px 16px 8px; }
-.sticker-fuss { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 14px; }
+/* Links die Teile (Seitenleiste), rechts das Blatt; wie Adw.NavigationSplitView der GTK-App. Hochkant am Tablet schmaler. */
+.sticker-split > .split-sidebar { width: clamp(320px, 42%, 420px); min-height: 0; }
 .sticker-handy { min-height: 0; background: var(--adw-window); }
-.sticker-handy .sticker-fuss { background: var(--adw-window); box-shadow: 0 -1px var(--adw-shade); }
-/* Tablet hochkant (bis 900 px): Fragen und Blatt untereinander, nicht breiter als eine gute Lesespalte. */
-.sticker-handy .sticker-fragen-innen { width: 100%; max-width: 680px; margin-inline: auto; }
-.sticker-handy .sticker-fuss > * { width: 100%; max-width: 648px; margin-inline: auto; }
-/* Phone held sideways (little height): the buttons side by side, so the questions and the sheet keep their room. */
+/* Umschalter der Teile (AdwViewSwitcher, breit). */
+.sticker-teile { flex: none; display: flex; gap: 4px; padding: 6px 12px; }
+.sticker-teile .btn { flex: 1 1 0; min-width: 0; padding-inline: 4px; --bs-btn-font-weight: 700; }
+.sticker-teile .btn.active { --bs-btn-hover-bg: var(--adw-btn-hover); --bs-btn-active-bg: var(--adw-btn-hover); background: var(--adw-btn-hover); }
+.sticker-fragen-innen { padding: 12px 16px 16px; }
+.sticker-fragen-innen > .pref-group:last-child { margin-bottom: 0; }
+
+/* Teil „Sticker“: Suche und Zähler fest, darunter rollt nur die Liste. */
+.sticker-teil-liste { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sticker-kopf { flex: none; padding: 6px 16px 4px; }
+.sticker-zaehler { display: flex; align-items: center; gap: 2px; min-height: 40px; padding-left: 2px; }
+.sticker-liste { padding: 4px 16px 16px; }
+.sticker-liste > .pref-group { margin-bottom: 16px; }
+.sticker-liste > .pref-group:last-child { margin-bottom: 0; }
+/* Über und unter der Liste steht etwas fest: was per Taste den Fokus bekommt, liegt ganz im Bild. */
+.sticker-kopf + .scroller { scroll-padding-block: 40px 12px; }
+
+.sticker-fuss { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 14px; box-shadow: 0 -1px var(--adw-shade); }
+/* Handy und wenig Höhe: die Knöpfe nebeneinander, damit Liste und Blatt den Platz haben. */
+.sticker-handy .sticker-fuss { flex-flow: row wrap; padding-block: 8px; }
+.sticker-handy .sticker-fuss > .btn { flex: 1 1 auto; min-width: 0; padding-inline: 10px; }
+.sticker-handy .sticker-fuss > .fuss-zeile { flex: 1 0 100%; }
 @media (max-height: 500px) {
-  .sticker-fuss { flex-direction: row; flex-wrap: wrap; justify-content: center; }
-  .sticker-fuss > .btn { flex: 1 1 0; min-width: 0; width: auto !important; max-width: 320px !important; margin-inline: 0 !important; }
-  .sticker-fuss > [aria-live] { flex-basis: 100%; }
+  .sticker-fuss { flex-flow: row wrap; padding-block: 6px; }
+  .sticker-fuss > .btn { flex: 1 1 auto; min-width: 0; padding-inline: 8px; }
+  .sticker-leiste .sticker-fuss > .btn { font-size: 0.875rem; padding-inline: 4px; }
+  .sticker-leiste .sticker-fuss > .btn > .bi { display: none; }
+  /* Hier rollen Suche und Zähler mit, sonst blieben der Liste nur zwei Zeilen. */
+  .sticker-teil-liste { display: block; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+  .sticker-teil-liste > .scroller { overflow: visible; }
+  .sticker-fuss > .fuss-zeile { flex: 1 0 100%; }
+  .sticker-teile { padding-block: 4px; }
+  .sticker-kopf { padding-block: 2px 0; }
 }
 
 /* Die vier Looks als echte kleine Sticker (Gtk.FlowBox mit Bildern). */
 .look-wahl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .look-wahl > .btn { flex-direction: column; gap: 6px; padding: 8px 4px 6px; min-height: 0; border-radius: 10px; --bs-btn-font-weight: 400; white-space: normal; }
-.look-wahl > .btn[aria-pressed='true'] { background: var(--adw-selected); color: var(--adw-accent-text); font-weight: 700; }
+.look-wahl > .btn[aria-checked='true'] { background: var(--adw-selected); color: var(--adw-fg); font-weight: 700; }
 .look-wahl .sticker-bild { display: block; max-width: 100%; height: auto; box-shadow: 0 0 0 1px rgba(0, 0, 6, 0.1), 0 1px 3px rgba(0, 0, 6, 0.15); }
 .look-wahl .look-bild { display: flex; align-items: center; justify-content: center; min-height: 64px; width: 100%; }
 
-/* Das Blatt: Kopfzeile mit Blättern und Zoom, darunter das Papier auf grauem Grund. */
+/* Das Blatt: links „Angefangenes Blatt“, in der Mitte Blättern, rechts Zoom; darunter das Papier auf grauem Grund. */
 .blatt-bereich { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.blatt-leiste { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 50px; }
-.blatt-leiste .blatt-titel { flex: 1; min-width: 0; text-align: center; display: flex; flex-direction: column; line-height: 1.2; }
-.blatt-leiste .blatt-titel > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blatt-platz { padding: 4px 24px 12px; }
-.blatt-zeile { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
-.blatt-handy { margin-top: 4px; }
-.blatt-handy .blatt-leiste { padding: 0 0 6px; }
-.blatt-handy .blatt-platz { padding: 0; overflow: auto; }
-.blatt-handy .blatt-zeile { padding: 8px 0 4px; }
+.blatt-leiste { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; padding: 6px 12px; min-height: 46px; }
+.blatt-titel { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+.blatt-titel > .heading { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.blatt-zoom { display: flex; justify-content: flex-end; }
+.blatt-bereich > .status-page { min-height: 0; overflow-y: auto; justify-content: safe center; }
+.blatt-platz { padding: 4px 24px 12px; overflow-x: auto; }
+.blatt-zeile { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 4px 16px 8px; }
+/* Schmal neben der Leiste (Tablet hochkant): erst die Knöpfe, dann der Titel in der Mitte. */
+@media (max-width: 1000px) { .blatt-leiste { grid-template-columns: auto 1fr auto; padding-inline: 6px; } }
+/* Kleines Handy quer: Wörter ohne Symbole, damit nichts übereinander liegt. */
+@media (max-width: 760px) {
+  .sticker-leiste .sticker-teile .bi,
+  .sticker-split .blatt-titel .was,
+  .sticker-split .blatt-zoom > .ganzes { display: none; }
+  .sticker-split .blatt-leiste { gap: 0; }
+  .sticker-split .blatt-leiste :is(.btn, .heading) { font-size: 0.875rem; padding-inline: 4px; }
+}
+/* Tablet hochkant: Teile und Liste oben über die ganze Breite, zwei Zeilen nebeneinander, darunter das Blatt groß und
+   ganz unten die Hauptknöpfe (Schlussprüfung 23.12.2026, Nr. 8). */
+@media (min-width: 700px) and (max-width: 1099.98px) and (min-height: 900px) and (orientation: portrait) {
+  .sticker-split { display: grid; grid-template: auto minmax(0, 32fr) minmax(0, 68fr) auto / minmax(0, 1fr); }
+  .sticker-split > .sticker-leiste { display: contents; }
+  .sticker-split > .split-content { grid-area: 3 / 1; min-height: 0; box-shadow: 0 -1px var(--adw-shade); }
+  .sticker-leiste > .sticker-teile { grid-area: 1 / 1; background: var(--adw-sidebar); }
+  .sticker-leiste > .d-contents > * { grid-area: 2 / 1; min-height: 0; background: var(--adw-sidebar); }
+  .sticker-leiste > .sticker-fuss { grid-area: 4 / 1; flex-flow: row wrap; padding-block: 10px; background: var(--adw-sidebar); }
+  .sticker-leiste > .sticker-fuss > .btn { flex: 1 1 0; min-width: 0; }
+  .sticker-leiste > .sticker-fuss > .fuss-zeile { flex: 1 0 100%; }
+  .sticker-kopf { display: flex; align-items: center; gap: 12px; }
+  .sticker-kopf > .d-flex { flex: 1; }
+  .sticker-liste .list-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; }
+  .sticker-liste .list-group > .row-item { border-radius: 0; }
+}
+.sticker-handy .blatt-leiste { grid-template-columns: 1fr auto; padding: 0 12px 4px 16px; }
+.sticker-handy .blatt-titel { justify-content: flex-start; }
+.sticker-handy .blatt-platz { padding: 2px 16px 8px; }
+.angefangen > .btn { white-space: nowrap; }
+.angefangen > .btn .bi { font-size: 0.75em; }
+/* Neben „−“ und „+“ keine zweiten Pfeile im Feld. */
+.row-suffix > input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.row-suffix > input[type="number"]::-webkit-inner-spin-button { display: none; }
+.angefangen > .dropdown-menu { width: min(340px, calc(100vw - 16px)); overflow: hidden; }
+/* Der Sticker über „Aussehen“ am Handy bleibt stehen, während die Zeilen darunter rollen. */
+.aussehen-vorschau { position: sticky; top: 0; z-index: 2; display: flex; justify-content: center; margin: -12px -16px 8px; padding: 6px 16px 10px; background: var(--adw-window); }
+.aussehen-vorschau .sticker-bild { box-shadow: var(--adw-card-shadow); }
 
 /* SheetPreview / BackSheetPreview aus features/stickers: das Papier bleibt auch dunkel weiß. */
 .sheet-preview-wrap { display: flex; justify-content: safe center; min-width: 0; }
@@ -44,6 +99,7 @@
 .sheet-preview canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
 .sheet-hit { position: absolute; padding: 0; border: 0; background: transparent; border-radius: 6px; cursor: pointer; }
 .sheet-hit:hover,
+.sheet-hit.picked,
 .sheet-hit:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--adw-accent); outline: none; }
 .sheet-hit.empty:hover { box-shadow: none; outline: 2px dashed var(--adw-accent); outline-offset: -2px; }
 .sheet-hit-tag {
@@ -52,9 +108,11 @@
   font-size: 0.8rem; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity 0.15s; pointer-events: none;
 }
 .sheet-hit:hover .sheet-hit-tag,
+.sheet-hit.picked .sheet-hit-tag,
 .sheet-hit:focus-visible .sheet-hit-tag { opacity: 1; }
-/* Das X oben rechts am Sticker nimmt ihn vom Blatt (rund, dunkel wie ein Adwaita-OSD-Knopf). Zeiger drauf: sichtbar.
-   Only-touch devices go without it: it would cover the sticker's corner; "Sticker anpassen" has both actions. */
+/* Oben rechts am Sticker: ⋮ (das Menü wie beim Rechtsklick) und X (nimmt ihn vom Blatt), rund und dunkel wie
+   Adwaita-OSD-Knöpfe. Zeiger drauf: sichtbar. Am Finger nur ⋮ am gewählten Sticker, „Vom Blatt nehmen“ steht im Menü. */
+.sheet-more,
 .sheet-remove {
   position: absolute; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 50%; background: rgba(0, 0, 6, 0.75); color: #fff; cursor: pointer;
@@ -67,15 +125,28 @@
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+.sheet-more { transform: translate(calc(-170% - 4px), -30%); }
+.sheet-more::before {
+  content: ""; width: 16px; height: 16px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.5 13a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.5 13a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .sheet-remove:hover { background: var(--adw-destructive, #c01c28); }
-.sheet-hit:hover + .sheet-remove, .sheet-remove:hover, .sheet-remove:focus-visible { opacity: 1; }
-@media (hover: none) { .sheet-remove { display: none; } }
+.sheet-hit:hover + .sheet-remove, .sheet-hit:hover + .sheet-remove + .sheet-more, .sheet-remove:has(+ .sheet-more:hover),
+.sheet-remove:hover + .sheet-more, .sheet-remove:hover, .sheet-more:hover, .sheet-remove:focus-visible, .sheet-more:focus-visible,
+.sheet-hit.picked + .sheet-remove + .sheet-more { opacity: 1; }
+@media (hover: none) {
+  .sheet-remove { display: none; }
+  .sheet-hit:not(.picked) + .sheet-remove + .sheet-more { display: none; }
+  .sheet-more { transform: translate(-85%, -20%); }
+}
 /* Mit dem Finger: größer, dazu ein unsichtbarer Rand bis 44 px (Audit 2, Nr. 47). */
 @media (pointer: coarse) {
-  .sheet-remove { width: 34px; height: 34px; }
+  .sheet-more, .sheet-remove { width: 34px; height: 34px; }
   .sheet-remove::before { width: 16px; height: 16px; }
-  .sheet-remove::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+  .sheet-more::after, .sheet-remove::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
 }
+.sheet-preview.is-moving .sheet-more,
 .sheet-preview.is-moving .sheet-remove { opacity: 0; pointer-events: none; }
 /* A finger swipes the page and pinches to zoom; holding still picks a sticker up (sheetMove.ts). */
 .sheet-preview.movable .sheet-hit:not(.empty) { cursor: grab; touch-action: pan-x pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -131,6 +202,7 @@
 .farbe { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 6, 0.2); }
 .farbe[aria-checked='true'] { box-shadow: 0 0 0 2px var(--adw-view), 0 0 0 4px var(--adw-accent); }
 .farbe-eigene { position: relative; overflow: hidden; background: var(--adw-btn); display: inline-flex; align-items: center; justify-content: center; color: var(--adw-fg); }
+.farbe-eigene:has(input:focus-visible) { outline: 2px solid var(--adw-focus); outline-offset: 2px; }
 .farbe-eigene input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 .umschalter { flex-wrap: wrap; }
@@ -167,7 +239,10 @@
 .sticker-split .row-item.list-group-item-action,
 .sticker-handy .row-item.list-group-item-action,
 .row-item.auswahl-zeile { --bs-list-group-action-color: var(--adw-fg); }
-.auswahl-zeile { cursor: pointer; }
+.auswahl-zeile { cursor: pointer; user-select: none; -webkit-user-select: none; }
+@media (pointer: fine) { .sticker-liste .auswahl-zeile { padding-block: 6px; } }
+.auswahl-zeile .row-title { hyphens: manual; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.auswahl-zeile .row-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; hyphens: none; }
 .row-item.zeile-klar { --bs-list-group-action-color: var(--adw-fg); }
 /* Lange Papiernamen („Ganze Karten zum Ausschneiden“) ganz zeigen. */
 .sticker-split .row-item .form-select { max-width: 70%; }
@@ -185,3 +260,10 @@
 .anpassen-flaeche.zieht { cursor: grabbing; }
 .anpassen-flaeche:focus-visible { outline: 2px solid var(--adw-accent); }
 .anpassen-knoepfe { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; align-items: center; }
+
+/* Cover-Vorschläge in der Frage vor dem Drucken */
+.cover-vorschau { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
+.cover-vorschau img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--adw-btn); }
+.cover-vorschau img.gross { width: 160px; height: 160px; }
+/* Große Bildschirme (ab 1800 x 900): die Schrift ist größer (adwaita.css), die Leiste mit der Liste auch. */
+@media (min-width: 1800px) and (min-height: 900px) { .sticker-split > .split-sidebar { width: 480px; } }

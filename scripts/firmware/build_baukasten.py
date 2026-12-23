@@ -57,6 +57,8 @@ OUT_DIR = REPO_ROOT / "public" / "firmware" / "baukasten"
 #   light ring then needs its number of pixels (NEO_RING 24).
 TNG_REPO = "https://github.com/tonuino/TonUINO-TNG.git"
 TNG_STANDS = {
+    # release of 25.02.2026: older boxes, which do not ask Hörbuch cards for a last folder (tests/boxsim/hoerbuch.test.ts)
+    "V3.3.3 25.02.26": {"commit": "457a3a7f58aefc2cea4ac576bb0992c74de88043", "version": "3.3.3", "date": "2026-02-25", "config": "defines"},
     # main of 17.09.2026, what tonuino.github.io served until 26.10.2026
     "V3.3.3 17.09.26": {"commit": "d527ca5f3c5090a74ccdf5505202db352d7531c8", "version": "3.3.3", "date": "2026-09-17", "config": "defines"},
     # main of 26.10.2026 (PR #343): config.hpp, settings layout 3, invertVolumeButtons for 5 buttons, BAT calibration

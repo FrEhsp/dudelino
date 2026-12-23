@@ -54,6 +54,8 @@ describe('the notice on "Meine Box"', () => {
 
   it('a snapshot of the card (Firefox, Safari) never gets the notice', () => {
     expect(writeNoticeKind({ info: { writable: false }, volume: { access: 'snapshot' } }, true)).toBeNull();
+    // Pulled out or its folder renamed: not readable, the rights have nothing to do with it (schluss-gtk S3).
+    expect(writeNoticeKind({ status: 'error', info: { writable: false, canFixAccess: true }, volume: { access: 'direct' } }, true)).toBeNull();
   });
 });
 
@@ -215,10 +217,10 @@ describe('a write refused for lack of rights', () => {
     const e = new CopyError(`Der Ordner „mp3“ ließ sich nicht anlegen. ${denied}`, 'mp3', 'write');
     const fix = restoreErrorText(e, { canFix: true });
     expect(fix[0]).not.toMatch(/Meine Box/);
-    expect(fix[1]).toBe('Die Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
+    expect(fix[1]).toBe('Die SD-Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
     const manual = restoreErrorText(e, { canFix: false });
     expect(manual[0]).toMatch(/Wie sie zu bekommen sind, steht unter „Meine Box“\.$/);
-    expect(manual[1]).toBe('Die Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
+    expect(manual[1]).toBe('Die SD-Karte ist noch nicht fertig. Erneutes „Zurückspielen“ macht dort weiter.');
   });
 });
 

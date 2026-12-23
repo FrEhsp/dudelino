@@ -66,8 +66,11 @@ export function motifFrame(g: StickerGeometry, cornerRadiusMm: number, marginMm:
   const m = Math.max(0, marginMm);
   const width = Math.max(1, g.widthMm - 2 * m);
   const height = Math.max(1, g.heightMm - 2 * m);
+  const o = g.over;
+  // Of a label larger than the card the margin takes away what is cut off anyway; what it takes of the card counts as above.
+  const over = o && { xMm: Math.max(0, o.xMm - m), yMm: Math.max(0, o.yMm - m), safeMm: Math.max(MOTIF_SAFE_MIN_MM, o.safeMm - Math.max(0, m - Math.min(o.xMm, o.yMm))) };
   return {
-    geometry: { widthMm: width, heightMm: height, bleedMm: 0, safeMm: Math.max(MOTIF_SAFE_MIN_MM, g.safeMm - m), shape: g.shape },
+    geometry: { widthMm: width, heightMm: height, bleedMm: 0, safeMm: Math.max(MOTIF_SAFE_MIN_MM, g.safeMm - m), shape: g.shape, ...(over ? { over } : {}) },
     box: { x: m, y: m, width, height },
     radius: g.shape === 'round' ? Math.min(width, height) / 2 : Math.min(Math.max(0, cornerRadiusMm - m), width / 2, height / 2),
   };

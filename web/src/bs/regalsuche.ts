@@ -1,0 +1,46 @@
+// Suchen, Sortieren und Anzeigen im Regal, dieselben Regeln wie in main.ts der GTK-App (sucheTrifft, zeigenAuswahl).
+import { signal } from '@preact/signals';
+import { CONTENT_KINDS, type ShelfItem } from '../core/tonuino/catalog';
+import { folderCardData } from '../features/cards/items';
+import { modeName } from '../features/cards/single';
+
+const nr2 = (n: number) => String(n).padStart(2, '0');
+
+/** Art und Spielweise eines Ordners, z. B. „Hörspiel“, „Hörspielmodus“. */
+export function artUndSpiel(s: ShelfItem): string[] {
+  const art = CONTENT_KINDS.find((k) => k.id === s.entry?.kind)?.label;
+  const spiel = s.entry ? modeName(folderCardData(s.number, s.entry.card, s.entry.kind).mode) : undefined;
+  return [...new Set([art, spiel].filter((x): x is string => !!x))];
+}
+
+/** Zahlen eines Texts ohne führende Nullen. */
+const zahlenIn = (t: string) => (t.match(/\d+/g) ?? []).map((z) => z.replace(/^0+(?=\d)/, ''));
+
+/**
+ * Trifft die Suche diesen Ordner? Jedes Wort muss vorkommen, in beliebiger Reihenfolge. Eine Zahl zählt nur im Namen und
+ * als Ordnernummer und trifft den Anfang einer Zahl („7“ findet Ordner 07 und „Folge 7“, nicht 17 und nicht jeden
+ * Ordner mit sieben Titeln).
+ */
+export function sucheTrifft(q: string, s: ShelfItem): boolean {
+  const zahlen = zahlenIn(`${s.number} ${s.title} ${s.entry?.artist ?? ''}`);
+  const text = [nr2(s.number), s.title, s.entry?.artist, ...artUndSpiel(s), ...(s.entry?.tracks ?? []).map((t) => t?.title)].filter(Boolean).join(' ').toLocaleLowerCase('de');
+  return q.trim().toLocaleLowerCase('de').split(/\s+/).every((w) => (/^\d+$/.test(w) ? nr2(s.number).startsWith(w) || zahlen.some((z) => (w[0] === '0' ? z === zahlenIn(w)[0] : z.startsWith(w))) : text.includes(w)));
+}
+
+export type Sortierung = 'nummer' | 'name' | 'neu';
+export const SORTIERUNGEN: [Sortierung, string][] = [['nummer', 'Nummer'], ['name', 'Name'], ['neu', 'Zuletzt hinzugefügt']];
+export type Anzeigen = 'alle' | 'cover' | 'sticker' | 'karte';
+export const OHNE: [Exclude<Anzeigen, 'alle'>, string][] = [['cover', 'Ohne Cover'], ['sticker', 'Ohne Sticker'], ['karte', 'Ohne Karte']];
+/** Welche Ordner kein Cover, keinen Sticker, keine Karte haben; null: nicht bekannt, steht nicht zur Wahl. */
+export type Ohne = Record<Exclude<Anzeigen, 'alle'>, Set<number> | null>;
+
+/** Bis die App zugeht, auch über einen Wechsel des Reiters. */
+export const sortierung = signal<Sortierung>('nummer');
+export const anzeigen = signal<Anzeigen>('alle');
+
+export function sortiere(regal: readonly ShelfItem[], nach: Sortierung): ShelfItem[] {
+  const nr = (a: ShelfItem, b: ShelfItem) => a.number - b.number;
+  if (nach === 'name') return [...regal].sort((a, b) => a.title.localeCompare(b.title, 'de', { numeric: true }) || nr(a, b));
+  if (nach === 'neu') return [...regal].sort((a, b) => (b.entry?.addedAt ?? 0) - (a.entry?.addedAt ?? 0) || nr(a, b));
+  return [...regal].sort(nr);
+}

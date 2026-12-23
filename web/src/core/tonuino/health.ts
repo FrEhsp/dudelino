@@ -11,6 +11,7 @@ import {
   MAX_TRACKS,
   missingTrackNumbers,
   nextFolderNumber,
+  parseTransferMarker,
   systemTrackName,
   type SdFolder,
   isUnplayableAudio,
@@ -200,6 +201,7 @@ export function checkHealth(scan: SdScan, ctx: HealthContext): HealthReport {
   checkVolume(scan, ctx, add);
   checkReadOnly(scan, ctx, add);
   checkTemp(scan, add);
+  checkTransfer(scan, add);
   checkJunk(scan, ctx, add);
   checkSystem(scan, ctx, add);
   for (const folder of scan.folders) checkFolder(folder, ctx, add);
@@ -328,6 +330,22 @@ function checkVolume(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) 
   }
 }
 
+/** A transfer cut off (sd.ts TRANSFER_PREFIX): the titles that arrived have no names yet. Cleared by „Aufräumen“ or the next transfer into that folder. */
+function checkTransfer(scan: SdScan, add: (i: Issue) => void) {
+  const folders = scan.interruptedTransfers ?? [];
+  if (!folders.length) return;
+  const names = folders.map(folderName);
+  const where = names.length === 1 ? `Ordner ${names[0]}` : `die Ordner ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`;
+  add({
+    id: 'transfer-interrupted',
+    severity: 'warning',
+    title: 'Übertragung abgebrochen',
+    ...(folders.length === 1 ? { folder: folders[0] } : {}),
+    detail: `Beim Kopieren in ${where} wurde die App beendet oder die Karte herausgezogen. Die angekommenen Titel sind auf der Karte, aber noch ohne Namen. Fehlende Titel noch einmal hinzufügen. „Aufräumen“ nimmt diesen Hinweis weg.`,
+    items: names.map((n) => `${n}/`),
+  });
+}
+
 function checkTemp(scan: SdScan, add: (i: Issue) => void) {
   if (!scan.tempDirs.length) return;
   const files = scan.tempDirs.reduce((n, t) => n + t.entries.length, 0);
@@ -350,7 +368,7 @@ function checkJunk(scan: SdScan, ctx: HealthContext, add: (i: Issue) => void) {
   const items: string[] = [];
   // On a built-in drive "$RECYCLE.BIN" and friends belong to the computer: hands off.
   const keepRoot = ctx.volume?.removable === false || !!ctx.keepRootJunk;
-  if (!keepRoot) for (const e of scan.rootJunk) items.push(e.name);
+  for (const e of scan.rootJunk) if (!keepRoot || (e.kind === 'file' && parseTransferMarker(e.name) !== null)) items.push(e.name);
   // Only the "._" companions of macOS count as tracks for the player, wherever they lie; .DS_Store and the rest do not.
   let inAudio = 0;
   for (const f of scan.folders) for (const e of f.junk) {

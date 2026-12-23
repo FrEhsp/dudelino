@@ -52,7 +52,7 @@ const draehte = async (p) => {
   return p.locator('.lp-links .expander-body').last().locator('.row-item').allInnerTexts().then((l) => l.map((t) => t.replace(/\s+/g, ' ')));
 };
 const schritte = async (p) => {
-  await p.getByRole('radio', { name: 'Schritt für Schritt' }).click(); await w(p);
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p);
   const out = [];
   for (let i = 0; i < 12; i++) {
     const titel = await p.locator('.lp-schritt .heading').innerText();
@@ -181,14 +181,10 @@ const schritte = async (p) => {
   await ctx.close();
 }
 
-{ // L20 and the phone: arrows while zoomed move the picture; the X of „Auswahl“ at the edge; step title whole
+{ // L20 and the phone: arrows while zoomed move the picture; step title whole
   const { p, ctx } = await neu([390, 844]);
   await zeige(p, 'classic-3-platine|'); await w(p, 1200);
-  await p.getByRole('button', { name: 'Auswahl zeigen' }).click(); await w(p);
-  const x = await p.locator('.lp-links .headerbar').getByRole('button', { name: 'Schließen' }).boundingBox();
-  ok(x && x.x + x.width > 390 - 20, `L20: X der Auswahl am Rand (${Math.round(x?.x ?? 0)}–${Math.round((x?.x ?? 0) + (x?.width ?? 0))})`);
-  await p.keyboard.press('Escape'); await w(p);
-  await p.getByRole('radio', { name: 'Schritt für Schritt' }).click(); await w(p);
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p);
   for (let i = 0; i < 3; i++) { await p.getByRole('button', { name: 'Nächster Schritt' }).click(); await w(p, 200); }
   const kopf = p.locator('.lp-schritt .heading');
   const breit = await kopf.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis');
@@ -209,7 +205,7 @@ if (mitGesamt) { // with full plans: steps from the layer file, and the extra wi
   console.log(`     Schritte: ${st.map((s) => `${s.titel.replace(/^Schritt \d+ von \d+: /, '')} [${s.bild}]`).join(' / ')}`);
   ok(st.length >= 3 && /Kein Knacken/.test(st.at(-1).titel), 'L7: Extra ohne Gesamtplan hat seinen Schritt');
   ok(st.some((s) => /schichten\/.*\.svgz#2$/.test(s.bild ?? '')), 'A: Schritt aus der Schichten-Datei');
-  await p.getByRole('radio', { name: 'Schritt für Schritt' }).click(); await w(p);
+  await p.getByRole('radio', { name: /^Schritt(e| für Schritt)$/ }).click(); await w(p);
   await p.getByRole('button', { name: 'Nächster Schritt' }).click(); await w(p, 800);
   const img = await p.locator('.lp-plan .zoom-flaeche img').evaluate((i) => ({ src: i.src.slice(0, 5), w: i.naturalWidth }));
   ok(img.src === 'blob:' && img.w > 0, `A: Schritt 2 als Vektorbild (${JSON.stringify(img)})`);

@@ -34,7 +34,6 @@ import {
   lengthLabel,
   listHeading,
   opensFile,
-  partWord,
   previewFailedText,
   rightsBox,
   saveHeading,
@@ -327,7 +326,7 @@ function ItemRow({ entry, item, picked, chosen, perItem, thumbs }: { entry: Inde
         </div>
       )}
       <div class="source-item-actions">
-        {file?.url ? <PreviewButton itemKey={item.key} url={file.url} title={item.title} durationSec={item.durationSec ?? file.durationSec} disabled={!online.value} cors={loadsInPage(entry, item)} failText={previewFailedText(partWord(entry), entry.publisher)} /> : null}
+        {file?.url ? <PreviewButton itemKey={item.key} url={file.url} title={item.title} durationSec={item.durationSec ?? file.durationSec} disabled={!online.value} cors={loadsInPage(entry, item)} failText={previewFailedText()} /> : null}
         {embed ? <EmbedButton itemKey={item.key} title={item.title} disabled={!online.value} /> : null}
         {direct ? null : file && opensFile(entry, item) ? (
           <ExternalLink class="btn sm" href={file.url} onOpen={() => startWatch(entry.id)}>
@@ -401,7 +400,7 @@ function WorkCard({ entry, item }: { entry: IndexEntry; item: IndexItem }) {
               <span class="source-chapter-num">{f.track ?? i + 1}</span>
               <span class="source-chapter-title">{f.title ?? `Teil ${i + 1}`}</span>
               <span class="small muted nowrap">{lengthLabel(f.durationSec)}</span>
-              {f.url ? <PreviewButton itemKey={`${item.key}#${i}`} url={f.url} title={f.title ?? item.title} durationSec={f.durationSec} disabled={offline} cors={loadsInPage(entry, item)} failText={previewFailedText(partWord(entry), entry.publisher)} /> : null}
+              {f.url ? <PreviewButton itemKey={`${item.key}#${i}`} url={f.url} title={f.title ?? item.title} durationSec={f.durationSec} disabled={offline} cors={loadsInPage(entry, item)} failText={previewFailedText()} /> : null}
             </li>
           ))}
         </ol>

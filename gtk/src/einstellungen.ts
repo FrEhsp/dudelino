@@ -1,15 +1,15 @@
 // „Einstellungen“ (SettingsPage aus 0.7.4): Abschnitte, Texte und Auswahlen kommen aus features/settings/options.ts.
 // Eine Spalte bis 720 px. Ein Info-Knopf nur dort, wo die Zeile allein nicht reicht; er führt auch in die Hilfe.
-// @ts-nocheck
+import type { Fenster } from './main';
 import { RELEASES_URL, releasesHost, setUpdateCheck, updateCheck } from '../../src/app/updatecheck';
 import { arbeitskopieAn, arbeitskopieSetzen, hauptordnerKurz } from './arbeitskopie';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { effect } from '@preact/signals';
-import { profile, resetSettings, setProfile, settings, updateSettings } from '../../src/app/state';
+import { plat, profile, resetSettings, setProfile, settings, updateSettings } from '../../src/app/state';
 import { adminAccessFor } from '../../src/core/tonuino/boxguide';
 import { ADMIN_ACCESS, BITRATES, CARD_METHODS, checkBoxAddress, PROFILES, SETTING_TEXTS, SETTINGS_SECTIONS, SPLIT_MINUTES, THEMES, TNG_RELEASES } from '../../src/features/settings/options';
-import { beimWeg } from './weg';
+import { beimWeg, menueMitTipp } from './weg';
 import { boxWritesCards } from '../../src/features/workshop/writeability';
 import { fehlerMeldung } from '../../src/core/fehlertext';
 import { hilfeSeite } from './hilfe';
@@ -23,12 +23,15 @@ const AUSWAHL = {
   tngRelease: () => TNG_RELEASES,
   bitrateKbps: () => BITRATES.map((b) => ({ value: b.value, label: `${b.word[0].toUpperCase()}${b.word.slice(1)} (${b.label})` })),
   splitMinutes: () => SPLIT_MINUTES.map((m) => ({ value: m, label: `etwa ${m} Minuten` })),
-  // „An der Box“ gibt es nicht mehr (Frank 11-10: „sinnlos“).
-  // Reihenfolge wie „Womit“ auf der Karten-Seite (karte.ts wege()): Steht noch der alte Wert „An der Box“ drin,
-  // nimmt die Karten-Seite den ersten Weg; hier steht dann derselbe.
-  cardMethod: () => [...['reader', 'qr', 'wifi'].map((v) => CARD_METHODS.find((m) => m.value === v)).filter(Boolean),
+  // Dieselben Wege in derselben Reihenfolge wie „Womit“ auf der Karten-Seite (karte.ts wege()); „An der Box“ ist
+  // die Voreinstellung und fehlte hier: die Zeile zeigte „Mit dem NFC-Leser“, obwohl das nicht galt (W4).
+  cardMethod: () => {
+    const { nfcReader, wifiBox } = plat().capabilities;
     // „USB an die Box“ nur für eine Box, die Karten selbst schreibt (wie auf der Karten-Seite, Audit 0.4.8, 8a).
-    ...(boxWritesCards.value || settings.value.cardMethod === 'usb' ? [{ value: 'usb', label: 'USB an die Box' }] : [])],
+    const usb = boxWritesCards.value || settings.value.cardMethod === 'usb';
+    return [nfcReader && 'reader', 'box', 'qr', usb && 'usb', wifiBox && 'wifi'].filter(Boolean)
+      .map((v) => (v === 'usb' ? { value: 'usb', label: 'USB an die Box' } : CARD_METHODS.find((m) => m.value === v)));
+  },
 };
 
 /**
@@ -73,7 +76,7 @@ export function themaAnwenden() {
 }
 
 /** Ein kleiner Info-Knopf mit den Absätzen von „Mehr erfahren“ und dem Weg in die Hilfe. */
-function mehrKnopf(f, absaetze: string[], hilfe?: string) {
+function mehrKnopf(f: Fenster, absaetze: string[], hilfe?: string) {
   const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 8, margin_top: 10, margin_bottom: 10, margin_start: 10, margin_end: 10 });
   const texte = absaetze.map((a) => new Gtk.Label({ label: a, wrap: true, xalign: 0, max_width_chars: 52 }));
   for (const t of texte) box.append(t);
@@ -85,10 +88,10 @@ function mehrKnopf(f, absaetze: string[], hilfe?: string) {
     k.connect('clicked', () => { pop.popdown(); hilfeSeite(f, hilfe); });
     box.append(k);
   }
-  return new Gtk.MenuButton({ icon_name: 'help-about-symbolic', css_classes: ['flat'], valign: Gtk.Align.CENTER, tooltip_text: 'Mehr erfahren', popover: pop });
+  return menueMitTipp({ icon_name: 'help-about-symbolic', css_classes: ['flat'], valign: Gtk.Align.CENTER, tooltip_text: 'Mehr erfahren', popover: pop });
 }
 
-export function einstellungenSeite(f) {
+export function einstellungenSeite(f: Fenster) {
   const spalte = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 24, margin_top: 24, margin_bottom: 32, margin_start: 12, margin_end: 12 });
   const neu: (() => void)[] = [];
   const fehler = (e) => f.meldung(`Speichern hat nicht geklappt: ${fehlerMeldung(e)}`, { fehler: true });
@@ -110,6 +113,8 @@ export function einstellungenSeite(f) {
         // Mit ⓘ: der Knopf vor dem Schalter, damit alle Schalter in einer Flucht stehen (Audit 0.4.8, L18).
         r = new Adw.ActionRow({ title: tx.label, subtitle: untertitel(key, tx), subtitle_lines: 0 });
         const sw = new Gtk.Switch({ active: wert(key), valign: Gtk.Align.CENTER });
+        // „Leise MP3s lauter machen“ wirkt nur zusammen mit „Gleiche Lautstärke“: nur den Schalter sperren und den Grund nennen, ⓘ bleibt klickbar.
+        if (key === 'boostQuietMp3') { const zeile = r; neu.push(() => { const an = !!settings.value.normalizeLoudness; sw.sensitive = an; zeile.subtitle = an ? untertitel(key, tx) : `Nur mit „${SETTING_TEXTS.normalizeLoudness.label}“`; }); }
         sw.connect('notify::active', () => { if (wert(key) !== sw.active) setze(key, sw.active); });
         neu.push(() => { if (sw.active !== wert(key)) sw.active = wert(key); });
         r.add_suffix(mehrKnopf(f, infoTexte(key, tx), tx.help)); r.add_suffix(sw); r.activatable_widget = sw;
@@ -140,13 +145,11 @@ export function einstellungenSeite(f) {
         r = new Adw.EntryRow({ title: tx.label, text: settings.peek().boxAddress ?? '', show_apply_button: true });
         r.connect('apply', () => {
           const c = checkBoxAddress(r.text);
-          if (c.ok) { updateSettings({ boxAddress: c.value }); r.remove_css_class('error'); } else { r.add_css_class('error'); f.meldung(c.message, { fehler: true }); }
+          if (c.ok === true) { updateSettings({ boxAddress: c.value }); r.remove_css_class('error'); } else { r.add_css_class('error'); f.meldung(c.message, { fehler: true }); }
         });
         // Nach „Zurücksetzen“ zeigt das Feld den neuen Wert, nicht den alten (Klicktest 17.11.).
         { const feld = r; neu.push(() => { const v = settings.peek().boxAddress ?? ''; if (feld.text !== v) { feld.text = v; feld.remove_css_class('error'); } }); }
       } else continue;
-      // „Leise MP3s lauter machen“ wirkt nur zusammen mit „Gleiche Lautstärke“.
-      if (key === 'boostQuietMp3') neu.push(() => { r.sensitive = !!settings.value.normalizeLoudness; });
       if (MIT_INFO.has(key) && tx.more?.length && typeof settings.peek()[key] !== 'boolean') r.add_suffix(mehrKnopf(f, infoTexte(key, tx), tx.help));
       g.add(r);
     }
@@ -171,8 +174,8 @@ export function einstellungenSeite(f) {
   const zr = new Adw.ActionRow({ title: 'Einstellungen zurücksetzen …', activatable: true });
   zr.add_suffix(new Gtk.Image({ icon_name: 'edit-undo-symbolic' }));
   zr.connect('activated', () => {
-    void f.frage('Einstellungen zurücksetzen?', 'Wie beim ersten Start. SD-Karte und Sticker bleiben.', 'Zurücksetzen', Adw.ResponseAppearance.DESTRUCTIVE)
-      .then((ja) => { if (ja) { resetSettings(); themaAnwenden(); f.meldung('Einstellungen zurückgesetzt'); } });
+    void f.frage('Einstellungen zurücksetzen?', `Wie beim ersten Start. ${arbeitskopieAn() ? 'SD-Karte, Sticker und der Ordner der Arbeitskopie' : 'SD-Karte und Sticker'} bleiben.`, 'Zurücksetzen', Adw.ResponseAppearance.DESTRUCTIVE, undefined, [], true)
+      .then((ja) => { if (ja) { resetSettings(); ar.active = false; themaAnwenden(); f.meldung('Einstellungen zurückgesetzt'); } });
   });
   zg.add(zr);
   spalte.append(zg);

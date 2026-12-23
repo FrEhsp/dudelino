@@ -215,7 +215,7 @@ pub fn lp_args(job: &Job, file: &Path) -> Vec<String> {
         args.push(p.clone());
     }
     let title: String = job.title.chars().filter(|c| !c.is_control()).take(120).collect();
-    args.extend(["-t".to_string(), if title.trim().is_empty() { "TonUINO Studio".to_string() } else { title }]);
+    args.extend(["-t".to_string(), if title.trim().is_empty() { "Dudelino".to_string() } else { title }]);
     args.extend(["-n", "1"].map(String::from));
     for option in [
         format!("media={}", media_for(job.width_mm, job.height_mm)),
@@ -250,7 +250,7 @@ pub fn pdf_file_name(name: &str) -> String {
     let clean: String = stem.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let clean = clean.trim().trim_matches('.').trim();
     let clean: String = clean.chars().take(100).collect();
-    format!("{}.pdf", if clean.is_empty() { "TonUINO Studio" } else { &clean })
+    format!("{}.pdf", if clean.is_empty() { "Dudelino" } else { &clean })
 }
 
 /* ------------------------------------------------------------ the system */
@@ -390,6 +390,30 @@ pub async fn print_paper(printer: Option<String>) -> CmdResult<PaperDto> {
     .await
 }
 
+/// Folder for one opened PDF below `base`, new for each print: a PDF program may hold the file
+/// of the last one, and Windows then replaces nothing (Audit W3). What earlier prints left goes
+/// after a day; a file still held stays.
+fn open_dir(base: &Path) -> CmdResult<PathBuf> {
+    std::fs::create_dir_all(base).map_err(|e| CmdError::io(&e, base.display()))?;
+    let day = std::time::Duration::from_secs(24 * 3600);
+    for entry in std::fs::read_dir(base).into_iter().flatten().flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day);
+        if old {
+            let p = entry.path();
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+    }
+    for n in 0..10_000 {
+        let dir = base.join(format!("{}-{n}", std::process::id()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(CmdError::io(&e, dir.display())),
+        }
+    }
+    Err(CmdError::other(format!("no free name in {}", base.display())))
+}
+
 /// What happened to the PDF.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -437,11 +461,9 @@ pub async fn print_pdf(
             let id = send_to_lp(&dirs(), &job, &file)?;
             return Ok(PrintedDto { way: "sent", job: id });
         }
-        // The PDF program reads the file after this returns: it moves to a name of its own and stays.
-        let dir = crate::fsops::private_temp_dir()?.join("drucken");
-        std::fs::create_dir_all(&dir).map_err(|e| CmdError::io(&e, dir.display()))?;
-        let target = dir.join(pdf_file_name(&name));
-        std::fs::rename(&file, &target).or_else(|_| std::fs::copy(&file, &target).map(|_| ())).map_err(|e| CmdError::io(&e, target.display()))?;
+        // The PDF program reads the file after this returns: it moves to a place of its own and stays.
+        let dir = open_dir(&crate::fsops::private_temp_dir()?.join("drucken"))?;
+        let target = free_name(&file, &dir, &pdf_file_name(&name)).map_err(|e| CmdError::io(&e, dir.display()))?;
         drop(remove);
         use tauri_plugin_opener::OpenerExt;
         app.opener().open_path(target.to_string_lossy(), None::<&str>).map_err(|e| CmdError::new("failed", e.to_string()))?;
@@ -450,8 +472,33 @@ pub async fn print_pdf(
     .await
 }
 
+/// Moves `file` into `dir` as `name`. A PDF program on Windows locks what it shows: then "name (2).pdf" and so on.
+fn free_name(file: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let stem = name.strip_suffix(".pdf").unwrap_or(name);
+    let mut last = std::io::Error::other("no free name");
+    for n in 1..=20 {
+        let target = dir.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}).pdf") });
+        match std::fs::rename(file, &target).or_else(|_| std::fs::copy(file, &target).map(|_| ())) {
+            Ok(()) => return Ok(target),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_second_print_gets_a_name_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("dudelino-druck-{}", std::process::id()));
+        // A folder in the way stands for the file a PDF program keeps open.
+        std::fs::create_dir_all(dir.join("Sticker.pdf").join("offen")).unwrap();
+        std::fs::write(dir.join("neu"), b"%PDF").unwrap();
+        let got = super::free_name(&dir.join("neu"), &dir, "Sticker.pdf").unwrap();
+        assert_eq!(got.file_name().unwrap(), "Sticker (2).pdf");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     fn job(printer: Option<&str>, w: f64, h: f64, two_sided: bool) -> Job {
@@ -544,10 +591,28 @@ mod tests {
     }
 
     #[test]
+    fn every_opened_pdf_gets_a_place_of_its_own() {
+        let base = std::env::temp_dir().join(format!("tonuino-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (a, b) = (open_dir(&base).unwrap(), open_dir(&base).unwrap());
+        assert_ne!(a, b);
+        std::fs::write(a.join("Sticker.pdf"), b"1").unwrap();
+        std::fs::write(b.join("Sticker.pdf"), b"2").unwrap();
+        // Only what is older than a day goes.
+        let old = base.join("alt.pdf");
+        let f = std::fs::File::create(&old).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 3600)).unwrap();
+        drop(f);
+        open_dir(&base).unwrap();
+        assert!(!old.exists() && a.join("Sticker.pdf").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn opens_the_pdf_under_a_plain_name() {
         assert_eq!(pdf_file_name("Sticker Meine Box.pdf"), "Sticker Meine Box.pdf");
         assert_eq!(pdf_file_name("a/b:c?.pdf"), "a b c.pdf");
-        assert_eq!(pdf_file_name("  "), "TonUINO Studio.pdf");
+        assert_eq!(pdf_file_name("  "), "Dudelino.pdf");
     }
 
     /// A made-up CUPS: lpstat names two printers, lp keeps a copy of what it

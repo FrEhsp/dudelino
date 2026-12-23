@@ -1,14 +1,13 @@
 // Canvas 2D für GJS auf Cairo, Pango und GdkPixbuf: damit malt die Sticker-Technik von 0.7.4
 // (src/features/stickers, src/core/stickers, src/core/covers) hier genauso wie in der WebView.
 // Abgedeckt ist, was diese Module brauchen; Schatten und Weichzeichner sind angenähert.
-// @ts-nocheck
 import Cairo from 'cairo';
 import GLib from 'gi://GLib';
-import Gio from 'gi://Gio';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
+import { pixbufLesen, texturAusPixbuf } from './bilder';
 import { setPrintQuality } from '../../src/core/stickers/image';
 
 const g = globalThis as any;
@@ -88,15 +87,9 @@ function ausPixbuf(pb): Bitmap {
   return new Bitmap(f, w, h);
 }
 
-function pixbufAusBytes(b: Uint8Array) {
-  const l = new GdkPixbuf.PixbufLoader();
-  l.write_bytes(new GLib.Bytes(b));
-  l.close();
-  let pb = l.get_pixbuf();
-  if (!pb) throw new DOMException('Das Bild lässt sich nicht lesen', 'InvalidStateError');
-  pb = pb.apply_embedded_orientation() ?? pb;
-  return pb;
-}
+/** Mehr braucht kein Druck: 4096 Pixel sind auf A4 quer noch 350 dpi. */
+const KANTE_MAX = 4096;
+const pixbufAusBytes = (b: Uint8Array, kante = KANTE_MAX) => pixbufLesen(b, kante);
 
 /** Die Pixel einer Cairo-Fläche als Pixbuf, ohne Umweg über eine Datei (Audit 0.4.5, T15). */
 function pixbufVon(f) {
@@ -108,11 +101,6 @@ function pixbufVon(f) {
 function pngVon(f): Uint8Array {
   const [, b] = pixbufVon(f).save_to_bufferv('png', [], []);
   return b;
-}
-
-/** Ein Pixbuf als GTK-Textur (die Pixel, ohne Umweg). */
-export function texturAusPixbuf(pb): Gdk.Texture {
-  return Gdk.MemoryTexture.new(pb.get_width(), pb.get_height(), pb.get_has_alpha() ? Gdk.MemoryFormat.R8G8B8A8 : Gdk.MemoryFormat.R8G8B8, pb.read_pixel_bytes(), pb.get_rowstride());
 }
 
 /** Eine Cairo-Fläche als GTK-Textur: die Pixel direkt, ohne PNG. */
@@ -142,10 +130,7 @@ async function bytesAusUrl(url: string): Promise<Uint8Array> {
  * höchstens `kante` Pixel lang: für die Ebene, die „Sticker anpassen“ beim Ziehen verschiebt.
  */
 export async function texturAusQuelle(quelle: any, kante: number): Promise<Gdk.Texture> {
-  let pb = pixbufAusBytes(typeof quelle === 'string' ? await bytesAusUrl(quelle) : await bytesVon(quelle));
-  const w = pb.get_width(), h = pb.get_height(), f = kante / Math.max(w, h);
-  if (f < 1) pb = pb.scale_simple(Math.max(1, Math.round(w * f)), Math.max(1, Math.round(h * f)), GdkPixbuf.InterpType.BILINEAR);
-  return texturAusPixbuf(pb);
+  return texturAusPixbuf(await pixbufAusBytes(typeof quelle === 'string' ? await bytesAusUrl(quelle) : await bytesVon(quelle), kante));
 }
 
 export class ImageDaten {
@@ -191,8 +176,8 @@ export class Leinwand {
   set height(v) { this._h = Math.max(1, Math.floor(v)); this._neu(); }
   _neu() { this.flaeche = new Cairo.ImageSurface(Cairo.Format.ARGB32, this._w, this._h); if (this._ctx) this._ctx._neu(); }
   getContext(art: string) { if (art !== '2d') return null; return (this._ctx ??= new Kontext(this)); }
-  async convertToBlob(o: any = {}) { return new Blob([kodiere(this.flaeche, o.type, o.quality)], { type: o.type === 'image/jpeg' ? 'image/jpeg' : 'image/png' }); }
-  toBlob(cb, type?, q?) { Promise.resolve().then(() => cb(new Blob([kodiere(this.flaeche, type, q)], { type: type === 'image/jpeg' ? 'image/jpeg' : 'image/png' }))); }
+  async convertToBlob(o: any = {}) { return new Blob([kodiere(this.flaeche, o.type, o.quality) as BlobPart], { type: o.type === 'image/jpeg' ? 'image/jpeg' : 'image/png' }); }
+  toBlob(cb, type?, q?) { Promise.resolve().then(() => cb(new Blob([kodiere(this.flaeche, type, q) as BlobPart], { type: type === 'image/jpeg' ? 'image/jpeg' : 'image/png' }))); }
   toDataURL(type?, q?) { const t = type === 'image/jpeg' ? 'image/jpeg' : 'image/png'; return `data:${t};base64,${GLib.base64_encode(kodiere(this.flaeche, type, q))}`; }
   transferToImageBitmap() { const b = new Bitmap(this.flaeche, this._w, this._h); this.flaeche = new Cairo.ImageSurface(Cairo.Format.ARGB32, this._w, this._h); if (this._ctx) this._ctx._neu(); return b; }
   /** Für GTK: das Bild als Textur. */
@@ -382,7 +367,7 @@ export class Kontext {
     const [r, gg, b, a] = farbe(stil);
     this.cr.setSourceRGBA(r, gg, b, a * this.z.globalAlpha);
   }
-  _schatten(male: () => void) {
+  _schatten(male: (versatz: number, farbe: number[]) => void) {
     const [r, gg, b, a] = farbe(this.z.shadowColor);
     if (a <= 0 || (!this.z.shadowBlur && !this.z.shadowOffsetX && !this.z.shadowOffsetY)) return;
     // Angenähert: ein paar versetzte, durchsichtige Kopien statt echter Unschärfe.
@@ -484,6 +469,9 @@ export class Kontext {
   _text(text: string, x: number, y: number, maxW: number | undefined, malen: (l) => void) {
     this.cr.save();
     const l = this._layout(text);
+    // Bei wenigen Pixeln je mm macht das Runden auf ganze Pixel eine Zeile bis 3 % breiter oder schmaler als im Druck:
+    // die Vorschau setzt die Buchstaben genau. Gemessen wird überall in Druckgröße (fonts.ts textMeasure, Fund S4).
+    if (inVorschau()) l.get_context().set_round_glyph_positions(false);
     const m = this._maße(l);
     let sx = 1;
     if (maxW !== undefined && m.breite > maxW && maxW > 0) sx = maxW / m.breite;
@@ -494,9 +482,11 @@ export class Kontext {
     const oben = m.basis - m.auf; // Abstand Zeilenoberkante → Oberkante der Schrift
     const dy = b === 'top' || b === 'hanging' ? -oben : b === 'middle' ? -(m.basis - (m.auf - m.ab) / 2) : b === 'bottom' || b === 'ideographic' ? -(m.basis + m.ab) : -m.basis;
     this.cr.translate(x, y);
+    // Erst einpassen, dann stauchen: Nach dem Stauchen setzte Pango die Buchstaben wieder auf volle
+    // Breite, ein zu langer Titel lief aus dem Papierstreifen und über den Stickerrand.
+    PangoCairo.update_layout(this.cr, l);
     this.cr.scale(sx, 1);
     this.cr.translate(dx, dy);
-    PangoCairo.update_layout(this.cr, l);
     this.cr.setOperator(OPS[this.z.gco]);
     malen(l);
     this.cr.restore();
@@ -630,7 +620,7 @@ export class Bild {
     this._warte = (async () => {
       try {
         const b = await bytesAusUrl(u);
-        this._bitmap = ausPixbuf(pixbufAusBytes(b));
+        this._bitmap = ausPixbuf(await pixbufAusBytes(b));
         this.complete = true;
         this.onload?.({ type: 'load', target: this });
       } catch (e) {
@@ -660,7 +650,7 @@ g.createImageBitmap = async (quelle, ...rest) => {
   else if (quelle instanceof Bitmap) bm = quelle;
   else if (quelle instanceof Bild) { await quelle.decode(); bm = quelle._bitmap; }
   else if (quelle instanceof ImageDaten) { const k = new Leinwand(quelle.width, quelle.height); k.getContext('2d').putImageData(quelle, 0, 0); bm = new Bitmap(k.flaeche, k.width, k.height); }
-  else bm = ausPixbuf(pixbufAusBytes(await bytesVon(quelle)));
+  else bm = ausPixbuf(await pixbufAusBytes(await bytesVon(quelle)));
   if (rest.length >= 4) {
     const [sx, sy, sw, sh] = rest;
     const k = new Leinwand(sw, sh); k.getContext('2d').drawImage(bm, sx, sy, sw, sh, 0, 0, sw, sh); bm = new Bitmap(k.flaeche, sw, sh);

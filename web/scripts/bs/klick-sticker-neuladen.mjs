@@ -29,7 +29,7 @@ const zumSticker = async () => {
 };
 /** Je Feld: Titel, „-“ (leer) oder „X“ (schon abgezogen). */
 const blatt = () => p.evaluate(() => [...document.querySelectorAll('.sheet-preview .sheet-hit')].map((b) => b.classList.contains('empty') ? (b.classList.contains('used') ? 'X' : '-') : (b.getAttribute('aria-label') ?? '').replace(/^Etikett \d+: /, '').replace(/\. Anpassen$/, '')).join(' | '));
-const welche = () => p.locator('.sticker-leiste .list-group').first().innerText().then((t) => t.replace(/\n+/g, ' | '));
+const welche = () => p.evaluate(() => `${document.querySelector('.sticker-zaehler span').textContent}: ${[...document.querySelectorAll('.auswahl-zeile')].filter((z) => z.querySelector('input').checked).map((z) => z.querySelector('.row-title').textContent).join(' | ')}`);
 const zieh = async (a, b) => {
   const A = await p.locator(`.sheet-hit[data-slot="${a}"]`).boundingBox(), B = await p.locator(`.sheet-hit[data-slot="${b}"]`).boundingBox();
   await p.mouse.move(A.x + A.width / 2, A.y + A.height / 2); await p.mouse.down();
@@ -39,15 +39,19 @@ const abziehen = async (slot) => {
   await p.locator(`.sheet-hit[data-slot="${slot}"]`).click(); await w(300);
   // Am Rand des Blatts scrollt der Klick erst und schließt das Menü wieder: dann noch einmal.
   if (!(await p.locator('ul.dropdown-menu.show').count())) { await p.locator(`.sheet-hit[data-slot="${slot}"]`).click(); await w(300); }
-  await p.locator('ul.dropdown-menu.show .dropdown-item', { hasText: 'Schon abgezogen' }).click(); await w(600);
+  await p.locator('ul.dropdown-menu.show .dropdown-item', { hasText: /(Nur dieses|Schon) abgezogen/ }).click(); await w(600);
 };
 
 await zumSticker();
 await p.getByRole('button', { name: 'Ganzes Blatt' }).click().catch(() => {}); await w(600);
-await p.locator('.sticker-leiste').getByText('Aussuchen …').click(); await w(500);
-await p.locator('.modal').getByRole('button', { name: 'Keine' }).click();
-for (const i of [0, 1, 2, 3, 4]) await p.locator('.modal .auswahl-zeile').nth(i).locator('input[type=checkbox]').check();
-await p.locator('.modal').getByRole('button', { name: 'Fertig' }).click(); await w(1500);
+// Nur die ersten fünf Ordner.
+const nurFuenf = async () => {
+  await p.locator('#sticker-teil-sticker').click(); await w(300);
+  await p.locator('.sticker-kopf').getByRole('button', { name: 'Keine', exact: true }).click();
+  for (const i of [0, 1, 2, 3, 4]) await p.locator('.auswahl-zeile').nth(i).locator('input[type=checkbox]').check();
+  await w(1500);
+};
+await nurFuenf();
 await abziehen(6);
 await zieh(1, 8);
 const vorher = { welche: await welche(), blatt: await blatt() };
@@ -68,7 +72,8 @@ const hinten = leer[leer.length - 1];
 if (!leer.length) fehl('Kein leeres Feld mehr');
 else {
   await abziehen(hinten);
-  const spin = p.locator('.sticker-leiste .row-item', { hasText: 'Erstes freies Feld' });
+  await p.locator('.angefangen > button').click(); await w(300);
+  const spin = p.locator('.angefangen .row-item', { hasText: 'Erstes freies Feld' });
   await spin.locator('button').last().click(); await w(300);
   await spin.locator('button').last().click(); await w(800);
   const used = await p.evaluate(() => [...document.querySelectorAll('.sheet-preview .sheet-hit.used')].map((b) => Number(b.dataset.slot) + 1));

@@ -29,10 +29,12 @@ describe('covers for the start card from Entdecken', () => {
     const { startcoverAuswahl } = await import('../../src/bs/startcover');
     const erlaubt: { id: string; cover: string }[] = JSON.parse(readFileSync('src/bs/startkarte-erlaubt.json', 'utf8')).erlaubt;
     const index = JSON.parse(readFileSync('sources/snapshot/index-v1.json', 'utf8'));
-    const got = startcoverAuswahl(index.entries);
+    const got = startcoverAuswahl();
     expect(got.length).toBeGreaterThan(5);
+    // Der Klick auf die Startkarte öffnet die Sendung in Entdecken: jede muss dort sein.
+    expect(got.filter((k) => !index.entries.some((e: { id: string }) => e.id === k.id)).map((k) => k.id)).toEqual([]);
     expect(got.every((k) => !k.folge && erlaubt.some((x) => x.id === k.id && x.cover === k.cover))).toBe(true);
     expect(got.map((k) => k.id)).not.toContain('ard-hoerspielklassiker');
-    expect(startcoverAuswahl([{ id: 'rbb-ohrenbaer', title: 'Ohrenbär' }, { id: 'unbekannt', title: 'X' }]).map((k) => k.titel)).toEqual(['Ohrenbär']);
+    expect(got.find((k) => k.id === 'rbb-ohrenbaer')?.titel).toBe('Ohrenbär');
   });
 });

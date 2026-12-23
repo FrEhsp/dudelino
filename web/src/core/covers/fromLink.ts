@@ -4,28 +4,51 @@
  * sharing (og:image / twitter:image), the one shown when the link is posted. Only https, no service named.
  */
 
-export type LinkFetch = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<{
+import { sniffImageType } from '../stickers/image';
+import { MAX_PAGE_BYTES, MAX_PICTURE_BYTES, readLimited, TooLargeError, type Readable } from './limit';
+
+/** `stream`: the caller reads the body itself, piece by piece (GTK app: it would load small answers at once). */
+export type LinkFetch = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string>; stream?: boolean }) => Promise<{
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
+  body?: Readable['body'];
 }>;
 
 export class LinkError extends Error {}
+
+/** The full stop, comma or bracket behind a link in a sentence; a bracket opened in the link stays ("…/Bild_(2)"). */
+function withoutTail(link: string): string {
+  let t = link;
+  for (;;) {
+    const last = t[t.length - 1];
+    const open = last === ')' ? '(' : last === ']' ? '[' : '';
+    if (open ? t.split(last).length > t.split(open).length : /[.,;:!?…“”»*]/.test(last)) t = t.slice(0, -1);
+    else return t;
+  }
+}
 
 /** The first https link in a text (a pasted line may carry more). */
 export function linkIn(text: string): string | null {
   const m = /https:\/\/[^\s<>"']+/i.exec(text.trim());
   if (!m) return null;
   try {
-    return new URL(m[0]).href;
+    return new URL(withoutTail(m[0])).href;
   } catch {
     return null;
   }
 }
 
-const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const NAMED: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+/** The characters behind "&amp;", "&#39;" and "&#x2F;" in an attribute. */
+const decode = (s: string) =>
+  s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|quot|apos|lt|gt));/gi, (all, dec?: string, hex?: string, name?: string) => {
+    if (name) return NAMED[name.toLowerCase()];
+    const code = dec ? Number(dec) : parseInt(hex!, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
 
 /** The sharing picture a page names: og:image (or og:image:secure_url), else twitter:image, made absolute. */
 export function sharedPicture(html: string, page: string): string | null {
@@ -45,6 +68,8 @@ export function sharedPicture(html: string, page: string): string | null {
     if (!v) continue;
     try {
       const u = new URL(v, page);
+      // Nearly every page that still writes http:// answers over https as well; http itself is never asked.
+      if (u.protocol === 'http:') u.protocol = 'https:';
       if (u.protocol === 'https:') return u.href;
     } catch {
       /* next */
@@ -53,28 +78,35 @@ export function sharedPicture(html: string, page: string): string | null {
   return null;
 }
 
-const MAX_PAGE = 2 * 1024 * 1024;
-
 /** The picture behind a link: its bytes and type. Throws a LinkError with a sentence for the user. */
 export async function pictureFromLink(link: string, fetchFn: LinkFetch, signal?: AbortSignal): Promise<{ data: Uint8Array; mimeType: string; from: string }> {
   const url = linkIn(link);
   if (!url) throw new LinkError('Das ist kein Link (https://…).');
-  const get = async (u: string) => {
-    const r = await fetchFn(u, { signal, headers: { Accept: 'text/html,image/*;q=0.9,*/*;q=0.5' } });
-    if (!r.ok) throw new LinkError(`Die Seite antwortet nicht (Fehler ${r.status}).`);
-    return r;
+  /** The answer: a picture by its first bytes (some servers send no type for it) or by its type (SVG), else the page's text. */
+  const get = async (u: string): Promise<{ data: Uint8Array; mimeType: string } | string> => {
+    const r = await fetchFn(u, { signal, stream: true, headers: { Accept: 'text/html,image/*;q=0.9,*/*;q=0.5' } });
+    if (!r.ok) {
+      void r.body?.getReader().cancel?.().catch(() => undefined);
+      throw new LinkError(`Die Seite antwortet nicht (Fehler ${r.status}).`);
+    }
+    const type = (r.headers.get('content-type') ?? '').toLowerCase().split(';')[0].trim();
+    const page = type.includes('html');
+    let data: Uint8Array;
+    try {
+      data = await readLimited(r, page ? MAX_PAGE_BYTES : MAX_PICTURE_BYTES, page);
+    } catch (e) {
+      if (e instanceof TooLargeError) throw new LinkError(`Hinter dem Link liegen mehr als ${Math.round(MAX_PICTURE_BYTES / 1024 / 1024)} MB. Das ist zu groß für ein Cover.`);
+      throw e;
+    }
+    const sniffed = sniffImageType(data);
+    if (sniffed || type.startsWith('image/')) return { data, mimeType: sniffed ?? type };
+    return new TextDecoder().decode(data.subarray(0, MAX_PAGE_BYTES));
   };
-  let r = await get(url);
-  let type = (r.headers.get('content-type') ?? '').toLowerCase();
-  let from = url;
-  if (!type.startsWith('image/')) {
-    const html = (await r.text()).slice(0, MAX_PAGE);
-    const pic = sharedPicture(html, url);
-    if (!pic) throw new LinkError('Auf dieser Seite ist kein Bild angegeben.');
-    r = await get(pic);
-    type = (r.headers.get('content-type') ?? '').toLowerCase();
-    from = pic;
-    if (!type.startsWith('image/')) throw new LinkError('Hinter dem Link ist kein Bild.');
-  }
-  return { data: new Uint8Array(await r.arrayBuffer()), mimeType: type.split(';')[0].trim(), from };
+  const first = await get(url);
+  if (typeof first !== 'string') return { ...first, from: url };
+  const pic = sharedPicture(first, url);
+  if (!pic) throw new LinkError('Auf dieser Seite ist kein Bild angegeben.');
+  const second = await get(pic);
+  if (typeof second === 'string') throw new LinkError('Hinter dem Link ist kein Bild.');
+  return { ...second, from: pic };
 }
