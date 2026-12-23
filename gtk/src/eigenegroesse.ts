@@ -1,9 +1,10 @@
 // „Eigene Größe“ (wie CustomSizeDialog.tsx in 0.7.4): Etiketten, die die App nicht kennt, mit dem Lineal ausmessen.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { formFromParams, templateFromForm } from '../../src/features/stickers/customSize';
 import { printSetup, updatePrint } from '../../src/features/stickers/design';
+import { enterDrueckt } from './weg';
 
 const PAPIERE = [
   { value: 'sheet', label: 'Etikettenbogen', hint: 'Ausgestanzte Etiketten auf einem Bogen.' },
@@ -12,7 +13,7 @@ const PAPIERE = [
 ];
 const mmText = (v: number) => (Math.round(v * 10) / 10).toLocaleString('de-DE');
 
-export function eigeneGroesseDialog(f) {
+export function eigeneGroesseDialog(f: Fenster) {
   const form = formFromParams(printSetup.value.custom);
   const d = new Adw.Dialog({ title: 'Eigene Größe', content_width: 520, content_height: 680 });
   const tv = new Adw.ToolbarView();
@@ -37,6 +38,7 @@ export function eigeneGroesseDialog(f) {
     const r = new Adw.EntryRow({ title, text: form[key] ?? '', input_purpose: Gtk.InputPurpose.NUMBER });
     if (mm) r.add_suffix(new Gtk.Label({ label: 'mm', css_classes: ['dim-label'] }));
     r.connect('changed', () => { form[key] = r.text; pruefen(); });
+    enterDrueckt(r, () => ok);
     g.add(r);
     return r;
   };

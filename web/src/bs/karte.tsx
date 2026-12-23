@@ -8,22 +8,24 @@ import { playCue } from '../ui/sound';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { createPortal } from 'preact/compat';
-import { boxScan, card, catalog, chooseCardMethod, plat, platform, profile, settings, updateCatalog, updateSettings, selection, type CardMethod } from '../app/state';
+import { boxScan, card, catalog, chooseCardMethod, firmwareIsKnown, plat, platform, profile, releaseDecision, settings, updateCatalog, updateSettings, selection, type CardMethod } from '../app/state';
+import { useKey } from './kartenwechsel';
 import { systemSoundsPending } from '../app/pending';
 import { ADMIN_MODE, cardToQrLine, decodeCard, qrGroups, type CardData } from '../core/tonuino/card';
 import { buildShelf, type CatalogFolder, type FolderCard } from '../core/tonuino/catalog';
 import { folderName, MAX_FOLDER } from '../core/tonuino/sd';
-import { DANCE_PAUSES, describeCard, foldersInRowAfter, modeByCode, modesFor, modifiersFor, QUIZ_VARIANTS, sleepMaxMinutes, sleepMinutesOf, TNG_SEPTEMBER_2026 } from '../core/tonuino/modes';
+import { DANCE_PAUSES, describeCard, describeReadCard, foldersInRowAfter, modeByCode, modesFor, modifiersFor, QUIZ_VARIANTS, sleepMaxMinutes, sleepMinutesOf, TNG_SEPTEMBER_2026 } from '../core/tonuino/modes';
 import { adminAccessFor, batchGuide, boxGuide, effectiveAccess, releaseMatters, type AdminAccess, type GuideStart, type TngRelease } from '../core/tonuino/boxguide';
 import { phoneAppSteps, readCrashNotice, splitForPhoneApp, unknownNotice } from '../core/tonuino/androidapp';
 import { esp32CardProblem, esp32WriteRequest, normalizeBoxAddress, parseEsp32InfoPage, parseEsp32MainPage, type Esp32Box } from '../core/tonuino/esp32';
-import { RAW_FIELDS, RAW_LABELS, cardBytesText, cardFromBytes, emptyCardBytes, folderNumberOf, parseCardHex, rawCardProblems, rawValue, sleepMinutesProblem, storedCard, type FullCard } from '../core/tonuino/cardedit';
+import { RAW_FIELDS, RAW_LABELS, cardBytesText, cardFromBytes, copyNote, emptyCardBytes, folderNumberOf, parseCardHex, rawCardProblems, rawValue, sleepMinutesProblem, storedCard, type FullCard } from '../core/tonuino/cardedit';
 import { parsePastedCards, pastedLabel } from '../core/tonuino/cardlist';
 import {
   addExtraCard, addExtraCards, applyFolderCard, canRemoveExtra, cardItems, extraLabel, extras, extraSelection, folderCardData, guideEntries, isFolderExtra, isSelected,
   keepsFolderCard, newCards, partialDuplicateNote, removeExtraCard, sameCard, selectAll, setSelected, trackCounts, type CardItem,
 } from '../features/cards/items';
-import { cardLine, FRONT_MODES, modeName, nextFolder, singleItem } from '../features/cards/single';
+import { cardLine, FRONT_MODES, modeName, nextFolder, singleItem, tracksPerCardText } from '../features/cards/single';
+import { folderOfReadCard } from '../features/cards/writtenStore';
 import { newRunMemory, readCardNow, writeCards, type ReaderPort, type RunMemory } from '../features/cards/readerRun';
 import { linesFor, qrSheetPdf } from '../features/cards/qrsheet';
 import { asFormat20, format20, setFormat20 } from '../features/cards/format20';
@@ -36,13 +38,15 @@ import { design, logoImage, template } from '../features/stickers/design';
 import { renderPreview } from '../features/stickers/pipeline';
 import { SETTING_TEXTS, TNG_RELEASES } from '../features/settings/options';
 import type { NfcAccess, NfcCardInfo } from '../platform/types';
-import { alleDialogeZu, brauchtKarte, dialog, fehlerText, meldeFehler, meldung, minuten, mittel, nr2, push, schmal, zeigeHilfe, zeigeWerkzeug } from './fenster';
+import { alleDialogeZu, brauchtKarte, dialog, fehlerText, klein, meldeFehler, meldung, minuten, mittel, nr2, push, schmal, zeigeHilfe, zeigeWerkzeug, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import { Callout, CheckRow, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Menu, Page, Row, Spinner, SpinRow, SwitchRow, type MenuItem } from './ui';
 import { regalVon } from './regal';
+import { karteGemerkt } from './kartenstand';
 import './karte.css';
 import { BoxVerbinden, anschlussFreigeben } from './leser';
 import { spezialkarteDialog, symbolVon } from './spezialkarten';
+import { kopiereText } from './zwischenablage';
 
 const F_DROID = 'https://f-droid.org/packages/de.mw136.tonuino/';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,10 +55,12 @@ const gross = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const ohneName = (t: string) => gross(t.replace(/^[^:]+:\s*/, ''));
 /** Was die Box mit der Karte macht, mit „Nr.“ statt „Ordner“. */
 const beschreibe = (d: CardData, prof = profile.value) => describeCard(d, prof).replace(/Ordner (\d)/g, 'Nr. $1');
+/** Dasselbe für eine gelesene Karte: sie kann von einer Box mit anderer Firmware sein. */
+const beschreibeGelesen = (d: CardData) => describeReadCard(d, profile.value, firmwareIsKnown.value).replace(/Ordner (\d)/g, 'Nr. $1');
 const zeileVon = (d: CardData) => (d.folder === 0 || (d.mode === 11 && d.folder === 0xff) ? ohneName(describeCard(d, profile.value)) : cardLine(d).replace(/^Ordner /, 'Nr. '));
 /** Der Name eines Titels aus dem Katalog („001.mp3“ ist Titel 1). */
 const katalogTitel = (nr: number, n: number) => catalog.value?.folders[folderName(nr)]?.tracks.find((t) => parseInt(t.file, 10) === n)?.title;
-const kopieren = (text: string, gut: string) => navigator.clipboard.writeText(text).then(() => meldung(gut), (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`));
+const kopieren = (text: string, gut: string) => kopiereText(text).then(() => meldung(gut), (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`));
 /**
  * Eine Unterseite (Hilfe, Firmware, SD-Karte prüfen) aus „Karte einrichten“: erst gehen die Dialoge zu, sonst läge die
  * Seite gesperrt hinter dem Dialog, am Handy unsichtbar, und nach „Fertig“ stünde man in ihr (Audit 2, Nr. 10).
@@ -74,7 +80,7 @@ export function kartenText(data: Uint8Array): string {
   if (d.kind === 'foreign') return 'Keine TonUINO-Karte.';
   if (d.kind === 'bad-version') return `TonUINO-Karte mit unbekannter Version ${d.version}.`;
   const title = d.data.folder ? catalog.value?.folders[folderName(d.data.folder)]?.title : undefined;
-  const text = beschreibe(d.data);
+  const text = beschreibeGelesen(d.data);
   return (title ? `${text.replace(/\.$/, '')} („${title}“).` : text) + (d.data.version === 1 ? ' Im Kartenformat für TonUINO 2.0.' : '');
 }
 
@@ -93,15 +99,18 @@ function wege(): Weg[] {
   ];
 }
 function WomitZeile({ ws, weg }: { ws: Weg[]; weg: Weg }) {
-  return <ComboRow title="Womit" value={weg.id} options={ws.map((w) => ({ value: w.id, label: w.geht ? w.name : `${w.name} (${w.warum})`, disabled: !w.geht }))} onChange={(v) => chooseCardMethod(v)} />;
+  return <ComboRow title="Karte einrichten mit" value={weg.id} options={ws.map((w) => ({ value: w.id, label: w.geht ? w.name : `${w.name} (${w.warum})`, disabled: !w.geht }))} onChange={(v) => chooseCardMethod(v)} />;
 }
 const gewaehlterWeg = (ws: Weg[]) => ws.find((w) => w.id === settings.value.cardMethod && w.geht) ?? ws[0];
 
-/** Wege, deren Hauptknopf unten fest steht: der Leser, und USB, solange die Box noch nicht verbunden ist. */
-const mitFuss = (w: CardMethod) => w === 'reader' || (w === 'usb' && plat().capabilities.serial && logSession.link.value.kind !== 'connected');
+/** Wege, deren Hauptknopf unten fest steht: an der Box „Karte ist fertig“, der Leser, und USB, solange die Box noch nicht verbunden ist. */
+const mitFuss = (w: CardMethod, items: CardItem[]) => (w === 'box' && merkbar(items).length > 0) || w === 'reader' || (w === 'usb' && plat().capabilities.serial && logSession.link.value.kind !== 'connected');
+
+/** Die Ordner dieser Karten, die sich merken lassen: nur mit SD-Karte, und nur die eigene Karte eines Ordners. */
+const merkbar = (items: CardItem[]) => (catalog.value ? items.filter((i) => i.folder && !i.unsupported).map((i) => i.folder!) : []);
 
 /**
- * "Nächste Karte" at the reader: `nr` says which number comes after the card just written (null: none), `item` makes
+ * "Nächste Karte" at the reader and at the box: `nr` says which number comes after the card just written (null: none), `item` makes
  * the card for that number and shows it in the dialog behind.
  */
 interface Naechste { nr: (folder: number) => number | null; item: (nr: number) => CardItem }
@@ -112,7 +121,7 @@ function WegPanel({ weg, items, naechste, fuss }: { weg: CardMethod; items: Card
   if (weg === 'reader') return <LeserWeg items={items} naechste={naechste} fuss={fuss} />;
   if (weg === 'usb') return <UsbWeg items={items} fuss={fuss} />;
   if (weg === 'wifi') return <WlanWeg items={items} />;
-  return <BoxWeg items={items} />;
+  return <BoxWeg items={items} naechste={naechste} fuss={fuss} />;
 }
 
 // ====================================================================== wie die Karte spielt
@@ -137,7 +146,8 @@ const nummern = (a: number, b: number) => Array.from({ length: Math.max(0, b - a
 let spielartNr = 0;
 
 /** „So soll sie spielen“: die vier Arten vorn, „Mehr Arten“ aufklappbar, darunter was die Art noch braucht. */
-function ModeWahl({ wert, onWahl, ordner, titel, titelName, mitTiteln, unten }: { wert: Required<FolderCard>; onWahl: (v: Required<FolderCard>) => void; ordner: number; titel: number; titelName?: (n: number) => string | undefined; mitTiteln?: ReadonlySet<number>; unten?: any }) {
+/** `feld`: als eine Zeile mit Auswahlfeld statt aller Arten untereinander (kleines Fenster). */
+function ModeWahl({ wert, onWahl, ordner, titel, titelName, mitTiteln, unten, feld }: { feld?: boolean; wert: Required<FolderCard>; onWahl: (v: Required<FolderCard>) => void; ordner: number; titel: number; titelName?: (n: number) => string | undefined; mitTiteln?: ReadonlySet<number>; unten?: any }) {
   const prof = profile.value;
   const alle = modesFor(prof, { advanced: settings.value.advancedModes || !!modeByCode(wert.mode)?.advanced });
   const vorn = FRONT_MODES.filter((m) => alle.some((x) => x.code === m.mode));
@@ -157,11 +167,20 @@ function ModeWahl({ wert, onWahl, ordner, titel, titelName, mitTiteln, unten }: 
     info?.params === 'track' ? <ComboRow key="t" title="Welcher Titel?" value={wert.special} options={nummern(1, bis).map((n) => ({ value: n, label: name(n) }))} onChange={(n) => onWahl({ ...wert, special: n })} /> : null,
     info?.params === 'range' ? <ComboRow key="v" title="Von Titel" value={wert.special} options={nummern(1, bis).map((n) => ({ value: n, label: name(n) }))} onChange={(n) => onWahl({ ...wert, special: n, special2: Math.max(n, wert.special2) })} /> : null,
     info?.params === 'range' ? <ComboRow key="b" title="Bis Titel" value={wert.special2} options={nummern(wert.special || 1, bis).map((n) => ({ value: n, label: name(n) }))} onChange={(n) => onWahl({ ...wert, special2: n })} /> : null,
-    info?.params === 'folderRangeTracks' ? <ComboRow key="p" title="Titel pro Auflegen" value={wert.special + 1} options={nummern(1, 30).map((n) => ({ value: n, label: String(n) }))} onChange={(n) => onWahl({ ...wert, special: n - 1 })} /> : null,
+    info?.params === 'folderRangeTracks' ? <ComboRow key="p" title="Titel pro Auflegen" value={wert.special + 1} options={nummern(1, 30).map((n) => ({ value: n, label: tracksPerCardText(n, catalog.value?.folders[folderName(ordner)]?.tracks ?? [], titel) }))} onChange={(n) => onWahl({ ...wert, special: n - 1 })} /> : null,
     ueberraschung ? <ComboRow key="u" title="Welche Ordner?" subtitle={wert.special2 ? 'Bei jedem Auflegen zufällig einer, ein angefangener zuerst' : undefined} value={wert.special2} options={[{ value: 0, label: 'Nur dieser' }, ...nummern(1, Math.max(letzte, wert.special2)).map((n) => ({ value: n, label: `Ordner ${nr2(ordner)} bis ${nr2(ordner + n)}` }))]} onChange={(n) => onWahl({ ...wert, special2: n })} /> : null,
     info?.params === 'quiz' ? <ComboRow key="q" title="Art des Quiz" value={Math.max(0, QUIZ_VARIANTS.findIndex((q) => q.special === wert.special && q.special2 === wert.special2))} options={QUIZ_VARIANTS.map((q, i) => ({ value: i, label: q.label }))} onChange={(i) => onWahl({ ...wert, special: QUIZ_VARIANTS[i].special, special2: QUIZ_VARIANTS[i].special2 })} /> : null,
     info?.requires ? <Row key="r" icon="exclamation-triangle" iconTone="warning" title={BRAUCHT[info.requires]} suffix={info.requires === 'quiz' || info.requires === 'memory' ? <Knopf art="flat" onClick={ausDialog(() => zeigeWerkzeug('firmware'))}>Firmware</Knopf> : undefined} /> : null,
   ].filter(Boolean);
+  if (feld) {
+    const text = (code: number) => FRONT_MODES.find((x) => x.mode === code)?.name ?? modeName(code);
+    return (
+      <Group>
+        <ComboRow title="So soll sie spielen" subtitle={info?.tagline} value={wert.mode} options={[...vorn.map((m) => m.mode), ...andere.map((m) => m.code)].map((c) => ({ value: c, label: text(c) }))} onChange={setze} />
+        {extra}{unten}
+      </Group>
+    );
+  }
   return (
     <>
       <Group title="So soll sie spielen">
@@ -201,12 +220,32 @@ function StickerVorschau({ nr, titel }: { nr: number; titel: string }) {
       .catch(() => undefined);
     return () => { lebt = false; if (obj) URL.revokeObjectURL(obj); };
   }, [nr, titel]);
-  return <span class="d-inline-flex align-items-center justify-content-center" style={{ width: schmal.value ? 96 : 120, height: schmal.value ? 62 : 76 }}>{url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 4, boxShadow: '0 0 0 1px var(--bs-border-color)' }} /> : null}</span>;
+  const eng = schmal.value || klein.value;
+  return <span class="d-inline-flex align-items-center justify-content-center" style={{ width: eng ? 96 : 120, height: eng ? 62 : 76 }}>{url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 4, boxShadow: '0 0 0 1px var(--bs-border-color)' }} /> : null}</span>;
 }
 
 // ====================================================================== an der Box
 
-function BoxWeg({ items }: { items: CardItem[] }) {
+/**
+ * „An der Box“ sieht das Programm die Karte nicht: der Knopf unten merkt sie („Ohne Karte“ auf „Meine Box“) und bietet
+ * die nächste an.
+ */
+function BoxFertig({ items, naechste }: { items: CardItem[]; naechste?: Naechste }) {
+  const [fertig, setFertig] = useState(false);
+  const kasten = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (fertig) kasten.current?.querySelector('button')?.focus(); }, [fertig]);
+  const text = items.length === 1 ? 'Karte ist fertig' : 'Alle Karten sind fertig';
+  if (!fertig) return <Knopf art="suggested" pill onClick={() => { karteGemerkt(...merkbar(items)); setFertig(true); }}>{text}</Knopf>;
+  const n = items.length === 1 && naechste ? naechste.nr(items[0].data.folder) : null;
+  return (
+    <span ref={kasten} class="d-flex flex-wrap align-items-center justify-content-center gap-3">
+      <span class="d-inline-flex align-items-center gap-2" role="status"><Icon name="check-lg" class="text-success-adw" />{text}</span>
+      {n && naechste ? <Knopf art="suggested" pill onClick={() => naechste.item(n)}>Nächste Karte: Nr. {nr2(n)}</Knopf> : null}
+    </span>
+  );
+}
+
+function BoxWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Naechste; fuss?: HTMLElement | null }) {
   const prof = profile.value;
   const [start, setStart] = useState<GuideStart>('blank');
   const [index, setIndex] = useState(0);
@@ -219,11 +258,12 @@ function BoxWeg({ items }: { items: CardItem[] }) {
   const modifier = item.data.folder === 0 && item.data.mode !== ADMIN_MODE;
   const adminMenue = run || start === 'reuse' || modifier;
   const trackCount = (n: number) => counts.get(n);
-  const release = settings.value.tngRelease;
+  const { release, detected } = releaseDecision.value;
   void logSession.revision.value;
   const buttons = knownKeys(logSession.source.kind === 'live' ? logSession.book.info : undefined);
   const result = run ? batchGuide(item.data.folder, item.data.special, last.data.special, prof, { access, trackCount, buttons }) : boxGuide(item.data, prof, { start, access, trackCount, release, buttons });
-  const fragVersion = prof === 'tng' && items.some((i) => releaseMatters(i.data));
+  // Hat die Box ihre Version schon gemeldet, wird nicht danach gefragt.
+  const fragVersion = !detected && prof === 'tng' && items.some((i) => releaseMatters(i.data));
   const titelNr = catalog.value?.folders[folderName(item.data.folder)]?.title || `Nr. ${nr2(item.data.folder)}`;
   const ton = soundsNotice(card.value && ({ ...card.value, soundsPending: systemSoundsPending.value } as any));
   const zugang: Record<AdminAccess, string> = { buttons: 'Tasten', card: 'Admin-Karte', pin: 'PIN', calc: 'Rechenaufgabe' };
@@ -267,6 +307,7 @@ function BoxWeg({ items }: { items: CardItem[] }) {
           </ExpanderRow>
         </Group>
       ) : null}
+      {result.ok && fuss && merkbar(items).length ? createPortal(<BoxFertig key={items.map((i) => i.key).join('|')} items={items} naechste={naechste} />, fuss) : null}
     </>
   );
 }
@@ -301,7 +342,7 @@ function QrWeg({ items }: { items: CardItem[] }) {
         {unknown.length ? <Row icon="info-circle" title={unknownNotice(unknown.map((i) => i.title))} /> : null}
         {phoneAppSteps(gruppen.length > 1).map((st, i) => <Row key={i} prefix={<span class="title-3 text-accent numeric" style={{ width: '1.5em', textAlign: 'center' }}>{i + 1}</span>} title={st} />)}
         {items.length > 1 ? <ComboRow title="Karten pro Code" value={proCode} options={[1, 4, 8, 99].map((n) => ({ value: n, label: n === 99 ? 'alle' : String(n) }))} onChange={setProCode} /> : null}
-        <Row icon="android2" title="App bei F-Droid" extern onClick={() => void plat().openExternal(F_DROID)} />
+        <Row icon="android2" title="App bei F-Droid" extern onClick={() => linkOeffnen(F_DROID)} />
       </Group>
       <div class="d-flex flex-wrap gap-4 justify-content-center mb-3">
         {gruppen.map((g, i) => (
@@ -365,7 +406,7 @@ function SchreibBlatt({ start, leser, memory, naechste, zu, onRev }: { start: Ca
         occupied: (uid, raw) => setB((x) => ({ kind: 'occupied', index: 'index' in x ? x.index : 0, uid, now: kartenText(raw) })),
         writing: () => setB((x) => ({ kind: 'writing', index: 'index' in x ? x.index : 0 })),
         verified: (_k, ok) => void (pruef = ok),
-        written: (key) => { setB({ kind: 'written', index: liste.findIndex((i) => i.key === key), checked: pruef }); pruef = null; onRev(); void playCue('cardWritten'); },
+        written: (key) => { if (pruef !== false) karteGemerkt(liste.find((i) => i.key === key)?.folder); setB({ kind: 'written', index: liste.findIndex((i) => i.key === key), checked: pruef }); pruef = null; onRev(); void playCue('cardWritten'); },
         remove: () => {},
       }, c.signal, ueber);
       if (c.signal.aborted) return;
@@ -422,9 +463,18 @@ function SchreibBlatt({ start, leser, memory, naechste, zu, onRev }: { start: Ca
   );
 }
 
+/** Der zuletzt gewählte Leser, sonst einer für Funkkarten: manche Geräte melden ihren Chipkartenschacht mit (SAM). */
+const LESER_KEY = 'dudelo-nfc-leser';
+function leserAus(l: string[]): string | null {
+  let gemerkt: string | null = null;
+  try { gemerkt = localStorage.getItem(LESER_KEY); } catch { /* egal */ }
+  return l.find((x) => x === gemerkt) ?? l.find((x) => /picc|contactless|\bCL\b|nfc|acr122/i.test(x) && !/\bsam\b/i.test(x)) ?? l.find((x) => !/\bsam\b/i.test(x)) ?? l[0] ?? null;
+}
+
 function LeserWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Naechste; fuss?: HTMLElement | null }) {
   const nfc = plat().nfc;
   const [leser, setLeser] = useState<string | null | undefined>(undefined);
+  const [alle, setAlle] = useState<string[]>([]);
   const [fehler, setFehler] = useState<{ text: string; hints: Hinweis[] } | null>(null);
   const [auf, setAuf] = useState<string | null>(null);
   const [, setRev] = useState(0);
@@ -434,29 +484,48 @@ function LeserWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Nae
     setFehler(null); setLeser(undefined);
     try {
       const l = await nfc.listReaders();
-      setLeser(l[0] ?? null);
+      setAlle(l);
+      setLeser(leserAus(l));
       if (!l.length) setFehler({ text: 'NFC-Leser nicht gefunden.', hints: [] });
     } catch (e) { setLeser(null); setFehler({ text: fehlerText(e), hints: hinweiseVon(e) }); }
   };
   useEffect(() => { void suchen(); }, []);
+  // Kein Leser da: alle paar Sekunden nachsehen, ein eben eingesteckter erscheint von selbst.
+  useEffect(() => {
+    if (leser !== null) return;
+    const uhr = setInterval(() => void nfc.listReaders().then((l) => { if (l.length) { setFehler(null); setAlle(l); setLeser(leserAus(l)); } }).catch(() => undefined), 3000);
+    return () => clearInterval(uhr);
+  }, [leser]);
   // Solange nichts geschrieben wird: liegt eine Karte auf dem Leser, und was steht drauf?
   useEffect(() => {
     if (!leser) return;
     let an = true;
+    // Eine gelesene Karte zählt für „Ohne Karte“, sobald sie wieder vom Leser ist: wird sie vorher beschrieben oder
+    // gelöscht, gilt das Neue (A1).
+    let gelesen = 0;
+    const merke = () => { if (gelesen) karteGemerkt(gelesen); gelesen = 0; };
     (async () => {
       let gezeigt: string | null = null;
       while (an) {
-        if (schreibt.current) { gezeigt = null; await sleep(500); continue; }
+        if (schreibt.current) { gelesen = 0; gezeigt = null; await sleep(500); continue; }
         let c: NfcCardInfo | null = null;
-        try { c = await nfc.waitForCard(leser, 1500); } catch { c = null; }
+        try { c = await nfc.waitForCard(leser, 1500); } catch {
+          c = null;
+          // Den Leser abgezogen? Dann nicht weiter „Keine Karte auf dem Leser“ sagen.
+          const l = await nfc.listReaders().catch(() => [] as string[]);
+          if (an && !l.includes(leser)) { setAuf(null); void suchen(); break; }
+          await sleep(1000);
+        }
         if (!an) break;
-        if (!c) { if (gezeigt !== null) { gezeigt = null; setAuf(null); } continue; }
+        if (!c) { merke(); if (gezeigt !== null) { gezeigt = null; setAuf(null); } continue; }
         if (c.uid !== gezeigt) {
-          try { const r = await nfc.read(leser); if (an && !schreibt.current) setAuf(kartenText(r.data)); } catch { if (an) setAuf('Auf dem Leser liegt eine Karte.'); }
+          merke();
+          try { const r = await nfc.read(leser); if (an && !schreibt.current) { setAuf(kartenText(r.data)); gelesen = folderOfReadCard(r.data, (n) => trackCounts(boxScan.peek()).get(n)) ?? 0; } } catch { if (an) setAuf('Auf dem Leser liegt eine Karte.'); }
           gezeigt = c.uid;
         }
         await sleep(400);
       }
+      if (!schreibt.current) merke();
     })();
     return () => { an = false; };
   }, [leser]);
@@ -485,6 +554,8 @@ function LeserWeg({ items, naechste, fuss }: { items: CardItem[]; naechste?: Nae
     <>
       <Group title="Mit dem NFC-Leser einrichten" suffix={<Menu label="Mehr zum NFC-Leser" items={menue} />}>
         <Row icon={leser ? 'credit-card-2-front' : leser === null ? 'exclamation-triangle' : undefined} iconTone={leser === null ? 'warning' : undefined} prefix={leser === undefined ? <Spinner /> : undefined} title={<span aria-live="polite">{status}</span>} suffix={leser === null ? <Knopf art="flat" onClick={hilfe('kartenleser')}>Hilfe</Knopf> : undefined} />
+        {leser && alle.length > 1 ? <ComboRow title="Leser" value={leser} options={alle.map((x) => ({ value: x, label: x }))} onChange={(x) => { try { localStorage.setItem(LESER_KEY, x); } catch { /* egal */ } setAuf(null); setLeser(x); }} /> : null}
+        {leser === null ? <Row title="Geht auch ohne Leser" suffix={<Knopf onClick={() => chooseCardMethod('box')}>An der Box</Knopf>} /> : null}
         {fehler ? <HinweisZeilen hints={fehler.hints} /> : null}
         {items.length > 1 ? items.map((i) => <Row key={i.key} icon={memory.current.done.has(i.key) ? 'check-circle' : 'circle'} iconTone={memory.current.done.has(i.key) ? 'success' : undefined} title={i.title} subtitle={i.summary} />) : null}
       </Group>
@@ -500,7 +571,16 @@ function kartePruefen(leser: string, schreibt: { current: boolean }) {
   schreibt.current = true;
   void dialog((zu) => <PruefDialog leser={leser} zu={zu} />).then(() => (schreibt.current = false));
 }
-function PruefDialog({ leser, zu }: { leser: string; zu: () => void }) {
+/** Werkstatt: eine Karte am NFC-Leser lesen, nachmachen, ändern oder löschen, ohne einen Ordner einzurichten. */
+export async function karteAmLeser() {
+  let l: string[];
+  try { l = await plat().nfc.listReaders(); } catch (e) { meldeFehler(fehlerText(e), { label: 'Hilfe', tun: hilfe('kartenleser') }); return; }
+  const leser = leserAus(l);
+  if (!leser) { meldeFehler('NFC-Leser nicht gefunden.', { label: 'Hilfe', tun: hilfe('kartenleser') }); return; }
+  const schreibt = { current: false };
+  void dialog((zu) => <PruefDialog leser={leser} zu={zu} loeschen={() => { zu(); karteLoeschen(leser, schreibt); }} />);
+}
+function PruefDialog({ leser, zu, loeschen }: { leser: string; zu: () => void; loeschen?: () => void }) {
   const nfc = plat().nfc;
   const [z, setZ] = useState<{ busy: boolean; data?: Uint8Array; uid?: string; fehler?: string }>({ busy: true });
   const lesen = async () => {
@@ -521,8 +601,9 @@ function PruefDialog({ leser, zu }: { leser: string; zu: () => void }) {
         {z.data ? <Row icon="credit-card-2-front" title={kartenText(z.data)} subtitle={`Kennung der Karte ${z.uid}`} /> : null}
         {z.data && k ? (
           <>
-            {bekannt ? <Row title="Nachmachen" subtitle="Gleiche Karte in die Liste" chevron onClick={async () => { await schreibeListe(k); zu(); }} /> : null}
+            {bekannt ? <Row title="Nachmachen" subtitle="Gleiche Karte in die Liste" chevron onClick={async () => { await schreibeListe(k, copyNote(z.data!, firmwareIsKnown.value)); zu(); }} /> : null}
             <Row title="Ändern …" chevron onClick={() => { zu(); void freieKarte(false, k); }} />
+            {loeschen ? <Row title="Löschen …" chevron onClick={loeschen} /> : null}
           </>
         ) : null}
         {z.data ? (
@@ -633,6 +714,13 @@ function UsbSchreiber({ items }: { items: CardItem[] }) {
   }, [w]);
   const st: UsbStep = w.step;
   useSchreibt(w.running);
+  const gemerkt = useRef(new Set<string>());
+  useEffect(() => {
+    const neu = items.filter((i) => { const o = w.outcomes.get(i.key); return (o === 'written' || o === 'checked') && !gemerkt.current.has(i.key); });
+    if (!neu.length) return;
+    for (const i of neu) gemerkt.current.add(i.key);
+    karteGemerkt(...neu.map((i) => i.folder));
+  });
   const nichtMoeglich = items.map((i) => ({ i, why: UsbCardWriter.problemOf(i.data) })).filter((x) => x.why);
   const schreibbar = items.length - nichtMoeglich.length;
   const erste = w.firstOpen();
@@ -696,7 +784,7 @@ function WlanWeg({ items }: { items: CardItem[] }) {
   const [busy, setBusy] = useState(false);
   useSchreibt(busy);
   if (!p.capabilities.wifiBox) {
-    return <Group title="WLAN an die Box"><Row icon="wifi-off" title="Im Browser nicht verfügbar" subtitle="Nur in der Desktop-App für Windows und Linux." /></Group>;
+    return <Group title="WLAN an die Box"><Row icon="wifi-off" title="Im Browser nicht verfügbar" subtitle="Nur in der Desktop-App für Windows, Mac und Linux." /></Group>;
   }
   const it = items[Math.min(index, items.length - 1)];
   const req = it ? esp32WriteRequest(it.data) : null;
@@ -733,6 +821,7 @@ function WlanWeg({ items }: { items: CardItem[] }) {
     setBusy(false);
   };
   const fertig = () => {
+    karteGemerkt(it?.folder);
     if (index < items.length - 1) { setIndex(index + 1); setGesendet(false); setZustand({ text: 'Nächste Karte.', ok: true }); }
     else { setZustand({ text: items.length > 1 ? 'Fertig. Alle Karten sind eingerichtet.' : 'Fertig. Die Karte ist eingerichtet.', ok: true }); setGesendet(false); }
   };
@@ -757,13 +846,14 @@ function WlanWeg({ items }: { items: CardItem[] }) {
 // ====================================================================== in die Liste
 
 /** Legt eine Karte in die Liste und wählt sie aus; eine, die schon drinsteht, wird nur ausgewählt (addToList). */
-async function schreibeListe(k: FullCard): Promise<{ data: CardData; label: string }> {
+/** `hinweis`: was beim Nachmachen einer gelesenen Karte zu wissen ist (copyNote). */
+async function schreibeListe(k: FullCard, hinweis?: string): Promise<{ data: CardData; label: string }> {
   const data = storedCard(k);
   const da = cardItems.value.find((i) => sameCard(i.data, data));
   if (da) { if (!isSelected(da)) setSelected(da, true); meldung(`Diese Karte steht schon in der Liste: „${da.title}“.`); return { data: da.data, label: da.title }; }
   const label = extraLabel(data, profile.value);
   await addExtraCard(data, label);
-  meldung('Die Karte steht jetzt in der Liste.');
+  meldung(`Die Karte steht jetzt in der Liste.${hinweis ? ` ${hinweis}` : ''}`);
   return { data, label };
 }
 
@@ -823,7 +913,7 @@ function FreiDialog({ bytes, start, zu }: { bytes: boolean; start?: FullCard; zu
       </Group>
       {art === 'folder' && modeByCode(k.mode) ? <ModeWahl wert={{ mode: k.mode, special: k.special, special2: k.special2 }} onWahl={(v) => setK({ ...k, ...v })} ordner={k.folder} titel={titel ?? 255} mitTiteln={mitTiteln} /> : null}
       <Group>
-        <Row icon="credit-card-2-front" title="So liest die Box die Karte" subtitle={gesperrt && !schlaf ? 'Eingabe stimmt noch nicht.' : `${beschreibe(k, prof)}${k.version === 1 ? ' Im Kartenformat für TonUINO 2.0.' : ''}`} />
+        <Row icon="credit-card-2-front" title="So liest die Box die Karte" subtitle={gesperrt && !schlaf ? 'Eingabe stimmt noch nicht.' : `${start ? beschreibeGelesen(k) : beschreibe(k, prof)}${k.version === 1 ? ' Im Kartenformat für TonUINO 2.0.' : ''}`} />
         {probleme.map((p) => <Row key={p} icon="exclamation-triangle" iconTone="warning" title={p} />)}
         <ExpanderRow title="Zahlen und Bytes" subtitle="Wie in TonUINO NFC Tools" offen={bytes}>
           {RAW_FIELDS.map((f) => (
@@ -902,6 +992,7 @@ function OrdnerArtDialog({ nr, zu }: { nr: number; zu: () => void }) {
   const mitTiteln = useMemo(() => new Set(scan ? buildShelf(scan, cat).filter((s) => s.folder && s.trackCount > 0).map((s) => s.number) : []), [scan, cat]);
   const [wert, setWert] = useState<Required<FolderCard>>(() => { const d = folderCardData(nr, e?.card, e?.kind); return { mode: d.mode, special: d.special, special2: d.special2 }; });
   const [busy, setBusy] = useState(false);
+  const key = useKey();
   const speichern = async () => {
     if (keepsFolderCard(e, wert)) return zu();
     setBusy(true);
@@ -911,7 +1002,7 @@ function OrdnerArtDialog({ nr, zu }: { nr: number; zu: () => void }) {
         const x: CatalogFolder = c.folders[name] ?? (c.folders[name] = { title: `Ordner ${name}`, tracks: [], addedAt: now, updatedAt: now } as CatalogFolder);
         applyFolderCard(x, wert);
         x.updatedAt = now;
-      }, { touchFolders: e ? [] : [nr] });
+      }, { touchFolders: e ? [] : [nr], key });
       zu();
     } catch (err) { meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`); setBusy(false); }
   };
@@ -1028,11 +1119,13 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
     return { folder: n, mode: p.mode, special: p.special, special2: p.special2 };
   };
   const itemFuer = (n: number, sp: Required<FolderCard> | null): CardItem => {
-    const it = singleItem(datenFuer(n, sp), { title: fest ? fest.label : titelVon(n), trackCount: scan ? (x) => zaehler.get(x) : undefined, profile: prof, release: settings.value.tngRelease });
+    const it = singleItem(datenFuer(n, sp), { title: fest ? fest.label : titelVon(n), trackCount: scan ? (x) => zaehler.get(x) : undefined, profile: prof, release: releaseDecision.value.release, known: firmwareIsKnown.value });
     return format20.value ? asFormat20([it])[0] : it;
   };
   const d = datenFuer(ordner, spiel);
   const item = itemFuer(ordner, spiel);
+  // Eine Spezialkarte oder weitere Karte ist nicht die eigene Karte des Ordners: ohne `folder`, wie in der Liste.
+  const sache = fest ? { ...item, folder: undefined } : item;
   const titel = fest ? fest.label : titelVon(ordner);
   const s = regal.find((x) => x.number === ordner);
   // Ohne Namen ist der Titel schon „Nr. 01“: darunter dann die Art der Karte (wie GTK), nicht noch einmal die Nummer.
@@ -1051,6 +1144,7 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
     item: (n) => { setOrdner(n); setSpiel(null); return { ...itemFuer(n, null), key: `n${n}-${Date.now()}` }; },
   };
 
+  const spalte = __DESK__ ? 'col-6' : 'col-12 col-md-6';
   const [fuss, setFuss] = useState<HTMLElement | null>(null);
   const nimm = (n: number) => { setFest(undefined); setOrdner(n); setSpiel(null); };
   // „Andere Karte“ wie ordnerWahl() der GTK-App: jede Nummer, eine Spezialkarte oder eine aus der Box.
@@ -1059,6 +1153,7 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
   const frei = async (bytes: boolean) => { const r = await freieKarte(bytes); if (r) { setFest(r.data.folder === 0 || !modeByCode(r.data.mode) ? r : undefined); if (r.data.folder && modeByCode(r.data.mode)) { setFest(undefined); setOrdner(r.data.folder); setSpiel({ mode: r.data.mode, special: r.data.special, special2: r.data.special2 }); } } };
   // The way of playing just chosen holds in „Viele Karten“ too: it is noted for the folder, as „So spielt die Karte“
   // in the folder does (audit 1, E18).
+  const key = useKey();
   const merkeSpiel = async () => {
     const name = folderName(ordner), e = cat?.folders[name];
     if (fest || !spiel || keepsFolderCard(e, spiel)) return;
@@ -1067,7 +1162,7 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
       const x: CatalogFolder = c.folders[name] ?? (c.folders[name] = { title: `Ordner ${name}`, tracks: [], addedAt: now, updatedAt: now } as CatalogFolder);
       applyFolderCard(x, spiel);
       x.updatedAt = now;
-    }, { touchFolders: e ? [] : [ordner] }).catch((err) => meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`));
+    }, { touchFolders: e ? [] : [ordner], key }).catch((err) => meldeFehler(`Nicht gespeichert: ${fehlerText(err)}`));
   };
   const viele = () => { if (!fest && !selection.value.has(ordner)) selection.value = new Set([...selection.value, ordner]); void merkeSpiel(); zu(); vieleKarten(); };
   const menue: MenuItem[] = [
@@ -1078,29 +1173,30 @@ function KarteDialog({ nr, fest: festStart, zu }: { nr?: number; fest?: { data: 
     { label: 'Kartenformat für TonUINO 2.0', icon: 'clock-history', checked: format20.value, onClick: () => setFormat20(!format20.value) },
   ];
   return (
-    // Escape, Browser-Zurück und die Zurück-Geste schließen wie „Fertig“, nur nicht, solange eine Karte per USB oder WLAN
-    // an die Box geht (Audit 2, Nr. 9). Statt des X steht „Fertig“ da (ohneX).
-    <Dialog titel="Karte einrichten" zu={zu} fest={schreibtGerade.value} ohneX groesse={schmal.value ? 'md' : 'xl'} footer={mitFuss(weg.id) ? <div ref={setFuss} class="w-100 d-flex flex-wrap gap-2 justify-content-center" /> : undefined}
+    // Escape, Browser-Zurück und die Zurück-Geste schließen wie „Schließen“, nur nicht, solange eine Karte per USB oder WLAN
+    // an die Box geht (Audit 2, Nr. 9). Statt des X steht „Schließen“ da (ohneX).
+    <Dialog titel="Karte einrichten" zu={zu} fest={schreibtGerade.value} ohneX groesse={schmal.value ? 'md' : 'xl'} footer={mitFuss(weg.id, [sache]) ? <div ref={setFuss} class="w-100 d-flex flex-wrap gap-2 justify-content-center" /> : undefined}
       start={<Menu label="Mehr zur Karte" end={false} items={menue} />}
       end={<span class="d-flex align-items-center gap-1 me-1">
         {festStart ? null : schmal.value ? <Knopf art="flat" icon="collection" label="Viele Karten auf einmal" onClick={viele} /> : <Knopf art="flat" onClick={viele}>Viele Karten</Knopf>}
-        <Knopf art={weg.id === 'box' || weg.id === 'qr' ? 'suggested' : 'default'} onClick={zu}>Fertig</Knopf>
+        <Knopf art={weg.id === 'qr' || (weg.id === 'box' && !mitFuss('box', [sache])) ? 'suggested' : 'default'} onClick={zu}>Schließen</Knopf>
       </span>}><div class="bs-karte karte-haupt">
       {/* Like GTK: left what goes on the card, right how it gets there; one column below Bootstrap's md. */}
-      <div class="row gx-5">
-        <div class="col-12 col-md-6">
+      {/* Am Desktop ist der Dialog auch im kleinsten Fenster breit genug für beide Spalten. */}
+      <div class={`row ${__DESK__ && klein.value ? 'gx-4' : 'gx-5'}`}>
+        <div class={spalte}>
           <Group>
             <Row prefix={fest ? <span class="d-inline-flex align-items-center justify-content-center title-1 text-accent" style={{ width: 56, height: 56 }}><Icon name={symbolVon(d)} /></span> : <StickerVorschau nr={ordner} titel={titel} />}
               title={<span class="heading">{titel}</span>} subtitle={unter} />
             {festStart ? null : <Row icon="card-list" title="Andere Karte" chevron onClick={waehleOrdner} />}
           </Group>
           {fest ? (item.unsupported || item.needs || item.problems.length ? <Group><Warnungen it={item} /></Group> : null) : (
-            <ModeWahl wert={{ mode: d.mode, special: d.special ?? 0, special2: d.special2 ?? 0 }} onWahl={setSpiel} ordner={ordner} titel={tracks} titelName={titelName} mitTiteln={scan ? mitTiteln : undefined} unten={item.unsupported || item.needs || item.problems.length ? <Warnungen it={item} /> : undefined} />
+            <ModeWahl feld={klein.value} wert={{ mode: d.mode, special: d.special ?? 0, special2: d.special2 ?? 0 }} onWahl={setSpiel} ordner={ordner} titel={tracks} titelName={titelName} mitTiteln={scan ? mitTiteln : undefined} unten={item.unsupported || item.needs || item.problems.length ? <Warnungen it={item} /> : undefined} />
           )}
         </div>
-        <div class="col-12 col-md-6">
+        <div class={spalte}>
           <Group><WomitZeile ws={ws} weg={weg} /></Group>
-          <WegPanel key={`${weg.id}`} weg={weg.id} items={[item]} naechste={naechste} fuss={fuss} />
+          <WegPanel key={`${weg.id}`} weg={weg.id} items={[sache]} naechste={naechste} fuss={fuss} />
         </div>
       </div>
     </div></Dialog>
@@ -1180,10 +1276,10 @@ function VieleSeite() {
     </>
   );
   // Zwei Spalten erst, wenn beide Platz haben; die Breite kommt als Signal aus fenster.tsx und folgt dem Fenster.
-  // Schmal steht „Womit“ über der langen Liste, nicht erst nach allen Karten (wie GTK, Audit 0.4.8 L19).
+  // Schmal steht „Karte einrichten mit“ über der langen Liste, nicht erst nach allen Karten (wie GTK, Audit 0.4.8 L19).
   const breit = !mittel.value;
   return (
-    <Page titel="Viele Karten auf einmal" voll={breit} breit={!breit} unten={mitFuss(weg.id) && gewaehlt.length ? <div ref={setFuss} class="d-flex flex-wrap gap-2 justify-content-center p-2 border-top fuss-sicher" /> : undefined}><div class="bs-karte">
+    <Page titel="Viele Karten auf einmal" voll={breit} breit={!breit} unten={mitFuss(weg.id, gewaehlt) && gewaehlt.length ? <div ref={setFuss} class="d-flex flex-wrap gap-2 justify-content-center p-2 border-top fuss-sicher" /> : undefined}><div class="bs-karte">
       {breit ? (
         <div class="row g-5 mx-auto" style={{ maxWidth: 1400 }}>
           <div class="col-6">{links}</div>

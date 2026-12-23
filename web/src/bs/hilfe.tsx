@@ -2,7 +2,7 @@
 // Themen, Seiten mit aufklappbaren Teilen, Wörterbuch. Gezeichnete Bilder und Fotos der alten Oberfläche fallen weg.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { plat, platform } from '../app/state';
+import { platform } from '../app/state';
 import { parseHash } from '../app/router';
 import { APP_VERSION, runsAs } from '../app/version';
 import { BUILTIN_TEMPLATES } from '../core/stickers/templates';
@@ -12,12 +12,13 @@ import { forumLink } from '../features/help/forum';
 import { GLOSSARY, glossaryEntry } from '../features/help/glossary';
 import { FONT_NOTICES, PACKAGE_NOTICES } from '../features/help/notices';
 import { resultStatus, searchHelp, type HelpResults } from '../features/help/search';
+import { deskUse } from '../features/help/desktopHelp';
 import { HELP_TOPICS, helpHref, isExternal, parseInline, plainText, resolveHelp, sectionParts, termText, type HelpBlock, type HelpPart, type HelpSection, type HelpTopic } from '../features/help/topics';
-import { dialog, nachladen, pop, popZu, push, seiten, tab, zeigeEinstellungen, istWerkzeug, zeigeFach, zeigeKarteEinrichten, zeigeWerkzeug } from './fenster';
+import { dialog, nachladen, pop, popZu, push, seiten, tab, zeigeEinstellungen, istWerkzeug, zeigeFach, zeigeKarteEinrichten, zeigeWerkzeug, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import { Befehl, Callout, Dialog, Group, Icon, Knopf, Page, Row } from './ui';
 import './entdecken.css';
-import { hinzufuegen } from './hinzufuegen';
+import { hinzufuegen } from './kartenteil';
 
 // Karte einrichten, Einstellungen und Über laden erst bei Bedarf (fenster.tsx), nicht mit der Hilfe.
 const ueber = () => void nachladen(() => import('./ueber')).then((m) => m?.ueber());
@@ -25,14 +26,14 @@ const ueber = () => void nachladen(() => import('./ueber')).then((m) => m?.ueber
 const OFT = ['geschenkt', 'box-bleibt-stumm', 'aussetzer', 'box-geht-aus', 'karte-geht-nicht', 'album-hinzufuegen'];
 const FRAGEN: [string, string][] = [
   ['Box reagiert nicht auf eine Karte', 'karte-geht-nicht'], ['Box spielt nur den ersten Titel', 'box-spielt-nicht-richtig'], ['Box spielt das Falsche', 'falsche-titel'],
-  ['Box ist zu laut oder zu leise', 'lautstaerke'], ['Eine Karte ist kaputt oder weg', 'karte-weg'], ['Box sagt nichts', 'box-bleibt-stumm'],
+  ['Box ist zu laut oder zu leise', 'box-einstellen'], ['Einzelne Titel sind zu laut oder zu leise', 'lautstaerke'], ['Eine Karte ist kaputt oder weg', 'karte-weg'], ['Box sagt nichts', 'box-bleibt-stumm'],
   ['Box leiert, stockt oder hängt', 'aussetzer'], ['Sticker sitzen schief', 'verrutscht'],
 ];
 const ohneDoppel = (t: string) => String(t).replace(/^(.+) \(\1\)$/, '$1');
 
 /** Ein Link der Hilfe in der App (#/werkstatt/logbuch usw.) auf die Seiten der Web-Version. */
 export function hilfeLink(href: string, hier?: string) {
-  if (isExternal(href)) { void plat().openExternal(href); return; }
+  if (isExternal(href)) { linkOeffnen(href); return; }
   if (href.startsWith('glossar:')) { wort(href.slice(8), hier); return; }
   const r = parseHash(href);
   switch (r.page) {
@@ -117,10 +118,10 @@ function Block({ b, hier }: { b: HelpBlock; hier?: string }) {
     case 'notices': return (
       <div class="d-flex flex-column gap-2">
         <h3 class="heading mb-0">Programmteile</h3>
-        <Defs e={PACKAGE_NOTICES.filter((p) => p.kind === 'code' && !p.unused).map((p): [string, string] => [`${p.name} ${p.version}`, `${p.use}\n${p.copyright} · Lizenz: ${p.license}`])} />
+        <Defs e={PACKAGE_NOTICES.filter((p) => p.kind === 'code' && !p.unused).map((p): [string, string] => [`${p.name} ${p.version}`, `${__DESK__ ? deskUse(p.use) : p.use}\n${p.copyright} · Lizenz: ${p.license}`])} />
         <h3 class="heading mt-2 mb-0">Schriften</h3>
         <Defs e={FONT_NOTICES.map((x): [string, string] => [x.family, `${x.use}\n${x.copyright} · Lizenz: ${x.license}`])} />
-        <Defs e={[['Bootstrap 5.3, Bootstrap Icons', 'Die Oberfläche dieser Web-Version. Lizenz: MIT']]} />
+        <Defs e={[['Bootstrap 5.3, Bootstrap Icons', `${__DESK__ ? 'Grundlage der Oberfläche.' : 'Die Oberfläche dieser Web-Version.'} Lizenz: MIT`]]} />
         <div><Knopf pill onClick={ueber}>Alle Lizenztexte <Icon name="chevron-right" /></Knopf></div>
       </div>
     );
@@ -200,7 +201,7 @@ function StartSeite({ fehlt }: { fehlt?: string }) {
   const r: HelpResults = searchHelp(q);
   const sucht = r.terms.length > 0;
   return (
-    <Page titel="Hilfe">
+    <Page titel="Hilfe" zweispaltig>
       {fehlt ? <Callout tone="warning">Hilfeseite „{fehlt}“ nicht gefunden.</Callout> : null}
       <div class="search-entry mb-4">
         <Icon name="search" />
@@ -219,18 +220,25 @@ function StartSeite({ fehlt }: { fehlt?: string }) {
       ) : null}
       {!sucht || !r.hits.length ? (
         <>
-          <Liste titel="Klappt was nicht?">
-            {FRAGEN.map(([t, ziel]) => <Row key={ziel} title={t} chevron onClick={() => hilfeSeite(ziel)} />)}
-            <Row title="Etwas anderes (TonUINO-Forum)" extern onClick={() => void plat().openExternal(FORUM_URL)} />
-          </Liste>
-          <Liste titel="Themen">
-            {HELP_TOPICS.map((t) => <Row key={t.id} title={t.title} subtitle={t.summary} chevron onClick={() => thema(t)} />)}
-          </Liste>
-          <Liste titel="Oft gesucht">
-            {OFT.map((sid) => { const x = resolveHelp(sid); return x.kind === 'topic' && x.section ? <Row key={sid} title={x.section.title} chevron onClick={() => hilfeSeite(sid)} /> : null; })}
-          </Liste>
+          <div class="zwei-spalten">
+            <div>
+              <Liste titel="Probleme mit der Box">
+                {FRAGEN.map(([t, ziel]) => <Row key={ziel} title={t} chevron onClick={() => hilfeSeite(ziel)} />)}
+                <Row title="Etwas anderes (TonUINO-Forum)" extern onClick={() => linkOeffnen(FORUM_URL)} />
+              </Liste>
+              <Liste titel="Oft gesucht">
+                {OFT.map((sid) => { const x = resolveHelp(sid); return x.kind === 'topic' && x.section ? <Row key={sid} title={x.section.title} chevron onClick={() => hilfeSeite(sid)} /> : null; })}
+              </Liste>
+            </div>
+            <div>
+              <Liste titel="Themen">
+                {HELP_TOPICS.map((t) => <Row key={t.id} title={t.title} subtitle={t.summary} chevron onClick={() => thema(t)} />)}
+                <Row title="Wörterbuch" subtitle="Fremde Wörter wie TNG, DFPlayer oder Admin-Menü" chevron onClick={() => hilfeSeite('woerterbuch')} />
+              </Liste>
+            </div>
+          </div>
           <p class="caption dim-label">
-            <Text t="Fremde Wörter wie TNG, DFPlayer oder Admin-Menü: [Wörterbuch](#/hilfe/woerterbuch). Dudelino ist ein unabhängiges Projekt, nicht das offizielle TonUINO-Projekt. Fragen zur Box: [TonUINO-Forum](https://discourse.voss.earth). Mehr: [Über Dudelino](#/hilfe/ueber)." />
+            <Text t="Dudelino ist ein unabhängiges Projekt, nicht das offizielle TonUINO-Projekt. Mehr: [Über Dudelino](#/hilfe/ueber)." />
           </p>
         </>
       ) : null}

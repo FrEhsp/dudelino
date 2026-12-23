@@ -18,6 +18,7 @@ use crate::error::{CmdError, CmdResult};
 use crate::resample::Resampler;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -396,6 +397,8 @@ struct VoiceCtl {
     /// When the command that should make it sound came (for start_ms).
     asked: Option<Instant>,
     thread: Option<JoinHandle<()>>,
+    /// The files it plays or will play next.
+    files: Vec<PathBuf>,
 }
 
 struct OutputSlot {
@@ -446,7 +449,7 @@ impl Engine {
                 sink,
                 output: Mutex::new(None),
                 voices: Mutex::new(HashMap::new()),
-                next_id: AtomicU32::new(1),
+                next_id: AtomicU32::new(crate::util::first_handle()),
                 pump_started: AtomicBool::new(false),
                 shutdown: AtomicBool::new(false),
             }),
@@ -468,6 +471,7 @@ impl Engine {
         let inner = &self.inner;
         inner.ensure_output(opts.play)?;
         let mut dec = dec;
+        let files = dec.file().map(Path::to_path_buf).into_iter().collect();
         let at = opts.at.max(0.0);
         if at > 0.0 {
             dec.seek(at)?;
@@ -489,7 +493,7 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         let (mixer, sink) = (inner.mixer.clone(), inner.sink.clone());
         let thread = std::thread::Builder::new().name(format!("player-{voice}")).spawn(move || feeder.run(rx, mixer, sink)).map_err(|e| CmdError::other(format!("player thread: {e}")))?;
-        lock(&inner.voices).insert(voice, VoiceCtl { tx, epoch: 0, asked: opts.play.then_some(asked), thread: Some(thread) });
+        lock(&inner.voices).insert(voice, VoiceCtl { tx, epoch: 0, asked: opts.play.then_some(asked), thread: Some(thread), files });
         inner.start_pump();
         Ok(Loaded { voice, track, duration_sec, exact })
     }
@@ -497,8 +501,9 @@ impl Engine {
     /// Plays `dec` right after the voice's current track, without a gap.
     pub fn queue(&self, voice: u32, dec: Box<dyn Decode>) -> CmdResult<u32> {
         let track = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let voices = lock(&self.inner.voices);
-        let ctl = voices.get(&voice).ok_or_else(|| closed(voice))?;
+        let mut voices = lock(&self.inner.voices);
+        let ctl = voices.get_mut(&voice).ok_or_else(|| closed(voice))?;
+        ctl.files.extend(dec.file().map(Path::to_path_buf));
         let _ = ctl.tx.send(DecCmd::Queue { track, dec });
         Ok(track)
     }
@@ -552,6 +557,24 @@ impl Engine {
         let ids: Vec<u32> = lock(&self.inner.voices).keys().copied().collect();
         for id in ids {
             self.inner.close(id);
+        }
+    }
+
+    /// Before a card is ejected: lets go of every voice that has a file below
+    /// `root`, and waits (at most `max`) until their files are really closed.
+    pub fn close_under(&self, root: &Path, max: Duration) {
+        let mut threads = Vec::new();
+        let mut ids = Vec::new();
+        for (id, c) in lock(&self.inner.voices).iter_mut().filter(|(_, c)| c.files.iter().any(|f| f.starts_with(root))) {
+            ids.push(*id);
+            threads.extend(c.thread.take());
+        }
+        for id in ids {
+            self.inner.close(id);
+        }
+        let until = Instant::now() + max;
+        while threads.iter().any(|t| !t.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -986,6 +1009,42 @@ mod tests {
 
     fn opts(play: bool) -> LoadOptions {
         LoadOptions { at: 0.0, play, volume: 1.0 }
+    }
+
+    /// Ejecting a card needs every file on it closed, also the next track that only waits.
+    #[test]
+    fn closes_the_files_of_a_card_before_it_is_ejected() {
+        use crate::player::track::{Media, Track};
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/library/vbr-no-xing.mp3");
+        let base = std::env::temp_dir().join(format!("tonuino-eject-{}", std::process::id()));
+        let (card, other) = (base.join("karte"), base.join("pc"));
+        for d in [&card, &other] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::copy(&from, d.join("1.mp3")).unwrap();
+        }
+        let track = |dir: &Path| Box::new(Track::open(Media::File(dir.join("1.mp3"))).unwrap());
+        let (e, _, _) = engine();
+        let on_card = e.load(track(&card), opts(true)).unwrap().voice;
+        let next_on_card = e.load(Counter::new(48000, 60.0), opts(true)).unwrap().voice;
+        e.queue(next_on_card, track(&card)).unwrap();
+        let elsewhere = e.load(track(&other), opts(true)).unwrap().voice;
+        e.close_under(&card, Duration::from_secs(5));
+        assert!(e.position(on_card).is_none() && e.position(next_on_card).is_none());
+        assert!(e.position(elsewhere).is_some(), "music from the computer plays on");
+        #[cfg(target_os = "linux")]
+        {
+            // The reader of the MP3's frame index notices a moment later.
+            let open = || std::fs::read_dir("/proc/self/fd").unwrap().flatten().filter_map(|f| std::fs::read_link(f.path()).ok()).any(|p| p.starts_with(&card));
+            for _ in 0..200 {
+                if !open() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!open(), "a file on the card is still open");
+        }
+        drop(e);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

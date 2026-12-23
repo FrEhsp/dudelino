@@ -8,22 +8,26 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { card, ejectCard, platform } from '../app/state';
 import { useAutoRefresh } from '../app/autoRefresh';
 import { route } from '../app/router';
+import { writeGuard } from '../app/writeguard';
 import logoHell from './bilder/dudelino-logo.svg';
 import logoDunkel from './bilder/dudelino-logo-dunkel.svg';
-import iconUrl from './bilder/dudelo-icon.svg';
 import { CoverLogo, startCoverWaehlen } from './startcover';
-import { EbenenKontext, brauchtKarte, dialog, dialoge, druckAktion, ebeneZu, push, fehlerText, karteBereit, ladeTeil, laedt, meldung, nachladen, neuLaden, obersteZu, oeffnen, reiterUnten, reiterZuEngBis, schmal, seiten, starteVerlauf, tab, toasts, toastWeg, zeigeEinstellungen, zeigeFach, zeigeHilfe, zeigeKarteEinrichten, zeigeZuTun, type Ebene, type Tab, meldeFehler } from './fenster';
+import { auswurf, EbenenKontext, brauchtKarte, dialog, dialoge, druckAktion, ebeneZu, fachFragtErst, fachTaste, push, fehlerText, karteBereit, ladeTeil, laedt, leisteOffen, meldung, nachladen, neuLaden, obersteZu, offenesFach, oeffnen, reiterPassen, reiterUnten, schmal, seiten, starteVerlauf, tab, toasts, toastWeg, wiedergabeAnhalten, zeigeEinstellungen, zeigeFach, zeigeHilfe, zeigeKarteEinrichten, zeigeZuTun, type Ebene, type Tab, type Toast, meldeFehler, flach, leisteVoll } from './fenster';
 import { PROBEN, fotoLader, fotoModus, fotoModusVon } from './foto';
-import { Dialog, HeaderBar, Icon, Knopf, KontextMenue, Menu, Page, Progress, Spinner, StatusPage, setzeHauptmenue } from './ui';
+import { Dialog, Group, HeaderBar, Icon, Knopf, KontextMenue, Menu, Page, Progress, Spinner, StatusPage, setzeHauptmenue } from './ui';
 import { RegalSeite, boxUmbenennen } from './regal';
-import { NeueVersion } from './regalextras';
-import { fensterDrop, hinzufuegen, ziehtDrueber } from './hinzufuegen';
+import { BeispielMarke, BeispielZeile, NeueVersion } from './regalextras';
+import { fensterDrop, hinzufuegen, ziehtDrueber } from './kartenteil';
+import zeichen from './bilder/dudelo-icon.svg';
 
 // Das Cover der Logo-Karte wird einmal beim Laden gewählt (startcover.tsx).
 if (typeof window !== 'undefined') startCoverWaehlen();
 
-/** Das Zeichen allein (Karte mit Note), für Startseiten. */
-export const LOGO_GROSS = iconUrl;
+/**
+ * Der Rahmen der Windows- und der Mac-App (src/desk/): statt Kopfleiste und Umschalter steht links ihre eigene Leiste,
+ * der Inhalt (Reiter, Unterseiten) daneben. Im Web leer.
+ */
+export const rahmen: { Leiste?: () => VNode | null; /** eine Meldung unten (sonst .toast-adw) */ Meldung?: (p: { t: Toast }) => VNode; /** Überschrift über einem Reiter, der im Web keine hat */ Titel?: (p: { children: string }) => VNode } = {};
 
 /** Das Dudelino-Logo mit Schriftzug (Frank 14.11.); im Dunkelmodus mit weißem Schriftzug. Seitenverhältnis 291,7 : 57. */
 export function Logo({ hoehe, cover }: { hoehe: number; cover?: boolean }) {
@@ -37,12 +41,12 @@ export function Logo({ hoehe, cover }: { hoehe: number; cover?: boolean }) {
   );
 }
 
-const TABS: { id: Tab; titel: string; kurz?: string; icon: string }[] = [
+export const TABS: { id: Tab; titel: string; kurz?: string; icon: string }[] = [
   { id: 'box', titel: 'Meine Box', icon: 'collection-play' },
   { id: 'sticker', titel: 'Sticker drucken', kurz: 'Sticker', icon: 'printer' },
   { id: 'werkstatt', titel: 'Werkstatt', icon: 'tools' },
   // Entdecken als letzter Reiter, er ist der unwichtigste (Frank 26.11.2026, GTK 0.4.94).
-  { id: 'entdecken', titel: 'Entdecken', icon: 'download' },
+  { id: 'entdecken', titel: 'Entdecken', icon: __DESK__ === 'mac' ? 'bookshelf' : 'download' },
 ];
 
 function Umschalter({ unten }: { unten?: boolean }) {
@@ -51,7 +55,7 @@ function Umschalter({ unten }: { unten?: boolean }) {
       {TABS.map((t) => (
         <button key={t.id} type="button" class={`btn btn-flat${tab.value === t.id ? ' active' : ''}`} aria-current={tab.value === t.id ? 'page' : undefined} onClick={() => (tab.value = t.id)}>
           <Icon name={t.icon} />
-          <span>{unten && t.kurz ? t.kurz : t.titel}</span>
+          <span>{(unten || flach.value) && t.kurz ? t.kurz : t.titel}</span>
         </button>
       ))}
     </nav>
@@ -64,42 +68,94 @@ export function kannAuswerfen(c = card.value): boolean {
 }
 
 export async function auswerfen() {
+  // Ungespeichertes im offenen Ordner: erst fragen, danach auswerfen.
+  if (fachFragtErst(() => void auswerfen())) return;
+  // Im Hintergrund kommt noch etwas auf die Karte (Ansagen, Cover): erst fertig werden lassen.
+  if (writeGuard.running.peek().includes('workcopy')) { meldung('Noch nicht möglich, die Arbeitskopie wird gerade geschrieben.'); return; }
+  if (writeGuard.running.peek().some((k) => !['firmware', 'downloads', 'selection'].includes(k))) { meldung('Noch nicht möglich, auf die SD-Karte wird gerade geschrieben.'); return; }
+  // Ein Titel, der gerade spielt, hielte seine Datei auf der Karte fest.
+  wiedergabeAnhalten(true);
+  auswurf.laeuft = true;
   try {
     const n = await ejectCard();
     meldung(n ?? 'SD-Karte ausgeworfen.');
   } catch (e) {
     meldeFehler(`Auswerfen nicht möglich: ${fehlerText(e)}`);
+  } finally {
+    auswurf.laeuft = false;
   }
 }
 
 // ---------- Hauptmenü und Tastenkürzel ----------
-const ueber = () => void nachladen(() => import('./ueber')).then((m) => m?.ueber());
+export const ueber = () => void nachladen(() => import('./ueber')).then((m) => m?.ueber());
 const strg = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Strg';
 
-/** Die Kürzel wie in der GTK-App (Strg+Q gibt es im Browser nicht), mit den Tasten des Sticker-Blatts (GG6). */
-const KUERZEL: [string[], string][] = [
-  [[strg, 'O'], 'Titel hinzufügen'], [[strg, 'P'], 'Sticker drucken'], [[strg, 'F'], 'Suchen'], [[strg, ','], 'Einstellungen'],
-  [['F1'], 'Hilfe'], [[strg, '?'], 'Tastenkürzel'], [['Esc'], 'Schließen, zurück'], [['+', '−', '0'], 'Bild mit Zoom: größer, kleiner, ganz'],
-  [['←', '→', '↑', '↓'], 'Sticker-Blatt: Sticker verschieben'], [['Eingabe'], 'Sticker-Blatt: Sticker ablegen'],
-  [['Esc'], 'Sticker-Blatt: Verschieben abbrechen'], [['Bild ↑', 'Bild ↓'], 'Sticker-Blatt: voriges, nächstes Blatt'],
+/** Die Kürzel wie in der GTK-App (Strg+Q und Strg+W gehören hier dem Browser), nach dem Ort, an dem sie gelten (GG6).
+ *  Die Reihenfolge füllt vier und auch drei etwa gleich hohe Spalten (.kuerzel-spalten). */
+const KUERZEL: [string, [string[], string][]][] = [
+  ['Überall', [
+    [[strg, 'O'], 'Titel hinzufügen'], [[strg, 'P'], 'Sticker drucken'], [[strg, 'F'], 'Suchen'], [[strg, ','], 'Einstellungen'],
+    [['F1'], 'Hilfe'], [[strg, '?'], 'Tastenkürzel'], [['Esc'], 'Schließen, zurück'], ...(__DESK__ === 'win' ? [[['Alt', '←'], 'Zurück'] as [string[], string]] : []), [['Eingabe'], 'In einem Dialog: übernehmen'],
+  ]],
+  ['Ordner in „Meine Box“', [
+    [[strg, 'Klick'], 'Ordner dazu wählen'], [['Umschalt', 'Klick'], 'Alle bis hierher'], [[strg, 'A'], 'Alle wählen'],
+    [[strg, 'Leertaste'], 'Mit den Pfeiltasten: dazu wählen'],
+    [['F2'], 'Umbenennen'], [['Entf'], 'Löschen'], [['Esc'], 'Auswahl aufheben'],
+  ]],
+  ['Sticker-Liste', [
+    [['↑', '↓'], 'Zeile davor, danach'], [['Leertaste'], 'Haken setzen, wegnehmen'], [['Umschalt', 'Klick'], 'Alle bis hierher'],
+    [[strg, 'A'], 'Alle wählen'], [[strg, 'Umschalt', 'A'], 'Keine wählen'],
+  ]],
+  ['Titel in einem Ordner', [
+    [[strg, 'Klick'], 'Titel dazu wählen'], [['Umschalt', 'Klick'], 'Alle bis hierher'], [[strg, 'A'], 'Alle wählen'],
+    [['↑', '↓'], 'Titel davor, danach'], [['Umschalt', '↑ ↓'], 'Auswahl erweitern'], [['Eingabe'], 'Abspielen'],
+    [['Entf'], 'Gewählte Titel löschen'], [['Esc'], 'Auswahl aufheben'], [[strg, 'S'], 'Änderungen speichern'],
+    [[strg, 'Z'], 'Rückgängig'], [[strg, 'Umschalt', 'Z'], 'Wiederherstellen'],
+  ]],
+  ['Bilder und Lötplan', [
+    [['+', '−', '0'], 'Größer, kleiner, ganz'], [['←', '→'], 'Schritt davor, danach'],
+  ]],
+  ['Sticker-Blatt', [
+    [['Entf'], 'Sticker vom Blatt nehmen'], [[strg, 'Z'], 'Rückgängig'],
+    [['←', '→', '↑', '↓'], 'Sticker verschieben'], [['Eingabe'], 'Sticker anpassen, beim Verschieben ablegen'],
+    [['Esc'], 'Verschieben abbrechen'], [['Bild ↑', 'Bild ↓'], 'Beim Verschieben: voriges, nächstes Blatt'], [[strg, 'Mausrad'], 'Größer, kleiner'],
+  ]],
+  ['Titel zuschneiden', [
+    [['Leertaste'], 'Abspielen, anhalten'], [['←', '→'], 'Eine Sekunde zurück, vor'], [['Umschalt', '← →'], 'Zehntelsekunde zurück, vor'],
+    [[strg, 'Z'], 'Rückgängig'], [[strg, 'Y'], 'Wiederherstellen'], [[strg, 'Mausrad'], 'Größer, kleiner'],
+  ]],
 ];
+/** Am Mac dieselben Wörter und Tasten wie in seiner Menüleiste (src-tauri/src/mac_menue.rs). */
+const MAC_WORT: Record<string, string> = { 'Rückgängig': 'Widerrufen', 'Wiederherstellen': 'Wiederholen', 'Name ändern': 'Umbenennen', 'Tastenkürzel': 'Dudelino-Hilfe' };
+const kuerzelHier: typeof KUERZEL = __DESK__ !== 'mac' ? KUERZEL : KUERZEL.map(([wo, liste]) => [wo, liste.filter(([tasten]) => tasten[0] !== 'F1').map(([tasten, was]) => [
+  was === 'Wiederherstellen' ? ['Umschalt', strg, 'Z'] : tasten[0] === strg && tasten[1] === 'Umschalt' ? ['Umschalt', strg, ...tasten.slice(2)] : tasten, MAC_WORT[was] ?? was,
+])]);
 export function tastenkuerzel() {
   void dialog((zu) => (
-    <Dialog titel="Tastenkürzel" zu={() => zu()} groesse="sm">
-      <div class="list-group boxed">
-        {KUERZEL.map(([tasten, was]) => (
-          <div key={was} class="list-group-item row-item">
-            <span class="row-text">{was}</span>
-            <span class="row-suffix">{tasten.map((t) => <kbd key={t} class="kbd-adw">{t}</kbd>)}</span>
-          </div>
-        ))}
+    <Dialog titel="Tastenkürzel" zu={() => zu()} groesse="xl" rollbar>
+      <div class="kuerzel-spalten">
+      {kuerzelHier.map(([wo, liste]) => (
+        <Group key={wo} title={wo}>
+          {liste.map(([tasten, was]) => (
+            <div key={was} class="list-group-item row-item">
+              <span class="row-text">{was}</span>
+              <span class="row-suffix">{tasten.map((t) => <kbd key={t} class="kbd-adw">{t}</kbd>)}</span>
+            </div>
+          ))}
+        </Group>
+      ))}
       </div>
     </Dialog>
   ));
 }
 
+/** Nur ein Finger, keine Maus: am Handy und Tablet ohne Tastatur sagen die Kürzel nichts (Bewertung Web 22.12.2026, Nr. 6). */
+const nurFinger = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+
 /** Das GNOME-Hauptmenü wie in der GTK-App: alle Werkzeuge stehen in der Werkstatt. Auch auf jeder Unterseite. */
 function Hauptmenue() {
+  // Mit eigenem Rahmen (Windows, Mac) stehen diese Punkte in dessen Seitenleiste und Menüleiste.
+  if (rahmen.Leiste) return null;
   return (
     <Menu
       icon="list"
@@ -108,7 +164,7 @@ function Hauptmenue() {
         { label: 'Karte einrichten', onClick: () => zeigeKarteEinrichten() },
         { divider: true },
         { label: 'Einstellungen', onClick: zeigeEinstellungen },
-        { label: 'Tastenkürzel', onClick: tastenkuerzel },
+        ...(nurFinger() ? [] : [{ label: 'Tastenkürzel', onClick: tastenkuerzel }]),
         { label: 'Hilfe', onClick: () => zeigeHilfe() },
         { label: 'Über Dudelino', onClick: ueber },
       ]}
@@ -121,8 +177,9 @@ const SUCHFELD = 'input[type=search]:not(:disabled), input[type=text][aria-label
 const zeige = (f: HTMLInputElement) => { f.focus(); f.select(); };
 /**
  * Strg+F (wie win.suchen der GTK-App): auf einer Unterseite oder in einem Dialog dessen Suchfeld; hat die oberste Ebene
- * keins, sucht der Browser (Audit 2, Nr. 13). Ohne Ebene: im Regal das Suchfeld, in „Entdecken“ dessen Suche, sonst
- * nach „Entdecken“ und dort ins Suchfeld. Liefert false, wenn die Taste dem Browser bleibt.
+ * keins, sucht der Browser (Audit 2, Nr. 13). Ohne Ebene: im Regal das Suchfeld, in „Entdecken“ dessen Suche, auf
+ * „Sticker drucken“ das der Sticker-Liste, sonst nach „Entdecken“ und dort ins Suchfeld. Liefert false, wenn die Taste
+ * dem Browser bleibt.
  */
 function suchen(): boolean {
   const d = dialoge.peek(), s = seiten.peek();
@@ -134,7 +191,8 @@ function suchen(): boolean {
     return true;
   }
   const hier = document.querySelector('.app-body')?.querySelector<HTMLInputElement>(SUCHFELD);
-  if (hier && (tab.peek() === 'box' || tab.peek() === 'entdecken')) { zeige(hier); return true; }
+  if (hier && tab.peek() !== 'werkstatt') { zeige(hier); return true; }
+  if (tab.peek() === 'sticker') return !!stickerSeite.modul.peek()?.suchenTaste();
   tab.value = 'entdecken';
   let n = 0;
   const feld = () => {
@@ -178,10 +236,13 @@ function taste(e: KeyboardEvent) {
       t.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
-    if (obersteZu()) e.preventDefault();
+    if (fachTaste(e) || obersteZu()) e.preventDefault();
     return;
   }
   const strgF = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f';
+  // Strg+S nie an den Browser („Seite speichern unter“): im Ordner speichert es, sonst gibt es nichts zu speichern.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') e.preventDefault();
+  if (fachTaste(e)) { e.preventDefault(); return; }
   // Unter einem Dialog keine Kürzel: der Dialog ist dran. Nur Strg+F nimmt sein Suchfeld.
   if (dialoge.peek().length) { if (strgF && suchen()) e.preventDefault(); return; }
   if (e.key === 'F1') { e.preventDefault(); zeigeHilfe(); return; }
@@ -325,6 +386,9 @@ function fussHoehe(): number | null {
       if (r.height > 0 && r.top > innerHeight / 2 && r.top < top) top = r.top;
     }
   }
+  // „Sticker drucken“: die Fußleiste steht neben dem ganzen Teil, nicht neben der Rollfläche.
+  const sticker = oben.querySelector<HTMLElement>('.sticker-fuss')?.getBoundingClientRect();
+  if (sticker?.height) top = Math.min(top, sticker.top);
   return top === Infinity ? null : Math.round(innerHeight - top + 12);
 }
 /**
@@ -332,15 +396,42 @@ function fussHoehe(): number | null {
  * and never over its footer. With room below the dialog they stand there, else at the bottom of the dialog right above
  * its footer (Audit 1b C7, K3, S11). Returns the distance from the bottom edge in px, or null without an open dialog.
  */
-function ueberDialogFuss(stapelHoehe: number): number | null {
+function ueberDialogFuss(stapel: HTMLElement): number | null {
+  const stapelHoehe = stapel.offsetHeight;
+  stapel.classList.remove('im-fuss');
   const alle = document.querySelectorAll<HTMLElement>('.modal .modal-content');
   const d = alle[alle.length - 1];
   if (!d) return null;
-  const r = d.getBoundingClientRect();
+  // Where the dialog comes to rest: on a phone it still slides in from 40 px below (sheet-in), and the toast would stay
+  // over its main button (Bewertung Web 3, Rest 2).
+  const v = getComputedStyle(d.parentElement!).transform;
+  const y = v === 'none' ? 0 : new DOMMatrixReadOnly(v).m42;
+  const r = { bottom: d.getBoundingClientRect().bottom - y };
   if (innerHeight - r.bottom >= stapelHoehe + 24) return 24;
   const fuss = d.querySelector<HTMLElement>(':scope > .modal-footer');
-  const f = fuss?.getBoundingClientRect();
-  return Math.round(innerHeight - (f && f.height > 0 ? f.top - 4 : r.bottom - 12));
+  const g = fuss?.getBoundingClientRect(), f = g && { height: g.height, top: g.top - y };
+  // In Windows eine eigene Zeile über den Knöpfen (stil.css), so breit wie der Dialog: nichts liegt darunter.
+  if (__DESK__ === 'win') {
+    stapel.classList.add('im-fuss');
+    stapel.style.setProperty('--dialog-breite', `${d.offsetWidth}px`);
+    return Math.round(innerHeight - (f?.height ? f.top : r.bottom - 1));
+  }
+  // Bei wenig Höhe stehen die Knöpfe oben neben dem Titel (mobil.css): dann unten im Dialog.
+  return Math.round(innerHeight - (f && f.height > 0 && f.top > innerHeight / 2 ? f.top - 4 : r.bottom - 12));
+}
+/**
+ * Eine Fehlermeldung bleibt stehen, bis man sie schließt: was sie unten verdeckt, bekommt der rollende Inhalt darunter
+ * als Platz am Ende dazu, damit sich auch die letzte Zeile über die Meldung rollen lässt.
+ */
+function platzUnterMeldung(stapel: HTMLElement) {
+  const oben = [...document.querySelectorAll<HTMLElement>('.modal-content')].at(-1) ?? document;
+  const s = stapel.querySelector(stapel.classList.contains('im-fuss') ? '.toast-adw' : '.toast-adw.fehler') ? stapel.getBoundingClientRect() : null;
+  for (const el of document.querySelectorAll<HTMLElement>('.scroller, .modal-body')) {
+    const r = s && oben.contains(el) ? el.getBoundingClientRect() : null;
+    const h = s && r && r.height > 0 && r.left < s.right && r.right > s.left && r.top < s.top ? Math.ceil(r.bottom - s.top + 12) : 0;
+    if (h > 0) { el.style.setProperty('--meldung-platz', `${h}px`); el.dataset.meldungPlatz = ''; }
+    else if (el.dataset.meldungPlatz !== undefined) { el.style.removeProperty('--meldung-platz'); delete el.dataset.meldungPlatz; }
+  }
 }
 function useMeldungenUeberFuss() {
   const ref = useRef<HTMLDivElement>(null);
@@ -349,9 +440,10 @@ function useMeldungenUeberFuss() {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const setze = () => {
+    const setze = () => { stelle(); platzUnterMeldung(el); };
+    const stelle = () => {
       if (dlg) {
-        const h = ueberDialogFuss(el.offsetHeight);
+        const h = ueberDialogFuss(el);
         el.style.bottom = h === null ? '' : `${h}px`;
         return;
       }
@@ -360,46 +452,77 @@ function useMeldungenUeberFuss() {
       el.style.bottom = h && h > parseFloat(getComputedStyle(el).bottom || '0') ? `${h}px` : '';
     };
     el.style.bottom = '';
-    if (n) setze();
+    el.classList.remove('im-fuss');
+    if (n) setze(); else platzUnterMeldung(el);
     window.addEventListener('resize', setze);
     // The dialog changes its height (hits arrive, another tab): follow it.
     const ro = dlg && n ? new ResizeObserver(setze) : null;
     const d = ro ? [...document.querySelectorAll<HTMLElement>('.modal .modal-content')].at(-1) : undefined;
-    if (ro && d) ro.observe(d);
+    // Its body too: a footer that comes later (Karte einrichten) only makes the body smaller, not the dialog.
+    if (ro && d) for (const x of [d, d.querySelector(':scope > .modal-body')]) if (x) ro.observe(x);
+    const rahmen = d?.parentElement;
+    rahmen?.addEventListener('animationend', setze);
     if (ro) ro.observe(el);
-    return () => { window.removeEventListener('resize', setze); ro?.disconnect(); };
-  }, [n, seiten.value.length, tab.value, dlg]);
+    return () => { window.removeEventListener('resize', setze); rahmen?.removeEventListener('animationend', setze); ro?.disconnect(); };
+  }, [n, toasts.value.some((t) => t.fehler), offenesFach.value, leisteOffen.value, seiten.value.length, tab.value, dlg]);
   return ref;
 }
 
-/** Passen die vier Reiter oben nicht neben Logo und Menü, merkt sich das Fenster die Breite: darunter unten. */
-function useReiterPlatz() {
+/** Wie breit die vier Reiter oben sind, auch solange sie unten stehen: einmal unsichtbar gezeichnet. */
+function reiterBreite(): number {
+  const nav = document.createElement('nav');
+  nav.className = 'view-switcher';
+  nav.setAttribute('aria-hidden', 'true');
+  nav.style.cssText = 'position:absolute;top:0;left:0;width:max-content;visibility:hidden';
+  for (const t of TABS) {
+    const b = nav.appendChild(document.createElement('span'));
+    b.className = 'btn btn-flat';
+    b.appendChild(document.createElement('i')).className = `bi bi-${t.icon}`;
+    b.appendChild(document.createElement('span')).textContent = t.titel;
+  }
+  document.body.appendChild(nav);
+  const w = nav.getBoundingClientRect().width;
+  nav.remove();
+  return w;
+}
+
+/**
+ * Passen die vier Reiter oben neben Logo und Menü? Verglichen wird, was Logo, Reiter und Menü selbst brauchen, mit der
+ * Breite der Kopfleiste; das Ergebnis hängt nicht davon ab, wo die Reiter gerade stehen. So kommen sie auch wieder hoch.
+ */
+function useReiterPlatz(inhalt: unknown) {
   const ref = useRef<HTMLDivElement>(null);
-  const oben = !reiterUnten.value;
+  const messen = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
-    const kopf = ref.current;
-    if (!oben || !kopf) return;
-    const pruefe = () => {
-      const hb = kopf.querySelector<HTMLElement>('.headerbar'), nav = hb?.querySelector<HTMLElement>('.view-switcher');
-      const anfang = hb?.querySelector<HTMLElement>('.hb-start'), ende = hb?.querySelector<HTMLElement>('.hb-end');
-      if (!hb || !nav || !anfang || !ende) return;
-      // Zu eng: die Kopfleiste ragt über, oder die Reiter rücken näher als 12 px an Logo oder Menü.
-      const n = nav.getBoundingClientRect();
-      const fehlt = Math.max(hb.scrollWidth - hb.clientWidth, nav.scrollWidth - n.width, anfang.getBoundingClientRect().right + 12 - n.left, n.right - (ende.getBoundingClientRect().left - 12));
-      // Die Reiter stehen in der Mitte: was fehlt, fehlt auf beiden Seiten.
-      if (fehlt > 0) reiterZuEngBis.value = Math.max(reiterZuEngBis.peek(), window.innerWidth + Math.ceil(2 * fehlt));
+    const hb = ref.current?.querySelector<HTMLElement>('.headerbar');
+    const anfang = hb?.querySelector<HTMLElement>('.hb-start'), ende = hb?.querySelector<HTMLElement>('.hb-end');
+    if (!hb || !anfang || !ende) return;
+    // Breite des Inhalts, nicht der Spalte: die füllt den Platz bis an die Reiter und sagt nichts.
+    const breit = (el: HTMLElement) => {
+      const k = [...el.children].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
+      return k.length ? Math.max(...k.map((r) => r.right)) - Math.min(...k.map((r) => r.left)) : 0;
     };
-    pruefe();
-    const ro = new ResizeObserver(pruefe);
-    const hb = kopf.querySelector('.headerbar');
-    if (hb) ro.observe(hb);
+    messen.current = () => {
+      const st = getComputedStyle(hb);
+      const platz = hb.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+      // 12 px Abstand zu Logo und Menü; ein Pixel Toleranz, weil der Browser Breiten rundet.
+      reiterPassen.value = breit(anfang) + 12 + reiterBreite() + 12 + breit(ende) <= platz + 1;
+    };
+    messen.current();
+    const ro = new ResizeObserver(() => messen.current());
+    ro.observe(hb);
+    // Schrift geladen oder größer gestellt: das Logo mit „für TonUINO“ ändert seine Breite.
+    for (const el of anfang.children) ro.observe(el);
+    void document.fonts?.ready.then(() => messen.current());
     return () => ro.disconnect();
-  }, [oben]);
+  }, []);
+  useLayoutEffect(() => messen.current(), [inhalt]);
   return ref;
 }
 
 export function App() {
-  const unten = reiterUnten.value;
+  const Leiste = rahmen.Leiste;
+  const unten = !Leiste && reiterUnten.value;
   const c = card.value;
   // Ganz oben im Fenster steht, wo man ist: Titel der Unterseite oder Name der App.
   useEffect(() => {
@@ -415,31 +538,19 @@ export function App() {
   // Wieder im Fenster: die SD-Karte neu einlesen (eine außerhalb kopierte Datei erscheint von selbst).
   useAutoRefresh();
   useSeitenFokus();
-  const kopf = useReiterPlatz();
+  const kopf = useReiterPlatz(kannAuswerfen(c));
   const stapel = useMeldungenUeberFuss();
   const unterDialog = offen.length > 0;
   const zugedeckt = unterDialog || oben.length > 0;
-  return (
-    <div class={`app-window${unten ? ' has-bottom-bar' : ''}`}>
-      <div ref={kopf} class="d-contents" inert={zugedeckt}>
-        <HeaderBar
-          start={/* Logo oben links führt zu „Meine Box“, wie auf Webseiten üblich (Frank 01.12.2026). */
-            <button type="button" class="btn btn-flat kopf-logo d-inline-flex align-items-center gap-2" aria-label="Meine Box" title="Meine Box" onClick={() => (tab.value = 'box')}><Logo hoehe={26} cover />{schmal.value ? null : <span class="caption dim-label fuer-tonuino">für TonUINO</span>}</button>}
-          title={unten ? undefined : <Umschalter />}
-          end={
-            <>
-              {kannAuswerfen(c) ? <Knopf art="flat" icon="eject" label="SD-Karte auswerfen" onClick={auswerfen} /> : null}
-              <Hauptmenue />
-            </>
-          }
-        />
-        <NeueVersion />
-      </div>
+  const name = TABS.find((t) => t.id === tab.value)!.titel;
+  const titel = rahmen.Titel ? <rahmen.Titel>{name}</rahmen.Titel> : <h1 class="visually-hidden">{name}</h1>;
+  const mitte = (
+    <>
       <main class="app-body" inert={zugedeckt}>
         <div class="d-flex flex-column flex-grow-1 min-w-0" hidden={tab.value !== 'box'}><RegalSeite /></div>
-        {tab.value === 'entdecken' ? <div class="d-flex flex-column flex-grow-1 min-w-0"><Spaeter teil={entdeckenSeite} zeige={(m) => <m.EntdeckenSeite />} /></div> : null}
-        {tab.value === 'sticker' ? <div class="d-flex flex-column flex-grow-1 min-w-0"><Spaeter teil={stickerSeite} zeige={(m) => <m.StickerSeite />} /></div> : null}
-        {tab.value === 'werkstatt' ? <div class="d-flex flex-column flex-grow-1 min-w-0"><Spaeter teil={werkstattSeite} zeige={(m) => <m.WerkstattSeite />} /></div> : null}
+        {tab.value === 'entdecken' ? <div class="d-flex flex-column flex-grow-1 min-w-0">{titel}<Spaeter teil={entdeckenSeite} zeige={(m) => <m.EntdeckenSeite />} /></div> : null}
+        {tab.value === 'sticker' ? <div class="d-flex flex-column flex-grow-1 min-w-0">{titel}<Spaeter teil={stickerSeite} zeige={(m) => <m.StickerSeite />} /></div> : null}
+        {tab.value === 'werkstatt' ? <div class="d-flex flex-column flex-grow-1 min-w-0">{titel}<Spaeter teil={werkstattSeite} zeige={(m) => <m.WerkstattSeite />} /></div> : null}
       </main>
       {unten ? <div class="d-contents" inert={zugedeckt}><Umschalter unten /></div> : null}
       {oben.map((s, i) => (
@@ -447,15 +558,40 @@ export function App() {
           <EbeneZeigen e={s} />
         </section>
       ))}
-      {ziehtDrueber.value ? <div class="fenster-drop" aria-hidden="true"><Icon name="folder-plus" /><span class="title-3">Loslassen zum Hinzufügen</span></div> : null}
+    </>
+  );
+  return (
+    <div class={`app-window${unten ? ' has-bottom-bar' : ''}${Leiste ? ' desk' : ''}`}>
+      {Leiste ? <><Leiste /><div class="desk-inhalt"><div class="d-contents" inert={zugedeckt}><NeueVersion /><BeispielZeile /></div>{mitte}</div></> : (
+        <>
+          <div ref={kopf} class="d-contents" inert={zugedeckt || leisteVoll.value}>
+            <HeaderBar
+              start={/* Logo oben links führt zu „Meine Box“, wie auf Webseiten üblich (Frank 01.12.2026). */
+                <button type="button" class="btn btn-flat kopf-logo d-inline-flex align-items-center gap-2" aria-label="Meine Box" title="Meine Box" onClick={() => (tab.value = 'box')}>{schmal.value && flach.value ? <img src={zeichen} alt="" height={28} /> : <Logo hoehe={26} cover />}{schmal.value || flach.value ? null : <span class="caption dim-label fuer-tonuino">für TonUINO</span>}</button>}
+              title={unten ? undefined : <Umschalter />}
+              end={
+                <>
+                  <BeispielMarke />
+                  {kannAuswerfen(c) ? <Knopf art="flat" icon="eject" label="SD-Karte auswerfen" onClick={auswerfen} /> : null}
+                  <Hauptmenue />
+                </>
+              }
+            />
+            <NeueVersion />
+            <BeispielZeile />
+          </div>
+          {mitte}
+        </>
+      )}
+      {ziehtDrueber() ? <div class="fenster-drop" aria-hidden="true"><Icon name="folder-plus" /><span class="title-3">Loslassen zum Hinzufügen</span></div> : null}
       {offen.map((d, i) => <div key={d.id} class="d-contents" inert={i < offen.length - 1}><EbeneZeigen e={d} /></div>)}
       {/* With a dialog open: above its footer or below it (useMeldungenUeberFuss), never over its header or main button. */}
       {/* Ein Teil lädt länger als 300 ms (Hilfe, Karte einrichten beim ersten Mal): eine Leiste oben (Nr. 26). */}
       <KontextMenue />
       {laedt.value ? <div class="lade-leiste"><Progress label="Wird geladen" /></div> : null}
       <div ref={stapel} class={`toast-stack${unterDialog ? ' im-dialog' : ''}`} aria-live="polite">
-        {toasts.value.map((t) => (
-          <div key={t.id} class={`toast-adw${t.fehler ? ' fehler' : ''}`} role={t.fehler ? 'alert' : 'status'}>
+        {toasts.value.map((t) => rahmen.Meldung ? <rahmen.Meldung key={t.id} t={t} /> : (
+          <div key={t.id} class={`toast-adw${t.fehler ? ' fehler' : t.knopf ? '' : ' kurz'}`} role={t.fehler ? 'alert' : 'status'}>
             <span class="toast-text">{t.text}</span>
             {t.knopf ? <button type="button" class="btn btn-flat" onClick={() => { toastWeg(t.id); t.knopf!.tun(); }}>{t.knopf.label}</button> : null}
             <Knopf art="flat" circular icon="x-lg" label="Schließen" onClick={() => toastWeg(t.id)} />

@@ -58,7 +58,7 @@ if (teil('K1')) { // feste Karte: kein „Nächste Karte“ (Spezialkarte im Dia
   ok(/Fertig/.test(blatt), `K1: Spezialkarte geschrieben (${blatt.slice(0, 80)})`);
   ok(!(await M(p).last().getByRole('button', { name: /Nächste Karte/ }).count()), 'K1: nach der Spezialkarte kein „Nächste Karte“');
   await M(p).last().getByRole('button', { name: 'Fertig', exact: true }).click(); await w(p);
-  await M(p).first().getByRole('button', { name: 'Fertig' }).click(); await w(p, 500);
+  await M(p).first().getByRole('button', { name: 'Schließen' }).click(); await w(p, 500);
   await weg(p);
   await zeige(p, 'spezial'); await w(p, 1200);
   await p.getByRole('button', { name: 'Einrichten', exact: true }).first().click(); await w(p, 1200);
@@ -111,7 +111,7 @@ if (teil('KG2')) { // Hauptmenü › Karte einrichten nach einer Spezialkarte: w
     await menueKarte(p);
     await spezialHinzu(p);
     await M(p).last().getByRole('button', { name: 'Hinzufügen' }).click(); await w(p, 900);
-    await M(p).first().getByRole('button', { name: 'Fertig' }).click(); await w(p, 600);
+    await M(p).first().getByRole('button', { name: 'Schließen' }).click(); await w(p, 600);
     await menueKarte(p);
     const d = M(p).first();
     ok((await d.getByText('Andere Karte').count()) > 0, `KG2 ${groesse[0]}: „Andere Karte“ da`);
@@ -127,14 +127,14 @@ if (teil('K2')) { // zwei Spalten ab md, „Schritt 1“ ohne Scrollen
     await zeige(p, 'karte', 'box'); await w(p, 1200);
     const m = await M(p).first().locator('.modal-content').boundingBox();
     const schritt = await M(p).first().getByText('Jetzt an der Box').boundingBox();
-    const womit = await M(p).first().locator('.combo-row', { hasText: 'Womit' }).boundingBox();
+    const womit = await M(p).first().locator('.combo-row', { hasText: 'Karte einrichten mit' }).boundingBox();
     const breit = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     ok(breit, `K2 ${b}x${h}: nichts ragt seitlich heraus`);
     if (b >= 768) {
       ok(m.width > 700, `K2 ${b}x${h}: Dialog ${Math.round(m.width)} px breit`);
       ok(schritt && schritt.y + schritt.height < m.y + m.height - 60, `K2 ${b}x${h}: „Jetzt an der Box“ bei y ${Math.round(schritt?.y)} sichtbar (Dialog bis ${Math.round(m.y + m.height)})`);
       const kopf = await M(p).first().getByText('Andere Karte').boundingBox();
-      ok(womit && kopf && womit.x > kopf.x + 200, `K2 ${b}x${h}: „Womit“ rechts neben der Karte`);
+      ok(womit && kopf && womit.x > kopf.x + 200, `K2 ${b}x${h}: „Karte einrichten mit“ rechts neben der Karte`);
     }
     await ctx.close();
   }
@@ -210,7 +210,7 @@ if (teil('KG5')) { // Andere Karte › Spezialkarte: eine Karte aus der Liste l�
   await zeige(p, 'karte', '9'); await w(p, 1200);
   await spezialHinzu(p);
   await M(p).last().getByRole('button', { name: 'Hinzufügen' }).click(); await w(p, 900);
-  await M(p).first().getByRole('button', { name: 'Fertig' }).click(); await w(p, 600);
+  await M(p).first().getByRole('button', { name: 'Schließen' }).click(); await w(p, 600);
   await zeige(p, 'karte', '9'); await w(p, 1200);
   await spezialHinzu(p);
   const nehmen = M(p).last().getByRole('button', { name: 'Diese Karte nehmen' });
@@ -253,7 +253,7 @@ if (teil('K6')) { // USB an die Box: Auswahlfenster ohne Box zu, dann nur der Zu
 if (teil('K13')) { // Lötplan: „Schritt für Schritt“ bleibt nach dem Neuladen
   const { p, ctx } = await neu();
   await zeige(p, 'loetplan', 'classic-5-platine'); await w(p, 1500);
-  const umschalter = p.getByText('Schritt für Schritt', { exact: true });
+  const umschalter = p.getByText(/^Schritt(e| für Schritt)$/);
   if (!(await umschalter.count())) ok(false, 'K13: kein „Schritt für Schritt“ in diesem Plan');
   else {
     await umschalter.first().click(); await w(p, 600);

@@ -54,10 +54,10 @@ pub struct AccessControl {
 /// not exist yet, the deepest existing ancestor is canonicalized and the
 /// missing components are appended, so "create" operations can be checked too.
 pub fn resolve(raw: &str) -> CmdResult<PathBuf> {
-    if raw.is_empty() || raw.contains('\0') {
+    let path = crate::util::path_from(raw);
+    if raw.is_empty() || path.as_os_str().as_encoded_bytes().contains(&0) {
         return Err(CmdError::not_allowed("empty or invalid path"));
     }
-    let path = Path::new(raw);
     if !path.is_absolute() {
         return Err(CmdError::not_allowed(format!("not an absolute path: {raw}")));
     }
@@ -240,7 +240,9 @@ mod tests {
         assert_eq!(resolve("relative/file.mp3").unwrap_err().code, "not-allowed");
         let tmp = TempDir::new("dotdot");
         let sneaky = format!("{}/../etc/passwd", s(&tmp.0));
-        assert_eq!(resolve(&sneaky).unwrap_err().code, "not-allowed");
+        // Windows refuses it one step earlier, for the name.
+        let code = resolve(&sneaky).unwrap_err().code;
+        assert!(code == "not-allowed" || (cfg!(windows) && code == "invalid-name"), "{code}");
         assert_eq!(resolve("/tmp/a\0b").unwrap_err().code, "not-allowed");
     }
 

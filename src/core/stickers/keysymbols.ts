@@ -37,15 +37,17 @@ export type ThreeKeyMarks = 'both' | 'skip' | 'volume';
  * The stickers for one box, in the order the keys usually sit (Zurück left
  * of Play/Pause, Vor right of it; Leiser and Lauter after them). On the 30 mm
  * sheet five go into one row, so a box with five keys gets a row per set.
+ * With five keys `shortPressVolume` means the two pairs are swapped (manualbox.ts).
  */
 export function keyStickers(buttons: KeyCount, opts: { marks?: ThreeKeyMarks; shortPressVolume?: boolean } = {}): KeySticker[] {
   if (buttons === 5) {
+    const swapped = !!opts.shortPressVolume;
     return [
-      { key: 'Zurück', mark: { main: 'prev' } },
+      { key: 'Zurück', mark: { main: swapped ? 'minus' : 'prev' } },
       { key: 'Play/Pause', mark: { main: 'playpause' } },
-      { key: 'Vor', mark: { main: 'next' } },
-      { key: 'Leiser', mark: { main: 'minus' } },
-      { key: 'Lauter', mark: { main: 'plus' } },
+      { key: 'Vor', mark: { main: swapped ? 'plus' : 'next' } },
+      { key: 'Leiser', mark: { main: swapped ? 'prev' : 'minus' } },
+      { key: 'Lauter', mark: { main: swapped ? 'next' : 'plus' } },
     ];
   }
   const marks = opts.marks ?? 'both';

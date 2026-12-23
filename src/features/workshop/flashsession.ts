@@ -11,8 +11,9 @@ import type { SerialAccess, SerialPortInfo } from '../../platform/types';
 import { writeGuard, type WriteGuard } from '../../app/writeguard';
 import { portForRetry } from './ports';
 import { prepareBackupCheck } from './extrasguard';
+import { forgetBoxFirmware, noteBoxFirmware } from '../../app/state';
 import { rememberFlashed } from './boxbuild';
-import { applyGuess, backupChoice, backupFileName, goTo, initialWizard, type BoxGuess, type FirmwareChoice, type WizardState } from './wizard';
+import { applyGuess, backupChoice, backupFileName, firmwareVersion, goTo, initialWizard, type BoxGuess, type FirmwareChoice, type WizardState } from './wizard';
 
 export interface StartFlash {
   serial: SerialAccess;
@@ -30,9 +31,10 @@ export interface StartFlash {
 export type FlashRun =
   | { phase: 'idle' }
   | { phase: 'running'; status: FlashStatus; request: StartFlash }
-  | { phase: 'done'; result: FlashSuccess; request: StartFlash }
+  /** `before`: the saved firmware that was on this very box; undefined when none was read in this run. */
+  | { phase: 'done'; result: FlashSuccess; request: StartFlash; before?: SavedFirmware }
   /** `request` lets the page try again, or flash anyway after a board warning. */
-  | { phase: 'failed'; problem: FlashProblem; request: StartFlash };
+  | { phase: 'failed'; problem: FlashProblem; request: StartFlash; before?: SavedFirmware };
 
 /** The firmware that was on a box before the last upload. */
 export interface SavedFirmware {
@@ -42,6 +44,40 @@ export interface SavedFirmware {
   at: number;
   /** For "Sicherung speichern". */
   fileName: string;
+}
+
+/** A box whose upload stopped while it was written: what is on it now is a mix. */
+export interface HalfWritten {
+  board: BoardId;
+  pageSize: number;
+  /** What was on the box before, when it was read. */
+  before: SavedFirmware | null;
+  /** The firmwares whose writing stopped, in turn. */
+  images: FirmwareBackup[];
+}
+
+/**
+ * Whether `read` is what a stopped upload left on this box, not the firmware
+ * of another one: every page comes from the firmware before or a stopped one,
+ * but for the page the power went away at. When the firmware before was not
+ * read, only the first page tells (writing goes from the start on).
+ */
+export function isHalfWritten(read: FirmwareBackup, half: Omit<HalfWritten, 'board'>): boolean {
+  const { pageSize } = half;
+  const start = read.startAddress;
+  const page = (f: FirmwareBackup, at: number) => Uint8Array.from({ length: pageSize }, (_, i) => f.data[at + i - f.startAddress] ?? 0xff);
+  const same = (a: Uint8Array, b: Uint8Array) => a.every((x, i) => x === b[i]);
+  const strange = (from: FirmwareBackup[]) => {
+    let n = 0;
+    for (let at = start; at < start + read.data.length; at += pageSize) {
+      const now = page(read, at);
+      if (!now.every((x) => x === 0xff) && !from.some((f) => same(now, page(f, at)))) n++;
+    }
+    return n;
+  };
+  if (half.before) return strange([half.before.backup, ...half.images]) <= half.images.length;
+  // A whole new firmware is worth saving again.
+  return half.images.some((f) => same(page(read, start), page(f, start))) && !half.images.some((f) => !strange([f]) && read.data.length >= f.data.length);
 }
 
 export interface FlashSessionDeps {
@@ -74,6 +110,8 @@ export class FlashSession {
   readonly guess = signal<{ from: 'logbook' | 'probe'; guess: BoxGuess } | null>(null);
 
   private abort: AbortController | null = null;
+  /** Boxes left half written: what is read off them must not replace the firmware saved before. */
+  private halves: HalfWritten[] = [];
   private readonly flash: (opts: FlashFirmwareOptions) => Promise<FlashResult>;
   private readonly guard: Pick<WriteGuard, 'hold'>;
   private readonly now: () => number;
@@ -106,12 +144,23 @@ export class FlashSession {
     };
     // Closing the app asks first once the box is being written; before that it stays as it was.
     let release: (() => void) | undefined;
+    const halves = this.halves.filter((h) => h.board === request.board.id);
+    let half: HalfWritten | undefined;
     try {
       let result: FlashResult;
       try {
         let checkBackup: FlashFirmwareOptions['checkBackup'];
         try {
           checkBackup = await this.prepareCheck?.(request);
+          if (halves.length) {
+            const check = checkBackup;
+            // A half written box has the extras of the firmware before; the mix itself tells nothing.
+            checkBackup = async (backup) => {
+              half = halves.find((h) => isHalfWritten(backup, h));
+              if (!half) return check?.(backup);
+              return half.before ? check?.(half.before.backup) : undefined;
+            };
+          }
         } catch {
           // Without the check the upload goes on as before.
         }
@@ -135,12 +184,22 @@ export class FlashSession {
         // flashFirmware does not throw; this is for an injected one that does.
         result = { ok: false, problem: describeFlashError(e, { board: request.board, os: request.os, port: request.port }) };
       }
-      const backup = result.backup;
-      if (backup) {
+      let before: SavedFirmware | undefined;
+      if (result.backup) {
+        half ??= halves.find((h) => isHalfWritten(result.backup!, h));
         const at = this.now();
-        this.saved.value = { board: request.board.id, backup, at, fileName: backupFileName(request.board, at) };
+        before = half ? (half.before ?? undefined) : { board: request.board.id, backup: result.backup, at, fileName: backupFileName(request.board, at) };
+        if (before) this.saved.value = before;
       }
-      this.run.value = result.ok ? { phase: 'done', result, request } : { phase: 'failed', problem: result.problem, request };
+      const restored = request.firmware.kind === 'backup' ? this.saved.value : null;
+      if (result.ok) this.halves = this.halves.filter((h) => h !== half && !(restored && h.before === restored));
+      else if (release) {
+        // `release` is set from the first written page on: the box holds a mix now.
+        const { data, startAddress } = request.firmware.image;
+        if (half) half.images.push({ data, startAddress });
+        else this.halves.push({ board: request.board.id, pageSize: 'flash' in request.board ? request.board.flash.pageSize : 128, before: before ?? restored, images: [{ data, startAddress }] });
+      }
+      this.run.value = result.ok ? { phase: 'done', result, request, before } : { phase: 'failed', problem: result.problem, request, before };
       if (result.ok) {
         this.done();
         try {
@@ -230,5 +289,13 @@ export class FlashSession {
   }
 }
 
+/** The box runs this firmware now: its build and version count from here on, on every page, also when the old one went back on. */
+export function noteFlashed(request: StartFlash): void {
+  void rememberFlashed(request).catch(() => undefined);
+  const v = firmwareVersion(request.firmware.image);
+  if (v) void noteBoxFirmware({ firmware: v.family, version: v.version, versionDate: v.date, board: request.board.id }).catch(() => undefined);
+  else forgetBoxFirmware();
+}
+
 /** One session for the whole app, so an upload survives a visit to another page. */
-export const flashSession = new FlashSession({ prepareCheck: prepareBackupCheck, flashed: rememberFlashed });
+export const flashSession = new FlashSession({ prepareCheck: prepareBackupCheck, flashed: noteFlashed });

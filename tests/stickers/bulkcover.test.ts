@@ -129,6 +129,38 @@ describe('which folders', () => {
   });
 });
 
+describe('a series and its children\'s edition (Prüfbericht netz N1)', () => {
+  const sure = (query: string, title: string, artist: string, artistOfFolder?: string) => {
+    const search = artistOfFolder ? { artist: artistOfFolder, album: query } : { query };
+    const hits = rankCandidates(search, [candidate(title, artist)]);
+    return isConfident({ query, specific: true, search }, hits[0], hits);
+  };
+
+  it('are never taken for one another', () => {
+    expect(sure('TKKG Folge 2', 'Folge 2: Vorsicht: Bissig!', 'TKKG Junior')).toBe(false);
+    expect(sure('Folge 2', 'Folge 2: Vorsicht: Bissig!', 'TKKG Junior', 'TKKG')).toBe(false);
+    expect(sure('TKKG Junior Folge 7', '007/Rätsel um die alte Villa', 'TKKG')).toBe(false);
+    expect(sure('Die drei ??? Folge 12', 'Folge 12: Internetpiraten', 'Die drei ??? Kids')).toBe(false);
+    expect(sure('Folge 12: Der seltsame Wecker', 'Folge 12: und der seltsame Wecker', 'Die drei ???', 'Die drei ??? Kids')).toBe(false);
+    expect(sure('Benjamin Blümchen Folge 12', 'Benjamin Minis - Folge 12: Das Feuerwehrauto', 'Benjamin Blümchen')).toBe(false);
+    expect(sure('Benjamin Blümchen Folge 12', 'Gute-Nacht-Geschichten - Folge 12: Der Ausreißer', 'Benjamin Blümchen')).toBe(false);
+    expect(sure('Was ist was Junior Folge 3', 'Fußball - 1, 2, 3 ... Tor!', 'Was ist Was')).toBe(false);
+    expect(sure('Was ist was Folge 3', 'Fußball - 1, 2, 3 ... Tor!', 'Was ist Was')).toBe(false);
+  });
+
+  it('are taken when the edition is the same', () => {
+    expect(sure('TKKG Folge 7', '007/Rätsel um die alte Villa', 'TKKG')).toBe(true);
+    expect(sure('Folge 7', '7: Rätsel um die alte Villa', 'TKKG', 'TKKG')).toBe(true);
+    expect(sure('Die drei ??? Kids Folge 12', 'Folge 12: Internetpiraten', 'Die drei ??? Kids')).toBe(true);
+    expect(sure('Benjamin Blümchen Folge 12', 'Folge 12: als Wetterelefant', 'Benjamin Blümchen')).toBe(true);
+    expect(sure('Die drei ??? 125', 'Die drei ??? 125: Feuermond', 'Die drei ???')).toBe(true);
+    expect(sure('Unter meinem Bett 3', 'Unter meinem Bett 3', 'Verschiedene Interpreten')).toBe(true);
+    // The name of the album tells enough, however the artist is written.
+    expect(sure('Conni kommt in den Kindergarten', 'Conni kommt in den Kindergarten', 'Meine Freundin Conni', 'Conni')).toBe(true);
+    expect(sure('Pippi Langstrumpf geht an Bord', 'Pippi Langstrumpf geht an Bord', 'Astrid Lindgren Deutsch', 'Astrid Lindgren')).toBe(true);
+  });
+});
+
 describe('search text', () => {
   it('puts the series or the artist before the title, like the folder page', () => {
     expect(buildFolderQuery(entry('Folge 125: Feuermond', { series: 'Die drei ???', episode: 125 }))).toBe('Die drei ??? Folge 125: Feuermond');

@@ -103,7 +103,7 @@ if (teil('reihe')) {
   await kachel(p, '04').click(); await warte(p, 800);
   const vorher = await laengenVorher(p, ['04']);
   if (ok(vorher, 'Umsortieren: Längen vorher bekannt')) {
-    await titelZeile(p, 0).locator('.zeilen-pfeile button[aria-label="Nach unten"]').click(); await warte(p, 300);
+    await titelZeile(p, 0).click({ button: 'right' }); await p.locator('.kontext-menue .dropdown-item', { hasText: 'Nach unten' }).click(); await warte(p, 300);
     await fach(p).getByRole('button', { name: 'Speichern', exact: true }).click(); await warte(p, 500);
     if (await modal(p).isVisible().catch(() => false)) { await modal(p).getByRole('button', { name: 'Speichern', exact: true }).click(); }
     const l = vorher['04'];
@@ -118,8 +118,7 @@ if (teil('loeschen')) {
   const vorher = await laengenVorher(p, ['06']);
   if (ok(vorher, 'Löschen: Längen vorher bekannt')) {
     await titelMenue(p, 1, 'Löschen');
-    await fach(p).getByRole('button', { name: 'Speichern', exact: true }).click(); await warte(p, 600);
-    await modal(p).getByRole('button', { name: 'Endgültig löschen' }).click();
+    await fach(p).locator('.fach-leiste').getByRole('button', { name: 'Löschen' }).click();
     await pruefe(p, 'Löschen', { '06': vorher['06'].filter((_, i) => i !== 1) }, '06');
   }
   await ctx.close();

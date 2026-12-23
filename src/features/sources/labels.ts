@@ -425,12 +425,9 @@ export function saveSteps(entry: Pick<IndexEntry, 'type' | 'delivery' | 'items'>
   return [`${at} auf „Auf der Webseite öffnen“ klicken.`, 'Dort die Datei herunterladen.', drop];
 }
 
-/** "Öffne die Folge …", "Öffne den Titel …": the item in the accusative. */
-const ACCUSATIVE: Record<PartWord, string> = { Folge: 'die Folge', Geschichte: 'die Geschichte', Lied: 'das Lied', Titel: 'den Titel' };
-
-/** When "Reinhören" fails: where the family can listen instead. */
-export function previewFailedText(part: PartWord, publisher: string): string {
-  return `Reinhören klappt gerade nicht.`;
+/** When "Reinhören" fails; the button to the source's page is next to it. */
+export function previewFailedText(): string {
+  return 'Reinhören klappt gerade nicht.';
 }
 
 /** Under "Herkunft und Lizenz": when people checked rights and content, and when the list was last built. */

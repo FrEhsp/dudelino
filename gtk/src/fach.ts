@@ -2,26 +2,33 @@
 // was drin ist, wie die Karte spielt, „Karte einrichten“ und „Sticker drucken“, die Titel (anhören, verschieben,
 // Menü mit Umbenennen, Infos, Zuschneiden, Löschen) und darunter „Ton“ (Lautstärke, Kleiner machen).
 // Das Menü „…“ oben: Cover, Sticker anpassen, Titelansagen (nur wenn eingeschaltet), Nummer, Ordner löschen.
-// @ts-nocheck
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
-import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import { effect } from '@preact/signals';
 import { dauer } from './eingabe';
-import { beimWeg, mitMerken, trenne } from './weg';
+import { kleineTextur } from './bilder';
+import { beimWeg, menueMitTipp, mitMerken, trenne } from './weg';
 import { gesundheit } from './gesundheit';
 import { writeGuard } from '../../src/app/writeguard';
-import { card, changeCovers, profile, recordingOffered, runRepair, selection, settings, updateCatalog } from '../../src/app/state';
+import { card, changeCovers, needCard, openCardKey, profile, recordingOffered, runRepair, selection, settings, updateCatalog } from '../../src/app/state';
+import { isCard, keyOf } from '../../src/app/cardkey';
+import { zurKarte } from './kartenwechsel';
+import { aufgabe } from './hintergrund';
+import { kopierStand, prozent, trotzdemLoeschen, warumEndgueltig, zurueckholen } from './papierkorb';
+import { keepTracks, onlyTrashFailed } from '../../src/features/box/trashRun';
 import { CONTENT_KINDS, folderChanges, folderFingerprint, forgetFolder } from '../../src/core/tonuino/catalog';
+import { folderChangeText, issueTitle, TODO_TITLES } from '../../src/core/tonuino/todo';
 import { modeByCode, modesFor, QUIZ_VARIANTS } from '../../src/core/tonuino/modes';
 import { isAutoFixable, planFix, planReorder } from '../../src/core/tonuino/repair';
 import { folderName, helperFolders } from '../../src/core/tonuino/sd';
 import { readTrackInfo } from '../../src/core/library/tags';
 import { discoverFolder } from '../../src/features/box/discover';
+import { artistInFront, cleanTitles } from '../../src/core/library/cleantitles';
 import { checkedArtist, tidyName } from '../../src/core/library/tidy';
 import { addExtraCards, applyFolderCard, extraSelection, extras, keepsFolderCard, newCards, partialDuplicateNote, sameCard } from '../../src/features/cards/items';
 import { detectEpisodes, episodeCards, episodeLabels, episodeModeFor, episodeModesFor, episodeProblems, folderRoom, mergeWithPrevious, moveStart, rangeName, renameEpisode, sameEpisodes, splitEpisode, splitPoint } from '../../src/core/tonuino/episodes';
@@ -35,7 +42,9 @@ import { applyShownRows, emptyEntry } from '../../src/features/box/shownRows';
 import { formatBytes, plural } from '../../src/app/format';
 import { isMp3 } from '../../src/features/box/tagWrite';
 import { levelNote, levelOffsetOf } from '../../src/features/box/levelOffset';
-import { coverDialog, nummerDialog, tonDialog, ansageDialog, infoDialog, schnittDialog, aufnahmeDialog, aufnahmeProgramm, textDialog, joinDialog } from './fachdialoge';
+import { coverDialog, nummerDialog, tonDialog, ansageDialog, infoDialog, schnittDialog, aufnahmeDialog, aufnahmeProgramm, textDialog, joinDialog, verschiebeDialog, namenDialog } from './fachdialoge';
+import type { Fenster } from './main';
+import type { CatalogTrack } from '../../src/core/tonuino/catalog';
 
 const fehlerText = (e: any) => (e?.message ?? (typeof e === 'object' ? JSON.stringify(e) : String(e)));
 const zeit = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
@@ -44,13 +53,7 @@ const FARBEN = ['#c0392b', '#2e86c1', '#d68910', '#239b56', '#7d3c98', '#ca6f1e'
 const COVER = 88;
 
 /** Das Cover einmal und klein dekodieren (Audit 0.4.5: vorher zweimal in voller Größe). */
-function kleinesCover(bytes?: Uint8Array) {
-  if (!bytes) return null;
-  try {
-    const pb = GdkPixbuf.Pixbuf.new_from_stream_at_scale(Gio.MemoryInputStream.new_from_bytes(new GLib.Bytes(bytes)), COVER * 2, COVER * 2, true, null);
-    return Gdk.Texture.new_for_pixbuf(pb);
-  } catch { return null; }
-}
+const kleinesCover = (bytes?: Uint8Array) => kleineTextur(bytes, COVER * 2);
 
 /** Getöntes Feld ohne Cover: in der Farbe der Kante, aufgehellt. Es ist immer nur ein Fach offen, eine Regel reicht. */
 let platzCss: Gtk.CssProvider | null = null;
@@ -67,7 +70,7 @@ function hatFokus(w) {
 }
 
 /** Adw.EntryRow, die beim Haken, bei Enter, beim Verlassen und beim Schließen speichert; `setze` füllt sie von außen, ohne zu speichern. */
-function feldMitSpeichern(row, tun: (text: string) => void) {
+function feldMitSpeichern(row, tun: (text: string) => void, danach: () => void) {
   let zuletzt = row.text;
   // Gespeichert ohne Haken (Feld verlassen, Enter, von außen gefüllt): den Haken wieder ausblenden, sonst sieht es ungespeichert aus.
   const hakenWeg = () => { if (row.show_apply_button) { row.show_apply_button = false; row.show_apply_button = true; } };
@@ -78,15 +81,17 @@ function feldMitSpeichern(row, tun: (text: string) => void) {
   fokus.connect('leave', los);
   row.add_controller(fokus);
   row.connect('unmap', los);
-  // Esc im Feld bricht ab: alter Text zurück, nichts speichern, Leiste bleibt offen (Audit R2 nach N2).
+  // Esc im Feld beendet nur die Eingabe: alter Text zurück, nichts speichern, Leiste bleibt offen, auch ohne Änderung
+  // (Audit R2 nach N2, Bewertung 21.12. Nr. 3). Der Zeiger geht aus dem Feld (`danach`), das nächste Esc schließt die Leiste.
   const esc = new Gtk.EventControllerKey();
   esc.connect('key-pressed', (_c, key) => {
-    if (key !== Gdk.KEY_Escape || !hatFokus(row) || row.text === zuletzt) return false;
-    row.text = zuletzt; hakenWeg(); row.set_position(-1);
+    if (key !== Gdk.KEY_Escape || !hatFokus(row)) return false;
+    if (row.text !== zuletzt) row.text = zuletzt;
+    hakenWeg(); danach();
     return true;
   });
   row.add_controller(esc);
-  return { setze(t: string) { if (row.text !== t) { row.text = t; hakenWeg(); } zuletzt = t; } };
+  return { setze(t: string) { if (row.text !== t) { row.text = t; hakenWeg(); } zuletzt = t; }, los };
 }
 
 /** Titel und Längen aus den Dateien selbst (wie useFileTags), für Titel, die der Katalog nicht kennt. Nur im Speicher. */
@@ -100,8 +105,10 @@ writeGuard.running.subscribe((ks) => {
 });
 async function liesTags(c, f, entry, nachher: () => void, lebt: () => boolean) {
   if (dateienWandern) return;
-  const known = new Map((entry?.tracks ?? []).map((t) => [t.file.toLowerCase(), t]));
-  const todo = f.tracks.filter((t) => !gelesen.has(`${c.volume.id}|${f.name}|${t.name}|${t.size}`) && !(known.get(t.name.toLowerCase())?.title && known.get(t.name.toLowerCase())?.durationSec !== undefined));
+  const known = new Map<string, CatalogTrack>((entry?.tracks ?? []).map((t) => [t.file.toLowerCase(), t]));
+  // Bekannt ist ein Titel nur, wenn es noch dieselbe Datei ist: für eine ausgetauschte gilt der gemerkte Name nicht mehr.
+  const bekannt = (t) => { const k = known.get(t.name.toLowerCase()); return !!k?.title && k.durationSec !== undefined && (k.size === undefined || k.size === t.size); };
+  const todo = f.tracks.filter((t) => !gelesen.has(`${c.volume.id}|${f.name}|${t.name}|${t.size}`) && !bekannt(t));
   if (!todo.length) { interpretPruefen(c, f, entry); return; }
   // Der Ordner kann inzwischen gelöscht oder umnummeriert sein (Audit 0.4.5, F8): dann still aufhören, das Fach ist weg.
   let dir;
@@ -135,7 +142,7 @@ function interpretPruefen(c, f, entry) {
   if (!namen.some((x) => gleich(x.title))) return;
   const neu = checkedArtist(alt, namen);
   if (neu === alt || card.value?.volume.id !== c.volume.id || card.value.volume.access === 'snapshot' || card.value.gemerkt) return;
-  void updateCatalog((cat) => { const e = cat.folders[f.name]; if (e && tidyName(e.artist) === alt) { e.artist = neu; e.updatedAt = Date.now(); } }).catch(() => undefined);
+  void updateCatalog((cat) => { const e = cat.folders[f.name]; if (e && tidyName(e.artist) === alt) { e.artist = neu; e.updatedAt = Date.now(); } }, { key: keyOf(c) }).catch(() => undefined);
 }
 /**
  * Alle Ordner prüfen, nicht erst beim Öffnen (Frank 16.11.: „Bei einigen Alben steht links nicht der Interpret, sondern
@@ -159,6 +166,30 @@ function tagsVon(c, f) {
   return m;
 }
 
+/**
+ * „Liste anpassen“: die Titelliste von Dudelino nimmt den Stand der SD-Karte (fehlende Titel raus, neue dazu, ausgetauschte mit dem
+ * Namen der neuen Datei). An den Dateien ändert sich nichts. Für einen Ordner oder für alle aus „Noch zu tun“ in einem Schritt.
+ */
+export async function listenAnpassen(fe: Fenster, nummern: readonly number[], key = openCardKey()): Promise<boolean> {
+  const c = card.value;
+  const lebt = () => !key || isCard(card.value, key);
+  try {
+    if (key) needCard(key);
+    const neu = [];
+    for (const n of nummern) {
+      const f = c?.scan?.folders.find((x) => x.number === n), e = f && c.catalog?.folders[f.name];
+      if (!e) continue;
+      await liesTags(c, f, e, () => undefined, lebt);
+      neu.push({ n, name: f.name, zeilen: rowsWithTags(f, e, tagsVon(c, f)), replaced: folderChanges(f, e).replaced });
+    }
+    if (key) needCard(key); // inzwischen gewechselt: sagen, nicht still aufhören
+    if (!neu.length) return false;
+    await updateCatalog((cat) => { for (const x of neu) if (cat.folders[x.name]?.tracks.length) applyShownRows(cat, x.n, x.zeilen, { replaced: x.replaced }); }, { touchFolders: neu.map((x) => x.n), key });
+    fe.meldung(neu.length === 1 ? 'Titelliste angepasst' : `${neu.length} Titellisten angepasst`);
+    return true;
+  } catch (e) { fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); return false; }
+}
+
 /** Titel aus den Titel-Infos der Dateien je Ordner (für „Reihe packen“, sonst heißen sie danach „Titel 3“; Klicktest 17.11.). */
 export async function tagTitel(c, nummern: readonly number[]) {
   const out = new Map<string, Map<string, string>>();
@@ -172,6 +203,24 @@ export async function tagTitel(c, nummern: readonly number[]) {
   return out;
 }
 
+/** Die aufgeklappte Liste „So spielt die Karte“: unter jeder Art, was sie tut. */
+function artenListe(wahl, arten) {
+  const fab = new Gtk.SignalListItemFactory(), offen = new Set<any>();
+  const haken = (item) => { item.get_child()._haken.opacity = item.position === wahl.selected ? 1 : 0; };
+  fab.connect('setup', (_f, item: Gtk.ListItem) => {
+    const box = new Gtk.Box({ spacing: 12 }), texte = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, hexpand: true });
+    const n = new Gtk.Label({ xalign: 0 }), was = new Gtk.Label({ xalign: 0, wrap: true, max_width_chars: 40, css_classes: ['caption', 'dim-label'] });
+    const h = new Gtk.Image({ icon_name: 'object-select-symbolic', opacity: 0 });
+    texte.append(n); texte.append(was); box.append(texte); box.append(h);
+    Object.assign(box, { _name: n, _was: was, _haken: h });
+    item.set_child(box);
+  });
+  fab.connect('bind', (_f, item: Gtk.ListItem) => { const b = item.get_child(), m = arten[item.position]; b._name.label = modeName(m.code); b._was.label = m.tagline ?? ''; offen.add(item); haken(item); });
+  fab.connect('unbind', (_f, item) => offen.delete(item));
+  wahl.connect('notify::selected', () => { for (const x of offen) haken(x); });
+  return fab;
+}
+
 export function fachSeite(fe, s, c) {
   const verb: [any, number][] = [];
   const tv = mitMerken(verb, () => fachSeiteBauen(fe, s, c, verb));
@@ -181,6 +230,8 @@ export function fachSeite(fe, s, c) {
 function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const nr = s.number, name = folderName(nr);
   const f = c.scan?.folders.find((x) => x.number === nr);
+  /** Die Karte dieser Seite: Was hier geändert wird, geht nie auf eine andere, auch nicht nach einer langen Rückfrage (R4). */
+  const key = keyOf(c) ?? openCardKey();
   /** Immer der Eintrag von jetzt, nie der vom Bauen (Audit 0.4.5, A3). */
   const aktuell = () => card.value?.catalog?.folders[name];
   const entry = aktuell() ?? c.catalog?.folders[name];
@@ -188,17 +239,35 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   // Der Platzhalter „Ordner 03“ ist kein Name: nicht danach suchen (Audit R2 Cover 5).
   const suche = () => [aktuell()?.title === `Ordner ${name}` ? '' : aktuell()?.title, aktuell()?.artist].filter(Boolean).join(' ');
   let reihe: string[] | null = null; // neue Reihenfolge, noch nicht gespeichert
-  let wahl: Set<string> | null = null; // Titel, die zusammengefügt werden sollen
+  let gewaehlt = new Set<string>(); // gewählte Titel (Dateinamen)
+  let modus: '' | 'waehlen' | 'zusammen' = ''; // Kästchen an den Zeilen: Titel auswählen oder zum Zusammenfügen ankreuzen
   let lebt = true;
 
   const tv = new Adw.ToolbarView();
-  const hb = new Adw.HeaderBar({ show_end_title_buttons: false, show_start_title_buttons: false, css_classes: ['flat'] });
-  hb.set_title_widget(new Adw.WindowTitle({ title: `Ordner ${name}` }));
+  // Der Name im Kopf, lange auf zwei Zeilen (Bewertung 21.12. Nr. 4): Adw.WindowTitle kann nur eine, darum zwei Beschriftungen in ihren Klassen.
+  const hb = new Adw.HeaderBar({ show_end_title_buttons: false, show_start_title_buttons: false, centering_policy: Adw.CenteringPolicy.LOOSE, css_classes: ['flat'] });
+  const kopfName = new Gtk.Label({ css_classes: ['title'], wrap: true, wrap_mode: Pango.WrapMode.WORD_CHAR, lines: 2, ellipsize: Pango.EllipsizeMode.END, justify: Gtk.Justification.CENTER });
+  const kopfNummer = new Gtk.Label({ label: `Ordner ${name}`, css_classes: ['subtitle'] });
+  const kopfBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, valign: Gtk.Align.CENTER, margin_top: 4, margin_bottom: 4 });
+  kopfBox.append(kopfName); kopfBox.append(kopfNummer);
+  const kopfText = () => {
+    const ruht = fe.nummeriert.has(nr);
+    kopfName.label = titelVon(); kopfName.tooltip_text = titelVon();
+    kopfNummer.label = ruht ? `Ordner ${name} · wird ${fe.ruheGrund.get(nr) ?? 'neu nummeriert'} …` : `Ordner ${name}`;
+    kopfNummer.visible = ruht || titelVon() !== `Ordner ${name}`;
+  };
+  kopfText();
+  hb.set_title_widget(kopfBox);
   const zu = new Gtk.Button({ icon_name: 'window-close-symbolic', tooltip_text: 'Schließen', css_classes: ['flat'] });
   zu.connect('clicked', () => fe.fachZu());
   hb.pack_end(zu);
+  if (fe.ausListe === nr) {
+    const zurListe = new Gtk.Button({ icon_name: 'go-previous-symbolic', tooltip_text: 'Zurück zu „Noch zu tun“', css_classes: ['flat'] });
+    zurListe.connect('clicked', () => fe.fachZu(true));
+    hb.pack_start(zurListe);
+  }
   tv.add_top_bar(hb);
-  const seite = new Adw.PreferencesPage();
+  const seite = new Adw.PreferencesPage({ css_classes: ['fachseite'] });
   tv.set_content(seite);
 
   // Bildlauf behalten, wenn main.ts das Fach neu baut.
@@ -221,7 +290,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const ag = new Gio.SimpleActionGroup();
   const akt = (n: string, fn: () => void) => { const a = new Gio.SimpleAction({ name: n }); a.connect('activate', fn); ag.add_action(a); };
   tv.insert_action_group('fach', ag);
-  const darf = () => { if (reihe) { fe.meldung('Neue Reihenfolge erst speichern oder verwerfen.'); return false; } return true; };
+  const darf = () => { if (fe.wartet(nr)) return false; if (reihe) { fe.meldung('Änderungen an den Titeln erst speichern oder verwerfen.'); return false; } return true; };
 
   // ---- Ordner fehlt auf der SD-Karte (Audit 0.4.5, A8/L6): sagen und aus der Liste nehmen lassen ----
   const entfernen = async () => {
@@ -229,9 +298,9 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     if (!(await fe.frage(`„${t}“ aus der Liste entfernen?`, '', 'Entfernen', Adw.ResponseAppearance.DESTRUCTIVE))) return;
     try {
       let bilder: string[] = [];
-      await updateCatalog((k) => { bilder = forgetFolder(k, nr, card.value?.covers.keys()); });
-      if (bilder.length) await changeCovers((cv) => { for (const e of bilder) cv.delete(e); }).catch(() => undefined);
-      fe.fachZu();
+      await updateCatalog((k) => { bilder = forgetFolder(k, nr, card.value?.covers.keys()); }, { key });
+      if (bilder.length) await changeCovers((cv) => { for (const e of bilder) cv.delete(e); }, key).catch(() => undefined);
+      if (fe.offenesFach === nr) fe.fachZu(fe.ausListe === nr);
       fe.meldung(`„${t}“ entfernt`);
     } catch (e) { fe.meldung(`Entfernen hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); }
   };
@@ -246,7 +315,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     sp.set_child(weg);
     g.add(sp); seite.add(g);
     tv._haengt = () => false;
-    tv._texte = (e) => { if (e?.title) sp.title = e.title; };
+    tv._texte = (e) => { kopfText(); if (e?.title) sp.title = e.title; };
     beimWeg(tv, () => { lebt = false; fe._fachAkt = null; });
     return tv;
   }
@@ -262,11 +331,17 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     const ff = k.scan.folders.find((x) => x.number === nr);
     return !ff || namenVon(ff) !== basisNamen;
   };
+  /** Dieselbe Karte, neu eingebunden („Schreibrechte holen“ gibt ihr einen anderen Pfad), der Ordner unverändert? */
+  const nurUmgezogen = () => {
+    const k = card.value, ff = k?.scan?.folders.find((x) => x.number === nr);
+    const stand = (o) => o.tracks.map((t) => `${t.name.toLowerCase()}:${t.size}`).sort().join('|');
+    return !!ff && k.volume.id !== c.volume.id && !!c.catalog?.id && k.catalog?.id === c.catalog.id && stand(ff) === stand(f);
+  };
   let amSpeichern = false; // eigenes Speichern ändert die Dateien selbst
   tv._veraltet = () => !amSpeichern && veraltet();
   /** Ordner hat sich draußen geändert: nichts speichern, Fach neu aus dem Stand der Karte bauen. */
   const neuEinlesen = () => {
-    reihe = null; wahl = null; tv._verwerfen?.();
+    reihe = null; modus = ''; gewaehlt = new Set(); tv._verwerfen?.();
     fe.meldung(`Ordner ${name} hat sich geändert. Ungespeicherte Änderungen verworfen.`, { fehler: true });
     if (lebt && card.value?.scan?.folders.some((x) => x.number === nr)) fe.zeigeFach(nr);
   };
@@ -279,6 +354,8 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   menue.append_section(null, m1);
   const mAnsagen = new Gio.Menu(); // nur, wenn „Titelansagen“ in den Einstellungen an ist (Audit 0.4.5, F5)
   menue.append_section(null, mAnsagen);
+  const mNamen = new Gio.Menu(); // nur, wenn es an den Titelnamen etwas aufzuräumen gibt
+  menue.append_section(null, mNamen);
   const m4 = new Gio.Menu();
   m4.append('Nummer ändern oder tauschen …', 'fach.nummer');
   m4.append('Ordner löschen', 'fach.loeschen');
@@ -292,13 +369,19 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   akt('kleiner', () => darf() && tonDialog(fe, nr, 'shrink', zeilenJetzt()));
   akt('ansagen', () => darf() && ansageDialog(fe, nr, 'add', zeilenJetzt()));
   akt('ansagenweg', () => darf() && ansageDialog(fe, nr, 'remove', zeilenJetzt()));
+  akt('namen', () => {
+    if (!darf()) return;
+    // Der Name vor den Titeln fällt weg: ohne eingetragenen Interpret geht er sonst ganz verloren.
+    const e = aktuell(), wer = e?.artist ? undefined : artistInFront(zeilenJetzt());
+    namenDialog(fe, nr, cleanTitles(zeilenJetzt(), e?.artist), wer && wer !== e?.title ? wer : undefined);
+  });
   akt('nummer', () => darf() && nummerDialog(fe, nr));
   akt('loeschen', () => fe.loeschen(s));
   akt('umbenennen', () => { const r = zeilenJetzt()[0]; if (r && darf()) umbenennen(r); });
-  akt('zusammen', () => { if (darf()) waehlen(new Set()); });
+  akt('zusammen', () => { if (darf()) setzeModus('zusammen'); });
   // Für Bildschirmfotos: ein Menüpunkt (oder für den ersten Titel: infos, schnitt) direkt öffnen.
   fe._fachAkt = (n: string) => n === 'infos' ? infoDialog(fe, nr, zeilenJetzt()[0]?.file, zeilenJetzt()) : n === 'schnitt' ? schnittDialog(fe, nr, zeilenJetzt()[0]?.file, zeilenJetzt()) : ag.activate_action(n, null);
-  hb.pack_end(new Gtk.MenuButton({ icon_name: 'view-more-symbolic', menu_model: menue, tooltip_text: 'Mehr für diesen Ordner', css_classes: ['flat'] }));
+  hb.pack_end(menueMitTipp({ icon_name: 'view-more-symbolic', menu_model: menue, tooltip_text: 'Mehr für diesen Ordner', css_classes: ['flat'] }));
 
   // ---- oben: Cover klein links, Name und Interpret rechts (Audit 0.4.5, C2.13) ----
   const oben = new Adw.PreferencesGroup();
@@ -334,6 +417,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     const nameAnders = neuName !== e?.title, werAnders = (neuWer ?? '') !== (e?.artist ?? '');
     if (!nameAnders && !werAnders) { fe.meldung('Die Titel-Infos sagen dasselbe.'); return; }
     const d = new Adw.AlertDialog({ heading: 'Infos aus den Dateien', body: `Name: ${neuName}\nInterpret: ${neuWer ?? 'keiner'}` });
+    zurKarte(fe, d);
     d.add_response('nein', 'Abbrechen'); if (nameAnders && werAnders) d.add_response('nur', 'Nur Interpret'); d.add_response('ja', 'Übernehmen');
     d.set_response_appearance('ja', Adw.ResponseAppearance.SUGGESTED);
     d.set_default_response('ja'); d.set_close_response('nein');
@@ -345,13 +429,23 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   };
   const speichere = (mutate) => {
     const neu = !aktuell();
-    return updateCatalog((cat) => { const e = cat.folders[name] ?? (cat.folders[name] = emptyEntry(nr)); mutate(e); e.updatedAt = Date.now(); }, { touchFolders: neu ? [nr] : [] })
+    return updateCatalog((cat) => { const e = cat.folders[name] ?? (cat.folders[name] = emptyEntry(nr)); mutate(e); e.updatedAt = Date.now(); }, { touchFolders: neu ? [nr] : [], key })
       .catch((e) => fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }));
   };
   const titel = new Adw.EntryRow({ title: 'Name', text: entry?.title ?? `Ordner ${name}`, show_apply_button: true });
-  const titelFeld = feldMitSpeichern(titel, (t) => speichere((e) => (e.title = t.trim() || `Ordner ${name}`)));
+  const titelFeld = feldMitSpeichern(titel, (t) => speichere((e) => (e.title = t.trim() || `Ordner ${name}`)), () => einrichten.grab_focus());
   const interpret = new Adw.EntryRow({ title: 'Interpret oder Autor', text: entry?.artist ?? '', show_apply_button: true });
-  const interpretFeld = feldMitSpeichern(interpret, (t) => speichere((e) => (e.artist = t.trim() || undefined)));
+  // Schmal endet der Text mitten im Wort, ein Eingabefeld kennt keine Auslassungspunkte: dann steht er ganz im Tooltip (Prüfung 22.12., L1).
+  for (const z of [titel, interpret]) {
+    z.has_tooltip = true;
+    z.connect('query-tooltip', (_z, _x, _y, _t, tipp) => {
+      const feld = z.get_delegate();
+      if (!z.text || feld.create_pango_layout(z.text).get_pixel_size()[0] <= feld.get_width()) return false;
+      tipp.set_text(z.text);
+      return true;
+    });
+  }
+  const interpretFeld = feldMitSpeichern(interpret, (t) => speichere((e) => (e.artist = t.trim() || undefined)), () => einrichten.grab_focus());
   namenListe.append(titel); namenListe.append(interpret);
 
   const daten = new Adw.PreferencesGroup();
@@ -367,10 +461,12 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const karteVon = (e) => e?.card ?? { mode: CONTENT_KINDS.find((k) => k.id === (e?.kind ?? 'hoerspiel'))?.defaultMode ?? 5 };
   const kv = karteVon(entry);
   const arten = modesFor(profile.value, { advanced: settings.value.advancedModes || !!modeByCode(kv.mode)?.advanced });
-  // Zeile mit Klappliste rechts: der Name der Art bleibt ganz lesbar, die Erklärung darunter bricht um (schmales Fenster).
-  const artZeile = new Adw.ActionRow({ title: 'So spielt die Karte', subtitle: modeByCode(kv.mode)?.tagline ?? '', subtitle_lines: 0 });
+  // Zeile mit Klappliste rechts: der Name der Art bleibt ganz lesbar. Was sie tut, steht beim Auswählen unter jeder Art
+  // (und im Tooltip), damit die Titel höher beginnen (Bewertung 22.12. Nr. 12).
+  const artZeile = new Adw.ActionRow({ title: 'So spielt die Karte', tooltip_text: modeByCode(kv.mode)?.tagline ?? '' });
   const artWahl = new Gtk.DropDown({ model: Gtk.StringList.new(arten.map((m) => modeName(m.code))), valign: Gtk.Align.CENTER, css_classes: ['flach'] });
   artWahl.selected = Math.max(0, arten.findIndex((m) => m.code === kv.mode));
+  artWahl.list_factory = artenListe(artWahl, arten);
   artZeile.add_suffix(artWahl); artZeile.activatable_widget = artWahl;
   const titelZahl = Math.max(1, f.tracks.length);
   const setzeKarte = (v) => { if (!keepsFolderCard(aktuell(), v)) speichere((e) => applyFolderCard(e, v)); };
@@ -396,26 +492,33 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
 
   // Name, Interpret, Art: main.ts baut dafür nicht neu, sondern ruft das hier (Audit 0.4.5, A3).
   tv._texte = (e) => {
+    kopfText(); namenPunkt();
     if (!hatFokus(titel)) titelFeld.setze(e?.title ?? `Ordner ${name}`);
     if (!hatFokus(interpret)) interpretFeld.setze(e?.artist ?? '');
     still = true;
     if (!hatFokus(art) && art.selected !== artIndex(e)) art.selected = artIndex(e);
     // Ohne eigene Einstellung folgt die Karte der Art: Klappliste mitziehen.
     const m = karteVon(e).mode, i = arten.findIndex((x) => x.code === m);
-    if (i >= 0 && artWahl.selected !== i) { artWahl.selected = i; artZeile.subtitle = modeByCode(m)?.tagline ?? ''; }
+    if (i >= 0 && artWahl.selected !== i) { artWahl.selected = i; artZeile.tooltip_text = modeByCode(m)?.tagline ?? ''; }
     still = false;
   };
 
   // ---- Karte einrichten, Sticker drucken (Audit 0.4.5, B5/L4) ----
-  const kn = new Gtk.Box({ spacing: 8, margin_top: 6, homogeneous: true });
-  kn.append(new Gtk.Button({ label: 'Karte einrichten', css_classes: ['pill'], action_name: 'win.karte' }));
-  const st = new Gtk.Button({ label: 'Sticker drucken', css_classes: ['pill'] });
+  const kn = new Gtk.Box({ spacing: 8, homogeneous: true });
+  const einrichten = new Gtk.Button({ label: 'Karte einrichten', action_name: 'win.karte' });
+  kn.append(einrichten);
+  const st = new Gtk.Button({ label: 'Sticker drucken' });
   st.connect('clicked', () => fe.stickerFuer?.(nr));
   kn.append(st);
   const kg = new Adw.PreferencesGroup(); kg.add(kn); seite.add(kg);
 
   // ---- Woanders geändert, Lücken, andere Fehler dieses Ordners: Knopf direkt hier (Audit 0.4.5, B5/L5) ----
   const zeilenJetzt = () => rowsWithTags(f, aktuell(), tagsVon(c, f));
+  const namenPunkt = () => {
+    const da = !c.gemerkt && cleanTitles(zeilenJetzt(), aktuell()?.artist).length > 0;
+    if (da === mNamen.get_n_items() > 0) return;
+    if (da) mNamen.append('Namen aufräumen …', 'fach.namen'); else mNamen.remove_all();
+  };
   const woanders = !!entry?.fingerprint && entry.fingerprint !== folderFingerprint(f);
   const wartet = !!c.scan?.tempDirs.some((t) => helperFolders(t).includes(nr));
   const luecke = c.report?.issues.find((i) => i.id === `gap:${name}` && i.fix);
@@ -432,12 +535,15 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     b.sensitive = false;
     const rows = zeilenJetzt();
     try {
-      const run = await runRepair(plan, { kind: 'repair', prepare: (cat) => applyShownRows(cat, nr, rows, { replaced: ch?.replaced, fill: true }), folders: () => [nr] });
+      const run = await runRepair(plan, { kind: 'repair', key, prepare: (cat) => applyShownRows(cat, nr, rows, { replaced: ch?.replaced, fill: true }), folders: () => [nr] });
       if (run.result.error) { b.sensitive = true; fe.meldung(`Die Lücken sind noch nicht geschlossen: ${run.result.error.message}`, { fehler: true }); }
       else fe.meldung('Lücken geschlossen');
     } catch (e) { b.sensitive = true; fe.meldung(`Reparieren hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); }
   };
-  if (!wartet && (woanders || luecke || andere.length)) {
+  // Solange die Dateien neue Nummern bekommen, passen Titelliste und Dateien nicht zusammen: nichts davon zeigen, die Seite wird danach neu gebaut (ruhe in main.ts).
+  const ruht = fe.nummeriert.has(nr);
+  tv._unfertig = ruht;
+  if (!ruht && !wartet && (woanders || luecke || andere.length)) {
     const g = new Adw.PreferencesGroup();
     const zeile = (titelText: string, unter: string, knopf: string, tun: (b) => void) => {
       const r = new Adw.ActionRow({ title: titelText, subtitle: unter, use_markup: false, title_lines: 0, subtitle_lines: 0 });
@@ -448,24 +554,21 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       g.add(r);
     };
     const ch = woanders ? folderChanges(f, entry) : null;
-    // Eine Datei mit 0 Bytes ist nicht ausgetauscht, sondern leer (wie „SD-Karte prüfen“, Fehler-Audit F15).
-    const groesse = new Map(f.tracks.map((x) => [x.name, x.size]));
-    const leer = (ch?.replaced ?? []).filter((n) => groesse.get(n) === 0);
-    const ausgetauscht = (ch?.replaced ?? []).filter((n) => groesse.get(n) !== 0);
-    const was = ch ? [ch.added.length ? (ch.added.length === 1 ? '1 neuer Titel ohne Namen' : `${ch.added.length} neue Titel ohne Namen`) : '', ch.missing.length ? `${ch.missing.length} Titel nicht mehr auf der SD-Karte` : '', leer.length ? (leer.length === 1 ? 'eine leere Datei' : `${leer.length} leere Dateien`) : '', ausgetauscht.length ? (ausgetauscht.length === 1 ? '1 Datei ausgetauscht' : `${ausgetauscht.length} Dateien ausgetauscht`) : ''].filter(Boolean).join(' · ') : '';
+    // Dieselben Wörter wie in „Noch zu tun“ (Kern: todo.ts).
+    const was = ch ? folderChangeText(f, entry) : '';
     if (luecke) {
       // Mit Lücke ein Knopf für beides: erst „Übernehmen“ ließe die Box an der Lücke stehen (wie 0.7.4).
       // Texte (Audit 0.5.4, M3): erst die Tatsache, der Knopf sagt, was er tut.
-      zeile(ch ? 'Außerhalb von Dudelino geändert' : 'Lücke in den Titelnummern', ch ? [was, 'Lücke in den Titelnummern'].filter(Boolean).join(' · ') : '', 'Lücken schließen', (b) => void lueckenSchliessen(luecke, ch, b));
+      zeile(ch ? TODO_TITLES.changed : issueTitle(luecke), ch ? [was, issueTitle(luecke)].filter(Boolean).join(' · ') : '', 'Lücken schließen', (b) => void lueckenSchliessen(luecke, ch, b));
     } else if (ch) {
       // „Liste anpassen“: die Titelliste von Dudelino nimmt den Stand der SD-Karte (fehlende Titel raus, neue dazu); an den Dateien ändert sich nichts.
-      zeile('Außerhalb von Dudelino geändert', was, 'Liste anpassen', (b) => {
+      zeile(TODO_TITLES.changed, was, 'Liste anpassen', (b) => {
         b.sensitive = false;
-        updateCatalog((cat) => { if (cat.folders[name]?.tracks.length) applyShownRows(cat, nr, zeilenJetzt(), { replaced: ch.replaced }); }, { touchFolders: [nr] })
-          .then(() => fe.meldung('Titelliste angepasst'), (e) => { b.sensitive = true; fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); });
+        const zurueckZurListe = fe.ausListe === nr;
+        void listenAnpassen(fe, [nr], key).then((ok) => { if (!ok) b.sensitive = true; else if (zurueckZurListe && fe.offenesFach === nr && !ungespeichert()) fe.fachZu(true); });
       });
     }
-    for (const i of andere) zeile(i.title.replace(/^[^:]*:\s*/, ''), '', 'Reparieren', () => gesundheit(fe, i));
+    for (const i of andere) zeile(issueTitle(i), '', 'Reparieren', () => gesundheit(fe, i));
     seite.add(g);
   }
 
@@ -476,10 +579,16 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const aufKnopf = new Gtk.Button({ icon_name: 'media-record-symbolic', tooltip_text: 'Aufnehmen', css_classes: ['flat'], visible: false });
   aufKnopf.update_property([Gtk.AccessibleProperty.LABEL], ['Aufnehmen']);
   aufKnopf.connect('clicked', () => ag.activate_action('aufnehmen', null));
-  const tz = new Gtk.Button({ child: new Adw.ButtonContent({ icon_name: 'list-add-symbolic', label: 'Titel dazu' }), css_classes: ['flat'] });
+  const tz = new Gtk.Button({ child: new Adw.ButtonContent({ icon_name: 'list-add-symbolic', label: 'Titel hinzufügen' }), css_classes: ['flat'] });
   // Ungespeicherte Reihenfolge: erst fragen, sonst ist sie nach dem Übertragen weg (Audit R2 Titel 4).
   tz.connect('clicked', () => { if (ungespeichert()) frageAlles(() => fe.titelDazu(nr), true); else fe.titelDazu(nr); });
-  kopfKnoepfe.append(aufKnopf); kopfKnoepfe.append(tz);
+  // Auswählen nur mit der Maus (Frank 20.12.: „mehrere zu löschen“): Kästchen an jeder Zeile, unten steht, was geht.
+  const auswahlKnopf = new Gtk.ToggleButton({ icon_name: 'selection-mode-symbolic', tooltip_text: 'Titel auswählen', css_classes: ['flat'], visible: f.tracks.length > 1 });
+  auswahlKnopf.update_property([Gtk.AccessibleProperty.LABEL], ['Titel auswählen']);
+  auswahlKnopf.connect('toggled', () => { if (auswahlKnopf.active !== !!modus) setzeModus(auswahlKnopf.active ? 'waehlen' : ''); });
+  const alleKnopf = new Gtk.Button({ label: 'Alle', css_classes: ['flat'], visible: false });
+  alleKnopf.connect('clicked', () => auswahlSetzen(new Set(gewaehlt.size < gezeigt.length ? dateien() : [])));
+  kopfKnoepfe.append(aufKnopf); kopfKnoepfe.append(auswahlKnopf); kopfKnoepfe.append(alleKnopf); kopfKnoepfe.append(tz);
   liste.set_header_suffix(kopfKnoepfe);
   seite.add(liste);
 
@@ -488,44 +597,242 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const leisteText = new Gtk.Label({ label: 'Neue Reihenfolge nicht gespeichert', wrap: true, xalign: 0, hexpand: true, css_classes: ['heading'] });
   const verwerfen = new Gtk.Button({ label: 'Verwerfen', valign: Gtk.Align.CENTER });
   const sichern = new Gtk.Button({ label: 'Speichern', valign: Gtk.Align.CENTER, css_classes: ['suggested-action'] });
-  leiste.pack_start(leisteText); leiste.pack_end(sichern); leiste.pack_end(verwerfen);
-  tv.add_bottom_bar(leiste);
-  // Zusammenfügen (Zusatzfunktion „Titel zusammenfügen“, JoinDialog.tsx in 0.7.4): Titel ankreuzen, dann zusammenfügen.
-  const joinLeiste = new Gtk.ActionBar({ revealed: false });
-  const joinText = new Gtk.Label({ xalign: 0, ellipsize: 3, hexpand: true, css_classes: ['heading'] });
-  const joinAb = new Gtk.Button({ icon_name: 'window-close-symbolic', tooltip_text: 'Abbrechen', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  const ruecke = new Gtk.Button({ icon_name: 'edit-undo-symbolic', tooltip_text: 'Rückgängig (Strg+Z)', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  ruecke.update_property([Gtk.AccessibleProperty.LABEL], ['Rückgängig']);
+  ruecke.connect('clicked', () => { zurueck(); zurListe(); });
+  leiste.pack_start(leisteText); leiste.pack_end(sichern); leiste.pack_end(verwerfen); leiste.pack_end(ruecke);
+  // Leiste zur Auswahl: ab zwei gewählten Titeln, oder solange Kästchen zu sehen sind. Beim Zusammenfügen
+  // (Zusatzfunktion, JoinDialog.tsx in 0.7.4) steht dort nur „Zusammenfügen …“.
+  const wahlLeiste = new Gtk.ActionBar({ revealed: false });
+  const wahlText = new Gtk.Label({ xalign: 0, ellipsize: 3, hexpand: true, css_classes: ['heading'] });
+  const wahlAb = new Gtk.Button({ icon_name: 'window-close-symbolic', tooltip_text: 'Auswahl aufheben', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  const wahlHoch = new Gtk.Button({ icon_name: 'go-up-symbolic', tooltip_text: 'Nach oben', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  const wahlRunter = new Gtk.Button({ icon_name: 'go-down-symbolic', tooltip_text: 'Nach unten', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  const wahlOrdner = new Gtk.Button({ icon_name: 'folder-symbolic', tooltip_text: 'In anderen Ordner …', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
+  const wahlWeg = new Gtk.Button({ label: 'Löschen', valign: Gtk.Align.CENTER });
   const joinLos = new Gtk.Button({ label: 'Zusammenfügen …', valign: Gtk.Align.CENTER, css_classes: ['suggested-action'] });
-  joinLeiste.pack_start(joinAb); joinLeiste.pack_start(joinText); joinLeiste.pack_end(joinLos);
-  tv.add_bottom_bar(joinLeiste);
+  wahlLeiste.pack_start(wahlAb); wahlLeiste.pack_start(wahlText);
+  wahlLeiste.pack_end(joinLos); wahlLeiste.pack_end(wahlWeg); wahlLeiste.pack_end(wahlOrdner); wahlLeiste.pack_end(wahlRunter); wahlLeiste.pack_end(wahlHoch);
+  tv.add_bottom_bar(wahlLeiste); tv.add_bottom_bar(leiste);
 
-  // Ein Menü und eine Aktionsgruppe für alle Titelzeilen (Audit 0.4.5, E3/T2): der Knopf der Zeile holt den Popover zu sich.
-  let menueFuer: { r: any; i: number } | null = null;
+  // Zwei Menüs (ein Titel, mehrere gewählte) und eine Aktionsgruppe für alle Titelzeilen (Audit 0.4.5, E3/T2).
+  // Sie hängen fest am Kopf der Liste und zeigen nur auf die Zeile. Nie an die Zeile hängen und mit ihr abhängen: nach Esc
+  // gilt das geschlossene Menü für GTK noch als Ziel des Mauszeigers, bis sich die Maus bewegt. Ist es dann ohne Eltern, stürzt die
+  // App beim nächsten Bild ab (gdk_surface_request_motion; ⋮, Esc, Esc, Gegenprüfung 21.12.2026; wie sticker.ts „feldMenue“).
+  let menueFuer: { r: any; i: number } | null = null, menueVon: any = null;
   const tg = new Gio.SimpleActionGroup();
   const ta = (n, fn) => { const a = new Gio.SimpleAction({ name: n }); a.connect('activate', () => { const m = menueFuer; if (m) fn(m.r, m.i); }); tg.add_action(a); };
   tv.insert_action_group('t', tg);
   const mm = new Gio.Menu();
-  const s1 = new Gio.Menu(); s1.append('Umbenennen …', 't.name'); s1.append('Titel-Infos bearbeiten …', 't.infos'); s1.append('Zuschneiden …', 't.schnitt'); mm.append_section(null, s1);
+  const s1 = new Gio.Menu(); s1.append('Umbenennen …', 't.name'); s1.append('Titel-Infos bearbeiten …', 't.infos'); s1.append('Zuschneiden …', 't.schnitt'); s1.append('In anderen Ordner …', 't.ordner'); mm.append_section(null, s1);
   const sZus = new Gio.Menu(); mm.append_section(null, sZus); // „Mit anderen zusammenfügen …“, nur mit der Zusatzfunktion
   const s3 = new Gio.Menu(); s3.append('Löschen', 't.weg'); mm.append_section(null, s3);
-  const pop = Gtk.PopoverMenu.new_from_model(mm);
-  const popWeg = () => { if (pop.get_parent()) { pop.popdown(); pop.unparent(); } };
-
-  let gezeigt = [], liZeilen = [], liKnoepfe = [];
-  const dateien = () => gezeigt.map((x) => x.file);
-  const verschiebe = (i: number, um: number) => {
-    const j = i + um;
-    if (j < 0 || j >= gezeigt.length) return;
-    const l = dateien(); l.splice(j, 0, l.splice(i, 1)[0]);
-    reihe = l; zeichneTitel();
-    // Der Zeiger bleibt am verschobenen Titel.
-    const k = liKnoepfe[j];
-    (um < 0 ? (k?.hoch.sensitive ? k.hoch : k?.runter) : (k?.runter.sensitive ? k.runter : k?.hoch))?.grab_focus();
+  const mv = new Gio.Menu();
+  const v1 = new Gio.Menu(); v1.append('Nach oben', 't.hoch'); v1.append('Nach unten', 't.runter'); v1.append('In anderen Ordner …', 't.ordner'); mv.append_section(null, v1);
+  const vZus = new Gio.Menu(); mv.append_section(null, vZus);
+  const v3 = new Gio.Menu(); v3.append('Gewählte löschen', 't.weg'); mv.append_section(null, v3);
+  const pops = [mm, mv].map((m) => {
+    const p = Gtk.PopoverMenu.new_from_model(m);
+    p.set_parent(kopfKnoepfe);
+    p.connect('closed', () => { if (menueVon?._tipp) menueVon.tooltip_text = menueVon._tipp; if (menueVon?.get_mapped()) menueVon.grab_focus(); menueVon = null; });
+    return p;
+  });
+  const menueOffen = () => pops.some((p) => p.visible);
+  /** `von`: worauf der Fokus danach zurückgeht, `an`: worauf das Menü zeigt (Knopf oder Zeile), mit x/y genau dorthin. */
+  const menueZeigen = (r, i: number, von, x?: number, y?: number) => {
+    menueFuer = { r, i }; menueVon = von;
+    const p = pops[gewaehlt.size > 1 && gewaehlt.has(r.file) ? 1 : 0];
+    const [ok, b] = von.compute_bounds(kopfKnoepfe);
+    if (!ok) return;
+    const re = new Gdk.Rectangle();
+    re.x = Math.round(b.get_x() + (x ?? 0)); re.y = Math.round(b.get_y() + (y ?? 0));
+    re.width = x === undefined ? Math.round(b.get_width()) : 1; re.height = y === undefined ? Math.round(b.get_height()) : 1;
+    // Offen deckte der Tooltip den ersten Menüpunkt zu (wie im Lötplan).
+    if (von.tooltip_text) { von._tipp = von.tooltip_text; von.tooltip_text = null; }
+    p.pointing_to = re;
+    p.popup();
   };
+
+  let gezeigt = [], liZeilen = [];
+  const dateien = () => gezeigt.map((x) => x.file);
+  // ---- Auswahl wie in Dateimanagern: die Liste selbst kann Klick, Strg, Umschalt, Pfeile und Strg+A (Gtk.ListBox, MULTIPLE) ----
+  const lb = (() => { const such = (w) => { for (let k = w.get_first_child(); k; k = k.get_next_sibling()) { if (k instanceof Gtk.ListBox) return k; const x = such(k); if (x) return x; } return null; }; return such(liste); })();
+  lb.selection_mode = Gtk.SelectionMode.MULTIPLE;
+  lb.activate_on_single_click = false;
+  let baut = false;
+  const nurEiner = () => (gewaehlt.size === 1 && !modus ? [...gewaehlt][0] : '');
+  const zeigeAuswahl = () => {
+    const allein = nurEiner(), l = dateien();
+    for (const z of liZeilen) {
+      if (z.has_css_class('titel-gewaehlt') !== (z._datei === allein)) { if (z._datei === allein) z.add_css_class('titel-gewaehlt'); else z.remove_css_class('titel-gewaehlt'); }
+      if (modus && !z._haken) { z._haken = new Gtk.CheckButton({ valign: Gtk.Align.CENTER, can_target: false, can_focus: false }); z.add_prefix(z._haken); }
+      if (z._haken) { z._haken.visible = !!modus; z._haken.active = gewaehlt.has(z._datei); }
+      if (z._ohneModus !== !modus) { z._ohneModus = !modus; for (const k of z._knoepfe) k.visible = !modus; }
+    }
+    const n = gewaehlt.size;
+    wahlLeiste.revealed = !!modus || n > 1;
+    wahlText.label = n ? `${plural(n, 'Titel', 'Titel')} gewählt` : 'Nichts gewählt';
+    wahlWeg.visible = wahlOrdner.visible = wahlHoch.visible = wahlRunter.visible = modus !== 'zusammen';
+    joinLos.visible = modus === 'zusammen';
+    wahlWeg.sensitive = wahlOrdner.sensitive = n > 0; joinLos.sensitive = n > 1;
+    wahlHoch.sensitive = l.some((x, i) => i > 0 && gewaehlt.has(x) && !gewaehlt.has(l[i - 1]));
+    wahlRunter.sensitive = l.some((x, i) => i < l.length - 1 && gewaehlt.has(x) && !gewaehlt.has(l[i + 1]));
+    if (auswahlKnopf.active !== !!modus) auswahlKnopf.active = !!modus;
+    auswahlKnopf.tooltip_text = modus ? 'Auswahl beenden' : 'Titel auswählen';
+    alleKnopf.visible = !!modus; tz.visible = !modus;
+    alleKnopf.label = l.length && n >= l.length ? 'Keine' : 'Alle';
+  };
+  const auswahlSetzen = (neu: Set<string>) => {
+    baut = true;
+    lb.unselect_all();
+    for (const z of liZeilen) if (neu.has(z._datei)) lb.select_row(z);
+    baut = false;
+    gewaehlt = neu;
+    if (neu.size === 1) anker = [...neu][0];
+    zeigeAuswahl();
+  };
+  lb.connect('selected-rows-changed', () => { if (baut) return; gewaehlt = new Set(lb.get_selected_rows().map((z) => z._datei)); if (gewaehlt.size === 1) anker = [...gewaehlt][0]; zeigeAuswahl(); });
+  let anker = ''; // von hier aus reicht Umschalt+Klick (die ListBox selbst vergisst ihn bei Strg+Klick)
+  const bereich = (z, dazu: boolean) => {
+    const l = dateien(), a = Math.max(0, l.indexOf(anker)), b = l.indexOf(z._datei);
+    auswahlSetzen(new Set([...(dazu ? gewaehlt : []), ...l.slice(Math.min(a, b), Math.max(a, b) + 1)]));
+    z.grab_focus();
+  };
+  /** Kästchen an oder aus. Aus hebt auch die Auswahl auf. */
+  const setzeModus = (m: '' | 'waehlen' | 'zusammen', start?: Set<string>) => { modus = m; auswahlSetzen(m ? start ?? gewaehlt : new Set()); };
+  /** Gleich nach der laufenden Behandlung: in der Tastenbehandlung keine neuen Promises (GJS 1.80). */
+  const danachTun = (fn: () => void) => { GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { if (lebt) fn(); return GLib.SOURCE_REMOVE; }); return true; };
+  // Mit Kästchen schaltet jeder Klick auf die Zeile um, Umschalt+Klick kreuzt den ganzen Bereich dazu an.
+  const umschalten = (z) => { const neu = new Set(gewaehlt); if (!neu.delete(z._datei)) neu.add(z._datei); auswahlSetzen(neu); anker = z._datei; z.grab_focus(); };
+  const kreuz = new Gtk.GestureClick({ button: Gdk.BUTTON_PRIMARY, propagation_phase: Gtk.PropagationPhase.CAPTURE });
+  kreuz.connect('released', (g, _n, x, y) => {
+    const st = g.get_current_event_state(), strg = !!(st & Gdk.ModifierType.CONTROL_MASK), um = !!(st & Gdk.ModifierType.SHIFT_MASK);
+    const z = modus || strg || um ? lb.get_row_at_y(Math.round(y)) : null;
+    if (!z?._datei || lb.pick(x, y, Gtk.PickFlags.DEFAULT)?.get_ancestor(Gtk.Button.$gtype)) return;
+    // Die ListBox wählt gleich noch selbst; darum mit dem Stand von vorher und erst danach. Den Klick an sich zu ziehen ging
+    // nicht: dann verschluckte sie den nächsten (GTK 4.14).
+    const vorher = gewaehlt;
+    danachTun(() => { if (!z.get_parent()) return; gewaehlt = vorher; if (um) bereich(z, strg || !!modus); else umschalten(z); });
+  });
+  lb.add_controller(kreuz);
+
+  // ---- Reihenfolge ändern und löschen: alles bleibt vorgemerkt, bis „Speichern“; Strg+Z nimmt den letzten Schritt zurück ----
+  const schritte: (string[] | null)[] = [];
+  const setzeReihe = (l: string[] | null, merken = true) => {
+    if (merken) schritte.push(reihe);
+    const alt = zeilenJetzt().map((r) => r.file);
+    reihe = l && (l.length !== alt.length || l.some((x, i) => x !== alt[i])) ? l : null;
+    zeichneTitel();
+  };
+  /** Stehen die Titel von `l` anders als auf der SD-Karte, oder fehlen nur welche? */
+  const umgeordnet = (l: string[]) => { const da = new Set(l), alt = zeilenJetzt().map((r) => r.file).filter((x) => da.has(x)); return l.some((x, i) => x !== alt[i]); };
+  const zeileVon = (datei?: string) => liZeilen.find((z) => z._datei === datei);
+  /** Die Titelzeile, in der `w` steckt. */
+  const zeileMit = (w) => { for (; w && w !== tv; w = w.get_parent()) if (w._datei && liZeilen.includes(w)) return w; return null; };
+  const verschiebe = (was: Set<string>, um: -1 | 1) => {
+    const l = dateien(), n = l.length;
+    let anders = false;
+    for (let k = 0; k < n; k++) {
+      const i = um < 0 ? k : n - 1 - k, j = i + um;
+      if (!was.has(l[i]) || j < 0 || j >= n || was.has(l[j])) continue;
+      [l[i], l[j]] = [l[j], l[i]]; anders = true;
+    }
+    if (anders) setzeReihe(l);
+    return anders;
+  };
+  /** Pfeil an der Zeile: verschiebt sie, oder alle gewählten, wenn sie dazugehört. */
+  const pfeil = (datei: string, um: -1 | 1) => {
+    if (!verschiebe(gewaehlt.has(datei) ? gewaehlt : new Set([datei]), um)) return;
+    // Der Zeiger bleibt am verschobenen Titel.
+    const k = zeileVon(datei);
+    (um < 0 ? (k?._hoch.sensitive ? k._hoch : k?._runter) : (k?._runter.sensitive ? k._runter : k?._hoch))?.grab_focus();
+  };
+  /** Gezogen: `datei` (oder alle gewählten) an den Platz von `ziel`. */
+  const ablegenAuf = (datei: string, ziel: string) => {
+    const was = gewaehlt.has(datei) ? gewaehlt : new Set([datei]), l = dateien();
+    if (was.has(ziel) || !l.includes(datei)) return;
+    const runter = l.indexOf(datei) < l.indexOf(ziel), rest = l.filter((x) => !was.has(x));
+    rest.splice(rest.indexOf(ziel) + (runter ? 1 : 0), 0, ...l.filter((x) => was.has(x)));
+    setzeReihe(rest);
+    zeileVon(datei)?.grab_focus();
+  };
+  /** Zum Löschen vormerken; gewählt ist danach der nächste Titel, so geht es mit Entf weiter. */
+  const loeschen = (was: Set<string>) => {
+    const l = dateien(), rest = l.filter((x) => !was.has(x));
+    if (rest.length === l.length) return;
+    const letzter = l.findLastIndex((x) => was.has(x));
+    const weiter = rest[Math.min(rest.length - 1, l.slice(0, letzter).filter((x) => !was.has(x)).length)];
+    modus = ''; gewaehlt = new Set(weiter ? [weiter] : []);
+    setzeReihe(rest);
+    (zeileVon(weiter) ?? tz).grab_focus();
+  };
+  const zurueck = () => {
+    if (!schritte.length || modus === 'zusammen') return;
+    const vorher = dateien();
+    const l = schritte.pop();
+    reihe = l;
+    const wieder = (l ?? zeilenJetzt().map((r) => r.file)).filter((x) => !vorher.includes(x));
+    if (wieder.length) { modus = ''; gewaehlt = new Set(wieder); }
+    zeichneTitel();
+    if (wieder.length) zeileVon(wieder[0])?.grab_focus();
+  };
+  /** Der gedrückte Knopf ist mit seiner Leiste weg: der Zeiger geht zurück an den gewählten Titel, sonst käme Entf nirgends an. */
+  const zurListe = () => { if (!zeileMit(tv.get_root()?.get_focus())) (liZeilen.find((z) => gewaehlt.has(z._datei)) ?? liZeilen[0])?.grab_focus(); };
+  wahlAb.connect('clicked', () => setzeModus(''));
+  wahlHoch.connect('clicked', () => verschiebe(gewaehlt, -1));
+  wahlRunter.connect('clicked', () => verschiebe(gewaehlt, 1));
+  wahlWeg.connect('clicked', () => loeschen(gewaehlt));
+  const gemeint = (r) => (gewaehlt.size > 1 && gewaehlt.has(r.file) ? gewaehlt : new Set([r.file]));
   ta('name', (r) => darf() && umbenennen(r));
   ta('infos', (r) => darf() && infoDialog(fe, nr, r.file, zeilenJetzt()));
   ta('schnitt', (r) => darf() && schnittDialog(fe, nr, r.file, zeilenJetzt()));
-  ta('weg', (r) => { reihe = dateien().filter((x) => x !== r.file); zeichneTitel(); });
-  ta('zusammen', (r) => { if (darf()) waehlen(new Set([r.file])); });
+  ta('weg', (r) => loeschen(gemeint(r)));
+  ta('hoch', (r) => { verschiebe(gemeint(r), -1); zeileVon(r.file)?.grab_focus(); });
+  ta('runter', (r) => { verschiebe(gemeint(r), 1); zeileVon(r.file)?.grab_focus(); });
+  const inOrdner = (was: Set<string>) => { if (was.size && darf()) verschiebeDialog(fe, nr, dateien().filter((x) => was.has(x)), zeilenJetzt(), () => { if (lebt) setzeModus(''); }); };
+  ta('ordner', (r) => inOrdner(gemeint(r)));
+  wahlOrdner.connect('clicked', () => inOrdner(gewaehlt));
+  ta('zusammen', (r) => { if (darf()) setzeModus('zusammen', gemeint(r)); });
+
+  // Tasten in der Leiste. Alles, was einen Dialog öffnet, über danachTun.
+  const tasten = new Gtk.EventControllerKey({ propagation_phase: Gtk.PropagationPhase.CAPTURE });
+  tasten.connect('key-pressed', (_c, key, _code, mods) => {
+    const fokus = tv.get_root()?.get_focus();
+    if (!fokus || fokus instanceof Gtk.Text || fokus.get_ancestor(Gtk.Popover.$gtype)) return false;
+    const m = mods & Gtk.accelerator_get_default_mod_mask(), STRG = Gdk.ModifierType.CONTROL_MASK, ALT = Gdk.ModifierType.ALT_MASK, UM = Gdk.ModifierType.SHIFT_MASK;
+    const z = zeileMit(fokus);
+    const hoch = key === Gdk.KEY_Up || key === Gdk.KEY_KP_Up, runter = key === Gdk.KEY_Down || key === Gdk.KEY_KP_Down;
+    const alleine = z ? gezeigt.findIndex((r) => r.file === z._datei) : -1;
+    if (!m) {
+      if (key === Gdk.KEY_Escape) { if (!modus && !gewaehlt.size) return false; setzeModus(''); return true; }
+      if (key === Gdk.KEY_Delete || key === Gdk.KEY_KP_Delete) {
+        if (modus === 'zusammen') return true;
+        // Hier meint Entf immer Titel. Den ganzen Ordner löscht es nur im Regal; hier geht das über das Menü „…“ (Prüfung 22.12. B4).
+        if (gewaehlt.size || z) loeschen(gewaehlt.size ? gewaehlt : new Set([z._datei]));
+        return true;
+      }
+      // Von „Titel hinzufügen“ führt der Pfeil in die Liste darunter, nicht ins Leere; ist ein Titel gewählt, zu ihm: Entf meint ihn.
+      if (runter && liZeilen.length && fokus.is_ancestor(kopfKnoepfe)) { (liZeilen.find((x) => gewaehlt.has(x._datei)) ?? liZeilen[0]).grab_focus(); return true; }
+      if (key === Gdk.KEY_F2) {
+        const r = gezeigt.find((x) => x.file === (gewaehlt.size === 1 ? [...gewaehlt][0] : gewaehlt.size ? '' : z?._datei));
+        if (r) return danachTun(() => { if (darf()) umbenennen(r); });
+        if (!gewaehlt.size) titel.grab_focus();
+        return true;
+      }
+      if (modus && z) {
+        // Mit Kästchen wandert nur der Zeiger, Leertaste und Enter kreuzen an.
+        if (hoch || runter) { liZeilen[alleine + (hoch ? -1 : 1)]?.grab_focus(); return true; }
+        if ([Gdk.KEY_space, Gdk.KEY_KP_Space, Gdk.KEY_Return, Gdk.KEY_KP_Enter].includes(key)) { umschalten(z); return true; }
+      }
+    }
+    if (m === UM && z && (hoch || runter)) { const n = liZeilen[alleine + (hoch ? -1 : 1)]; if (n) { if (!gewaehlt.has(z._datei)) anker = z._datei; bereich(n, false); } return true; }
+    if (z && !modus && ((key === Gdk.KEY_Menu && !m) || (key === Gdk.KEY_F10 && m === UM))) return danachTun(() => { if (z.get_mapped()) menueZeigen(gezeigt[alleine], alleine, z, 48, Math.round(z.get_height() / 2)); });
+    if (m === STRG && (key === Gdk.KEY_a || key === Gdk.KEY_A) && gezeigt.length) { auswahlSetzen(new Set(dateien())); if (!z) liZeilen[0].grab_focus(); return true; }
+    if (m === STRG && (key === Gdk.KEY_z || key === Gdk.KEY_Z) && schritte.length) { zurueck(); return true; }
+    if (m === ALT && (hoch || runter) && modus !== 'zusammen' && (gewaehlt.size || z)) { const bei = z?._datei; verschiebe(gewaehlt.size ? gewaehlt : new Set([bei]), hoch ? -1 : 1); if (bei) zeileVon(bei)?.grab_focus(); return true; }
+    return false;
+  });
+  tv.add_controller(tasten);
 
   const beschreibe = (alle) => {
     const gesamt = alle.every((r) => r.durationSec !== undefined) ? alle.reduce((a, r) => a + (r.durationSec ?? 0), 0) : undefined;
@@ -560,7 +867,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     if (fe.spielerPfad !== pfad || !fe.spieler) return;
     abHierKnopf = knopfAb; abHierPfad = pfad; knopfAb.visible = true;
     abHierUhr = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 500, () => {
-      if (lebt && fe.spieler && fe.spielerPfad === abHierPfad && !fe.spieler.ended && !reihe && !wahl) return true;
+      if (lebt && fe.spieler && fe.spielerPfad === abHierPfad && !fe.spieler.ended && !reihe && !modus) return true;
       abHierUhr = 0; abHierWeg(); return false;
     });
   };
@@ -568,8 +875,6 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
   const zeichneTitel = () => { trenne(titelVerb); mitMerken(titelVerb, zeichneTitelBauen); };
   // Nach dem Ende spielt die Vorschau weiter wie die Karte (Frank 14.11.): Hörbuch und Album der Reihe nach, Party gemischt, Hörspiel und Einzel hören auf.
   const spKnoepfe: Gtk.Button[] = [];
-  // Ein Klick markiert den Titel (Adwaita-Hover und -Klickfarbe über activatable), die Markierung bleibt bis zum nächsten.
-  let gewaehlteDatei = '';
   const spPfade = new Map<string, Gtk.Button>();
   fe.knopfFuer = (p: string) => { const k = spPfade.get(p); return k?.get_root() ? k : undefined; };
   const danach = (i: number) => {
@@ -584,32 +889,25 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     return reste.map((j) => ({ pfad: GLib.build_filenamev([c.volume.root.path, s.name, gezeigt[j].file]), knopf: spKnoepfe[j] }));
   };
   const zeichneTitelBauen = () => {
-    popWeg(); spPfade.clear();
+    for (const p of pops) p.popdown();
+    spPfade.clear();
     abHierWeg();
+    const fokusDatei = zeileMit(tv.get_root()?.get_focus())?._datei;
+    baut = true;
     for (const z of liZeilen) liste.remove(z);
-    liZeilen = []; liKnoepfe = []; tipps = [];
-    const alle = zeilenJetzt();
+    liZeilen = []; tipps = [];
+    const alle = ruht ? [] : zeilenJetzt();
     const nachDatei = new Map(alle.map((r) => [r.file, r]));
     gezeigt = reihe ? reihe.map((x) => nachDatei.get(x)).filter(Boolean) : alle;
     const weg = reihe ? alle.filter((r) => !reihe.includes(r.file)) : [];
     leiste.revealed = !!reihe;
-    leisteText.label = weg.length ? `${plural(weg.length, 'Titel wird', 'Titel werden')} beim Speichern gelöscht` : 'Neue Reihenfolge nicht gespeichert';
-    joinLeiste.revealed = !!wahl;
-    if (wahl) { joinText.label = wahl.size ? `${wahl.size} gewählt` : 'Nichts gewählt'; joinLos.sensitive = wahl.size >= 2; }
-    beschreibe(alle);
+    leisteText.label = weg.length ? (umgeordnet(reihe) ? `${weg.length} gelöscht, neue Reihenfolge` : `${plural(weg.length, 'Titel wird', 'Titel werden')} beim Speichern gelöscht`) : 'Neue Reihenfolge nicht gespeichert';
+    ruecke.sensitive = schritte.length > 0;
+    if (!ruht) beschreibe(alle);
     const n = gezeigt.length;
     gezeigt.forEach((r, i) => {
       const z = new Adw.ActionRow({ title: r.title, subtitle: unterzeile(r, i), title_lines: 2, use_markup: false });
       z._datei = r.file;
-      if (wahl) {
-        // Ankreuzen für „Zusammenfügen“: die ganze Zeile schaltet den Haken.
-        const haken = new Gtk.CheckButton({ active: wahl.has(r.file), valign: Gtk.Align.CENTER });
-        haken.update_property([Gtk.AccessibleProperty.LABEL], [`„${r.title}“ zusammenfügen`]);
-        haken.connect('toggled', () => { if (!wahl) return; if (haken.active) wahl.add(r.file); else wahl.delete(r.file); joinText.label = wahl.size ? `${wahl.size} gewählt` : 'Nichts gewählt'; joinLos.sensitive = wahl.size >= 2; });
-        z.add_prefix(haken); z.activatable_widget = haken;
-        liste.add(z); liZeilen.push(z); liKnoepfe.push({});
-        return;
-      }
       const pfad = GLib.build_filenamev([c.volume.root.path, s.name, r.file]);
       const sp = knopf('media-playback-start-symbolic', 'Anhören', ['flat', 'circular']);
       const ab = knopf('edit-cut-symbolic', 'Ab hier abschneiden', ['flat']);
@@ -626,11 +924,9 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       });
       z.add_prefix(sp);
       z.activatable = true;
-      if (r.file === gewaehlteDatei) z.add_css_class('titel-gewaehlt');
-      z.connect('activated', () => { for (const x of liZeilen) x.remove_css_class('titel-gewaehlt'); z.add_css_class('titel-gewaehlt'); gewaehlteDatei = r.file; });
       // Doppelklick auf die Zeile spielt den Titel (Frank 14.11.), wie der Knopf; läuft er schon, bleibt er laufen.
       const doppel = new Gtk.GestureClick({ button: Gdk.BUTTON_PRIMARY });
-      doppel.connect('pressed', (_g, n) => { if (n === 2 && !(fe.spieler && fe.spielerPfad === pfad && fe.spieler.playing)) sp.emit('clicked'); });
+      doppel.connect('pressed', (g, n) => { if (n === 2 && !modus && !(g.get_current_event_state() & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)) && !(fe.spieler && fe.spielerPfad === pfad && fe.spieler.playing)) sp.emit('clicked'); });
       z.add_controller(doppel);
       // Sortieren direkt an der Zeile (Audit 0.4.5, C2.10/S12).
       const hoch = knopf('go-up-symbolic', 'Nach oben', ['flat', 'pfeil']);
@@ -638,14 +934,15 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       z.add_css_class('titel-zeile');
       if (i === 0) hoch.sensitive = false;
       if (i === n - 1) runter.sensitive = false;
-      hoch.connect('clicked', () => verschiebe(i, -1));
-      runter.connect('clicked', () => verschiebe(i, 1));
+      hoch.connect('clicked', () => pfeil(r.file, -1));
+      runter.connect('clicked', () => pfeil(r.file, 1));
       const mehr = knopf('view-more-symbolic', 'Mehr', ['flat']);
-      mehr.connect('clicked', () => {
-        menueFuer = { r, i };
-        if (pop.get_parent() !== mehr) { popWeg(); pop.set_parent(mehr); }
-        pop.popup();
-      });
+      // ⋮ an einem gewählten Titel gilt für alle gewählten, sonst nur für diesen.
+      mehr.connect('clicked', () => { if (!gewaehlt.has(r.file)) auswahlSetzen(new Set()); menueZeigen(r, i, mehr); });
+      // Rechtsklick wählt den Titel und öffnet dasselbe Menü.
+      const rechts = new Gtk.GestureClick({ button: Gdk.BUTTON_SECONDARY });
+      rechts.connect('pressed', (_g, _n, x, y) => { if (modus) return; if (!gewaehlt.has(r.file)) auswahlSetzen(new Set([r.file])); z.grab_focus(); menueZeigen(r, i, z, x, y); });
+      z.add_controller(rechts);
       z.add_suffix(ab); z.add_suffix(hoch); z.add_suffix(runter); z.add_suffix(mehr);
       // Ziehen und Ablegen ordnet um, wie die Pfeile (Frank 14.11.).
       const ziehen = new Gtk.DragSource({ actions: Gdk.DragAction.MOVE });
@@ -653,41 +950,45 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       ziehen.connect('drag-begin', (src) => src.set_icon(new Gtk.WidgetPaintable({ widget: z }), 20, 20));
       z.add_controller(ziehen);
       const ablegen = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE);
-      ablegen.connect('drop', (_d, wert) => { const m = /^titel:(\d+)$/.exec(String(wert)); z.get_parent()?.drag_unhighlight_row?.(); if (!m) return false; const von = Number(m[1]); if (von !== i) verschiebe(von, i - von); return true; });
+      ablegen.connect('drop', (_d, wert) => { const m = /^titel:(\d+)$/.exec(String(wert)); (z.get_parent() as Gtk.ListBox)?.drag_unhighlight_row?.(); if (!m || modus) return false; const von = Number(m[1]); if (von !== i) ablegenAuf(gezeigt[von]?.file, r.file); return true; });
       // Wohin es fällt, zeigt die Liste selbst (Gtk.ListBox-Hervorhebung).
-      ablegen.connect('enter', () => { z.get_parent()?.drag_highlight_row?.(z); return Gdk.DragAction.MOVE; });
-      ablegen.connect('leave', () => z.get_parent()?.drag_unhighlight_row?.());
+      ablegen.connect('enter', () => { (z.get_parent() as Gtk.ListBox)?.drag_highlight_row?.(z); return Gdk.DragAction.MOVE; });
+      ablegen.connect('leave', () => (z.get_parent() as Gtk.ListBox)?.drag_unhighlight_row?.());
       z.add_controller(ablegen);
-      liste.add(z); liZeilen.push(z); liKnoepfe.push({ hoch, runter });
+      z._hoch = hoch; z._runter = runter; z._knoepfe = [sp, hoch, runter, mehr]; z._ohneModus = true;
+      liste.add(z); liZeilen.push(z);
     });
+    baut = false;
+    auswahlSetzen(new Set(dateien().filter((x) => gewaehlt.has(x))));
+    if (fokusDatei) zeileVon(fokusDatei)?.grab_focus();
     tippsSetzen();
   };
-  const waehlen = (start: Set<string> | null) => { wahl = start; zeichneTitel(); };
-  joinAb.connect('clicked', () => waehlen(null));
   joinLos.connect('clicked', async () => {
-    if (!wahl || wahl.size < 2) return;
+    if (modus !== 'zusammen' || gewaehlt.size < 2) return;
     const zeilen = zeilenJetzt();
-    const plan = planJoin(zeilen, wahl);
+    const plan = planJoin(zeilen, gewaehlt);
     const e = aktuell();
     const r = await joinDialog(fe, nr, zeilen, plan, { ordnerTitel: titelVon(), interpret: e?.artist });
     if (!r) return;
-    wahl = null;
+    modus = ''; gewaehlt = new Set();
     // Die neue Datei liegt an der Stelle des ersten Titels: die anderen gehen weg wie beim Speichern einer Reihenfolge.
     await reiheSpeichern(plan.order, { gefragt: true, zusammen: { anzahl: plan.files.length, lossless: r.lossless } });
   });
   /** Gelesene Titel-Infos: Zeilen nur beschriften, nicht neu bauen (Zeiger, offenes Menü und Bildlauf bleiben). */
   const beschrifte = () => {
-    if (reihe) return;
+    if (reihe || fe.nummeriert.has(nr)) return;
     const alle = zeilenJetzt();
-    if (alle.length !== liZeilen.length || alle.some((r, i) => liZeilen[i]._datei !== r.file)) { if (!pop.visible) zeichneTitel(); return; }
+    if (alle.length !== liZeilen.length || alle.some((r, i) => liZeilen[i]._datei !== r.file)) { if (!menueOffen()) zeichneTitel(); return; }
     gezeigt = alle;
     alle.forEach((r, i) => { const z = liZeilen[i]; if (z.title !== r.title) z.title = r.title; const u = unterzeile(r, i); if (z.subtitle !== u) z.subtitle = u; });
     beschreibe(alle);
+    namenPunkt();
   };
 
   // ---- Folgen in diesem Ordner (EpisodesSection.tsx in 0.7.4): mit „Mehr als 99 Hörspiele“ oder wenn eine Reihe hineingepackt ist ----
   let folgenOffen: (() => boolean) | null = null;
   let folgenSpeichern: (() => Promise<boolean>) | null = null;
+  let folgenEntwurf: { hole: () => any; setze: (e: any) => void } | null = null;
   if (settings.value.episodePlanner || new Set((entry?.tracks ?? []).map((t) => t.episode).filter(Boolean)).size > 1) {
     const fg = new Adw.PreferencesGroup({ title: 'Folgen' });
     const erkennen = new Gtk.Button({ label: 'Aus Titel-Infos erkennen', css_classes: ['flat'], valign: Gtk.Align.CENTER });
@@ -707,6 +1008,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     let fz: any[] = [];
     folgenOffen = () => geaendert && !sameEpisodes(entwurf, gespeichert());
     folgenSpeichern = () => speichereFolgen();
+    folgenEntwurf = { hole: () => (folgenOffen() ? entwurf : null), setze: (e) => { entwurf = e; geaendert = true; zeichneFolgen(); } };
     tv._verwerfen = () => { geaendert = false; entwurf = gespeichert(); };
     const zeile = (w) => { fg.add(w); fz.push(w); return w; };
     const folgeMenue = (i: number) => {
@@ -718,7 +1020,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       punkt('Einen Titel später beginnen', 'spaeter', !!davor && e.first + 1 <= e.last, () => { entwurf = moveStart(entwurf, i, e.first + 1); geaendert = true; zeichneFolgen(); });
       punkt(bei ? `Bei Titel ${bei} teilen` : 'Teilen', 'teilen', !!bei, () => { if (bei) { entwurf = splitEpisode(entwurf, i, bei); geaendert = true; zeichneFolgen(); } });
       punkt(i ? `Mit Folge ${i} zusammenlegen` : 'Mit der Folge davor zusammenlegen', 'zusammen', !!davor, () => { entwurf = mergeWithPrevious(entwurf, i); geaendert = true; zeichneFolgen(); });
-      const b = new Gtk.MenuButton({ icon_name: 'view-more-symbolic', menu_model: m, valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: 'Mehr' });
+      const b = menueMitTipp({ icon_name: 'view-more-symbolic', menu_model: m, valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: 'Mehr' });
       b.insert_action_group('folge', g);
       return b;
     };
@@ -736,7 +1038,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
             if (l) tr.episode = l; else delete tr.episode;
           }
           e.updatedAt = Date.now();
-        }, { touchFolders: aktuell() ? [] : [nr] });
+        }, { touchFolders: aktuell() ? [] : [nr], key });
         entwurf = entwurf.map((e) => ({ ...e, title: e.title.trim().replace(/\s+/g, ' ') }));
         geaendert = false;
         return true;
@@ -789,7 +1091,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
         neuK.sensitive = false;
         try {
           if (folgenOffen() && !(await speichereFolgen())) return;
-          await addExtraCards(frisch);
+          await addExtraCards(frisch, key);
           fe.meldung(frisch.length === 1 ? 'Eine Karte steht jetzt in der Liste' : `${frisch.length} Karten stehen jetzt in der Liste`);
         } catch (e) { fe.meldung(`Die Karten ließen sich nicht hinzufügen: ${fehlerText(e)}`, { fehler: true }); }
         if (lebt) zeichneFolgen();
@@ -819,6 +1121,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
       erkennen.label = 'Aus Titel-Infos erkennen';
       if (lebt) zeichneFolgen();
     });
+    tv._folgenZeigen = zeichneFolgen;
     zeichneFolgen();
     const folgenAus = effect(() => { extras.value; GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { if (lebt) zeichneFolgen(); return false; }); });
     beimWeg(tv, folgenAus);
@@ -846,20 +1149,48 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
         const en = cat.folders[name] ?? (cat.folders[name] = emptyEntry(nr));
         const tr = en.tracks.find((x) => x.file.toLowerCase() === r.file.toLowerCase());
         if (tr) { tr.title = t || undefined; delete tr.titleAuto; } else en.tracks.push({ file: r.file, title: t || undefined });
-      }, { touchFolders: [nr] }).catch((er) => fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(er)}`, { fehler: true }));
+      }, { touchFolders: [nr], key }).catch((er) => fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(er)}`, { fehler: true }));
     });
   };
-  verwerfen.connect('clicked', () => { reihe = null; zeichneTitel(); });
+  verwerfen.connect('clicked', () => { if (kopieAnhalten) { kopieAnhalten(); return; } reihe = null; schritte.length = 0; zeichneTitel(); zurListe(); });
+  const titelListe = (l: { title: string }[], n: number) => `${l.map((r) => `„${r.title}“`).slice(0, n).join(', ')}${l.length > n ? ' …' : ''}`;
+  const KARTEN_DANACH = 'Karten für einzelne Titel spielen danach vielleicht etwas anderes.';
+  /** Hält das Kopieren vor dem Löschen an, solange es läuft. */
+  let kopieAnhalten: (() => void) | null = null;
+  /** Titel vor dem Löschen auf den Computer kopieren. null: nicht löschen; ohne `kopie`: endgültig löschen, so gewollt. */
+  const titelAufheben = async (weg: { file: string; title: string }[]): Promise<{ kopie: Awaited<ReturnType<typeof keepTracks>> | null } | null> => {
+    const wer = weg.length === 1 ? `„${weg[0].title}“` : `${weg.length} Titel`;
+    const stop = new AbortController();
+    const hinten = aufgabe(`${wer} ${weg.length === 1 ? 'wird' : 'werden'} gelöscht`, { anhalten: () => stop.abort() });
+    kopieAnhalten = () => { verwerfen.sensitive = false; stop.abort(); };
+    amSpeichern = true; liste.sensitive = ruecke.sensitive = false;
+    verwerfen.label = 'Anhalten'; verwerfen.sensitive = true;
+    const stand = kopierStand(hinten);
+    try {
+      return { kopie: await keepTracks(nr, weg.map((r) => r.file), { key, rows: weg, signal: stop.signal, onKept: stand.onKept, onProgress: (n, von) => { stand.onProgress(n, von); leisteText.label = `Kopie zum Zurückholen … ${prozent(n, von)} %`; } }) };
+    } catch (e) {
+      if (stop.signal.aborted) { fe.meldung('Nichts gelöscht', { fehler: false }); return null; }
+      if (onlyTrashFailed(e)) return (await trotzdemLoeschen(fe, wer, e)) ? { kopie: null } : null;
+      fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true });
+      return null;
+    } finally {
+      hinten.fertig(); kopieAnhalten = null; amSpeichern = false;
+      liste.sensitive = !fe.nummeriert.has(nr); verwerfen.label = 'Verwerfen'; verwerfen.sensitive = false;
+    }
+  };
   /**
    * Speichert `liste` als neue Reihenfolge; Titel, die fehlen, werden gelöscht. Auch der Weg nach „Zusammenfügen“
    * (`zusammen`: so viele Titel wurden einer). `gefragt`: das Löschen ist schon bestätigt. Liefert, ob es geklappt hat.
    */
   const reiheSpeichern = async (liste: string[], o: { gefragt?: boolean; zusammen?: { anzahl: number; lossless: boolean } } = {}) => {
+    if (fe.wartet(nr)) return false;
     // Nie Dateien löschen, die in der gezeigten Liste gar nicht vorkommen (Audit 0.4.9, N2).
     if (veraltet()) { neuEinlesen(); return false; }
     const alle = zeilenJetzt();
     const weg = alle.filter((r) => !liste.includes(r.file));
-    if (weg.length && !o.gefragt && !(await fe.frage(`${plural(weg.length, 'Titel', 'Titel')} löschen?`, weg.map((r) => `„${r.title}“`).slice(0, 5).join(', ') + (weg.length > 5 ? ' …' : '') + '\n\nLässt sich nicht rückgängig machen. Karten für einzelne Titel spielen danach vielleicht etwas anderes.', 'Löschen und speichern', Adw.ResponseAppearance.DESTRUCTIVE))) return false;
+    // Lassen sich die Titel zurückholen, braucht es keine Rückfrage. Beim Zusammenfügen steckt ihr Ton schon in der neuen Datei.
+    const grund = weg.length && !o.zusammen ? await warumEndgueltig(weg.reduce((n, r) => n + r.size, 0)) : null;
+    if (grund && !o.gefragt && !(await fe.frage(`${plural(weg.length, 'Titel', 'Titel')} endgültig löschen?`, `${titelListe(weg, 5)}\n\n${grund} ${KARTEN_DANACH}`, umgeordnet(liste) ? 'Löschen und speichern' : 'Endgültig löschen', Adw.ResponseAppearance.DESTRUCTIVE))) return false;
     const now = card.value?.scan ?? c.scan;
     const ff = now?.folders.find((x) => x.number === nr);
     if (!ff) { fe.meldung('Speichern geht gerade nicht: Der Ordner ist nicht mehr auf der SD-Karte.', { fehler: true }); return false; }
@@ -868,23 +1199,46 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     if (plan.leftovers.length) { fe.meldung(`Speichern geht gerade nicht: ${plan.leftovers[0]}`, { fehler: true }); return false; }
     fe.stoppeWenn?.(fe.imOrdner(nr));
     sichern.sensitive = verwerfen.sensitive = false;
+    let kopie: Awaited<ReturnType<typeof keepTracks>> | null = null;
+    if (weg.length && !o.zusammen && !grund) {
+      const k = await titelAufheben(weg);
+      if (k === null || veraltet()) {
+        void k?.kopie?.removed();
+        sichern.sensitive = verwerfen.sensitive = true;
+        if (k) neuEinlesen(); else if (lebt) zeichneTitel();
+        return false;
+      }
+      kopie = k.kopie;
+    }
     leisteText.label = 'Wird gespeichert …';
+    // Die Dateien bekommen neue Nummern: eine Auswahl nach Dateinamen träfe danach andere Titel.
+    // Auch der Zeiger bleibt am Titel, nicht am alten Dateinamen (sonst träfe das nächste Entf einen anderen).
+    const zeiger = liste.indexOf(zeileMit(tv.get_root()?.get_focus())?._datei);
+    const schritteVorher = schritte.splice(0); setzeModus('');
     const behalten = liste.map((x) => alle.find((r) => r.file === x)).filter(Boolean);
-    let ok = false;
+    let ok = false, unveraendert = false;
     try {
       amSpeichern = true;
-      const run = await runRepair(plan, { kind: 'order', prepare: (cat) => applyShownRows(cat, nr, behalten, { fill: true }), folders: () => [nr] });
-      if (run.result.error) fe.meldung(`Nicht alles wurde gespeichert: ${run.result.error.message}${o.zusammen ? ' Der zusammengefügte Titel steht schon an der Stelle des ersten.' : ''}`, { fehler: true });
-      else {
+      const run = await runRepair(plan, { kind: 'order', key, prepare: (cat) => applyShownRows(cat, nr, behalten, { fill: true }), folders: () => [nr] });
+      // Noch nichts geändert (keine Schreibrechte): das Vorgemerkte bleibt stehen. Sonst gleich weg damit, bevor hier wieder
+      // etwas dauert: mit Vorgemerktem baute sich die Leiste nach dem Einlesen nicht neu und zeigte alte Zahlen.
+      unveraendert = !!run.result.error && !o.zusammen && !run.done.length && !veraltet();
+      if (!unveraendert) reihe = null;
+      const geloescht = await kopie?.removed();
+      const rueck = geloescht?.length ? { aktion: { label: 'Rückgängig', run: () => void zurueckholen(fe, geloescht) } } : {};
+      if (run.result.error) {
+        if (unveraendert) schritte.push(...schritteVorher);
+        fe.meldung(`${unveraendert ? 'Speichern hat nicht geklappt' : 'Nicht alles wurde gespeichert'}: ${run.result.error.message}${o.zusammen ? ' Der zusammengefügte Titel steht schon an der Stelle des ersten.' : ''}`, { fehler: true, ...rueck });
+      } else {
         ok = true;
         const paket = card.value?.volume.access === 'snapshot' ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : '';
-        fe.meldung(o.zusammen ? `${plural(o.zusammen.anzahl, 'Titel', 'Titel')} zusammengefügt. ${o.zusammen.lossless ? 'Ohne Umwandeln.' : 'Neu umgewandelt.'}${paket}` : weg.length ? `${plural(weg.length, 'Titel', 'Titel')} gelöscht` : 'Neue Reihenfolge gespeichert');
+        fe.meldung(o.zusammen ? `${plural(o.zusammen.anzahl, 'Titel', 'Titel')} zusammengefügt. ${o.zusammen.lossless ? 'Ohne Umwandeln.' : 'Neu umgewandelt.'}${paket}` : weg.length ? `${plural(weg.length, 'Titel', 'Titel')} gelöscht` : 'Neue Reihenfolge gespeichert', rueck);
       }
-      reihe = null;
     } catch (e) { fe.meldung(`Speichern hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); }
     amSpeichern = false;
     sichern.sensitive = verwerfen.sensitive = true;
     if (lebt) zeichneTitel();
+    if (lebt && ok && zeiger >= 0) { const neu = plan.steps.findLast((x): x is Extract<typeof x, { op: 'move' }> => x.op === 'move' && x.toDir[0] === ff.name && Number.parseInt(x.name, 10) === zeiger + 1)?.name; zeileVon(neu)?.grab_focus(); }
     return ok;
   };
   sichern.connect('clicked', () => { if (reihe) void reiheSpeichern(reihe); });
@@ -899,29 +1253,38 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     frageOffen = true;
     const liste = reihe;
     const weg = zeilenJetzt().filter((r) => !liste.includes(r.file));
-    const a = new Adw.AlertDialog({
-      heading: weg.length ? `Ordner ${name}: ${plural(weg.length, 'Titel', 'Titel')} löschen und Reihenfolge speichern?` : `Neue Reihenfolge von Ordner ${name} speichern?`,
-      body: weg.length ? `${weg.map((r) => `„${r.title}“`).slice(0, 3).join(', ')}${weg.length > 3 ? ' …' : ''} ${weg.length === 1 ? 'wird' : 'werden'} dabei gelöscht.` : '',
-    });
-    if (zurueck) a.add_response('zurueck', 'Abbrechen');
-    a.add_response('verwerfen', 'Verwerfen');
-    a.add_response('speichern', weg.length ? 'Löschen und speichern' : 'Speichern');
-    a.set_response_appearance('speichern', weg.length ? Adw.ResponseAppearance.DESTRUCTIVE : Adw.ResponseAppearance.SUGGESTED);
-    a.set_default_response('speichern');
-    a.set_close_response(zurueck ? 'zurueck' : 'verwerfen');
-    a.connect('response', (_a, antwort) => {
-      frageOffen = false;
-      if (antwort === 'zurueck') return;
-      if (antwort === 'verwerfen') { reihe = null; if (lebt) zeichneTitel(); weiter(); return; }
-      void reiheSpeichern(liste, { gefragt: true }).then((ok) => { if (ok) weiter(); });
-    });
-    a.present(fe.win);
+    // Nur gelöscht: dann sagt die Frage auch nur das.
+    const nurWeg = weg.length > 0 && !umgeordnet(liste);
+    const zeige = (grund: string | null) => {
+      const a = new Adw.AlertDialog({
+        heading: weg.length ? `${plural(weg.length, 'Titel', 'Titel')} aus „${titelVon()}“ ${grund ? 'endgültig ' : ''}löschen${nurWeg ? '' : ' und Reihenfolge speichern'}?` : `Neue Reihenfolge von „${titelVon()}“ speichern?`,
+        body: weg.length ? `${titelListe(weg, 3)}${grund ? `\n\n${grund} ${KARTEN_DANACH}` : ''}` : '',
+      });
+      zurKarte(fe, a);
+      if (zurueck) a.add_response('zurueck', 'Abbrechen');
+      a.add_response('verwerfen', nurWeg ? 'Nicht löschen' : 'Verwerfen');
+      a.add_response('speichern', nurWeg ? 'Löschen' : weg.length ? 'Löschen und speichern' : 'Speichern');
+      a.set_response_appearance('speichern', grund ? Adw.ResponseAppearance.DESTRUCTIVE : Adw.ResponseAppearance.SUGGESTED);
+      a.set_default_response(grund ? (zurueck ? 'zurueck' : 'verwerfen') : 'speichern');
+      a.set_close_response(zurueck ? 'zurueck' : 'verwerfen');
+      a.connect('response', (_a, antwort) => {
+        frageOffen = false;
+        if (antwort === 'zurueck') return;
+        if (antwort === 'verwerfen') { reihe = null; schritte.length = 0; if (lebt) zeichneTitel(); weiter(); return; }
+        void reiheSpeichern(liste, { gefragt: true }).then((ok) => { if (ok) weiter(); });
+      });
+      a.present(fe.win);
+    };
+    if (!weg.length) { zeige(null); return; }
+    // Inzwischen eine andere SD-Karte: dort gibt es nichts zu fragen.
+    void warumEndgueltig(weg.reduce((n, r) => n + r.size, 0)).then((grund) => { if (veraltet()) frageOffen = false; else zeige(grund); });
   };
   /** Geänderte Folgen beim Verlassen: dieselbe Frage wie bei der Reihenfolge (Audit 0.4.9, N4). */
   const frageFolgen = (weiter: () => void, zurueck: boolean) => {
     if (!folgenOffen?.() || frageOffen) return;
     frageOffen = true;
-    const a = new Adw.AlertDialog({ heading: `Geänderte Folgen von Ordner ${name} speichern?` });
+    const a = new Adw.AlertDialog({ heading: `Geänderte Folgen von „${titelVon()}“ speichern?` });
+    zurKarte(fe, a);
     if (zurueck) a.add_response('zurueck', 'Abbrechen');
     a.add_response('verwerfen', 'Verwerfen');
     a.add_response('speichern', 'Speichern');
@@ -942,10 +1305,13 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     if (reihe) frageReihe(() => (folgenOffen?.() ? frageFolgen(weiter, zurueck) : weiter()), zurueck);
     else frageFolgen(weiter, zurueck);
   };
+  /** Die Dateien des Ordners bekommen gerade neue Nummern (nach dem Verschieben): Titel so lange nur ansehen. */
+  tv._ruht = () => { kopfText(); liste.sensitive = !fe.nummeriert.has(nr); };
+  tv._ruht();
   /** Für main.ts (Fach wechseln, schließen): true, wenn erst gefragt wird; `weiter` läuft danach. */
   tv._verlassen = (weiter: () => void) => { if (!ungespeichert()) return false; frageAlles(weiter, true); return true; };
   /** Ordner wird gelöscht: Ungespeichertes ist hinfällig, ohne Frage verwerfen (Audit R2 Titel 3). */
-  tv._wegwerfen = () => { reihe = null; wahl = null; tv._verwerfen?.(); };
+  tv._wegwerfen = () => { reihe = null; modus = ''; tv._verwerfen?.(); };
   // Fenster schließen: die Frage von main.ts (Schreiben läuft) kommt zuerst, dann diese. Eigene Marke: „Trotzdem
   // schließen“ dort sagt nichts über die Reihenfolge (Audit 0.4.9, N8).
   const schliessen = fe.win?.connect?.('close-request', () => {
@@ -953,7 +1319,7 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     frageAlles(() => { fe._fachZuOk = true; fe.win.close(); }, true);
     return true;
   });
-  zeichneTitel();
+  zeichneTitel(); namenPunkt();
   void liesTags(c, f, entry, () => GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { if (lebt) beschrifte(); return false; }), () => lebt)
     .catch((e) => { if (lebt) fe.meldung(`Titel-Infos ließen sich nicht lesen: ${fehlerText(e)}`, { fehler: true }); });
 
@@ -966,13 +1332,29 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     // Zusatzfunktion „Titel zusammenfügen“ auch für Titel, die schon im Fach liegen (Abgleich-Befund 6).
     const zusammen = settings.value.joinTracks && f.tracks.length > 1;
     if (zusammen) mAnsagen.append('Titel zusammenfügen …', 'fach.zusammen');
-    sZus.remove_all();
-    if (zusammen) sZus.append('Mit anderen zusammenfügen …', 't.zusammen');
-    if (!zusammen && wahl) waehlen(null);
+    sZus.remove_all(); vZus.remove_all();
+    if (zusammen) { sZus.append('Mit anderen zusammenfügen …', 't.zusammen'); vZus.append('Zusammenfügen …', 't.zusammen'); }
+    if (!zusammen && modus === 'zusammen') setzeModus('');
   });
 
-  tv._haengt = () => !!reihe || !!wahl || !!folgenOffen?.(); // Ungespeichertes: nicht neu bauen
+  tv._haengt = () => !!reihe || !!modus || !!folgenOffen?.(); // Ungespeichertes: nicht neu bauen
+  // Auswahl und Fokus behalten, wenn main.ts das Fach neu baut (z. B. nach dem Umbenennen).
+  tv._auswahl = () => ({ gewaehlt, fokus: zeileMit(tv.get_root()?.get_focus())?._datei });
+  tv._auswahlAuf = (a) => { auswahlSetzen(new Set(dateien().filter((x) => a.gewaehlt.has(x)))); if (a.fokus) danachTun(() => zeileVon(a.fokus)?.grab_focus()); };
+  /** Strg+S: Name und Interpret, dann Reihenfolge und Löschungen, sonst die Folgen. */
+  tv._speichern = () => {
+    titelFeld.los(); interpretFeld.los();
+    if (reihe) { if (sichern.sensitive) void reiheSpeichern(reihe); }
+    else if (folgenOffen?.()) void folgenSpeichern?.().then((ok) => { if (ok) { fe.meldung('Folgen gespeichert'); if (lebt) tv._folgenZeigen?.(); } });
+  };
   tv._neuEinlesen = neuEinlesen;
+  /** Ungespeichertes auf die neu gebaute Seite mitnehmen, wenn nur die Karte neu eingebunden wurde. Liefert, was `_vorgemerktAuf` dort braucht. */
+  tv._mitnehmen = () => (nurUmgezogen() ? { reihe, schritte: [...schritte], folgen: folgenEntwurf?.hole() } : null);
+  tv._vorgemerktAuf = (v) => {
+    schritte.push(...v.schritte);
+    if (v.folgen) folgenEntwurf?.setze(v.folgen);
+    if (v.reihe) setzeReihe(v.reihe, false);
+  };
   beimWeg(tv, () => {
     // Fach weg (anderes Fach, Schließen), Reihenfolge noch offen: wenigstens danach fragen (F7). Speichern geht auch jetzt noch.
     if (ungespeichert() && card.value?.status === 'ready' && !veraltet()) frageAlles(() => undefined, false);
@@ -982,10 +1364,9 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     aus();
     if (tippUhr) GLib.source_remove(tippUhr);
     tippUhr = 0; tipps = [];
-    popWeg();
     // Zeilen aus der Liste nehmen: sonst hält GJS die ganze Seite fest (Audit 0.4.5, T2).
     for (const z of liZeilen) liste.remove(z);
-    liZeilen = []; liKnoepfe = []; gezeigt = []; menueFuer = null;
+    liZeilen = []; gezeigt = []; menueFuer = null; menueVon = null;
     fe._fachAkt = null;
     // Die ganze Seite abbauen, sobald sie aus der Seitenleiste ist: Knöpfe mit JS-Rückrufen halten sonst über ihre
     // Eltern den ganzen Baum fest, je 120-Titel-Fach einige MB (Audit 0.4.9, F6).
@@ -993,11 +1374,13 @@ function fachSeiteBauen(fe, s, c, verb: [any, number][]) {
     GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
       if (tv.get_parent()) return GLib.SOURCE_REMOVE;
       trenne(verb);
+      // Erst jetzt abhängen: die Seite ist weg, GTK hat dem Mauszeiger ein neues Ziel gegeben (siehe oben bei `pops`).
+      for (const p of pops) if (p.get_parent()) p.unparent();
       try {
         const bilder = (w) => { for (let k = w.get_first_child(); k; k = k.get_next_sibling()) { if (k instanceof Gtk.Picture) k.set_paintable(null); bilder(k); } };
         bilder(tv);
         tv.set_content(null);
-        for (const b of [hb, leiste, joinLeiste]) tv.remove(b);
+        for (const b of [hb, leiste, wahlLeiste]) tv.remove(b);
       } catch (e) { logError(e); }
       return GLib.SOURCE_REMOVE;
     });

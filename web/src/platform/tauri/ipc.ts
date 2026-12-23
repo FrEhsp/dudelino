@@ -18,7 +18,8 @@ export interface IpcOptions {
 export type DragDropPayload =
   | { type: 'enter'; paths: string[] }
   | { type: 'over' }
-  | { type: 'drop'; paths: string[] }
+  /** `position` as Tauri has it: physical pixels on Windows, logical ones on macOS and Linux. */
+  | { type: 'drop'; paths: string[]; position?: { x: number; y: number } }
   | { type: 'leave' };
 
 export interface TauriIpc {
@@ -42,7 +43,8 @@ export function createDefaultIpc(): TauriIpc {
     onDragDrop: (handler) =>
       getCurrentWebview().onDragDropEvent((e) => {
         const p = e.payload;
-        if (p.type === 'drop' || p.type === 'enter') handler({ type: p.type, paths: p.paths });
+        if (p.type === 'drop') handler({ type: 'drop', paths: p.paths, position: { x: p.position.x, y: p.position.y } });
+        else if (p.type === 'enter') handler({ type: 'enter', paths: p.paths });
         else handler({ type: p.type });
       }),
     // Tauri keeps the window open while a listener exists. Without

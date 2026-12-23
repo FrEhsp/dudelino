@@ -3,6 +3,7 @@
 // Ohne die gezeichneten Bilder der Extras (Baukasten-Regel): Auswahl als Listen. Im Browser wählt man die Box einmal im
 // Auswahlfenster des Browsers (wie PortPicker.tsx).
 import type { ComponentChildren } from 'preact';
+import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { FirmwareDownloadError, describeFlashError, describePortError, downloadFirmwareFile, type FlashProblem } from '../core/firmware/flash';
 import { toIntelHex } from '../core/firmware/intelhex';
@@ -33,9 +34,9 @@ import {
   variantAdvice, variantsFor, versionFacts, versionText, wantedBuildId, type FirmwareChoice, type WizardState, type WizardStep,
 } from '../features/workshop/wizard';
 import type { SerialPortInfo } from '../platform/types';
-import { fehlerText, meldeFehler, meldung, push, schmal } from './fenster';
+import { fehlerText, linkOeffnen, meldeFehler, meldung, push, schmal } from './fenster';
 import { fotoModus } from './foto';
-import { Callout, CheckRow, ExpanderRow, Group, Icon, Knopf, Page, Progress, Row, Spinner, SwitchRow } from './ui';
+import { Callout, CheckRow, ExpanderRow, Group, Icon, Knopf, Page, Progress, Row, SchrittNr, Spinner, SwitchRow } from './ui';
 import { Saetze, WoMarke } from './saetze';
 import { Kopf, Knoepfe, useAnschluesse } from './leser';
 import { bastler, logbuch } from './bastler';
@@ -55,13 +56,24 @@ const now = () => session.wizard.value;
 // Was nur diese Seite weiß (0.7.4: useState); bleibt beim Zurückgehen erhalten wie in der GTK-App.
 interface Lokal {
   probe: { kind: 'idle' | 'busy' | 'unnamed' | 'silent' } | { kind: 'failed'; problem: FlashProblem };
-  quelle: 'download' | 'file' | null; laed: boolean; problem: FlashProblem | null; fileProblem: FlashProblem | null; liest: boolean; gehalten: boolean;
+  quelle: 'download' | 'file' | null;
+  /** Für welche Platine `quelle` gilt, und für welche Platine mit wie vielen Tasten zuletzt geladen wurde. */
+  quelleFuer: string; laedFuer: string; laed: object | boolean; problem: FlashProblem | null; fileProblem: FlashProblem | null; liest: boolean; gehalten: boolean;
   build: { busy: boolean; problem: FlashProblem | null; wofuer: string };
   pruefung: null | { step: 'wait' | 'reading' } | { step: 'error'; message: string } | { step: 'done'; verdict: SettingsVerdict };
   mehrOffen?: boolean;
 }
-const lokal: Lokal = { probe: { kind: 'idle' }, quelle: null, laed: false, problem: null, fileProblem: null, liest: false, gehalten: false, build: { busy: false, problem: null, wofuer: '' }, pruefung: null };
+const lokal: Lokal = { probe: { kind: 'idle' }, quelle: null, quelleFuer: '', laedFuer: '', laed: false, problem: null, fileProblem: null, liest: false, gehalten: false, build: { busy: false, problem: null, wofuer: '' }, pruefung: null };
 let neu = () => {};
+// Jeder Lauf fängt neu an: die Einstellungen danach neu lesen, auch wenn die alte Firmware zurückkommt, und Play/Pause
+// für den nächsten neu bestätigen (K8).
+let lief = false;
+effect(() => {
+  const laeuft = session.run.value.phase === 'running';
+  if (laeuft && !lief) lokal.pruefung = null;
+  if (!laeuft && lief) lokal.gehalten = false;
+  lief = laeuft;
+});
 let manifest: BaukastenManifest | null | 'failed' = null;
 
 // ====================================================================== Bausteine
@@ -90,16 +102,16 @@ function Auswahl({ eintraege, wert, onPick, name }: { eintraege: Eintrag[]; wert
 function Problem({ problem, children, onFlashAnyway }: { problem: FlashProblem; children?: ComponentChildren; onFlashAnyway?: () => void }) {
   const a = problem.action;
   const serial = plat().serial as any;
-  const extra = a?.kind === 'link' ? <Knopf art="suggested" pill icon="box-arrow-up-right" onClick={() => void plat().openExternal(a.url)}>{a.label}</Knopf>
-    : a?.kind === 'usb-access-setup' && serial.setupAccess ? <Knopf art="suggested" pill onClick={() => void serial.setupAccess().catch(() => undefined)}>{a.label}</Knopf>
+  const extra = a?.kind === 'link' ? <Knopf art="suggested" pill icon="box-arrow-up-right" onClick={() => linkOeffnen(a.url)}>{a.label}</Knopf>
+    : a?.kind === 'usb-access-setup' && serial.setupAccess ? <Knopf art="suggested" pill onClick={() => void serial.setupAccess().then(() => meldung('USB-Zugriff eingerichtet. Box neu einstecken.'), (e: unknown) => meldeFehler(`Das Einrichten hat nicht geklappt: ${fehlerText(e)}`))}>{a.label}</Knopf>
     : a?.kind === 'flash-anyway' && onFlashAnyway ? <Knopf pill onClick={onFlashAnyway}>{a.label}</Knopf> : null;
   return (
     <>
       <Kopf titel={problem.title} text={problem.explanation} ton={problem.code === 'aborted' ? 'neutral' : 'error'} />
       {problem.steps?.length ? (
         <Group title="Was hilft">
-          {problem.steps.map((s, i) => <Row key={i} title={`${i + 1}. ${s}`} />)}
-          {problem.link ? <Row title={problem.link.label} extern onClick={() => void plat().openExternal(problem.link!.url)} /> : null}
+          {problem.steps.map((s, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={s} />)}
+          {problem.link ? <Row title={problem.link.label} extern onClick={() => linkOeffnen(problem.link!.url)} /> : null}
           {problem.code?.startsWith('port-') ? <Row title="Mehr Hilfe bei USB-Problemen" chevron onClick={usbHilfe} /> : null}
         </Group>
       ) : null}
@@ -446,7 +458,9 @@ function VerhaltenSchritt({ s, board }: { s: WizardState; board: BoardInfo }) {
 }
 
 function QuelleSchritt({ s, board }: { s: WizardState; board: BoardInfo }) {
-  const variant = s.variant!;
+  const variant = s.variant!, wofuer = `${board.id}/${variant}`;
+  // Die Wahl gilt für diese Platine; mit einer anderen (oder nach „Andere Platine oder Firmware“) wird neu gefragt.
+  if (lokal.quelleFuer !== board.id) { lokal.quelleFuer = board.id; lokal.quelle = null; lokal.problem = null; lokal.fileProblem = null; }
   const kind = lokal.quelle ?? (s.firmware?.kind === 'download' || s.firmware?.kind === 'file' ? s.firmware.kind : null);
   const fetchReadyMade = async () => {
     lokal.quelle = 'download'; lokal.problem = null;
@@ -455,11 +469,25 @@ function QuelleSchritt({ s, board }: { s: WizardState; board: BoardInfo }) {
     const have = now().firmware;
     if (have?.kind === 'download' && have.board === board.id && have.variant === variant) { neu(); return; }
     set(chooseFirmware(now(), undefined));
-    lokal.laed = true; neu();
-    try { const fw = await loadReadyMade(plat().fetch, board, variant); set(chooseFirmware(now(), fw)); }
-    catch (e) { lokal.problem = e instanceof FirmwareDownloadError ? e.problem : describeFlashError(e, { board }); }
-    lokal.laed = false; neu();
+    const lauf = {};
+    lokal.laed = lauf; lokal.laedFuer = wofuer; neu();
+    let fw: FirmwareChoice | undefined, problem: FlashProblem | null = null;
+    try { fw = await loadReadyMade(plat().fetch, board, variant); }
+    catch (e) { problem = e instanceof FirmwareDownloadError ? e.problem : describeFlashError(e, { board }); }
+    // Inzwischen andere Tasten oder eine andere Platine: diese Firmware gehört nicht mehr dazu (K4).
+    if (lokal.laed !== lauf) return;
+    lokal.laed = false;
+    const jetzt = now();
+    if (jetzt.board === board.id && jetzt.variant === variant && lokal.quelle === 'download') {
+      lokal.problem = problem;
+      if (fw) set(chooseFirmware(jetzt, fw));
+    }
+    neu();
   };
+  // „Fertige Firmware“ ist gewählt, aber die passende fehlt (nach dem Laden andere Tasten gewählt): gleich laden (K3).
+  const passt = s.firmware?.kind === 'download' && s.firmware.variant === variant;
+  const fehlt = kind === 'download' && !passt && readyMadeAllowed(board, s.shutdown) && !(lokal.laedFuer === wofuer && (lokal.laed || lokal.problem));
+  useEffect(() => { if (fehlt) void fetchReadyMade(); }, [fehlt, wofuer]);
   const asked = kind === 'download' && askShutdown(board);
   const blocked = kind === 'download' && !readyMadeAllowed(board, s.shutdown);
   const fw = s.firmware, shown = fw && fw.kind === kind ? fw : undefined;
@@ -524,10 +552,10 @@ function Esp32Schritt({ s, board }: { s: WizardState; board: BoardInfo }) {
       ) : null}
       <Group title="So geht’s">
         {guide.steps.map((st, i) => (
-          <Row key={i} title={`${i + 1}. ${st.text}`} subtitle={i === 0 && !allowed ? ASK_SHUTDOWN_FIRST : st.command ? <code class="text-break">{st.command}</code> : undefined}
+          <Row key={i} prefix={<SchrittNr n={i + 1} />} title={st.text} subtitle={i === 0 && !allowed ? ASK_SHUTDOWN_FIRST : st.command ? <code class="text-break">{st.command}</code> : undefined}
             suffix={<>
-              {i === 0 && !unfitting ? <Knopf art="suggested" busy={lokal.laed} disabled={!allowed} icon="download" onClick={() => void laden()}>Firmware herunterladen</Knopf> : null}
-              {st.link ? <Knopf icon="box-arrow-up-right" onClick={() => void plat().openExternal(st.link!.url)}>{st.link.label}</Knopf> : null}
+              {i === 0 && !unfitting ? <Knopf art="suggested" busy={!!lokal.laed} disabled={!allowed} icon="download" onClick={() => void laden()}>Firmware herunterladen</Knopf> : null}
+              {st.link ? <Knopf icon="box-arrow-up-right" onClick={() => linkOeffnen(st.link!.url)}>{st.link.label}</Knopf> : null}
             </>} />
         ))}
       </Group>
@@ -628,10 +656,14 @@ function Fertig({ run }: { run: Extract<typeof session.run.value, { phase: 'done
   const hold = request.board.method === 'stk500' && !!(request.board as any).holdPlayPause;
   const pruefen = request.board.method === 'stk500' && request.serial.supported !== false;
   const lies = async () => {
+    if (session.run.value !== run) return;
     lokal.pruefung = { step: 'reading' }; neu();
-    try { const read = await readStartSettings(request.serial, request.port, {}); lokal.pruefung = { step: 'done', verdict: judgeSettings(read, request.board.id) }; }
-    catch (e) { lokal.pruefung = { step: 'error', message: fehlerText(e) }; }
-    neu();
+    let was: Lokal['pruefung'];
+    try { const read = await readStartSettings(request.serial, request.port, {}); was = { step: 'done', verdict: judgeSettings(read, request.board.id) }; }
+    catch (e) { was = { step: 'error', message: fehlerText(e) }; }
+    // Inzwischen läuft schon wieder ein Aufspielen: das hier war die Firmware davor.
+    if (session.run.value !== run) return;
+    lokal.pruefung = was; neu();
   };
   useEffect(() => {
     if (!pruefen || lokal.pruefung) return;
@@ -670,7 +702,7 @@ function Fertig({ run }: { run: Extract<typeof session.run.value, { phase: 'done
           ) : null}
         </Group>
       ) : null}
-      {saved && !restored ? <Gesichert saved={saved} earlier={false} onRestore={() => void session.restore()} /> : null}
+      {saved && !restored ? <Gesichert saved={saved} earlier={run.before !== saved} onRestore={() => void session.restore()} /> : null}
       <Group title="Nächste Schritte">
         {next.map((n) => {
           const ziel: [string, () => void] | undefined = n.id === 'sounds' ? ['Zu den Systemansagen', systemAnsagen] : n.id === 'logbook' ? ['Box-Logbuch öffnen', logbuch] : n.link ? LINKS[n.link.href] : undefined;
@@ -680,8 +712,8 @@ function Fertig({ run }: { run: Extract<typeof session.run.value, { phase: 'done
         })}
       </Group>
       <Knoepfe>
-        <Knopf art="suggested" pill onClick={() => { lokal.pruefung = null; session.dismiss(); }}>Nächste Box bespielen</Knopf>
-        <Knopf pill onClick={() => { lokal.pruefung = null; session.reset(); }}>Andere Platine oder Firmware</Knopf>
+        <Knopf art="suggested" pill onClick={() => session.dismiss()}>Nächste Box bespielen</Knopf>
+        <Knopf pill onClick={() => { lokal.quelle = null; session.reset(); }}>Andere Platine oder Firmware</Knopf>
       </Knoepfe>
     </>
   );
@@ -716,7 +748,7 @@ function Fehlgeschlagen({ run }: { run: Extract<typeof session.run.value, { phas
     <>
       <Problem problem={problem} onFlashAnyway={() => again({ ignoreUsbMismatch: true })}>{kn}</Problem>
       {holdAgainFits(request.board, problem) ? <Callout tone="warning">Vor dem nächsten Versuch Play/Pause wieder gedrückt halten.</Callout> : null}
-      {saved && request.firmware.kind !== 'backup' ? <Gesichert saved={saved} earlier={false} onRestore={boxMayBeChanged(problem) ? () => void session.restore() : undefined} /> : null}
+      {saved && request.firmware.kind !== 'backup' ? <Gesichert saved={saved} earlier={run.before !== saved} onRestore={boxMayBeChanged(problem) ? () => void session.restore() : undefined} /> : null}
     </>
   );
 }

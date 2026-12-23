@@ -8,7 +8,7 @@ import { clockTime } from '../features/workshop/logbook';
 import { PartsTest, instruction, otherHint, rowHint, summary } from '../features/workshop/partstest';
 import { fehlerText, push, meldeFehler } from './fenster';
 import { fotoModus } from './foto';
-import { Group, Icon, Knopf, Page, Progress, Row } from './ui';
+import { Group, Icon, Knopf, Page, Progress, Row, SchrittNr } from './ui';
 import { BoxVerbinden, Kopf, Knoepfe, anschlussFreigeben, kartenleser } from './leser';
 import { bastler, logbuch } from './bastler';
 
@@ -57,7 +57,7 @@ function TeileSeite() {
       <>
         {!started ? (
           <Group title="So geht der Test" desc="Box, Karten und SD-Karte bleiben unverändert.">
-            {['Box per USB verbinden. Beim Start meldet sie ihre Tasten.', 'Karte auflegen. Jede Taste einmal kurz und einmal lang drücken.'].map((s, i) => <Row key={i} title={`${i + 1}. ${s}`} />)}
+            {['Box per USB verbinden. Beim Start meldet sie ihre Tasten.', 'Karte auflegen. Jede Taste einmal kurz und einmal lang drücken.'].map((s, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={s} />)}
           </Group>
         ) : null}
         <BoxVerbinden fuss={fuss} />

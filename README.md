@@ -1,9 +1,42 @@
 # Dudelino
 
 Dudelino ist ein Programm für die [TonUINO](https://www.voss.earth/tonuino/)-Box.
-Es läuft unter Linux mit GTK 4 und Adwaita, dazu gibt es eine Web-Version für den Browser.
+Es läuft unter Linux, unter Windows und auf dem Mac. Dazu gibt es eine Web-Version für den Browser.
 
-Was es kann:
+## Herunterladen
+
+| Rechner | Datei | Größe |
+|---|---|---|
+| **Linux** (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [**Dudelino-Linux.deb**](../../releases/latest/download/Dudelino-Linux.deb) | 21 MB |
+| **Windows** 10 und 11 (64 Bit) | [**Dudelino-Windows.exe**](../../releases/latest/download/Dudelino-Windows.exe) | 26 MB |
+| **Mac** (Apple-Chip und Intel) | [**Dudelino-Mac.dmg**](../../releases/latest/download/Dudelino-Mac.dmg) | 77 MB |
+| Web-Version für den Browser | [Dudelino-Web.zip](../../releases/latest/download/Dudelino-Web.zip) | 68 MB |
+
+Die Links führen immer zur neuesten Fassung. Was darin neu ist, steht beim [Release](../../releases/latest).
+
+**Linux:** Die Datei doppelt anklicken und „Paket installieren“ wählen, oder im Terminal:
+
+```sh
+sudo apt install ./Dudelino-Linux.deb
+```
+
+Danach steht Dudelino im Startmenü. Getestet ist es vor allem unter Linux Mint 22.
+
+**Windows:** Die Datei öffnen. Windows zeigt „Der Computer wurde durch Windows geschützt“, weil das Programm keine
+gekaufte Signatur hat. Dort „Weitere Informationen“ und dann „Trotzdem ausführen“ wählen.
+
+**Mac:** Die Datei öffnen und Dudelino in den Ordner „Programme“ ziehen. Beim ersten Start meldet macOS, dass es das Programm
+nicht prüfen konnte. Dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ganz unten
+„Dennoch öffnen“ wählen. Das ist nur einmal nötig.
+
+**Web-Version:** Entpacken und unter Linux `starten.sh` ausführen (braucht Python 3). Dudelino öffnet sich dann im Browser.
+Der Ordner läuft auch auf einem eigenen Webserver mit https, dann mit Chrome oder Edge.
+
+Windows und Mac sind neu dabei. Beide wurden auf echten Systemen installiert und durchgeklickt, aber noch nicht mit Kartenleser,
+NFC-Leser, Drucker und einer Box am USB-Kabel. Vor dem ersten Schreiben bitte die SD-Karte sichern. Fehler gern als
+[Issue](../../issues) melden.
+
+## Was Dudelino kann
 
 - **SD-Karte:** Hörspiele, Hörbücher und Musik auf die Karte bringen. Dudelino wandelt in MP3 um,
   gleicht die Lautstärke an, teilt lange Dateien und nummeriert alles so, wie die Box es braucht.
@@ -20,17 +53,6 @@ Bilder oder Karteninhalte irgendwo hoch.
 
 Dudelino ist ein Programm aus der Community und kein offizielles Projekt von TonUINO.
 
-## Herunterladen und installieren
-
-Das fertige Paket für Linux (Debian, Ubuntu, Linux Mint, 64 Bit) liegt bei den
-[Releases](../../releases). Installieren im Terminal:
-
-```sh
-sudo apt install ./dudelino_0.5.10_amd64.deb
-```
-
-Danach steht Dudelino im Startmenü. Getestet ist es vor allem unter Linux Mint 22.
-
 ## Was wo liegt
 
 | Ordner | Inhalt |
@@ -38,16 +60,16 @@ Danach steht Dudelino im Startmenü. Getestet ist es vor allem unter Linux Mint 
 | `src/` | Kern in TypeScript: SD-Karte, Audio, Sticker, Firmware, Lötpläne, Hilfe |
 | `gtk/` | die Linux-Oberfläche (GJS, GTK 4, Adwaita) und das Gerüst für das Debian-Paket |
 | `src-tauri/` | der Hintergrunddienst in Rust (Laufwerke, NFC-Leser, serielle Schnittstelle) |
-| `web/` | die Web-Version (Bootstrap-Oberfläche in `web/src/bs`) mit eigener Kopie des Kerns |
+| `web/` | die Web-Version (`web/src/bs`) und die Programme für Windows und Mac (`web/src/desk`, `web/src-tauri`) mit eigener Kopie des Kerns |
 | `public/firmware/` | fertig gebaute Firmware-Varianten von TonUINO TNG |
 | `sources/` | Liste der Hörtipps für „Entdecken“ |
 | `tests/` | Tests (vitest) |
 | `docs/` | Notizen zum Bauen, zum Aufbau des Codes und zum Firmware-Baukasten |
 
-Dudelino hieß früher „TonUINO Studio“. Aus dieser Zeit stecken im Code noch Teile für Windows,
-macOS und Android. Die werden zurzeit nicht gebaut und nicht gepflegt.
+Dudelino hieß früher „TonUINO Studio“. Aus dieser Zeit stecken im Code noch Teile für Android. Die werden zurzeit
+nicht gebaut und nicht gepflegt.
 
-Die Web-Version hat ihren eigenen Ordner, weil ihr Kern an einigen Stellen vom Linux-Kern
+`web/` hat eine eigene Kopie des Kerns, weil er dort an einigen Stellen vom Linux-Kern
 abweicht. Beide werden Stück für Stück wieder angeglichen.
 
 ## Selbst bauen
@@ -71,8 +93,20 @@ gtk/deb-bauen.sh
 Das Paket liegt danach in `gtk/`. Welche Pakete Dudelino zum Laufen braucht, steht unter
 `Depends` in `gtk/paket/DEBIAN/control`.
 
-Ein Release mit fertigem Paket baut GitHub Actions: „Linux-Paket und Release“
-(`.github/workflows/linux-paket.yml`). Der Text zum Release steht in `gtk/NEU.md`.
+### Windows und Mac
+
+Beide Programme entstehen aus `web/`, mit Node.js 22 und Rust (stable). Die Oberfläche (`build:desk`) lässt sich nur unter
+Linux oder auf dem Mac bauen, das Programm selbst nur auf dem System, für das es gedacht ist. Rust braucht unter Windows
+die „Build Tools für Visual Studio“ und auf dem Mac die Befehlszeilen-Werkzeuge von Xcode.
+
+```sh
+cd web
+npm ci
+DESK=win npm run build:desk     # auf dem Mac: DESK=mac
+npx tauri build --config '{"build":{"beforeBuildCommand":null}}'
+```
+
+Wie die beiden Oberflächen aufgebaut sind und wie sie geprüft werden, steht in [web/docs/DESK.md](web/docs/DESK.md).
 
 ### Web-Version
 
@@ -83,6 +117,11 @@ SOURCES_RELEASE_CHECK=off npx vite build --config vite.bs.config.ts --outDir dis
 ```
 
 Der Ordner `dist-bs` muss über einen Webserver laufen, ein Doppelklick auf die HTML-Datei reicht nicht.
+
+### Release
+
+Alle Pakete baut GitHub Actions: „Release mit allen Paketen“ (`.github/workflows/release.yml`), erst als Entwurf, dann
+öffentlich. Der Text dazu steht in `NEU.md`.
 
 ### Tests
 

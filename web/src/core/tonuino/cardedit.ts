@@ -6,7 +6,7 @@
  * (version 1), which NFC Tools offers as "Format 1".
  */
 import { ADMIN_MODE, CARD_COOKIE, CARD_VERSION, decodeCard, encodeCard, type CardData, type FirmwareProfile } from './card';
-import { FORMAT20_MODES, modeByCode, modifiersFor, sleepMaxMinutes, sleepMinutesOf } from './modes';
+import { FORK_MODE_NOTE, FORMAT20_MODES, meansTwoThings, modeByCode, modifiersFor, sleepMaxMinutes, sleepMinutesOf } from './modes';
 import { MAX_FOLDER } from './sd';
 
 /** A card with every byte known, the version included. */
@@ -92,6 +92,19 @@ export function cardFromBytes(bytes: Uint8Array): FullCard | undefined {
   return undefined;
 }
 
+/**
+ * What to know when a read card is made once more. The copy has the same version, folder, mode and extras as the
+ * original (nothing is translated to another firmware); undefined when that is all there is to it.
+ */
+export function copyNote(bytes: Uint8Array, known: boolean): string | undefined {
+  const card = cardFromBytes(bytes);
+  if (!card) return undefined;
+  // Some forks keep more on the card (Affenbox: Special 3 and 4); the app writes zeros there.
+  if (bytes.slice(9, 16).some((b) => b !== 0)) return 'Ein Teil der Karte (ab Byte 10) kommt nicht mit.';
+  if (!known && meansTwoThings(card)) return 'Wie sie spielt, hängt von der Firmware der Box ab.';
+  return undefined;
+}
+
 /** Sixteen zero bytes: a card the box treats as new ("Karte löschen"). */
 export function emptyCardBytes(): Uint8Array {
   return new Uint8Array(16);
@@ -119,8 +132,8 @@ export function rawCardProblems(card: FullCard, profile: FirmwareProfile): strin
     if (sleep && sleepMinutesOf(card, profile) === 0) out.push('Eine Schlummerkarte mit 0 Minuten schaltet sofort ab.');
   } else if (card.folder > MAX_FOLDER && card.mode !== 11 && card.mode !== 14) {
     out.push(`Ordner ${card.folder} gibt es auf keiner SD-Karte. Erlaubt sind 1 bis ${MAX_FOLDER}.`);
-  } else if (card.folder !== 0 && !modeByCode(card.mode)) {
-    out.push(`Modus ${card.mode} kennt die Box nicht.`);
+  } else if (card.folder !== 0 && !modeByCode(card.mode)?.profiles.length) {
+    out.push(modeByCode(card.mode) ? FORK_MODE_NOTE : `Modus ${card.mode} kennt die Box nicht.`);
   }
   return out;
 }

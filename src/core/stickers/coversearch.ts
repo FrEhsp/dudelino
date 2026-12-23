@@ -17,7 +17,7 @@
  */
 
 import type { IPicture } from 'music-metadata';
-import { cleanForSearch, prepareQuery, variantOf, variantsFit, type PreparedQuery } from '../covers/names';
+import { cleanForSearch, offshootDiffers, prepareQuery, variantOf, variantsFit, type PreparedQuery } from '../covers/names';
 import {
   abortError,
   FormatError,
@@ -30,6 +30,7 @@ import {
   withTimeout,
   type Limiter,
 } from '../covers/net';
+import { MAX_PICTURE_BYTES, readLimited } from '../covers/limit';
 import { parseReleaseName } from '../library/releasename';
 import { blobPart, isAbortError, sniffImageType, type FetchLike } from './image';
 
@@ -343,7 +344,7 @@ function failureMessage(source: CoverSource, err: unknown): string {
   if (err instanceof TimeoutError) return `${name} antwortet gerade nicht. ${filterQuestion(source)} Sonst später noch einmal versuchen.`;
   if (err instanceof FormatError) return `${name} hat eine unerwartete Antwort geschickt.`;
   if (err instanceof ServiceDownError) return `${name} ist von diesem Computer aus gerade nicht erreichbar. ${filterQuestion(source)} Sonst später noch einmal versuchen.`;
-  return `Die Suche bei ${name} hat nicht geklappt. ${filterQuestion(source)}`;
+  return `Die Suche bei ${name} hat nicht geklappt. Keine Internetverbindung? ${filterQuestion(source)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +370,7 @@ export async function downloadCoverImage(
       const bytes = await withTimeout(options.signal, timeoutMs, async (timed) => {
         const res = await fetchFn(url, { signal: timed });
         if (!res.ok) throw new HttpError(res.status);
-        return new Uint8Array(await res.arrayBuffer());
+        return readLimited(res, MAX_PICTURE_BYTES);
       });
       const type = sniffImageType(bytes);
       if (type) return new Blob([blobPart(bytes)], { type });
@@ -755,6 +756,8 @@ export function scoreCandidate(query: CoverQuery | PreparedQuery, candidate: Pic
   const kind = variantOf(candidate.title);
   if (p.variant && kind === p.variant) score += 0.05;
   else if (!variantsFit(p.variant, kind)) score -= 0.15;
+  // "TKKG Junior" behind "TKKG": the same numbers, another series.
+  if (offshootDiffers(p.raw, `${candidate.artist} ${candidate.title}`)) score -= 0.2;
   score += candidate.source === 'musicbrainz' ? 0.02 * ((candidate.mbScore ?? 0) / 100) - 0.01 : candidate.source === 'itunes' ? 0.02 : 0.015;
   return Math.round(score * 1000) / 1000;
 }
@@ -901,13 +904,15 @@ export async function albumLength(c: Pick<CoverCandidate, 'id' | 'source'>, o: {
   if (!id || !/^\d+$/.test(id)) return undefined;
   try {
     if (c.source === 'itunes') {
-      const r = await fetchFn(`https://itunes.apple.com/lookup?id=${id}&entity=song&country=DE`, { signal: o.signal });
+      const r = await fetchFn(`https://itunes.apple.com/lookup?id=${id}&entity=song&limit=200&country=DE`, { signal: o.signal });
       if (!r.ok) return undefined;
       const j: any = await r.json();
       const songs = (j?.results ?? []).filter((x: any) => x?.wrapperType === 'track');
       if (!songs.length) return undefined;
       const ms = songs.reduce((a: number, x: any) => a + (Number(x.trackTimeMillis) || 0), 0);
-      return { tracks: songs.length, durationSec: ms > 0 ? Math.round(ms / 1000) : undefined };
+      // At most 200 songs come in one answer: for a longer album the count is known, the length is not.
+      const count = Math.max(songs.length, ...(j?.results ?? []).map((x: any) => (x?.wrapperType === 'collection' ? Number(x.trackCount) || 0 : 0)));
+      return { tracks: count, durationSec: ms > 0 && count === songs.length ? Math.round(ms / 1000) : undefined };
     }
     if (c.source === 'deezer') {
       const r = await fetchFn(`https://api.deezer.com/album/${id}`, { signal: o.signal });

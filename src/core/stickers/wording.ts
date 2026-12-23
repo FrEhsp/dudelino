@@ -22,8 +22,21 @@ const GENERIC = [
   /^(das )?liederalbum$/i,
   /^(original[- ])?soundtrack.*$/i,
   /^the album$/i,
+  // What a video title adds ("… - Kinderlieder"); a title that says only this keeps it.
+  /^(kinderlieder|kinderlied)( zum mitsingen)?$/i,
+  // A radio station's own play ("Die kleine Hexe - Das WDR-Hörspiel").
+  /^(das )?(wdr|ndr|swr|mdr|hr|br|rbb|rb|sr|srf|orf|ard|dlf)[- ]hörspiel$/i,
 ];
 const isGeneric = (s: string) => GENERIC.some((r) => r.test(s.trim().replace(/[.!]+$/, '')));
+
+/**
+ * A full stop with a space after it ends a piece ("Mio, mein Mio. Hörspielklassiker"), but not after a shortened word
+ * ("Weihnachtsmann & Co. KG", "Dr. Brumm", "Nr. 5", "z. B."), an initial ("J. R. R. Tolkien") or in "Das 2. Liederalbum".
+ */
+const STOP = /(?<!(?:^|[\s(])(?:\p{L}|co|dr|nr|st|prof|dipl|ing|hr|fr|frl|mr|mrs|ms|jr|sr|bd|vol|ep|tl|ca|bzw|usw|etc|inkl|evtl|feat|ft|vgl|abt))(?<!(?:^|\s)(?:der|die|das|den|dem|des|zum|zur|im|am|vom|beim|ein|eine|ihr|sein|mein)\s\d{1,3})\.\s+(?=\S)/iu;
+
+/** Between two pieces of a title; "Conni & Co. Das Hörspiel" ends after "Co." all the same. */
+const PIECES = new RegExp(`\\s+[-–|]\\s+|\\s*:\\s+|(?<=\\sco\\.)\\s+(?=(?:das |die )?(?:original[- ])?(?:hörspiel|hörbuch))|${STOP.source}`, 'iu');
 
 /** Leading clutter: "001/", "Teil 5:", "Folge 12:", "Hörspiele:", "Nach einer Figurenwelt von Janosch." */
 const LEAD = [/^\d{1,4}\s*\/\s*/, /^(teil|folge|episode|band)\s+(\d{1,4})\s*[:.-]\s*/i, /^hörspiele?\s*:\s*/i, /^nach (einer figurenwelt|einer idee|dem buch|den büchern) von [^.]+\.\s*/i];
@@ -47,7 +60,13 @@ export interface Wording {
   work?: string;
   /** An episode number found in the title ("Teil 5:", "001/"). */
   episode?: number;
+  /** That number as the title wrote it ("Folge 38", "Teil 5"), so a sticker can still say it; not for a file's counter ("001/"). */
+  episodeText?: string;
 }
+
+/** "folge" → "Folge", "cd" → "CD"; a word that is no counter of its own ("Hörspiele 1") → "Folge". */
+const COUNT_WORD: Record<string, string> = { folge: 'Folge', teil: 'Teil', episode: 'Folge', band: 'Band', cd: 'CD' };
+const counted = (word: string | undefined, number: string) => `${COUNT_WORD[word?.toLowerCase() ?? ''] ?? 'Folge'} ${number.replace(/^0+(?=\d)/, '')}`;
 
 const fold = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '');
 
@@ -55,8 +74,10 @@ const fold = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, '
 export function tidyWording(title: string, artist?: string): Wording {
   let a = artist?.trim().replace(ARTIST_TAIL, '').trim();
   if (a && NOT_A_NAME.test(a)) a = undefined;
-  let t = title.trim();
+  // "(feat. Elena Becker)": a guest is not part of the title.
+  let t = title.replace(/\s*[([](?:feat|ft)\.?\s[^)\]]*[)\]]/gi, '').trim() || title.trim();
   let episode: number | undefined;
+  let episodeText: string | undefined;
   // "Nach einer Figurenwelt von Janosch.": Janosch is the name the tape goes by.
   const by = t.match(/^nach (?:einer figurenwelt|einer idee|dem buch|den büchern) von ([^.]+)\./i)?.[1]?.trim();
   for (let again = true; again; ) {
@@ -65,7 +86,11 @@ export function tidyWording(title: string, artist?: string): Wording {
       const m = t.match(r);
       if (m && t.length > m[0].length + 2) {
         const n = m[0].match(/\d+/);
-        if (n && episode === undefined) episode = Number(n[0]);
+        if (n && episode === undefined) {
+          episode = Number(n[0]);
+          const word = m[0].match(/^(teil|folge|episode|band)\b/i)?.[1];
+          if (word) episodeText = counted(word, n[0]);
+        }
         t = t.slice(m[0].length).trim();
         again = true;
       }
@@ -77,11 +102,11 @@ export function tidyWording(title: string, artist?: string): Wording {
   // ("Petronella Apfelmus, Teil 7", "Hörbücher von Kuh Lieselotte"; Fable blind test 17.11.2026).
   let series: string | undefined;
   const parts: string[] = [];
-  for (let p of t.split(/\s+[-–|]\s+|\s*:\s+|\.\s+(?=\S)/).map((x) => x.trim()).filter(Boolean)) {
+  for (let p of t.split(PIECES).map((x) => x.trim()).filter(Boolean)) {
     let m = p.match(MARK);
-    if (m) { if (episode === undefined) episode = Number(m[1]); continue; }
+    if (m) { if (episode === undefined) { episode = Number(m[1]); episodeText = counted(m[0].match(/^\p{L}+/u)?.[0], m[0].match(/\d.*\d|\d/)![0]); } continue; }
     m = p.match(SERIES_MARK);
-    if (m) { if (episode === undefined) episode = Number(m[2]); p = m[1].trim(); series ??= p; }
+    if (m) { if (episode === undefined) { episode = Number(m[2]); episodeText = counted(p.match(/(folge|teil|episode|band)\s+\d+$/i)?.[1], m[2]); } p = m[1].trim(); series ??= p; }
     m = p.match(ABOUT);
     if (m) { series ??= m[1].trim(); continue; }
     p = p.replace(MORE_TAIL, '').trim();
@@ -102,7 +127,7 @@ export function tidyWording(title: string, artist?: string): Wording {
   // "Karlsson vom Dach 1", "Pinocchio 1": the number is the episode, not part of the title.
   const tail = t.match(/^(.{3,}?\D)\s+(\d{1,3})$/);
   // A number that is part of a name stays ("Die Wilde 13", "Apollo 11").
-  if (tail && episode === undefined && !/\b(wilde|apollo|nummer|nr\.?|zimmer|gleis|kapitel)$/i.test(tail[1].trim())) { t = tail[1].trim(); episode = Number(tail[2]); }
+  if (tail && episode === undefined && !/\b(wilde|apollo|nummer|nr\.?|zimmer|gleis|kapitel)$/i.test(tail[1].trim())) { t = tail[1].trim(); episode = Number(tail[2]); episodeText = counted(undefined, tail[2]); }
   // A list of episodes ("Was ist nur mit Dornwald los?, Blick in die Zukunft, Hilda in der Falle"): the first names the tape.
   const listed = t.split(/,\s+(?=\p{Lu})/u);
   if (listed.length >= 3 && listed.every((p) => p.split(/\s+/).length >= 2)) t = listed[0];
@@ -119,7 +144,7 @@ export function tidyWording(title: string, artist?: string): Wording {
   if (work && work === work.toUpperCase() && /\p{Lu}{4}/u.test(work)) work = work.toLowerCase().replace(/(^|\s|-)(\p{L})/gu, (_, s, c) => s + c.toUpperCase());
   // The artist that is the work itself ("Die Häschenschule" by "Die Häschenschule") is not printed twice.
   if (a && work && fold(a) === fold(work)) a = undefined;
-  return { title: t || title.trim(), ...(a ? { artist: a } : {}), ...(work ? { work } : {}), ...(episode !== undefined ? { episode } : {}) };
+  return { title: t || title.trim(), ...(a ? { artist: a } : {}), ...(work ? { work } : {}), ...(episode !== undefined ? { episode } : {}), ...(episodeText ? { episodeText } : {}) };
 }
 
 /** Longest name that still reads on the spine of a small sticker. */

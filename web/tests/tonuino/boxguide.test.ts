@@ -94,7 +94,9 @@ describe('TNG', () => {
 
     // One folder: the question only comes on boxes since 17.09.2026, older ones go on directly.
     const blank = guide(boxGuide({ folder: 5, mode: 5, special: 0, special2: 0 }, 'tng', { start: 'blank' }));
-    expect(blank.steps[3].text).toContain('Neuere Boxen');
+    // The pages mark it „Nur falls die Box fragt“.
+    expect(blank.steps[3].optional).toBe(true);
+    expect(blank.steps[3].text).toMatch(/^Letzter Ordner: die Vor-Taste einmal kurz drücken, /);
     expect(blank.steps[3].text).toContain('sagen gleich „OK“');
     expect(blank.notes.join(' ')).not.toContain(TNG_SEPTEMBER_2026);
     const reuse = guide(boxGuide({ folder: 5, mode: 5, special: 0, special2: 0 }, 'tng', { start: 'reuse' }));

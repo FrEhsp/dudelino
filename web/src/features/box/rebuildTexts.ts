@@ -1,5 +1,8 @@
-import { formatBytes } from '../../app/format';
+import { formatBytes, plural } from '../../app/format';
+import type { Catalog } from '../../core/tonuino/catalog';
 import { CopyError, durationText, estimateMinutes, type TargetJudgement } from '../../core/tonuino/rebuild';
+import { CATALOG_FILE, COVERS_FILE, parseFolderNumber } from '../../core/tonuino/sd';
+import { CardChanged } from './rebuildFlow';
 import { isWriteDenied, withoutBoxHint } from './writeDenied';
 
 /**
@@ -27,11 +30,44 @@ export function notInBackupText(items: readonly string[]): string {
   return `Nicht in der Sicherung: ${namesText(items)}. Die Box spielt das nicht ab. Nach dem Formatieren ist es weg.`;
 }
 
+/* ---- files the card could not read (BackupManifest.unreadable) */
+
+const folderOf = (path: string) => (path.includes('/') ? parseFolderNumber(path.slice(0, path.indexOf('/'))) : null);
+
+/** "3 Titel"; with announcements or the app's own files among them "3 Dateien". */
+export function unreadCount(paths: readonly string[]): string {
+  return paths.every((p) => folderOf(p) !== null) ? plural(paths.length, 'Titel', 'Titel') : plural(paths.length, 'Datei', 'Dateien');
+}
+
+/** "3 Titel ließen sich nicht lesen" */
+export function unreadText(paths: readonly string[]): string {
+  return `${unreadCount(paths)} ${paths.length === 1 ? 'ließ' : 'ließen'} sich nicht lesen`;
+}
+
+/** The files by name: the title where the box's list has one, and where it is on the card. */
+export function unreadList(paths: readonly string[], catalog?: Catalog | null): { title: string; where: string; folder?: number }[] {
+  return paths.map((path) => {
+    const i = path.indexOf('/');
+    const dir = i < 0 ? '' : path.slice(0, i);
+    const file = path.slice(i + 1);
+    const folder = folderOf(path);
+    if (folder !== null) {
+      const f = catalog?.folders[dir];
+      const title = f?.tracks.find((t) => t.file.toLowerCase() === file.toLowerCase())?.title?.trim();
+      const where = `Ordner ${dir}${f?.title?.trim() ? `, ${f.title.trim()}` : ''}`;
+      return { title: title || file, where: title ? `${where}, ${file}` : where, folder };
+    }
+    if (!dir && file.toLowerCase() === CATALOG_FILE) return { title: 'Namen der Ordner und Titel', where: file };
+    if (!dir && file.toLowerCase() === COVERS_FILE) return { title: 'Cover', where: file };
+    return { title: dir ? `Ansage ${file}` : file, where: dir ? `Ordner ${dir}` : '' };
+  });
+}
+
 export const KEEPS_NUMBERS = 'Alle Ordner behalten ihre Nummer. Die Karten funktionieren weiter.';
 
-/** "9,4 GB · etwa 20 Minuten" for the backup and the way back together. */
-export function sizeAndTime(bytes: number): string {
-  return `${formatBytes(bytes)} · ${durationText(estimateMinutes(bytes))}`;
+/** "9,4 GB · etwa 20 Minuten" for the backup and the way back together, or for the backup alone. */
+export function sizeAndTime(bytes: number, backupOnly = false): string {
+  return `${formatBytes(bytes)} · ${durationText(estimateMinutes(bytes, backupOnly))}`;
 }
 
 const SWAP_CARDS = 'Das ist noch die alte SD-Karte.';
@@ -39,9 +75,10 @@ const SWAP_CARDS = 'Das ist noch die alte SD-Karte.';
 /**
  * What a card in the list of possible targets is, in one or two sentences.
  * `start` is the way into the dialog, `oldCard` that the card holds the
- * catalog of the backed-up box: moving never formats the old card.
+ * catalog of the backed-up box: moving never formats the old card. `unread`:
+ * what the card could not read for the backup; that is no "the box does not play it".
  */
-export function verdictText(j: TargetJudgement, o: { browser?: boolean; start?: RebuildStart; oldCard?: boolean } = {}): string {
+export function verdictText(j: TargetJudgement, o: { browser?: boolean; start?: RebuildStart; oldCard?: boolean; unread?: readonly string[] } = {}): string {
   const start = o.start ?? 'rebuild';
   switch (j.verdict) {
     case 'ok': {
@@ -57,11 +94,17 @@ export function verdictText(j: TargetJudgement, o: { browser?: boolean; start?: 
     case 'not-empty': {
       const items = j.items ?? [];
       if (o.oldCard && start === 'move') return SWAP_CARDS;
-      if (o.oldCard && start === 'rebuild' && items.length) return `Das ist noch die alte SD-Karte, nicht formatiert. Nicht in der Sicherung: ${namesText(items)}.`;
+      if (o.oldCard && start === 'rebuild' && items.length) {
+        const unread = new Set(o.unread?.map((p) => p.toLowerCase()));
+        const others = items.filter((i) => !unread.has(i.toLowerCase()));
+        const lost = items.length > others.length && o.unread ? [`${unreadText(o.unread)}. Nach dem Formatieren ist das weg.`] : [];
+        return ['Das ist noch die alte SD-Karte, nicht formatiert.', ...lost, ...(others.length ? [notInBackupText(others)] : [])].join(' ');
+      }
       return `Auf der SD-Karte liegt noch etwas${items.length ? `: ${namesText(items)}` : ''}. Nicht formatiert.`;
     }
     case 'not-formatted':
       if (start === 'move') return SWAP_CARDS;
+      if (start === 'restore' && j.part) return 'Auf der SD-Karte liegt schon ein Teil aus der Sicherung. Nicht formatiert.';
       if (start === 'restore') return 'Auf der SD-Karte liegt schon alles aus der Sicherung.';
       return 'Auf der SD-Karte liegt noch alles von vorher. Nicht formatiert.';
     case 'too-small':
@@ -93,11 +136,14 @@ export const CARD_UNCHANGED = 'An den Ordnern auf der SD-Karte hat sich nichts g
 /** The backup stopped: what happened and what to do. The box's folders are unchanged. */
 export function backupErrorText(e: unknown): string[] {
   const msg = e instanceof Error ? e.message : String(e);
+  if (e instanceof CardChanged) return [msg, 'Die Sicherung ist nicht fertig.'];
   const lines = [msg];
   if (e instanceof CopyError && e.stage === 'check') {
     lines.push(`${CARD_UNCHANGED} Passiert das wieder, ist vielleicht die SD-Karte oder das Laufwerk kaputt. Dann die SD-Karte nicht formatieren.`);
   } else if (e instanceof CopyError && e.stage === 'read') {
-    lines.push(`${CARD_UNCHANGED} Beim nächsten Versuch geht es dort weiter.`);
+    lines.push(`Das liegt an der SD-Karte oder am Kartenleser. ${CARD_UNCHANGED} Beim nächsten Versuch geht es dort weiter.`);
+  } else if (e instanceof CopyError && e.stage === 'write') {
+    lines.push(`Das liegt am Ordner für die Sicherung, nicht an der SD-Karte.${isDiskFull(e) ? ' Das Laufwerk ist voll.' : ''} ${CARD_UNCHANGED} Beim nächsten Versuch geht es dort weiter.`);
   } else {
     lines.push(`${CARD_UNCHANGED} Beim nächsten Versuch geht es dort weiter.`);
   }
@@ -145,7 +191,7 @@ export function restoreErrorText(e: unknown, o: { need?: number; canFix?: boolea
     // The way out is right below the text ("Schreibrechte holen"), or it is the one that always works.
     return o.canFix
       ? [withoutBoxHint(msg), 'Die SD-Karte ist noch nicht fertig. Nach „Schreibrechte holen“ geht „Zurückspielen“ dort weiter.']
-      : [withoutBoxHint(msg), 'Die SD-Karte ist noch nicht fertig. Im Dateimanager auswerfen, neu einstecken, dann „Zurückspielen“: Es geht dort weiter.'];
+      : [withoutBoxHint(msg), `Die SD-Karte ist noch nicht fertig. ${__DESK__ ? 'Auswerfen' : 'Im Dateimanager auswerfen'}, neu einstecken, dann „Zurückspielen“: Es geht dort weiter.`];
   }
   if (e instanceof CopyError && e.stage === 'damaged') {
     return [msg, 'Die SD-Karte ist noch nicht fertig: Die Sicherung hat sich seit dem Sichern verändert. Liegt sie auf einem Laufwerk, das Ärger macht? Ist die alte SD-Karte noch nicht formatiert, damit neu sichern.'];

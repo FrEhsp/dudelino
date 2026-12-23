@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { albumLoudness, analyzeAudio, buildSmallId3, createBrowserAudioBackend, fileSource, GAIN_STEP_DB, readTags, scanMp3, TARGET_LUFS, type Mp3Index } from '../../src/core/audio';
-import { checkNewFile, fileEdges, measureFolder, planLevel, planShrink, runFolderPlan, sameOnCard, shrinkTarget, worthShrinking, type FolderPlan, type Measured } from '../../src/features/box/folderSound';
+import { cardLoudnessGroups, checkNewFile, fileEdges, measureFolder, planLevel, planShrink, runFolderPlan, sameOnCard, shrinkTarget, worthShrinking, type FolderPlan, type Measured } from '../../src/features/box/folderSound';
 import { memDir, type MemDir } from '../../src/platform/memory';
 import type { AudioAnalysis, Dir } from '../../src/platform/types';
 import { fakeWebCodecs } from '../audio/containers';
@@ -67,6 +67,40 @@ describe('planLevel', () => {
     const plan = planLevel(files, { boostQuietMp3: true, bitrateKbps: 96 });
     expect(plan.gain?.boosted).toBe(true);
     expect(plan.actions).toEqual([{ kind: 'convert', gainDb: 12, bitrateKbps: 128, mono: false }]);
+  });
+});
+
+describe('planLevel for songs from many albums (M5 on the card)', () => {
+  const song = (file: string, lufs: number, tags: Measured['tags'], peak?: number): Measured => ({ ...fake(file, lufs, { peak }), tags });
+  const plan = (m: Measured[], kind?: 'musik' | 'hoerspiel', boostQuietMp3 = false) => planLevel(m, { boostQuietMp3, bitrateKbps: 128, groups: cardLoudnessGroups(m, kind ? { kind } : undefined) });
+
+  it('gives each song its own change and leaves those alone that fit already', () => {
+    const p = plan([song('001.mp3', TARGET_LUFS - 6, { artist: 'Anna', album: 'Eins' }), song('002.mp3', TARGET_LUFS + 0.4, { artist: 'Ben', album: 'Zwei' }), song('003.mp3', TARGET_LUFS + 6, { artist: 'Cora', album: 'Drei' })], 'musik');
+    expect(p.actions).toEqual([{ kind: 'gain', steps: 4 }, { kind: 'keep' }, { kind: 'gain', steps: -4 }]);
+    expect(p.each?.map((e) => !!e.already)).toEqual([false, true, false]);
+    expect(p.already).toBe(false);
+    expect(p.gain).toBeUndefined();
+  });
+
+  it('keeps an album together, a quiet song in it stays quiet', () => {
+    const p = plan([song('001.mp3', TARGET_LUFS - 9, { artist: 'Anna', album: 'Eins', track: '1' }), song('002.mp3', TARGET_LUFS - 5, { artist: 'Ben', album: 'Eins', track: '2' })], 'musik');
+    expect(p.each).toBeUndefined();
+    expect(p.actions[0]).toEqual(p.actions[1]);
+    // And so does one the app wrote: one name for all as album, one artist.
+    const own = { artist: 'Rolf', album: 'Winterlieder' };
+    expect(plan([song('001.mp3', TARGET_LUFS - 9, own), song('002.mp3', TARGET_LUFS - 5, own)], 'musik').each).toBeUndefined();
+  });
+
+  it('is not taken in by the folder name the app writes as the album into picked songs', () => {
+    const m = [song('001.mp3', TARGET_LUFS - 6, { artist: 'Anna', album: 'Weihnachten' }), song('002.mp3', TARGET_LUFS, { artist: 'Ben', album: 'Weihnachten' })];
+    expect(plan(m, 'musik').actions).toEqual([{ kind: 'gain', steps: 4 }, { kind: 'keep' }]);
+    // In a story the artist may be who reads the chapter.
+    expect(plan(m, 'hoerspiel').each).toBeUndefined();
+  });
+
+  it('converts only the songs that need it', () => {
+    const m = [song('001.mp3', TARGET_LUFS - 10, { artist: 'Anna' }, 0.99), song('002.mp3', TARGET_LUFS, { artist: 'Ben' }, 0.99), song('003.mp3', TARGET_LUFS - 10, { artist: 'Cora' }, 0.1)];
+    expect(plan(m, 'musik', true).actions.map((a) => a.kind)).toEqual(['convert', 'keep', 'gain']);
   });
 });
 

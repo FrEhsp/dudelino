@@ -1,6 +1,6 @@
 // Box testen: Kartenleser (wie ReaderTestTool.tsx in 0.7.4). Die Prüfung macht ReaderTest aus 0.7.4,
 // hier nur die Seiten: verbinden, Kartenleser prüfen, Karten testen, Ergebnis.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -43,7 +43,7 @@ export function knopf(label: string, fn: () => void, haupt = false) {
   return b;
 }
 
-export function kartenleser(f) {
+export function kartenleser(f: Fenster) {
   const seite = new Adw.PreferencesPage();
   let gruppen = [], schluessel = '', fortschritt = null, name = '';
   const verbinden = verbindenGruppe(f, { ohneTitel: true }); // „Schritt 1 von 4: Box verbinden“ steht schon darüber (Audit 0.4.8, L15)
@@ -71,7 +71,7 @@ export function kartenleser(f) {
   const zeichne = (zwingend = false) => {
     const t = test, p = t.phase, link = logSession.link.value, live = link.kind === 'connected';
     const card = 'card' in p ? t.cards[p.card] : null;
-    const k = [p.kind, p.card, live, t.interrupted, t.poweredOff, card?.rounds.length, t.last?.outcome, t.cards.length, link.kind].join('|');
+    const k = [p.kind, 'card' in p && p.card, live, t.interrupted, t.poweredOff, card?.rounds.length, t.last?.outcome, t.cards.length, link.kind].join('|');
     // Nur der Balken ändert sich: dann nicht neu bauen (sonst springt der Fokus).
     if (!zwingend && k === schluessel) { if (fortschritt) { const left = t.remaining(Date.now()); fortschritt.fraction = left ?? 0; fortschritt.visible = left !== undefined; } return; }
     schluessel = k; fortschritt = null;
@@ -100,7 +100,7 @@ export function kartenleser(f) {
         add(g);
       }
       if (t.interrupted) add(kopf('Die Verbindung zur Box war weg', 'Neu verbinden und die Karte noch einmal testen.', 'warn'));
-      if (verbinden.get_parent()) verbinden.get_parent().remove?.(verbinden);
+      if (verbinden.get_parent()) (verbinden.get_parent() as Gtk.Box).remove?.(verbinden);
       seite.add(verbinden); gruppen.push(verbinden);
     } else if (p.kind === 'reader-check' || p.kind === 'connect') {
       const g = kopf('Die Box startet …', '');
@@ -174,7 +174,7 @@ export function kartenleser(f) {
   if (linked) { test.connected(Date.now()); if (hasBootFacts(book.info)) test.seed(book.info); }
   const aus1 = effect(() => {
     const now = logSession.link.value.kind === 'connected';
-    if (now === linked) return GLib.idle_add(0, () => { zeichne(); return false; });
+    if (now === linked) { GLib.idle_add(0, () => { zeichne(); return false; }); return; }
     linked = now;
     if (now) test.connected(Date.now()); else test.disconnected();
     GLib.idle_add(0, () => { zeichne(); return false; });

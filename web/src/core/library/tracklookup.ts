@@ -326,7 +326,7 @@ async function searchItunes(q: Wanted, opts: TrackLookupOptions): Promise<Fittin
 
 /** iTunes' lookup of albums by id with their songs: one request for several albums, in the order asked. */
 async function lookupItunes(ids: readonly string[], opts: TrackLookupOptions): Promise<(LookupAlbum & { id?: string })[]> {
-  const lookup = new URLSearchParams({ id: ids.join(','), entity: 'song', country: 'DE' });
+  const lookup = new URLSearchParams({ id: ids.join(','), entity: 'song', limit: '200', country: 'DE' });
   const albums = parseItunesAlbums(await getJson(`https://itunes.apple.com/lookup?${lookup}`, opts));
   const order = (a: { id?: string }) => (ids.indexOf(a.id ?? '') + ids.length + 1) % (ids.length + 1);
   return albums.sort((a, b) => order(a) - order(b));

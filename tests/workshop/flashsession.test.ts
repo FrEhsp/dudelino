@@ -232,6 +232,115 @@ describe('flash session', () => {
     expect(session.saved.value?.backup).toBe(backup);
   });
 
+  /** Stops the upload when the bar passes `at` while writing. */
+  function stopWriting(session: FlashSession, at = 0.7): () => void {
+    let once = true;
+    return session.run.subscribe((r) => {
+      if (once && r.phase === 'running' && r.status.step === 'write' && r.status.progress > at) {
+        once = false;
+        session.cancel();
+      }
+    });
+  }
+  const image = (length: number, seed: number): FirmwareChoice => ({ ...NEW_FIRMWARE, image: parseIntelHex(toIntelHex(firmwareBytes(length, seed))) }) as FirmwareChoice;
+
+  it('keeps the first good backup when the box was left half written', async () => {
+    const { board, serial, session } = simulated();
+    const old = oldFirmware(9000);
+    board.flash.set(old, 0);
+    const off = stopWriting(session);
+    await session.start(request(serial, { backup: true, firmware: image(8000, 3) }));
+    off();
+    expect(session.run.value).toMatchObject({ phase: 'failed', problem: { code: 'aborted' } });
+    expect(board.pagesWritten).toBeGreaterThan(5);
+    expect(board.read(0, 9000)).not.toEqual(old);
+    const saved = session.saved.value!;
+    expect(saved.backup.data).toEqual(old);
+
+    await session.retry();
+    expect(session.run.value).toMatchObject({ phase: 'done', before: { backup: { data: old } } });
+    expect(session.saved.value).toBe(saved);
+    await session.restore();
+    expect(session.run.value.phase).toBe('done');
+    expect(board.read(0, 9000)).toEqual(old);
+  });
+
+  it('keeps it too after stopping twice with two firmwares and stopping to put it back', async () => {
+    const { board, serial, session } = simulated();
+    const old = oldFirmware(9000);
+    board.flash.set(old, 0);
+    for (const [firmware, at] of [[image(8000, 3), 0.75], [image(6000, 5), 0.8]] as const) {
+      const off = stopWriting(session, at);
+      await session.start(request(serial, { backup: true, firmware }));
+      off();
+      expect(session.run.value.phase).toBe('failed');
+      session.dismiss();
+    }
+    const off = stopWriting(session, 0.2);
+    await session.restore(request(serial));
+    off();
+    expect(session.run.value).toMatchObject({ phase: 'failed', problem: { code: 'aborted' } });
+    session.dismiss();
+    await session.start(request(serial, { backup: true }));
+    expect(session.run.value.phase).toBe('done');
+    expect(session.saved.value?.backup.data).toEqual(old);
+  });
+
+  it('still saves the firmware of another box, and finds the first one again', async () => {
+    const { board, serial, session } = simulated();
+    const old = oldFirmware(9000);
+    board.flash.set(old, 0);
+    const off = stopWriting(session);
+    await session.start(request(serial, { backup: true, firmware: image(8000, 3) }));
+    off();
+    session.dismiss();
+    const other = simulated();
+    const otherOld = firmwareBytes(7000, 21);
+    otherOld[6999] = 0x42;
+    other.board.flash.set(otherOld, 0);
+    await session.start(request(other.serial, { backup: true, firmware: image(8000, 3) }));
+    expect(session.run.value.phase).toBe('done');
+    expect(session.saved.value?.backup.data).toEqual(otherOld);
+    session.dismiss();
+    await session.start(request(serial, { backup: true, firmware: image(8000, 3) }));
+    expect(session.run.value.phase).toBe('done');
+    expect(session.saved.value?.backup.data).toEqual(old);
+    // Whole again: from now on it is saved like any other.
+    session.dismiss();
+    await session.start(request(serial, { backup: true, firmware: image(5000, 9) }));
+    expect(session.saved.value?.backup.data.slice(0, 7999)).toEqual(firmwareBytes(8000, 3).slice(0, 7999));
+  });
+
+  it('does not take a half written box for its old firmware when that was never read', async () => {
+    const { board, serial, session } = simulated();
+    board.flash.set(oldFirmware(9000), 0);
+    const off = stopWriting(session, 0.3);
+    await session.start(request(serial, { firmware: image(8000, 3) }));
+    off();
+    expect(session.run.value.phase).toBe('failed');
+    await session.retry({ backup: true });
+    expect(session.run.value).toMatchObject({ phase: 'done', before: undefined });
+    expect(session.saved.value).toBeNull();
+    session.dismiss();
+    await session.start(request(serial, { backup: true, firmware: image(5000, 9) }));
+    expect(session.saved.value?.backup.data.slice(0, 7999)).toEqual(firmwareBytes(8000, 3).slice(0, 7999));
+  });
+
+  it('asks the check about the firmware before, not about the mix', async () => {
+    const board = nanoBoard('old');
+    const serial = new SimulatedSerialAccess(board);
+    const old = oldFirmware(9000);
+    board.flash.set(old, 0);
+    const looked: Uint8Array[] = [];
+    const session = new FlashSession({ guard: new TestGuard(), timing: FAST_TIMING, prepareCheck: async () => async (b) => void looked.push(b.data) });
+    const off = stopWriting(session);
+    await session.start(request(serial, { backup: true, firmware: image(8000, 3) }));
+    off();
+    await session.retry();
+    expect(session.run.value.phase).toBe('done');
+    expect(looked).toEqual([old, old]);
+  });
+
   it('puts the old firmware back, without saving it again', async () => {
     const { board, serial, session } = simulated();
     const old = oldFirmware(3000);

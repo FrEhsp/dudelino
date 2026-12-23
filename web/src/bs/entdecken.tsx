@@ -23,6 +23,7 @@ import {
   previewFailedText, progressLine, rightsBox, saveSteps, selectionLine, titleWithoutReader, waitingText, whichQuestion, whichText, type Blocker,
 } from '../features/sources/labels';
 import { reportHref } from '../features/sources/links';
+import { canWatchDownloads, downloadWatch, startWatch, stopWatch, useDownloadWatch } from '../features/sources/downloadsWatch';
 import { browseShelves, coverOf, SHELF_MAX, shortTitle, storyMeta, type Shelf } from '../features/sources/rows';
 import { coverFailed, coverRev, coverSrc, pruneCovers, warmCovers } from '../features/sources/coverCache';
 import {
@@ -30,23 +31,29 @@ import {
   focusItem, handOffBlocker, indexState, kindChoice, localListMode, offeredKinds, online, packageMode, pickedKeys, prefs, resumeHandOff, retryMissing, run, searchText,
   setPicked, sourcesAvailable, togglePicked, updatePrefs, type ReadyState,
 } from '../features/sources/state';
-import { dialog, fehlerText, frage, meldeFehler, meldung, popZu, push, schmal, seiten, tab, zeigeHilfe } from './fenster';
+import { ablegen } from './ablegen';
+import { dialog, dialoge, fehlerText, frage, meldeFehler, meldung, popZu, push, schmal, seiten, tab, zeigeHilfe, linkOeffnen } from './fenster';
 import { fotoLader, fotoModus } from './foto';
-import { Callout, Dialog, Group, Icon, Knopf, Menu, Page, Row, Spinner, StatusPage, type MenuItem } from './ui';
+import { Callout, Dialog, Group, Icon, Knopf, Menu, Page, Row, SchrittNr, Spinner, StatusPage, type MenuItem } from './ui';
 import './entdecken.css';
-import { hinzufuegen } from './hinzufuegen';
-import { stoppe } from './fachdialoge';
+import { hinzufuegen, stoppe } from './kartenteil';
 
 const INFO = 'Nur Quellen, die legal und kostenlos sind. Altersangaben sind Richtwerte.';
 const SONGS_NOTE = 'Freie Kinderlieder zum Herunterladen gibt es bisher nur wenige.';
 const TEENS_NOTE = 'Für Jugendliche ist die Auswahl noch klein.';
 const STORY_NOTE = 'Die Teile einer Geschichte kommen zusammen auf eine Karte, der Reihe nach.';
 const PART_WORD: Record<string, string> = { 'archive-album': 'Lied' };
-const oeffne = (url?: string) => { if (url) void plat().openExternal(url); };
+const oeffne = (url?: string) => { if (url) linkOeffnen(url); };
 /** Counts trips to a provider's page for a download: the field for the downloaded file comes into view (audit 1, E5). */
 const zurAblage = signal(0);
 /** The provider's page for a title that loads only there; back in the app, „Heruntergeladene Datei“ is in view. */
-const zumHerunterladen = (url?: string) => { if (!url) return; oeffne(url); zurAblage.value++; };
+const zumHerunterladen = (entry: IndexEntry, url?: string) => {
+  if (!url) return;
+  oeffne(url);
+  // Desktop-App: die gespeicherte Datei kommt aus dem Ordner „Downloads“ von selbst.
+  if (!isWholeWork(entry)) startWatch(entry.id);
+  zurAblage.value++;
+};
 
 // Die Brücke zu „Titel hinzufügen“ (navigate() des Controllers) steht in app.tsx: Entdecken lädt erst mit seinem Reiter.
 // „Großer Download“: vor dem Laden fragen (BigDownloadDialog).
@@ -79,10 +86,9 @@ export function Wahl<T extends string>({ wert, optionen, onWahl, label }: { wert
 }
 
 /** Ein Hinweis in einer Karte, mit Knopf daneben. */
-function Hinweis({ children, knopf, warnung }: { children: ComponentChildren; knopf?: ComponentChildren; warnung?: boolean }) {
+function Hinweis({ children, knopf }: { children: ComponentChildren; knopf?: ComponentChildren }) {
   return (
-    <div class={`card quelle-hinweis${warnung ? ' warnung' : ''}`}>
-      {warnung ? <Icon name="exclamation-triangle" class="text-warning-adw" /> : null}
+    <div class="card quelle-hinweis">
       <div class="flex-grow-1">{children}</div>
       {knopf}
     </div>
@@ -245,7 +251,7 @@ function ListenHinweise({ ready, teil }: { ready: ReadyState; teil?: 'oben' | 'u
     <>
       {off && oben ? <Hinweis>Keine Verbindung zum Internet. Zuletzt geladene Liste.</Hinweis> : null}
       {!unten ? null : kept && loading && !off ? <Hinweis>Liste vom {date}. Die aktuelle lädt noch.</Hinweis>
-        : ready.stale ? <Hinweis warnung knopf={kept && !off ? reload : undefined}>Liste vom {date}. Manche Folgen sind vielleicht nicht mehr online.</Hinweis>
+        : ready.stale ? <div class="small text-body-secondary d-flex flex-wrap align-items-center gap-2"><span>Liste vom {date}. Manche Folgen sind vielleicht nicht mehr online.</span>{kept && !off ? reload : null}</div>
         : kept && !off ? <Hinweis knopf={reload}>Liste vom {date}. Die aktuelle ließ sich nicht laden.</Hinweis> : null}
     </>
   );
@@ -299,7 +305,7 @@ function Tipp({ r }: { r: Recommendation }) {
         <span class="dim-label">{r.item ? `Aus „${r.entry.title}“` : r.entry.publisher}</span>
         {meta ? <span class="caption dim-label">{meta}</span> : null}
         {why ? <p class="mb-0 mt-1 quelle-tipp-text">{why}</p> : null}
-        <div class="mt-2"><Knopf art="suggested" pill onClick={ansehen}>Ansehen</Knopf></div>
+        <div class="mt-2"><Knopf art={__DESK__ === 'mac' ? 'default' : 'suggested'} pill onClick={ansehen}>Ansehen</Knopf></div>
       </div>
     </div>
   );
@@ -316,14 +322,42 @@ function Kachel({ url, titel, meta, klick }: { url?: string; titel: string; meta
   );
 }
 
+/** Am Mac blättern zwei Pfeile durch eine Reihe, statt eines Rollbalkens darunter (nur, wenn sie nicht ganz zu sehen ist). */
+function BandPfeile({ band }: { band: { current: HTMLDivElement | null } }) {
+  const [geht, setGeht] = useState({ zurueck: false, weiter: false });
+  useEffect(() => {
+    const b = band.current;
+    if (!b) return;
+    const schau = () => {
+      const zurueck = b.scrollLeft > 4, weiter = b.scrollLeft + b.clientWidth < b.scrollWidth - 4;
+      setGeht((g) => (g.zurueck === zurueck && g.weiter === weiter ? g : { zurueck, weiter }));
+    };
+    schau();
+    b.addEventListener('scroll', schau, { passive: true });
+    const ro = new ResizeObserver(schau);
+    ro.observe(b);
+    return () => { b.removeEventListener('scroll', schau); ro.disconnect(); };
+  }, []);
+  if (!geht.zurueck && !geht.weiter) return null;
+  const blaettere = (d: -1 | 1) => () => band.current?.scrollBy({ left: d * band.current.clientWidth * 0.85, behavior: 'smooth' });
+  return (
+    <span class="d-inline-flex flex-none">
+      <Knopf art="flat" icon="chevron-left" label="Zurückblättern" tabIndex={-1} disabled={!geht.zurueck} onClick={blaettere(-1)} />
+      <Knopf art="flat" icon="chevron-right" label="Weiterblättern" tabIndex={-1} disabled={!geht.weiter} onClick={blaettere(1)} />
+    </span>
+  );
+}
+
 function Reihe({ titel, mehr, mehrKlick, children }: { titel: string; mehr?: string; mehrKlick?: () => void; children: ComponentChildren }) {
+  const band = useRef<HTMLDivElement>(null);
   return (
     <section class="quelle-reihe">
       <div class="d-flex align-items-center gap-2 mb-1">
         <h2 class="title-3 flex-grow-1 mb-0 text-break">{titel}</h2>
+        {__DESK__ === 'mac' ? <BandPfeile band={band} /> : null}
         {mehr ? <Knopf art="flat" onClick={mehrKlick}>{mehr} <Icon name="chevron-right" /></Knopf> : null}
       </div>
-      <div class="quelle-reihe-band">{children}</div>
+      <div class="quelle-reihe-band" ref={band}>{children}</div>
     </section>
   );
 }
@@ -527,7 +561,7 @@ function TitelListe({ entry, items, perItem, chosen, keys }: { entry: IndexEntry
             <span class="row-suffix" onClick={(e) => e.preventDefault()}>
               {file?.url ? <ReinhoerKnopf k={item.key} url={file.url} cors={loadsInPage(entry, item)} fehler={previewFailedText(partWord(entry), entry.publisher)} titel={item.title} /> : null}
               {embed ? <Knopf art="flat" circular icon="play-circle" label={`Im Player des Senders anhören: ${item.title}`} onClick={() => oeffne(embed)} /> : null}
-              {!direct ? <Knopf onClick={() => zumHerunterladen(datei ? file.url : page)}>{datei ? 'Datei öffnen' : schmal.value ? 'Webseite' : 'Auf der Webseite öffnen'}</Knopf> : null}
+              {!direct ? <Knopf onClick={() => zumHerunterladen(entry, datei ? file.url : page)}>{datei ? 'Datei öffnen' : schmal.value ? 'Webseite' : 'Auf der Webseite öffnen'}</Knopf> : null}
               {menue.length ? <Menu label={`Mehr zu ${item.title}`} items={menue} /> : null}
             </span>
           </>
@@ -555,7 +589,7 @@ function Werk({ entry, item, chosen }: { entry: IndexEntry; item: IndexItem; cho
   const [offen, setOffen] = useState(!!chosen?.key?.startsWith(`${item.key}#`));
   return (
     <Group title={same ? undefined : item.title} desc={<Zeilen z={[people, meta, item.about, item.ages ? agesLabel(item.ages) : '']} />}
-      suffix={direct ? <Knopf art="suggested" pill disabled={!!b || offline || busy} onClick={() => addFromSources(entry, [item], 'each')}>Album hinzufügen</Knopf> : <Knopf pill onClick={() => zumHerunterladen(item.pageUrl ?? entry.pageUrl)}>Auf der Webseite öffnen</Knopf>}>
+      suffix={direct ? <Knopf art="suggested" pill disabled={!!b || offline || busy} onClick={() => addFromSources(entry, [item], 'each')}>Album hinzufügen</Knopf> : <Knopf pill onClick={() => zumHerunterladen(entry, item.pageUrl ?? entry.pageUrl)}>Auf der Webseite öffnen</Knopf>}>
       {direct && (b || offline || (busy && run.value?.entry.id !== entry.id)) ? <div class="list-group-item"><Halt b={b} offline={offline} busy={busy && run.value?.entry.id !== entry.id} /></div> : null}
       <button type="button" class="list-group-item list-group-item-action row-item" aria-expanded={offen} onClick={() => setOffen(!offen)}>
         <span class="row-text"><span class="row-title">Lieder anzeigen</span></span>
@@ -616,6 +650,12 @@ async function nimm(entry: IndexEntry, dropped: ByteSource[]) {
   if (r) add(r.files, r.mode);
 }
 
+/** „Datei auswählen …“: die heruntergeladene Datei vom Computer nehmen. */
+async function dateiWaehlen(entry: IndexEntry) {
+  try { await nimm(entry, await plat().pickFiles({ multiple: true, extensions: [...AUDIO_EXTENSIONS] })); }
+  catch (e) { if ((e as any)?.name !== 'AbortError') meldeFehler(`Auswahl fehlgeschlagen: ${fehlerText(e)}`); }
+}
+
 /** Datei von der Webseite des Anbieters hier ablegen (SaveAndDrop). */
 function Ablage({ entry }: { entry: IndexEntry }) {
   const folded = isWholeWork(entry);
@@ -633,11 +673,15 @@ function Ablage({ entry }: { entry: IndexEntry }) {
     el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     el?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }, [fahrt, offen]);
-  const waehlen = async () => {
-    try { setLiest(true); await nimm(entry, await plat().pickFiles({ multiple: true, extensions: [...AUDIO_EXTENSIONS] })); }
-    catch (e) { if ((e as any)?.name !== 'AbortError') meldeFehler(`Auswahl fehlgeschlagen: ${fehlerText(e)}`); }
-    finally { setLiest(false); }
-  };
+  const waehlen = async () => { setLiest(true); try { await dateiWaehlen(entry); } finally { setLiest(false); } };
+  // Desktop-App: aufs ganze Fenster, solange die Seite oben liegt (die Dateien kommen über die Plattform).
+  useEffect(() => ablegen({
+    nimmt: () => !dialoge.peek().length && seiten.peek().at(-1)?.tag === 'quelle',
+    dateien: (s) => { setDrueber(false); void nimm(entry, s); },
+    drueber: (ja) => { if (ja) setOffen(true); setDrueber(ja); },
+  }), [entry]);
+  useDownloadWatch(entry.id, (s) => void nimm(entry, s), liest || !!b || dialoge.value.length > 0);
+  const wartet = downloadWatch.value?.entry === entry.id;
   const feld = (
     <div ref={feldRef} class={`card quelle-ablage${drueber ? ' drueber' : ''}`}
       onDragOver={(e) => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDrueber(true); }}
@@ -649,6 +693,7 @@ function Ablage({ entry }: { entry: IndexEntry }) {
       }}>
       <Icon name="file-earmark-arrow-down" class="dim-label fs-1" />
       <span class="title-4">Heruntergeladene Datei</span>
+      {wartet ? <span class="d-inline-flex align-items-center gap-2" role="status"><Spinner /> Wartet auf die Datei im Ordner „Downloads“ <Knopf art="flat" onClick={stopWatch}>Nicht mehr warten</Knopf></span> : null}
       <Knopf pill disabled={!!b} busy={liest} onClick={() => void waehlen()}>Datei auswählen …</Knopf>
       <Halt b={b} />
     </div>
@@ -668,7 +713,28 @@ function Ablage({ entry }: { entry: IndexEntry }) {
         <span class="row-text"><span class="row-title">So geht’s</span></span>
         <span class="row-suffix"><Icon name={offen ? 'chevron-up' : 'chevron-down'} class="dim-label" /></span>
       </button>
-      {offen ? <>{saveSteps(entry, { watch: false }).map((st, i) => <Row key={i} title={`${i + 1}. ${st}`} />)}<div class="list-group-item p-3">{feld}</div></> : null}
+      {offen ? <>{saveSteps(entry, { watch: canWatchDownloads() && !isWholeWork(entry) }).map((st, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={st} />)}<div class="list-group-item p-3">{feld}</div></> : null}
+    </Group>
+  );
+}
+
+/**
+ * Der Weg auf die SD-Karte in drei Schritten, oben auf der Seite einer Quelle, die nur über die Webseite des Anbieters lädt
+ * (Bewertung 22.12.2026, Nr. 15). Wo die App keine SD-Karte füllen kann (Handy-Browser), steht er nicht da.
+ */
+function WegAufDieKarte({ entry }: { entry: IndexEntry }) {
+  const p = plat();
+  if (!p.capabilities.sd && !p.cardSnapshot) return null;
+  const [erst, dann] = saveSteps(entry, { watch: false });
+  // Schlichte nummerierte Liste, kein Rahmen: nur der letzte Schritt lässt sich anklicken.
+  return (
+    <Group title="So kommt es auf die SD-Karte" ohneListe>
+      <ol class="quelle-weg">
+        <li>{erst}</li>
+        <li>{dann}</li>
+        {/* Geht es gerade nicht (keine SD-Karte), steht der Grund an der Ablage unten. */}
+        <li><Knopf pill onClick={() => { if (handOffBlocker.peek()) zurAblage.value++; else void dateiWaehlen(entry); }}>Datei auswählen …</Knopf></li>
+      </ol>
     </Group>
   );
 }
@@ -713,7 +779,7 @@ function QuelleSeite({ id }: { id: string }) {
   const n = chosen?.story && !whole ? entry.items.filter((it) => chosen.keys.has(it.key)).length : 0;
   const eng = schmal.value;
   return (
-    <Page titel="Entdecken" breit unten={<><AuswahlLeiste entry={entry} /><LaufLeiste hier={id} /></>}>
+    <Page titel={__DESK__ ? entry.title : 'Entdecken'} breit unten={<><AuswahlLeiste entry={entry} /><LaufLeiste hier={id} /></>}>
       {/* Größere, kräftigere graue Zeilen (Frank 15.11.: „teilweise sehr klein die Schrift“; wie GTK 0.4.52). */}
       <div class="lesbar">
       <div class={`quelle-kopf${eng ? ' eng' : ''}`}>
@@ -722,7 +788,8 @@ function QuelleSeite({ id }: { id: string }) {
           {entry.cover && entry.coverFrom && !eng ? <span class="caption dim-label quelle-bild-quelle">{entry.coverFrom}</span> : null}
         </div>
         <div class="d-flex flex-column gap-1 min-w-0">
-          <h1 class="title-1 mb-0 text-break">{entry.title}</h1>
+          {/* Am Desktop steht der Name schon groß als Überschrift der Seite. */}
+          {__DESK__ ? null : <h1 class="title-1 mb-0 text-break">{entry.title}</h1>}
           <div class="d-flex flex-wrap align-items-center gap-1">
             <span class="dim-label">{entry.publisher}</span>
             {entry.pageUrl ? <Knopf art="flat" onClick={() => oeffne(entry.pageUrl)}>Zur Webseite <Icon name="box-arrow-up-right" /></Knopf> : null}
@@ -733,13 +800,15 @@ function QuelleSeite({ id }: { id: string }) {
         </div>
       </div>
       {eng && (entry.blurb ?? entry.about) ? <p>{entry.blurb ?? entry.about}</p> : null}
-      <ListenHinweise ready={ready} />
+      <ListenHinweise ready={ready} teil="oben" />
       {entry.note && !noteInSteps ? <Hinweis>{entry.note}</Hinweis> : null}
       {n ? <p class="text-accent">{n > 1 ? `„${chosen!.story}“: ${n} Teile, unten markiert.` : `„${chosen!.story}“ ist unten markiert.`}</p> : null}
+      {dropZone && !whole ? <WegAufDieKarte entry={entry} /> : null}
       {hidden > 0 && !showAll ? <Hinweis knopf={<Knopf art="flat" onClick={() => setShowAll(true)}>Alle anzeigen</Knopf>}>{hiddenText(entry, hidden, fitting.length)}</Hinweis> : null}
       {whole ? items.map((it) => <Werk key={it.key} entry={entry} item={it} chosen={chosen} />)
         : items.length ? <TitelListe entry={entry} items={items} perItem={box.perItem} chosen={chosen} keys={keys} /> : null}
       {dropZone ? <Ablage entry={entry} /> : null}
+      <div class="mb-3"><ListenHinweise ready={ready} teil="unten" /></div>
       <Group title="Herkunft und Lizenz">
         <Row title={box.sentence} subtitle={checkedLine(entry)} />
         {box.links.map((l) => <Row key={l.href} title={l.label} extern onClick={() => oeffne(l.href)} />)}

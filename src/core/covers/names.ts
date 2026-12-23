@@ -145,6 +145,21 @@ export function isDoubtfulVersion(hit: string, asked: string): boolean {
   return !!m && !normalizeForMatch(asked).includes(m[0]);
 }
 
+/**
+ * Words that make another series of a known one, with episode numbers of its
+ * own: "TKKG Junior", "Die drei ??? Kids", "Benjamin Minis" (compared after
+ * normalizeForMatch).
+ */
+const OFFSHOOT = new Set(['junior', 'juniors', 'jr', 'kids', 'kid', 'kidz', 'mini', 'minis', 'baby', 'babys', 'babies']);
+
+/** True when only one of the names carries such a word: "TKKG" and "TKKG Junior" are two series. */
+export function offshootDiffers(a: string, b: string): boolean {
+  const of = (s: string) => new Set(normalizeForMatch(s).split(' ').filter((w) => OFFSHOOT.has(w)).map((w) => w.replace(/^(kid|junior|mini|baby)(?:s|z)$|^(bab)ies$/, (_, x?: string, y?: string) => x ?? `${y}y`).replace(/^jr$/, 'junior')));
+  const x = of(a);
+  const y = of(b);
+  return [...x].some((w) => !y.has(w)) || [...y].some((w) => !x.has(w));
+}
+
 export interface PreparedQuery {
   /** What iTunes and Deezer get: artist (when not in the name) and the cleaned name. */
   text: string;

@@ -1,0 +1,61 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Dudelino",
+  "mainBinaryName": "Dudelino",
+  "identifier": "de.tonuino.dudelino",
+  "build": {
+    "frontendDist": "../dist-desk/mac",
+    "devUrl": "http://localhost:5175",
+    "beforeDevCommand": "npm run dev:desk",
+    "beforeBuildCommand": "npm run build:desk"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Dudelino",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 560,
+        "resizable": true,
+        "dragDropEnabled": true,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 20,
+          "y": 26
+        },
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ],
+          "state": "followsWindowActiveState"
+        },
+        "url": "bootstrap.html",
+        "center": true
+      }
+    ]
+  },
+  "bundle": {
+    "resources": {
+      "../dist-desk/mac-dateien/bs-loetplan": "bs-loetplan"
+    },
+    "publisher": "Dudelino",
+    "shortDescription": "SD-Karte, Karten und Sticker für TonUINO-Boxen",
+    "longDescription": "Dudelino füllt die SD-Karte einer TonUINO-Box, druckt die Sticker und richtet die Karten ein.",
+    "copyright": "GPL-3.0",
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/dudelino/icon.png",
+      "icons/dudelino/icon.icns"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.3"
+    }
+  }
+}

@@ -10,17 +10,21 @@
  * - Alle anderen Dateien unter assets/ (Teile, die erst bei Bedarf laden, Schriften, Bilder) kommen zuerst aus der
  *   Kopie: ihr Inhalt steht im Namen, die Kopie ist also nie veraltet. So geht ein Teil auch dann auf, wenn auf dem
  *   Server schon eine neue Version liegt (die alte Datei gibt es dort nicht mehr) oder der Server kurz nicht antwortet.
- * - Schriften, Bilder und lizenzen.json (EXTRAS) holt der Worker im Hintergrund, sobald die Seite es sagt (Nachricht
+ * - Schriften und Bilder (EXTRAS) holt der Worker im Hintergrund, sobald die Seite es sagt (Nachricht
  *   „extras“, nach dem Einrichten): dann stehen die Sticker auch ohne Netz in der richtigen Schrift, mit Logo.
+ * - Mit „Daten sparen“ im Browser holt er nur die Startdateien im Voraus; was sonst gebraucht wird, behält er beim
+ *   ersten Mal (messung-web.md, M5).
  * - favicon.svg und manifest.webmanifest kommen vom Server, ohne Verbindung aus der Kopie (Audit P4).
  * - Antwortet der Server auf die Seite mit einem Fehler (5xx), kommt die Kopie wie ohne Verbindung (Audit P3).
  * - Lötplan (bs-loetplan/): vom Server; was einmal gezeigt wurde, bleibt als Kopie für ohne Netz (höchstens PLAENE
  *   Dateien, die ältesten gehen zuerst). The three lists and the base plans of every board (LOETPLAN) live in a store
  *   of their own that never drops anything, fetched in the background with the extras (Audit P2, P5): without network
  *   the Lötplan always opens, also when it was never open before.
- * - Alles andere (die Liste von „Entdecken“, Hilfe-Bilder, Firmware, andere Server) geht unberührt durch.
+ * - lizenzen.json (1 MB): vom Server, eine Kopie erst, wenn sie gezeigt wurde.
+ * - Alles andere (die Liste von „Entdecken“, Hilfe-Bilder, Firmware, karte.py und was sonst daneben liegt, andere Server) geht unberührt durch.
  * - Eine neue Version wartet, bis „Neu laden“ gedrückt wird oder alle Fenster der alten zu sind. Sie lädt nie von
- *   selbst neu. Die Kopien einer alten Version gehen erst, wenn die neue übernimmt.
+ *   selbst neu. Die Kopien einer alten Version gehen erst, wenn die neue übernimmt; die Teile der vorigen bleiben eine
+ *   Version länger, denn ein zweiter Tab zeigt sie vielleicht noch und lädt daraus nach (Prüfung 22.12.2026, X6).
  */
 /* eslint-disable no-restricted-globals */
 const VERSION = '__VERSION__';
@@ -28,19 +32,24 @@ const VERSION = '__VERSION__';
 const SHELL = __SHELL__;
 /** Was die Seite selbst lädt (Skript, Stile, Vorabladen). */
 const FIRST = __FIRST__;
-/** Im Hintergrund gespeichert: Schriften, Bilder, lizenzen.json. */
+/** Im Hintergrund gespeichert: Schriften und Bilder. */
 const EXTRAS = __EXTRAS__;
 /** Jede Datei unter assets/ dieser Version. */
 const ASSETS = __ASSETS__;
 /** Lötplan files kept for good: the lists and the base plans (PNG and vector). */
 const LOETPLAN = __LOETPLAN__;
 const SEITE = 'bootstrap.html';
+/** Diese Adressen zeigen die Seite: der Ordner selbst und index.html (so legt der Server sie ab). */
+const SEITEN = ['', SEITE, 'index.html'];
+const LIZENZEN = 'lizenzen.json';
 
 // Eigene Namen: die alte App räumt alles weg, was mit „tonuino-studio-“ beginnt und nicht ihr gehört.
 const SHELL_CACHE = `tonuino-bs-${VERSION}`;
 const ASSET_CACHE = 'tonuino-bs-assets';
 const PLAN_CACHE = 'tonuino-bs-loetplan';
 const PLAN_BASIS = 'tonuino-bs-loetplan-basis';
+/** Die Teile (assets/) der vorigen Version, für Tabs, die sie noch zeigen. */
+const VORIGE = 'tonuino-bs-vorige';
 /** Copies of shown plans (pictures, layer files, Fritzing files); the lists and base plans do not count. */
 const PLAENE = 80;
 const basis = new Set(LOETPLAN);
@@ -52,6 +61,8 @@ const KEEP_AFTER_MS = 1500;
 let offline = false;
 
 const scope = () => new URL(self.registration.scope);
+/** „Daten sparen“ im Browser: nichts im Voraus laden. */
+const sparen = () => !!(self.navigator && self.navigator.connection && self.navigator.connection.saveData);
 const inScope = (path) => new URL(path, scope()).href;
 const first = new Set(FIRST);
 const shell = new Set(SHELL);
@@ -62,7 +73,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
       // Die Seite fragt den Server neu (no-cache); der Rest wurde eben geladen und kommt aus dem Speicher des Browsers.
-      Promise.all(SHELL.map((path) => cache.add(new Request(inScope(path), path === SEITE ? { cache: 'no-cache' } : {})))),
+      Promise.all((sparen() ? SHELL.filter((path) => !path.startsWith('assets/') || first.has(path)) : SHELL).map((path) => cache.add(new Request(inScope(path), path === SEITE ? { cache: 'no-cache' } : {})))),
     ),
   );
 });
@@ -78,13 +89,30 @@ async function alterEigener(name) {
   return !!(await c.match(inScope(SEITE)));
 }
 
+/** Vor dem Aufräumen: was es unter assets/ von der eben abgelösten Version gibt, in den Speicher VORIGE; was dort von noch früher liegt, geht. */
+async function behalteVorige() {
+  const alte = (await caches.keys()).filter((n) => n.startsWith('tonuino-bs-') && ![SHELL_CACHE, ASSET_CACHE, PLAN_CACHE, PLAN_BASIS, VORIGE].includes(n));
+  // Derselbe Bau noch einmal aktiv geworden: nichts abgelöst.
+  if (!alte.length) return;
+  await caches.delete(VORIGE);
+  const ziel = await caches.open(VORIGE);
+  for (const name of [...alte, ASSET_CACHE]) {
+    const c = await caches.open(name);
+    for (const req of await c.keys()) {
+      const path = req.url.slice(inScope('').length);
+      if (path.startsWith('assets/') && !ASSETS.includes(path)) await ziel.put(req, await c.match(req));
+    }
+  }
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       // Die Anfrage der Seite beginnt, während der Worker aufwacht: der Start wird nicht langsamer.
       if (self.registration.navigationPreload) await self.registration.navigationPreload.enable().catch(() => undefined);
+      await behalteVorige().catch(() => undefined);
       for (const name of await caches.keys()) {
-        if (name.startsWith('tonuino-bs-') && name !== SHELL_CACHE && name !== ASSET_CACHE && name !== PLAN_CACHE && name !== PLAN_BASIS) await caches.delete(name);
+        if (name.startsWith('tonuino-bs-') && name !== VORIGE && name !== SHELL_CACHE && name !== ASSET_CACHE && name !== PLAN_CACHE && name !== PLAN_BASIS) await caches.delete(name);
         else if (await alterEigener(name).catch(() => false)) await caches.delete(name);
       }
       const known = new Set(ASSETS.map(inScope));
@@ -102,9 +130,10 @@ self.addEventListener('message', (event) => {
   else if (data.type === 'extras') event.waitUntil(extras());
 });
 
-/** Schriften, Bilder, lizenzen.json, then the lists and base plans of the Lötplan: im Hintergrund, eins nach dem
+/** Schriften, Bilder, then the lists and base plans of the Lötplan: im Hintergrund, eins nach dem
  *  anderen, was noch fehlt. Fehler stören nicht. */
 async function extras() {
+  if (sparen()) return;
   for (const path of [...EXTRAS, ...LOETPLAN]) {
     try {
       const req = new Request(inScope(path));
@@ -127,10 +156,11 @@ self.addEventListener('fetch', (event) => {
   if (!url.pathname.startsWith(base)) return;
   const path = url.pathname.slice(base.length);
   if (req.mode === 'navigate') {
-    if (path === '' || path === SEITE) event.respondWith(page(event));
+    if (SEITEN.includes(path)) event.respondWith(page(event));
     return;
   }
   if (path.startsWith('bs-loetplan/')) { event.respondWith(plan(req, path)); return; }
+  if (path === LIZENZEN) { event.respondWith(vomServer(req, SHELL_CACHE, true)); return; }
   if (daneben.has(path)) { event.respondWith(vomServer(req, SHELL_CACHE)); return; }
   if (!path.startsWith('assets/')) return;
   // Ein zweiter Versuch mit Anhang (?n=…, fenster.tsx) ist dieselbe Datei.
@@ -167,7 +197,7 @@ async function page(event) {
   }
 }
 
-const keptCopy = async (req) => (await caches.match(req, { cacheName: SHELL_CACHE })) || (await caches.match(req, { cacheName: ASSET_CACHE }));
+const keptCopy = async (req) => (await caches.match(req, { cacheName: SHELL_CACHE })) || (await caches.match(req, { cacheName: ASSET_CACHE })) || (await caches.match(req, { cacheName: VORIGE }));
 
 /** Datei unter assets/: die Kopie, sonst vom Server (und dann eine Kopie davon). */
 async function asset(req, original) {
@@ -194,11 +224,14 @@ async function keep(req) {
   }
 }
 
-/** Vom Server; geht das nicht (kein Netz, Fehler), die Kopie, falls eine da ist. */
-async function vomServer(req, cacheName) {
+/** Vom Server; geht das nicht (kein Netz, Fehler), die Kopie, falls eine da ist. `behalten`: eine Kopie davon anlegen. */
+async function vomServer(req, cacheName, behalten) {
   try {
     const res = await fetch(req);
-    if (res.ok && res.status === 200) return res;
+    if (res.ok && res.status === 200) {
+      if (behalten) { const copy = res.clone(); caches.open(cacheName).then((c) => c.put(req, copy)).catch(() => undefined); }
+      return res;
+    }
     return (await caches.match(req, { cacheName })) || res;
   } catch (err) {
     const kept = await caches.match(req, { cacheName });

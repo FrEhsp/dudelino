@@ -1,10 +1,11 @@
 // Spezialkarten (Modifikationskarten, Admin-Karte, „Nochmal“) wie SpecialCardDialog.tsx in 0.7.4:
 // eine Seite mit den Karten, die schon in der Liste stehen (einrichten, entfernen), und „Spezialkarte hinzufügen“.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { effect } from '@preact/signals';
-import { profile, settings } from '../../src/app/state';
+import { zurKarte } from './kartenwechsel';
+import { openCardKey, profile, releaseDecision } from '../../src/app/state';
 import { adminCard, DANCE_PAUSES, MODIFIER_HOWTO, modeByCode, modifierCard, modifierNeeds, modifiersFor, modifierUnsupportedFor, SLEEP_MINUTES, sleepMaxMinutes } from '../../src/core/tonuino/modes';
 import { sleepMinutesProblem } from '../../src/core/tonuino/cardedit';
 import { addExtraCard, alreadyListedNote, cardItems, extraLabel, extras, isFolderExtra, removeExtraCard, sameCard } from '../../src/features/cards/items';
@@ -37,7 +38,7 @@ function optionen(prof, release) {
 }
 
 /** Die Seite „Spezialkarten“: was in der Liste steht, und neue dazu. */
-export function spezialkarten(f) {
+export function spezialkarten(f: Fenster) {
   const seite = new Adw.PreferencesPage();
   // Ohne Gruppentitel: „Spezialkarten“ steht schon oben (Audit 0.4.5, L17).
   const liste = new Adw.PreferencesGroup();
@@ -56,7 +57,7 @@ export function spezialkarten(f) {
   let haeufigZeilen = [];
   const haeufigBauen = (prof) => {
     for (const z of haeufigZeilen.splice(0)) haeufig.remove(z);
-    const { mods, extra } = optionen(prof, settings.peek().tngRelease);
+    const { mods, extra } = optionen(prof, releaseDecision.peek().release);
     for (const id of HAEUFIG) {
       const o = [...mods, ...extra].find((x) => x.id === id);
       if (!o) continue;
@@ -84,9 +85,9 @@ export function spezialkarten(f) {
       ein.connect('clicked', () => karteEinrichten(f, undefined, { data: it.data, label: it.title }));
       const weg = new Gtk.Button({ icon_name: 'user-trash-symbolic', tooltip_text: 'Aus der Liste nehmen', valign: Gtk.Align.CENTER, css_classes: ['flat'] });
       // Ohne Rückfrage weg, darum mit „Rückgängig“ (vorher verschwand die Zeile kommentarlos).
-      weg.connect('clicked', () => removeExtraCard(it.extra.id)
-        .then(() => f.meldung(`„${it.title}“ aus der Liste genommen`, { aktion: { label: 'Rückgängig', run: () => void addExtraCard(it.data, it.extra.label).catch((e) => f.meldung(`Das ging nicht: ${fehlerText(e)}`, { fehler: true })) } }))
-        .catch((e) => f.meldung(`Das ging nicht: ${fehlerText(e)}`, { fehler: true })));
+      weg.connect('clicked', () => { const key = openCardKey(); return removeExtraCard(it.extra.id)
+        .then(() => f.meldung(`„${it.title}“ aus der Liste genommen`, { aktion: { label: 'Rückgängig', run: () => void addExtraCard(it.data, it.extra.label, key).catch((e) => f.meldung(`Das ging nicht: ${fehlerText(e)}`, { fehler: true })) } }))
+        .catch((e) => f.meldung(`Das ging nicht: ${fehlerText(e)}`, { fehler: true })); });
       z.add_suffix(ein); z.add_suffix(weg);
       dazu(z);
     }
@@ -102,11 +103,12 @@ export function spezialkarten(f) {
 }
 
 /** „Spezialkarte hinzufügen“: eine wählen, ihre Einstellung, in die Liste. */
-export function spezialkarteDialog(f, danach?: () => void, startId?: string) {
+export function spezialkarteDialog(f: Fenster, danach?: () => void, startId?: string) {
   const prof = profile.peek();
-  const { mods, extra } = optionen(prof, settings.peek().tngRelease);
+  const { mods, extra } = optionen(prof, releaseDecision.peek().release);
   const s = { pick: [...mods, ...extra].find((o) => o.id === startId) ?? mods[0] ?? extra[0], minutes: 15, own: null, atEnd: false, pause: 0 };
   const dlg = new Adw.Dialog({ title: 'Spezialkarte hinzufügen', content_width: 760, content_height: 640, width_request: 360, height_request: 320 });
+  const key = zurKarte(f, dlg); // die Liste gehört zur Box
   const split = new Adw.NavigationSplitView({ min_sidebar_width: 260, max_sidebar_width: 300 });
   // Links: die Karten
   const links = new Adw.PreferencesPage();
@@ -168,7 +170,7 @@ export function spezialkarteDialog(f, danach?: () => void, startId?: string) {
   let minutenZeile = null;
   const zeige = () => {
     weg(kopf, kz); weg(einst, ez); minutenZeile = null;
-    const o = s.pick;
+    const o: any = s.pick;
     rechtsSeite.title = o.name;
     kopf.description = o.tagline;
     const warn = (t, kl) => { const z = new Adw.ActionRow({ title: t, title_lines: 0, use_markup: false, css_classes: [kl] }); z.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic' })); kopf.add(z); kz.push(z); };
@@ -178,7 +180,7 @@ export function spezialkarteDialog(f, danach?: () => void, startId?: string) {
       einst.title = prof === 'tng' ? 'Ausschalten nach' : 'Anhalten nach';
       const werte = [...SLEEP_MINUTES, -1];
       const wahl = new Adw.ComboRow({ title: 'Minuten', model: Gtk.StringList.new([...SLEEP_MINUTES.map((m) => `${m} Min.`), 'Andere']) });
-      wahl.selected = s.own === null ? Math.max(0, SLEEP_MINUTES.indexOf(s.minutes)) : werte.length - 1;
+      wahl.selected = s.own === null ? Math.max(0, (SLEEP_MINUTES as readonly number[]).indexOf(s.minutes)) : werte.length - 1;
       dazu(wahl);
       const eigen = new Adw.SpinRow({ title: 'Eigene Zahl', adjustment: new Gtk.Adjustment({ lower: 1, upper: sleepMaxMinutes(prof), step_increment: 1, page_increment: 10, value: Number(s.own ?? s.minutes) || 15 }), visible: s.own !== null, subtitle_lines: 0 });
       minutenZeile = eigen;
@@ -211,7 +213,7 @@ export function spezialkarteDialog(f, danach?: () => void, startId?: string) {
     ok.sensitive = false;
     const { data } = daten();
     try {
-      await addExtraCard(data, extraLabel(data, prof));
+      await addExtraCard(data, extraLabel(data, prof), key);
       dlg.close();
       // Aus „Karte einrichten“: die Seite zeigt die neue Karte gleich, ohne Meldung über eine Liste (Audit R3 Sticker 2).
       if (!danach) f.meldung(`${s.pick.name} steht in der Liste`);

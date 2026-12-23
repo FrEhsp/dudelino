@@ -1,6 +1,6 @@
-// Sticker drucken nach Audit-Schleife 1b: Handy (Wischen rollt, Halten hebt an, Zoom, „Blatt ansehen“, kein X,
+// Sticker drucken nach Audit-Schleife 1b: Handy (Wischen rollt, Halten hebt an, Zoom, Teil „Blatt“, kein X,
 // „Sticker anpassen“ mit sichtbarem Sticker und Zeilen statt Symbolen), Rückseite zoomt mit, Zoom hält die Mitte,
-// „Rückgängig“ legt den Sticker auf sein Feld zurück, Löschen in „Welche Sticker?“ mit „Rückgängig“, „Alle“ bleibt,
+// „Rückgängig“ legt den Sticker auf sein Feld zurück, Löschen in der Liste mit „Rückgängig“,
 // „Dauer“ nur bei Kassette, „Sticker anpassen“ mit Optionen je Sticker und Ziehen, neuer Sticker im angeklickten Feld,
 // Handy quer: Knöpfe nebeneinander.
 //   LOETPLAN_GESAMT=off SOURCES_RELEASE_CHECK=off npx vite build --config vite.bs.config.ts --outDir /tmp/bs-sticker --emptyOutDir
@@ -26,18 +26,20 @@ async function neu(groesse = [1366, 768], touch = false) {
   // The page's own file chooser (an <input>), so that Playwright can answer it.
   await ctx.addInitScript(() => { for (const o of [window, Window.prototype]) { delete o.showOpenFilePicker; delete o.showSaveFilePicker; } });
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+  // Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+  p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
   if (touch) {
     await p.goto(`${server.url}bootstrap.html`);
     await p.waitForFunction(() => window.__bsFoto, null, { timeout: 20000 });
-    await p.getByRole('button', { name: 'Ohne SD-Karte Sticker drucken' }).tap();
+    await p.locator('.start-gross, .start-knoepfe .btn:has(.bi-printer)').first().tap();
     await p.waitForSelector('.sticker-fuss');
     await warte(p, 800);
     const farben = ['#c0392b', '#2e86c1', '#27ae60', '#8e44ad', '#d35400', '#16a085', '#2c3e50', '#f39c12', '#7f8c8d', '#e84393', '#00b894', '#6c5ce7'];
     const bilder = [];
     for (const [i, f] of farben.entries()) bilder.push(await bild(p, `Bild ${String(i + 1).padStart(2, '0')}.png`, f));
-    const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder hinzufügen …').first().tap()]);
+    const [wahl] = await Promise.all([p.waitForEvent('filechooser'), p.getByText('Eigene Bilder …').first().tap()]);
     await wahl.setFiles(bilder);
+    if (groesse[0] <= 640) { await warte(p, 800); await p.locator('#sticker-teil-blatt').tap(); }
   } else {
     await p.goto(`${server.url}__bench/blank.html`);
     await p.evaluate(() => window.__bench.setupInto());
@@ -78,10 +80,8 @@ async function ziehe(p, von, nach) {
 
 await teil('desktop', async () => {
   const { p, ctx } = await neu();
-  // „Alle 15“ und kein „Dauer“ außerhalb von „Kassette“ (S9, S13).
-  const welche = (await p.locator('.sticker-leiste .pref-group').first().locator('.row-title').allTextContents()).map((t) => t.trim());
-  ok(welche[0]?.startsWith('Alle '), `Welche? beginnt mit „Alle …“ (${welche.join(' | ')})`);
-  await zeige(p, 'stickerausklappen'); await warte(p, 700);
+  // Kein „Dauer“ außerhalb von „Kassette“ (S13).
+  await p.locator('#sticker-teil-aussehen').click(); await warte(p, 700);
   const titelZeilen = async () => (await p.locator('.sticker-leiste .row-title').allTextContents()).map((t) => t.trim());
   ok((await titelZeilen()).includes('Dauer'), '„Dauer“ bei „Kassette“');
   await p.locator('.look-wahl button', { hasText: 'Bildkarte' }).click(); await warte(p, 400);
@@ -103,6 +103,8 @@ await teil('desktop', async () => {
   if (await feld('Titel').count()) {
     await feld('Titel').selectOption({ label: 'Zeigen' }); await warte(p, 300);
     await p.locator('.modal .modal-footer button', { hasText: 'Abbrechen' }).click(); await warte(p, 600);
+    // Geändert: erst die Frage (22.12.2026).
+    await p.locator('.alert-dialog button', { hasText: 'Verwerfen' }).click(); await warte(p, 400);
     await p.locator('.sheet-hit[data-slot="0"]').click(); await warte(p, 900);
     ok(await gewaehlt('Titel') === 'Wie die anderen', 'Nach „Abbrechen“ wieder „Wie die anderen“');
     await feld('Titel').selectOption({ label: 'Zeigen' }); await warte(p, 300);
@@ -150,18 +152,13 @@ await teil('desktop', async () => {
   const zurueck = await belegung(p);
   ok(zurueck[ziel] === 'Feldbild', `„Rückgängig“ legt es auf Feld ${ziel + 1} zurück (${zurueck.indexOf('Feldbild') + 1})`);
 
-  // „Welche Sticker?“ › X am eigenen Bild: mit „Rückgängig“ (SG2).
-  await p.locator('.sticker-leiste .zeile-klar', { hasText: 'Aussuchen' }).click(); await warte(p, 800);
-  await p.locator('.modal button[aria-label="„Feldbild“ entfernen"]').click(); await warte(p, 400);
-  ok(await p.locator('.modal').getByText('Feldbild').count() === 0, 'X in „Welche Sticker?“ löscht das Bild');
+  // Liste › Papierkorb am eigenen Bild: mit „Rückgängig“ (SG2).
+  await p.locator('#sticker-teil-sticker').click(); await warte(p, 800);
+  await p.locator('button[aria-label="„Feldbild“ entfernen"]').click(); await warte(p, 400);
+  ok(await p.locator('.sticker-liste').getByText('Feldbild').count() === 0, 'Papierkorb in der Liste löscht das Bild');
   const rueck = await toastKnopf(p, 'Rückgängig').count();
   if (rueck) { await toastKnopf(p, 'Rückgängig').click(); await warte(p, 600); }
-  ok(rueck > 0 && await p.locator('.modal').getByText('Feldbild').count() > 0, '„Rückgängig“ holt es zurück');
-  // „Alle entfernen“ und die Überschrift auf einer Linie (S18).
-  const linie = await p.evaluate(() => { const k = [...document.querySelectorAll('.modal .pref-group-head .btn')].find((b) => /Alle entfernen/.test(b.textContent)); if (!k) return 99; const t = k.closest('.pref-group-head').querySelector('.pref-group-title'); const a = k.getBoundingClientRect(), b = t.getBoundingClientRect(); return Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2); });
-  ok(linie <= 3, `„Alle entfernen“ mittig zur Überschrift (${Math.round(linie)} px)`);
-  await p.keyboard.press('Escape'); await warte(p, 500);
-
+  ok(rueck > 0 && await p.locator('.sticker-liste').getByText('Feldbild').count() > 0, '„Rückgängig“ holt es zurück');
   // Rückseite zoomt mit, und die Vorderseite ist danach so groß wie die Rückseite (S5).
   await zeige(p, 'rueckseite', 'list'); await warte(p, 1500);
   const r0 = await blattBreite(p);
@@ -183,13 +180,9 @@ await teil('handy', async () => {
   const sc = () => p.evaluate(() => Math.round(document.querySelector('.sticker-handy .scroller').scrollTop));
   // Zoom auch am Handy (S3).
   ok(await p.locator('.blatt-leiste button[aria-label="Größer"]').count() === 1 && await p.locator('.blatt-leiste button[aria-label="Kleiner"]').count() === 1, 'Zoom-Knöpfe am Handy');
-  // „Blatt ansehen“ rollt zum Blatt (S2).
-  const ansehen = p.locator('.sticker-fuss button', { hasText: 'Blatt ansehen' });
-  ok(await ansehen.isVisible(), '„Blatt ansehen“ im Fuß, solange das Blatt nicht zu sehen ist');
-  if (await ansehen.isVisible()) { await ansehen.tap(); await warte(p, 1200); }
-  const lage = await p.evaluate(() => { const b = document.querySelector('.blatt-handy').getBoundingClientRect(), s = document.querySelector('.sticker-handy .scroller').getBoundingClientRect(); return { blatt: Math.round(b.top), oben: Math.round(s.top), unten: Math.round(s.bottom) }; });
-  ok(lage.blatt >= lage.oben - 2 && lage.blatt < lage.oben + 60, `Blatt oben zu sehen (Blatt ab ${lage.blatt}, Fläche ${lage.oben}–${lage.unten})`);
-  ok(!(await ansehen.isVisible()), '„Blatt ansehen“ weg, wenn das Blatt zu sehen ist');
+  // Das ganze Blatt mit einem Tipp, ohne zu rollen, nichts darüber (S2).
+  const lage = await p.evaluate(() => { const b = document.querySelector('.sheet-preview').getBoundingClientRect(), s = document.querySelector('.blatt-platz').getBoundingClientRect(); return { blatt: [b.top, b.bottom].map(Math.round), flaeche: [s.top, s.bottom].map(Math.round) }; });
+  ok(lage.blatt[0] >= lage.flaeche[0] && lage.blatt[1] <= lage.flaeche[1] + 1, `Das ganze Blatt ist zu sehen (Blatt ${lage.blatt}, Fläche ${lage.flaeche})`);
   // Kein X auf den Stickern am Finger-Gerät (S12).
   ok(await p.evaluate(() => { const x = document.querySelector('.sheet-remove'); return !x || getComputedStyle(x).display === 'none'; }), 'Kein X auf den Stickern');
   // Wischen über einen Sticker rollt die Seite und verschiebt nichts (S1).
@@ -200,11 +193,13 @@ await teil('handy', async () => {
     for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 12, y: y + (dy * i) / 12 }] }); await warte(p, 20); }
     return { auf: () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) };
   };
-  await p.evaluate(() => document.querySelector('.blatt-handy').scrollIntoView({ block: 'start' })); await warte(p, 600);
+  // Vergrößert, damit es etwas zu rollen gibt, und am unteren Ende.
+  for (let i = 0; i < 3; i++) await p.locator('.blatt-leiste button[aria-label="Größer"]').tap();
+  await warte(p, 700); await p.evaluate(() => document.querySelector('.blatt-platz').scrollTo(0, 1e6)); await warte(p, 500);
   const vor = await belegung(p);
   const s0 = await sc();
   const b = await p.locator('.sheet-hit[data-slot="6"]').boundingBox();
-  // Downwards: the sheet is at the end of the page, so the page scrolls back up.
+  // Downwards: the sheet is at its end, so it scrolls back up.
   const w = await finger(b.x + b.width / 2, b.y + b.height / 2, 0, 200);
   const angehoben = await p.evaluate(() => !!document.querySelector('.sheet-preview.is-moving, .sheet-ghost'));
   await w.auf(); await warte(p, 900);
@@ -221,9 +216,18 @@ await teil('handy', async () => {
   await h.auf(); await warte(p, 900);
   const nach = await belegung(p);
   ok(getragen && nach[0] === vor[1] && nach[1] === vor[0], `Halten hebt an, Ablegen tauscht (${nach.slice(0, 2).join(', ')})`);
-  ok(Math.abs((await sc()) - s2) < 30, 'Beim Tragen rollt die Seite nicht mit');
+  ok(Math.abs((await sc()) - s2) < 30, 'Beim Tragen rollt das Blatt nicht mit');
+  for (let i = 0; i < 3; i++) await p.locator('.blatt-leiste button[aria-label="Kleiner"]').tap();
+  await warte(p, 700);
 
   // „Sticker anpassen“: Zeilen statt Symbole (S14), der Sticker bleibt beim Schieben zu sehen (SG1).
+  // Der erste Tipp wählt und zeigt ⋮, der zweite öffnet „Anpassen“.
+  await p.locator('.sheet-hit[data-slot="2"]').tap(); await warte(p, 500);
+  ok(await p.locator('.sheet-hit.picked').count() === 1 && await p.locator('.modal').count() === 0, 'Erster Tipp wählt den Sticker');
+  await p.locator('.sheet-hit.picked + .sheet-remove + .sheet-more').tap(); await warte(p, 400);
+  ok(/Bis hier abgezogen/.test(await p.locator('.kontext-menue').innerText()), '⋮ öffnet das Menü mit „Bis hier abgezogen“');
+  await p.keyboard.press('Escape'); await warte(p, 300);
+  if (!await p.locator('.sheet-hit.picked').count()) { await p.locator('.sheet-hit[data-slot="2"]').tap(); await warte(p, 400); }
   await p.locator('.sheet-hit[data-slot="2"]').tap(); await warte(p, 1500);
   ok(await p.locator('.modal .modal-header button[aria-label="Vom Blatt nehmen"]').count() === 0, 'Kein Symbol „Vom Blatt nehmen“ im Kopf');
   ok(await p.locator('.modal .row-title', { hasText: 'Vom Blatt nehmen' }).count() === 1, 'Zeile „Vom Blatt nehmen“');

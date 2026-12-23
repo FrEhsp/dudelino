@@ -19,7 +19,7 @@
  *   player    player_warm/_load/_load_data/_queue/_play/_pause/_seek/_volume/_close/_close_all, event "player" ("Anhören")
  *   window    Tauri's own: set_theme, destroy, unminimize, set_focus, the close request (capabilities/default.json allows them)
  */
-import type { ByteSource, Platform } from '../types';
+import type { ByteSource, DropPoint, Platform } from '../types';
 import { TauriAudio } from './audio';
 import { Bridge, detectOs, type DesktopOs } from './bridge';
 import { TauriFileSaver } from './files';
@@ -55,7 +55,7 @@ export interface TauriPlatform extends Platform {
   readonly coverNet?: TauriCoverNet;
   readonly speech: TauriSpeech;
   readonly player: TauriPlayer;
-  onFileDrop(cb: (sources: ByteSource[]) => void): () => void;
+  onFileDrop(cb: (sources: ByteSource[], at?: DropPoint) => void, hover?: (over: boolean) => void): () => void;
   holdWindowOpen(onRequest: () => void): () => void;
   closeWindow(): Promise<void>;
 }
@@ -111,7 +111,7 @@ export function createTauriPlatform(options: TauriPlatformOptions = {}): TauriPl
       return { ...toInfo(dto), ...(dto.mountPath ? { mountPath: dto.mountPath } : {}) };
     },
     isWithin: async (inner, outer) => (inner.path && outer.path ? pathWithin(inner.path, outer.path, os) : null),
-    onFileDrop: (cb) => onFileDrop(bridge, cb),
+    onFileDrop: (cb, hover) => onFileDrop(bridge, cb, hover),
     openExternal: async (url) => {
       await bridge.call('app', 'open_external', { url });
     },
@@ -144,6 +144,7 @@ export function createTauriPlatform(options: TauriPlatformOptions = {}): TauriPl
         release = undefined;
       };
     },
+    ...(os === 'windows' || os === 'macos' ? { holdQuit: (an: boolean) => void ipc.invoke('beenden_halten', { an }).catch((e) => console.error('Quitting cannot be held up', e)) } : {}),
     closeWindow,
     fetch: createFetch(bridge, options.nativeFetch),
     capabilities: {

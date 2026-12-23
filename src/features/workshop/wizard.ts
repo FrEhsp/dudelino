@@ -317,7 +317,7 @@ export function canEnter(s: WizardState, step: WizardStep): boolean {
         !!s.firmware &&
         s.firmware.board === board!.id &&
         (s.firmware.kind !== 'download' ||
-          (readyMadeAllowed(board!, s.shutdown) && s.firmware.baukasten?.id === wantedBuildId(s) && (!s.firmware.unchecked || s.uncheckedOk === true)))
+          (s.firmware.variant === s.variant && readyMadeAllowed(board!, s.shutdown) && s.firmware.baukasten?.id === wantedBuildId(s) && (!s.firmware.unchecked || s.uncheckedOk === true)))
       );
   }
 }

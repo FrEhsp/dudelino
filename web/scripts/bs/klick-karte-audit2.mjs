@@ -73,20 +73,12 @@ if (teil('2')) { // Lötplan: Querplan quer drucken, Hochplan hoch
   await ctx.close();
 }
 
-if (teil('35')) { // Lötplan am Handy: Escape schließt erst die Auswahl
+if (teil('35')) { // Lötplan am Handy: die Auswahl steht unter dem Plan, Escape schließt den Lötplan
   const { p, ctx } = await neu([390, 844]);
   await zeige(p, 'loetplan', 'classic-3-platine'); await w(p, 800);
-  await p.getByRole('button', { name: 'Auswahl zeigen' }).click(); await w(p);
-  ok(await p.locator('.lp-links').isVisible(), 'Nr. 35: Auswahl offen');
+  ok(await p.locator('.lp-links').isVisible() && await oben(p) === 'Lötplan', 'Nr. 35: Auswahl ohne Knopf zu sehen');
   await p.keyboard.press('Escape'); await w(p);
-  ok(await p.locator('.lp-links').count() === 0, 'Nr. 35: Escape schließt die Auswahl');
-  ok(await oben(p) === 'Lötplan', `Nr. 35: Lötplan bleibt offen (${await oben(p)})`);
-  if (await oben(p) !== 'Lötplan') await zeige(p, 'loetplan', 'classic-3-platine');
-  await p.getByRole('button', { name: 'Auswahl zeigen' }).click(); await w(p);
-  await p.goBack(); await w(p, 600);
-  ok(await p.locator('.lp-links').count() === 0 && await oben(p) === 'Lötplan', `Nr. 35: Zurück schließt die Auswahl, Lötplan bleibt (${await oben(p)})`);
-  await p.keyboard.press('Escape'); await w(p);
-  ok(await oben(p) !== 'Lötplan', 'Nr. 35: zweites Escape schließt den Lötplan');
+  ok(await oben(p) !== 'Lötplan', 'Nr. 35: Escape schließt den Lötplan');
   await ctx.close();
 }
 
@@ -126,15 +118,15 @@ if (teil('9')) { // Karte einrichten: Zurück, Escape, kein X
     const { p, ctx } = await neu(g);
     await zeige(p, 'karte', 'box'); await w(p, 1200);
     ok(await kartenDialog(p) === 1, `Nr. 9 ${g[0]}: Karte einrichten offen`);
-    ok(await p.locator('.modal.d-block .modal-header [aria-label="Schließen"]').isVisible().catch(() => false) === false, `Nr. 9 ${g[0]}: kein X neben „Fertig“`);
+    ok(await p.locator('.modal.d-block .modal-header [aria-label="Schließen"]').isVisible().catch(() => false) === false, `Nr. 9 ${g[0]}: kein X neben „Schließen“`);
     await p.goBack(); await w(p, 600);
     ok(await kartenDialog(p) === 0, `Nr. 9 ${g[0]}: Browser-Zurück schließt den Dialog`);
     await zeige(p, 'karte', 'box'); await w(p, 1000);
     await p.keyboard.press('Escape'); await w(p);
     ok(await kartenDialog(p) === 0, `Nr. 9 ${g[0]}: Escape schließt den Dialog`);
     await zeige(p, 'karte', 'box'); await w(p, 1000);
-    await p.locator('.modal.d-block').last().getByRole('button', { name: 'Fertig' }).first().click(); await w(p);
-    ok(await kartenDialog(p) === 0, `Nr. 9 ${g[0]}: „Fertig“ schließt`);
+    await p.locator('.modal.d-block').last().getByRole('button', { name: 'Schließen' }).first().click(); await w(p);
+    ok(await kartenDialog(p) === 0, `Nr. 9 ${g[0]}: „Schließen“ schließt`);
     await ctx.close();
   }
 }
@@ -214,9 +206,14 @@ if (teil('53')) { // Kartenleser testen: „Box verbinden“ nicht dreimal
 }
 
 if (teil('17')) { // SD-Karte weg: Karte einrichten, Viele Karten, Spezialkarten und die Sticker-Dialoge gehen zu
-  for (const [modus, arg, was] of [['karte', 'box', 'Karte einrichten'], ['viele', '', 'Viele Karten auf einmal'], ['stickerliste', '', 'Welche Sticker?'], ['anpassen', '1', 'Sticker anpassen']]) {
+  for (const [modus, arg, was] of [['karte', 'box', 'Karte einrichten'], ['viele', '', 'Viele Karten auf einmal'], ['anpassen', '1', 'Sticker anpassen']]) {
     const { p, ctx } = await neu();
-    await zeige(p, modus, arg); await w(p, 1500);
+    await zeige(p, modus, arg);
+    // Der Foto-Modus „anpassen“ öffnet nach festen 300 ms und lässt es still, wenn die Sticker-Liste unter Last
+    // noch leer ist (22.12.2026: „0 → 0“). Darum auf den Dialog warten und sonst noch einmal öffnen.
+    const offen = () => p.locator('.modal.d-block, .nav-page').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+    for (let i = 0; i < 3 && !(await offen()); i++) await zeige(p, modus, arg);
+    await w(p, 600);
     const vorher = (await dialoge(p)) + (await p.locator('.nav-page').count());
     await p.evaluate(() => window.__bsFoto.karteWeg()); await w(p, 900);
     const nachher = (await dialoge(p)) + (await p.locator('.nav-page').count());

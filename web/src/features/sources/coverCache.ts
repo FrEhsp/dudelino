@@ -21,8 +21,13 @@ const WARM_PARALLEL = 4;
 /** url -> what to put into <img src>: an object URL, the url itself, or '' (nothing, offline). */
 const ready = new Map<string, string>();
 const pending = new Map<string, Promise<void>>();
-/** Hosts that refused the stored copy this session (no CORS): load those straight away. */
-const direct = new Set<string>();
+/**
+ * Hosts that allow no stored copy (no CORS): their pictures load straight
+ * away, without a fetch the browser refuses and reports in the console.
+ * The first two send no Access-Control-Allow-Origin (measured 22.12.2026);
+ * others join for the session when a fetch is refused.
+ */
+const direct = new Set<string>(['bilder.deutschlandfunk.de', 'download-media.srf.ch']);
 
 /** Changes when a cover becomes ready; components read it to re-render. */
 export const coverRev = signal(0);
@@ -71,7 +76,8 @@ async function load(url: string): Promise<string> {
   return got instanceof Blob ? URL.createObjectURL(got) : got;
 }
 
-async function storedCover(url: string): Promise<Blob | undefined> {
+/** The copy kept on this computer, if there is one: no request. */
+export async function storedCover(url: string): Promise<Blob | undefined> {
   const stored = await kv.get<Blob>(PREFIX + url).catch(() => undefined);
   return stored instanceof Blob && stored.size > 0 ? stored : undefined;
 }

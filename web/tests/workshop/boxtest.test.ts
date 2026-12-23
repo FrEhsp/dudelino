@@ -105,6 +105,24 @@ describe('Box testen: the steps', () => {
     expect(t.teilStatus('tasten')).toBe('fehler');
   });
 
+  it('takes a dead button back when it reports after all', () => {
+    const t = connected();
+    t.passiertNichts(2000);
+    expect(t.befunde.has('taste-tot-pause')).toBe(true);
+    // The test asks for „Vor“ by now; the late Play/Pause is no mix-up.
+    feed(t, ['btn/cmd: pause/pause'], 3000);
+    expect(t.befunde.list()).toEqual([]);
+    expect(t.tasten()[0].status).toBe('ok');
+    expect(t.wantTaste()?.key).toBe('up');
+    // Also when the buttons are long done.
+    t.passiertNichts(4000);
+    feed(t, ['btn/cmd: down/bright_down'], 5000);
+    expect(t.schritt).not.toBe('tasten');
+    feed(t, ['btn/cmd: up/bright_up'], 6000);
+    expect(t.befunde.list()).toEqual([]);
+    expect(t.teilStatus('tasten')).toBe('ok');
+  });
+
   it('asks the user on the AiO, whose firmware does not report buttons', () => {
     const t = new BoxTest(CLASSIC);
     t.verbindet(0);

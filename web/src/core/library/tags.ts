@@ -1,6 +1,7 @@
 import type { IAudioMetadata, IPicture } from 'music-metadata';
 import type { ByteSource } from '../../platform/types';
 import type { Mp3Check } from '../audio/mp3frames';
+import { fixTagText } from '../audio/tagtext';
 import { readMp4Chapters } from './mp4chapters';
 
 /** What the app needs to know about an audio file before it goes on the card. */
@@ -30,6 +31,8 @@ export interface TrackInfo {
   chapters?: { startSec: number; title?: string }[];
   /** What a look at every frame of an MP3 found while reading it: damaged or joined files are converted anew. */
   mp3Check?: Mp3Check;
+  /** The file stops before its end (a download cut short): `durationSec` is what is there, this is what it says it has. */
+  cutOffOfSec?: number;
   /**
    * The name of the box folder given in Tonuino-Manager (from 1.5.0): an ID3
    * frame TXXX "TONUINO_FOLDER_NAME" in every track of the folder; it reads
@@ -41,7 +44,7 @@ export interface TrackInfo {
 /** Description of the TXXX frame Tonuino-Manager keeps a folder's name in. */
 export const MANAGER_FOLDER_NAME_TXXX = 'TONUINO_FOLDER_NAME';
 
-export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'm4b', 'aac', 'mp4', 'flac', 'ogg', 'oga', 'opus', 'wav', 'wma', 'aif', 'aiff', 'webm', 'weba', 'mka', 'mkv', 'mov'];
+export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'm4b', 'aac', 'mp4', 'flac', 'ogg', 'oga', 'opus', 'wav', 'aif', 'aiff', 'webm', 'weba', 'mka', 'mkv', 'mov'];
 
 export function extensionOf(name: string): string {
   const i = name.lastIndexOf('.');
@@ -113,10 +116,20 @@ export function resetTagReader(): void {
   reader = null;
 }
 
+/** A WAV or AIFF named ".mp3": the parser goes by the name and would look for MP3 frames in it. */
+async function mimeOf(source: ByteSource): Promise<string | undefined> {
+  if (extensionOf(source.name) === 'mp3' && source.size >= 12) {
+    const head = String.fromCharCode(...(await source.read(0, 12)));
+    if (/^(?:RIFF|RF64|BW64)[^]{4}WAVE/.test(head)) return MIME.wav;
+    if (/^FORM[^]{4}AIF[FC]/.test(head)) return MIME.aiff;
+  }
+  return mimeTypeOf(source.name);
+}
+
 /** Reads tags, duration and cover. Only the parts of the file that hold them are read. */
 export async function readTrackInfo(source: ByteSource, opts: { cover?: boolean; signal?: AbortSignal } = {}): Promise<TrackInfo> {
   const [{ parseFromTokenizer, selectCover }, { ByteSourceTokenizer }] = await loadTagReader();
-  const tokenizer = new ByteSourceTokenizer(source, mimeTypeOf(source.name));
+  const tokenizer = new ByteSourceTokenizer(source, await mimeOf(source));
   const meta = await parseFromTokenizer(tokenizer, {
     duration: false,
     skipCovers: opts.cover === false,
@@ -131,8 +144,8 @@ export async function readTrackInfo(source: ByteSource, opts: { cover?: boolean;
   return info;
 }
 
-function clean(s: string | undefined): string | undefined {
-  const t = s?.replace(/\s+/g, ' ').trim();
+function clean(s: string | undefined, between?: string): string | undefined {
+  const t = s === undefined ? undefined : fixTagText(s, between).replace(/\s+/g, ' ').trim();
   return t ? t : undefined;
 }
 
@@ -149,9 +162,9 @@ export function toTrackInfo(meta: IAudioMetadata, cover: IPicture | null): Track
     : undefined;
   return {
     title: clean(c.title),
-    artist: clean(c.artist),
+    artist: clean(c.artist, ', '),
     album: clean(c.album),
-    albumArtist: clean(c.albumartist),
+    albumArtist: clean(c.albumartist, ', '),
     trackNo: c.track?.no ?? undefined,
     trackOf: c.track?.of ?? undefined,
     discNo: c.disk?.no ?? undefined,

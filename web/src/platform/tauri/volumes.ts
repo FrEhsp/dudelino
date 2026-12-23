@@ -4,7 +4,7 @@
  * cards changes; folders the user picked are added to that list for the
  * rest of the session, so the app keeps them open.
  */
-import type { Volume, VolumeInfo, VolumeWatcher } from '../types';
+import type { Dir, Volume, VolumeInfo, VolumeWatcher } from '../types';
 import type { Bridge } from './bridge';
 import { platformError } from './errors';
 import { TauriDir } from './fs';
@@ -87,6 +87,10 @@ export function pathWithin(inner: string, outer: string, os: Bridge['os']): bool
   if (i === o) return true;
   const sep = os === 'windows' ? '\\' : '/';
   return i.startsWith(o.endsWith(sep) ? o : o + sep);
+}
+
+interface WorkcopyFolderDto extends PickedFolderDto {
+  exists: boolean;
 }
 
 interface PickedVolume {
@@ -204,7 +208,11 @@ export class TauriVolumes implements VolumeWatcher {
       purpose: 'card',
       title: 'SD-Karte oder Ordner auswählen',
     });
-    if (!folder) return null;
+    return folder ? this.take(folder) : null;
+  }
+
+  /** A folder the backend opened for the app becomes a volume in the list. */
+  private async take(folder: PickedFolderDto): Promise<Volume> {
     const dto = await this.bridge.call<VolumeInfoDto>('volume', 'volume_info', { path: folder.path });
     // The root of a detected card: use that volume (it can be ejected).
     const detected = this.detected.find((v) => v.root.path && samePath(v.root.path, folder.path, this.bridge.os));
@@ -227,6 +235,26 @@ export class TauriVolumes implements VolumeWatcher {
     this.picked.push({ volume, mountPath: dto.mountPath ?? undefined });
     if (this.listeners.size) this.emit();
     return volume;
+  }
+
+  private async workcopyFolder(name: string | null, create = false): Promise<WorkcopyFolderDto> {
+    return this.bridge.call<WorkcopyFolderDto>('volume', 'workcopy_folder', { name, create });
+  }
+
+  readonly workcopy = {
+    home: async (): Promise<string> => (await this.workcopyFolder(null)).path,
+    folder: async (name: string, opts: { create?: boolean } = {}): Promise<Dir | null> => {
+      const f = await this.workcopyFolder(name, !!opts.create);
+      return f.exists ? new TauriDir(this.bridge, f.path, f.name) : null;
+    },
+    open: async (name: string): Promise<Volume | null> => {
+      const f = await this.workcopyFolder(name);
+      return f.exists ? this.take(f) : null;
+    },
+  };
+
+  async trash(): Promise<Dir> {
+    return new TauriDir(this.bridge, await this.bridge.call<string>('volume', 'trash_folder'));
   }
 
   async refresh(): Promise<void> {

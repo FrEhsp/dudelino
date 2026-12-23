@@ -2,15 +2,15 @@
    Nur Anordnung; Farben aus --adw-* und Bootstrap. */
 
 /* Kopf des Fachs: Cover links, Zahlen und Knöpfe rechts */
-.fach-kopf { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
+.fach-kopf { display: flex; gap: 16px; align-items: stretch; margin-bottom: 16px; }
 .fach-kopf .fach-cover { flex: none; width: 128px; height: 128px; padding: 0; border-radius: 12px; overflow: hidden; }
 .fach-kopf .fach-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fach-kopf .fach-cover .leer { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #fff; padding: 8px; text-align: center; white-space: normal; line-height: 1.2; }
 .fach-kopf .fach-cover .leer .bi { font-size: 1.6rem; }
 .fach-kopf .fach-zahlen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .fach-zahlen .stufe-hinweis, .herkunft-link { font-size: inherit; vertical-align: baseline; border: 0; }
-/* „Karte einrichten“ und „Sticker drucken“ nebeneinander, gleich breit (wie fach.ts der GTK-App) */
-.fach-knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+/* „Karte einrichten“ und „Sticker drucken“ untereinander, neben dem Cover, unten bündig */
+.fach-knoepfe { display: grid; gap: 8px; margin-top: auto; }
 .fach-knoepfe .btn { width: 100%; min-width: 0; padding-inline: 10px; white-space: normal; }
 
 /* Regal als Liste: Platz fürs Cover, ohne Cover ein graues Feld mit Symbol (wie .cover.leer der Kacheln) */
@@ -21,16 +21,36 @@
 .titel-zwei > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .titel-zwei > .caption { font-weight: 400; }
 
+/* Kopf der Leiste: der Name des Ordners in höchstens zwei Zeilen. */
+.fach-titel .titel-zwei > .window-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+
 /* Titelzeile: Knopf vorn, darunter beim Abspielen der Regler */
 .titel-zeile .row-prefix .btn-icon { margin-left: -6px; }
 /* Wie eine aktivierbare Zeile in Adwaita (GTK 0.4.44): Hover- und Klickfarbe, der zuletzt angeklickte Titel bleibt markiert. */
 .titel-zeile { cursor: default; }
+.titel-zeile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--adw-focus); }
+/* „Mehrere auswählen“: das Kästchen zeigt nur, die ganze Zeile nimmt den Klick. */
+.titel-zeile.mit-kaestchen .form-check-input { pointer-events: none; }
 .titel-zeile:hover { background: var(--adw-row-hover); }
 .titel-zeile:active:not(:has(button:active, input:active, .zieh-griff:active)) { background: var(--adw-btn); }
 .titel-zeile.titel-gewaehlt { background: var(--adw-selected); }
 .titel-zeile.spielt { background: var(--adw-selected); }
 .titel-zeile .row-text .form-range { margin-top: 6px; }
 .titel-zeile .badge { vertical-align: 1px; }
+/* Namen von Titeln und Ordnern ohne Trennstrich: umbrechen nur zwischen Wörtern. */
+.titel-zeile .row-title,
+.regal-liste .row-title { hyphens: manual; }
+.titel-liste .titel-zeile { gap: 8px; padding-right: 6px; }
+.titel-liste .titel-zeile .row-title { text-wrap: pretty; }
+.titel-liste .zieh-griff { width: 24px; opacity: 1; }
+.titel-liste .titel-zeile .row-suffix { gap: 0; }
+/* Schmale Leiste neben oder über dem Regal (Fenster unter 1800 px, mit der Maus): Nummer und Dauer rechts in der letzten Zeile
+   des Titels statt darunter. Kurze Titel stehen in einer Zeile, lange in zwei statt drei (Bewertung Web 22.12.2026, Nr. 10). */
+@media (min-width: 901px) and (max-width: 1799.98px) and (pointer: fine) {
+  .titel-liste .titel-zeile:not(.spielt) .row-text { display: flow-root; }
+  .titel-liste .titel-zeile:not(.spielt) .row-title { display: inline; }
+  .titel-liste .titel-zeile:not(.spielt) .row-sub { float: right; margin-left: 8px; line-height: 1.5rem; }
+}
 .titel-fehlt .row-title { text-decoration: line-through; color: var(--adw-dim); }
 .zeilen-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 
@@ -93,11 +113,32 @@
 .ablage > .bi { font-size: 56px; color: var(--adw-dim); opacity: 0.7; }
 .ablage .knopf-spalte { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 18px; }
 .ablage .knopf-spalte .btn { min-width: 240px; }
-.album-kopf { display: flex; gap: 14px; align-items: center; }
-.album-kopf .album-cover { width: 72px; height: 72px; flex: none; border-radius: 8px; overflow: hidden; background: var(--adw-btn); display: flex; align-items: center; justify-content: center; color: var(--adw-dim); }
+.album-kopf { display: flex; gap: 12px; align-items: center; padding: 8px 0 8px 12px; }
+.album-bild { position: relative; flex: none; }
+.album-kopf .album-cover { width: 96px; height: 96px; border-radius: 8px; overflow: hidden; background: var(--adw-btn); display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; color: var(--adw-dim); }
 .album-kopf .album-cover img { width: 100%; height: 100%; object-fit: cover; }
+.album-kopf .album-cover .bi { font-size: 1.6rem; }
+.album-bild > .dropdown { position: absolute; right: 4px; bottom: 4px; }
+.album-felder { flex: 1 1 0; min-width: 0; }
+.album-felder > .list-group-item, .album-paar > .list-group-item { background: transparent; }
+.album-paar { display: flex; padding: 0; }
+.album-paar > .list-group-item { flex: 1 1 0; min-width: 0; border: 0; }
+.album-paar > .list-group-item + .list-group-item { border-left: 1px solid var(--adw-border); }
+@media (max-width: 640px) {
+  .album-paar { flex-direction: column; }
+  .album-paar > .list-group-item { flex: none; }
+  .album-paar > .list-group-item + .list-group-item { border-left: 0; border-top: 1px solid var(--adw-border); }
+}
 .hinzu-fuss { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
 .hinzu-fuss .platz { flex: 1 1 200px; min-width: 0; }
+/* Auswahl in „Titel hinzufügen“ (titelwahl.tsx): Leiste über dem Fuß, Knöpfe in der Zeile „Titel“ */
+.hinzu-wahl { display: flex; align-items: center; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--adw-border); }
+.expander-kopf { position: relative; }
+.expander-kopf > .list-group-item { border-width: 0 0 1px; border-radius: 0; }
+.expander-kopf .expander-knoepfe { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; }
+.titel-zeile[data-quelle] { user-select: none; }
+/* Schmal: verschieben am Griff, im Menü oder in der Leiste; der Name braucht den Platz. */
+@media (max-width: 640px) { .titel-zeile .zeilen-pfeile .btn-icon { display: none; } }
 @media (max-width: 640px) {
   .ablage .knopf-spalte .btn { min-width: 0; width: 100%; }
   .hinzu-fuss .btn-primary { width: 100%; }

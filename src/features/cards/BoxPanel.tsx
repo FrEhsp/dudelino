@@ -21,7 +21,7 @@ import { ADMIN_MODE, type FirmwareProfile } from '../../core/tonuino/card';
 import { adminAccessFor, batchGuide, boxGuide, effectiveAccess, releaseMatters, type AdminAccess, type BoxStep, type GuideStart, type KeyPress, type TngRelease } from '../../core/tonuino/boxguide';
 import { folderName } from '../../core/tonuino/sd';
 import { Button, Callout, Field, Segmented } from '../../ui/components/controls';
-import { boxScan, card, catalog, plat, profile, settings, updateSettings } from '../../app/state';
+import { boxScan, card, catalog, plat, profile, releaseDecision, settings, updateSettings } from '../../app/state';
 import { systemSoundsPending } from '../../app/pending';
 import { HealthDialog } from '../box/HealthDialog';
 import { openPackageDialog } from '../box/PackageDialog';
@@ -61,7 +61,7 @@ export function BoxPanel({ items }: { items: CardItem[] }) {
   const isModifier = item.data.folder === 0 && item.data.mode !== ADMIN_MODE;
   const usesAdminMenu = run || start === 'reuse' || isModifier;
   const trackCount = (n: number) => counts.get(n);
-  const release = settings.value.tngRelease;
+  const { release, detected } = releaseDecision.value;
   // A TNG box with five keys opens the admin menu two ways; the guide names both when the keys are known.
   void logSession.revision.value;
   const buttons = knownKeys(logSession.source.kind === 'live' ? logSession.book.info : undefined);
@@ -70,8 +70,8 @@ export function BoxPanel({ items }: { items: CardItem[] }) {
     : boxGuide(item.data, prof, { start, access, trackCount, release, buttons });
   const unsupported = items.slice(entry.first, entry.last + 1).find((i) => i.unsupported)?.unsupported;
   const folderTitle = catalog.value?.folders[folderName(item.data.folder)]?.title || `Ordner ${folderName(item.data.folder)}`;
-  // Asked for all chosen cards at once, so the field does not come and go from one card to the next.
-  const askRelease = prof === 'tng' && items.some((i) => releaseMatters(i.data));
+  // Asked for all chosen cards at once, so the field does not come and go from one card to the next. Not asked when the box said it.
+  const askRelease = !detected && prof === 'tng' && items.some((i) => releaseMatters(i.data));
 
   return (
     <div class="stack">

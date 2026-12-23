@@ -67,7 +67,7 @@ function Tastenzettel() {
   const teile = manualSections(box);
   const titel = manualTitle(catalog.value?.name);
   const ueber = manualAbout(box);
-  const tasten = shortcutKeys(box.profile);
+  const tasten = shortcutKeys(box.profile, box.buttons);
   const pdf = async () => { const { manualPdf } = await import('../features/manual/manualpdf'); return manualPdf(teile, { title: titel, about: ueber, contact: kontakt }); };
   // Im Browser bräuchte der Druckdialog die Karte als Bild: dort bleibt das PDF der Weg (wie 0.7.4).
   const druckt = kannDrucken(false);
@@ -87,10 +87,11 @@ function Tastenzettel() {
   const links = (
     <>
       <Group title="Box" desc={fakten.detected.has('profile') && fakten.detected.has('buttons') ? undefined : nicht()}>
-        <ComboRow title="Firmware" subtitle={fakten.detected.has('profile') ? ERKANNT : undefined} value={box.profile} options={[{ value: 'tng', label: 'TonUINO TNG' }, { value: 'classic21', label: 'TonUINO 2.1' }]} onChange={(p) => setWahl({ ...wahl, profile: p })} />
-        <ComboRow title="Tasten" subtitle={fakten.detected.has('buttons') ? ERKANNT : undefined} value={box.buttons} options={[{ value: 3, label: '3 Tasten' }, { value: 5, label: '5 Tasten' }]} onChange={(b) => setWahl({ ...wahl, buttons: b as 3 | 5 })} />
-        {box.buttons === 3 ? (
-          <ComboRow title="Kurz drücken" subtitle={fakten.detected.has('shortPressVolume') ? ERKANNT : 'Wie ab Werk'} value={box.shortPressVolume ? 'v' : 's'} options={[{ value: 'v', label: 'Lauter und leiser' }, { value: 's', label: 'Nächster Titel' }]} onChange={(v) => setWahl({ ...wahl, shortPressVolume: v === 'v' })} />
+        <ComboRow title="Firmware" subtitle={fakten.detected.has('profile') ? ERKANNT : undefined} value={box.profile} options={[{ value: 'tng', label: 'TonUINO TNG' }, { value: 'classic21', label: 'TonUINO 2.1' }]} onChange={(p) => setWahl({ ...wahl, profile: p, shortPressVolume: undefined })} />
+        <ComboRow title="Tasten" subtitle={fakten.detected.has('buttons') ? ERKANNT : undefined} value={box.buttons} options={[{ value: 3, label: '3 Tasten' }, { value: 5, label: '5 Tasten' }]} onChange={(b) => setWahl({ ...wahl, buttons: b as 3 | 5, shortPressVolume: undefined })} />
+        {/* Mit 5 Tasten nur, wo sich die Tasten tauschen lassen (TNG ab 26.10.2026 und 2.1). */}
+        {fakten.invertWorks ? (
+          <ComboRow title={box.buttons === 5 ? 'Vor und Zurück' : 'Kurz drücken'} subtitle={fakten.detected.has('shortPressVolume') ? ERKANNT : wahl.shortPressVolume === undefined ? 'Wie ab Werk' : undefined} value={box.shortPressVolume ? 'v' : 's'} options={[{ value: 'v', label: 'Lauter und leiser' }, { value: 's', label: 'Nächster Titel' }]} onChange={(v) => setWahl({ ...wahl, shortPressVolume: v === 'v' })} />
         ) : null}
       </Group>
       <Group>
@@ -184,7 +185,7 @@ function TastenSticker() {
   const links = (
     <>
       <Group title="Box" desc={fakten.detected.has('buttons') ? undefined : nicht()}>
-        <ComboRow title="Tasten" subtitle={fakten.detected.has('buttons') ? ERKANNT : undefined} value={box.buttons} options={[{ value: 3, label: '3 Tasten' }, { value: 5, label: '5 Tasten' }]} onChange={(b) => setWahl({ ...wahl, buttons: b as 3 | 5 })} />
+        <ComboRow title="Tasten" subtitle={fakten.detected.has('buttons') ? ERKANNT : undefined} value={box.buttons} options={[{ value: 3, label: '3 Tasten' }, { value: 5, label: '5 Tasten' }]} onChange={(b) => setWahl({ ...wahl, buttons: b as 3 | 5, shortPressVolume: undefined })} />
         <ComboRow title="Größe" subtitle="Etwas kleiner als die Taste" value={groesse} options={[{ value: 'round-25', label: 'Ø 25 mm' }, { value: 'round-30', label: 'Ø 30 mm' }]} onChange={setGroesse} />
         <ComboRow title="Farbe" value={farbe} options={FARBEN.map((f) => ({ value: f, label: KEY_COLORS[f].name }))} onChange={setFarbe} />
         {box.buttons === 3 ? (

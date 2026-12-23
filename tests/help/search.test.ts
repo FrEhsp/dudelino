@@ -18,6 +18,12 @@ describe('searchHelp', () => {
     expect(ids('Spannungsteiler').slice(0, 3)).toContain('loetplan');
   });
 
+  it('finds the way back of deleted folders, several folders at once and titles that cannot be read', () => {
+    for (const q of ['gelöscht', 'papierkorb', 'zurückholen', 'aus versehen gelöscht', 'rückgängig']) expect(ids(q).slice(0, 3), q).toContain('geloeschtes-zurueckholen');
+    for (const q of ['lautstärke mehrere ordner', 'alle ordner lautstärke']) expect(ids(q)[0], q).toBe('lautstaerke');
+    for (const q of ['nicht lesbar', 'lesefehler', 'sicherung nicht lesbar']) expect(ids(q).slice(0, 3), q).toContain('sicherung-nicht-lesbar');
+  });
+
   it('finds parts of words, at the start and in the middle', () => {
     expect(ids('lautst')).toContain('lautstaerke');
     expect(ids('stärke')).toContain('lautstaerke');
@@ -146,6 +152,18 @@ describe('searchHelp', () => {
     const withNot = searchHelp('Karte geht nicht', 1000);
     expect(withNot.terms).toEqual(['Karte']);
     expect(new Set(withNot.hits.map((h) => h.id))).toEqual(new Set(searchHelp('Karte', 1000).hits.map((h) => h.id)));
+  });
+
+  it('a card or box that does nothing finds the page about the problem first', () => {
+    for (const q of ['Karte spielt nicht', 'karte spielt nichts', 'Karte spielt nicht ab', 'Karten spielen nicht', 'Karte reagiert nicht', 'Box reagiert nicht auf Karte', 'Karte startet nicht', 'Karte tut nichts', 'NFC-Karte geht nicht', 'Meine Karte spielt nichts mehr']) {
+      expect(ids(q)[0], q).toBe('karte-geht-nicht');
+    }
+    for (const q of ['spielt nichts', 'spielt nicht', 'Box spielt nicht', 'es kommt nichts']) expect(ids(q)[0], q).toBe('box-bleibt-stumm');
+    for (const q of ['Titel spielt nicht', 'Lied spielt nicht']) expect(ids(q)[0], q).toBe('box-spielt-nicht-richtig');
+    for (const q of ['geht nicht', 'funktioniert nicht']) expect(ids(q)[0], q).toBe('probleme');
+    expect(searchHelp('reagiert nicht').hits[0].topic.id).toBe('probleme');
+    // How a card plays is still asked without a "nicht".
+    expect(ids('Karte spielt')[0]).toBe('wiedergabearten');
   });
 
   // Android, Tablet und der Browser-Weg sind gestrichen: keine Seite „browser“ mehr.

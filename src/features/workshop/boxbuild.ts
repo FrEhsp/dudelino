@@ -8,7 +8,8 @@
  */
 import { signal } from '@preact/signals';
 import { rememberBoxWritesCards } from './writeability';
-import type { BaukastenBuild, BaukastenButtons, BaukastenBoard, ExtrasChoice, KnobKind, LightKind, PresetId } from '../../core/firmware/baukasten';
+import { firmwareExtras } from '../../core/firmware/extrascheck';
+import type { BaukastenBuild, BaukastenManifest, BaukastenButtons, BaukastenBoard, ExtrasChoice, KnobKind, LightKind, PresetId } from '../../core/firmware/baukasten';
 import { keyCount, type KeyCount } from '../../core/tonuino/adminkeys';
 
 export interface KnownBuild {
@@ -90,12 +91,23 @@ export function knownChoice(k: KnownBuild): ExtrasChoice {
 
 /**
  * After an upload: a Baukasten build is what the box has now; the firmware
- * put back from the backup is the one read before (kept); anything else has
- * extras the app does not know, so the memory is cleared.
+ * put back from the backup is looked up by its bytes, since the memory holds
+ * the one it replaced; anything else has extras the app does not know, so the
+ * memory is cleared.
  */
-export function rememberFlashed(request: { firmware: { kind: string; baukasten?: { id: string } } }, findBuild?: (id: string) => BaukastenBuild | undefined): void {
+export async function rememberFlashed(request: { firmware: { kind: string; baukasten?: { id: string }; image?: { data: Uint8Array } } }, findBuild?: (id: string) => BaukastenBuild | undefined): Promise<void> {
   const f = request.firmware;
-  if (f.kind === 'backup') return;
+  if (f.kind === 'backup') {
+    rememberBuild(null);
+    rememberBoxWritesCards(false);
+    if (!f.image) return;
+    const { build, has } = await firmwareExtras({ builds: [...loadedBuilds.values()] } as unknown as BaukastenManifest, f.image.data);
+    // Another upload came first: that one counts.
+    if (knownBuild.value) return;
+    if (build) rememberBuild(build, 'read');
+    if (has.has('writeCard')) rememberBoxWritesCards(true);
+    return;
+  }
   if (f.kind === 'download' && f.baukasten) {
     const id = f.baukasten.id;
     const build = findBuild?.(id) ?? loadedBuilds.get(id);

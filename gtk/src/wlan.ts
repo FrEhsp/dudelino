@@ -1,11 +1,12 @@
 // Karten über WLAN an eine ESP32-Box mit TNG (wie WifiPanel.tsx in 0.7.4), für eine Karte („Karte einrichten“)
 // und für viele („Viele Karten auf einmal“). Die Regeln (Auftrag, Sperren) sind die von 0.7.4 (core/tonuino/esp32).
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { esp32CardProblem, esp32WriteRequest, normalizeBoxAddress, parseEsp32InfoPage, parseEsp32MainPage } from '../../src/core/tonuino/esp32';
 import { plat, settings, updateSettings } from '../../src/app/state';
 import { ziffer } from './ziffer';
+import { karteGemerkt } from './kartenstand';
 
 const fehlerText = (e: any) => (e?.message ?? String(e));
 const NACH_DEM_SENDEN = [
@@ -23,9 +24,9 @@ const freundlich = (e) => (e?.name === 'AbortError' ? 'Die Box antwortet nicht' 
 
 /**
  * Baut den WLAN-Weg in `gruppe` (Zeilen landen in `zeilen`, damit die Seite sie wieder entfernen kann) und
- * die Knöpfe in die feste Fußleiste `fuss`. `items`: die Karten, eine oder viele, der Reihe nach.
+ * die Knöpfe in die feste Fußleiste `fuss`. `items`: die Karten, eine oder viele, der Reihe nach (`folder`: die Karte dieses Ordners, wird gemerkt).
  */
-export function wlanWeg(f, gruppe: Adw.PreferencesGroup, zeilen: any[], fuss: Gtk.Box, items: any[]) {
+export function wlanWeg(f: Fenster, gruppe: Adw.PreferencesGroup, zeilen: any[], fuss: Gtk.Box, items: any[]) {
   const p = plat();
   const dazu = (w) => { gruppe.add(w); zeilen.push(w); return w; };
   gruppe.title = 'So geht’s';
@@ -47,7 +48,7 @@ export function wlanWeg(f, gruppe: Adw.PreferencesGroup, zeilen: any[], fuss: Gt
   let conn = 'idle', fehler = '', box = null, index = 0, senden = 'idle', sendFehler = '', fertig = false, laeuft = false;
   const item = () => items[Math.min(index, items.length - 1)];
   const req = () => (item() ? esp32WriteRequest(item().data) : null);
-  const gesperrt = () => { const r = req(); return !r ? undefined : !r.ok ? r.reason : box ? esp32CardProblem(item().data, box) : undefined; };
+  const gesperrt = () => { const r = req(); return !r ? undefined : r.ok === false ? r.reason : box ? esp32CardProblem(item().data, box) : undefined; };
   const letzte = () => index >= items.length - 1;
 
   // Die Seite baut den Weg bei jeder Änderung neu (Art, Auswahl, anderer Weg). Eine Antwort, die danach noch kommt,
@@ -79,7 +80,7 @@ export function wlanWeg(f, gruppe: Adw.PreferencesGroup, zeilen: any[], fuss: Gt
     if (sperre) { if (!letzte()) knopf('Nächste Karte', () => { index++; senden = 'idle'; zeige(); }, true); return; }
     if (senden === 'sent') {
       knopf('Noch einmal senden', () => void schicke());
-      knopf(letzte() ? 'Karte ist fertig' : 'Karte ist fertig, weiter', () => { if (letzte()) fertig = true; else { index++; senden = 'idle'; } zeige(); }, true);
+      knopf(letzte() ? 'Karte ist fertig' : 'Karte ist fertig, weiter', () => { if (item().folder) karteGemerkt(item().folder); if (letzte()) fertig = true; else { index++; senden = 'idle'; } zeige(); }, true);
       return;
     }
     const s = knopf(senden === 'sending' ? 'Wird gesendet …' : 'An die Box senden', () => void schicke(), true);

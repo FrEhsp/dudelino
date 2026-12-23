@@ -27,7 +27,8 @@ async function neu({ w: breit = 1366, h: hoch = 768, karte = true, touch = false
   });
   if (karte) await ctx.addInitScript(PROBE);
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => ok(false, `Seitenfehler: ${e.message}`));
+  // Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+  p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; ok(false, `Seitenfehler: ${e.message}`); });
   if (karte) {
     await p.goto(`${server.url}__bench/blank.html`);
     await p.evaluate(() => window.__bench.setupInto());
@@ -50,6 +51,8 @@ const lilaSichtbar = (p) => p.evaluate(() => {
     return { t: (b.innerText || b.getAttribute('aria-label') || '').trim(), y: Math.round(r.bottom), sichtbar: !!e && (b.contains(e) || e.contains(b)) };
   });
 });
+// Der Vorlesename einer Kachel, geglättet wie in fokus(): „11 Titel“ steht dort mit festem Leerzeichen.
+const kachelName = async (p, n) => ((await p.locator('.shelf-card').nth(n).getAttribute('aria-label')) ?? '?').trim().replace(/\s+/g, ' ').slice(0, 40);
 const fokus = (p) => p.evaluate(() => { const a = document.activeElement; return `${a?.tagName} ${(a?.getAttribute('aria-label') || a?.innerText || a?.value || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`; });
 
 try {
@@ -61,8 +64,7 @@ try {
     ok(await aus('Systemansagen'), 'G1: „Systemansagen“ im Handy-Browser grau');
     ok(await aus('SD-Karte prüfen'), 'G1: „SD-Karte prüfen“ weiter grau');
     ok(!(await aus('Box einstellen')), 'G1: „Box einstellen“ bleibt offen');
-    await p.locator('.werkstatt .list-group-item').filter({ hasText: 'Sichern und umziehen' }).tap(); await w(p, 800);
-    ok(await aus('Sicherung zurückspielen', '.nav-page'), 'G1: „Sicherung zurückspielen“ im Handy-Browser grau');
+    ok(await aus('Sichern und umziehen'), 'G1: „Sichern und umziehen“ grau, statt einer Seite mit lauter grauen Zeilen');
     await p.goto(`${server.url}bootstrap.html#/werkstatt/ansagen`); await w(p, 1500);
     const seite = (await p.locator('.nav-page').last().innerText()).replace(/\s+/g, ' ');
     ok(/SD-Karte im Handy-Browser nicht möglich/.test(seite) && !/SD-Karte öffnen/.test(seite), `G1: Systemansagen nennt den Zustand statt „SD-Karte öffnen …“ (${seite.slice(0, 80)})`);
@@ -110,7 +112,7 @@ try {
   // ---- G4: Pfeile in Auswahlgruppen und im Regal, Pos1/Ende im Menü.
   if (teil('G4')) {
     const { ctx, p } = await neu();
-    await zeige(p, 'sticker'); await w(p, 1500);
+    await zeige(p, 'stickerteil', 'aussehen'); await w(p, 1500);
     const radios = p.locator('.look-wahl [role=radio]');
     const tabs = await radios.evaluateAll((e) => e.map((b) => b.tabIndex));
     ok(tabs.filter((t) => t === 0).length === 1, `G4: Aussehen ist ein Tab-Halt (${tabs.join(',')})`);
@@ -123,12 +125,11 @@ try {
     await p.goto(`${server.url}bootstrap.html`); await p.waitForFunction(() => window.__bsFoto?.bereit(), null, { timeout: 60000 }); await w(p, 1200);
     await p.locator('.shelf-card').first().focus();
     await p.keyboard.press('ArrowRight'); await w(p, 150);
-    const zweite = await p.locator('.shelf-card').nth(1).getAttribute('aria-label');
-    ok((await fokus(p)).includes(zweite ?? '?'), `G4: Pfeil rechts im Regal zur zweiten Kachel (${await fokus(p)})`);
+    ok((await fokus(p)) === `BUTTON ${await kachelName(p, 1)}`, `G4: Pfeil rechts im Regal zur zweiten Kachel (${await fokus(p)})`);
     const spalten = await p.evaluate(() => { const t = [...document.querySelectorAll('.shelf-card')].map((b) => Math.round(b.getBoundingClientRect().top)); return t.filter((x) => x === t[0]).length; });
     await p.keyboard.press('ArrowDown'); await w(p, 150);
-    const darunter = await p.locator('.shelf-card').nth(1 + spalten).getAttribute('aria-label');
-    ok((await fokus(p)).includes(darunter ?? '?'), `G4: Pfeil runter eine Reihe weiter (${spalten} Spalten, ${await fokus(p)})`);
+    const lage = await p.evaluate(() => { const r = [...document.querySelectorAll('.shelf-card')][1].getBoundingClientRect(), f = document.activeElement.getBoundingClientRect(); return { links: Math.round(f.left - r.left), tiefer: f.top >= r.bottom }; });
+    ok((await fokus(p)) === `BUTTON ${await kachelName(p, 1 + spalten)}` && lage.links === 0 && lage.tiefer, `G4: Pfeil runter eine Reihe weiter (${spalten} Spalten, ${await fokus(p)})`);
     await p.getByRole('button', { name: 'Hauptmenü' }).first().click(); await w(p, 300);
     const punkte = p.locator('.dropdown-menu.show .dropdown-item:not(:disabled)');
     await p.keyboard.press('End');
@@ -255,7 +256,7 @@ try {
   if (teil('G16')) {
     for (const dunkel of [false, true]) {
       const { ctx, p } = await neu({ dunkel });
-      await zeige(p, 'sticker'); await w(p, 1500);
+      await zeige(p, 'spezial', 'neu'); await w(p, 1500);
       const s = await p.locator('.form-check-input[type=radio]:not(:checked)').first().evaluate((i) => ({ bg: getComputedStyle(i).backgroundColor, ring: getComputedStyle(i).boxShadow }));
       ok(/inset/.test(s.ring) && /rgba\(0, 0, 0, 0\)|transparent/.test(s.bg), `G16: leerer Punkt ist ein Ring (${dunkel ? 'dunkel' : 'hell'}: ${JSON.stringify(s)})`);
       await ctx.close();
@@ -267,7 +268,12 @@ try {
     const anim = await p.evaluate(() => getComputedStyle(document.querySelector('.modal-dialog')).animationName);
     ok(anim === 'none', `GG4: Dialog ohne Bewegung bei „Bewegung reduzieren“ (${anim})`);
     const text = await p.locator('.modal-content').innerText();
-    ok(/Sticker-Blatt: Sticker verschieben/.test(text) && /Sticker-Blatt: Sticker ablegen/.test(text) && /Verschieben abbrechen/.test(text), 'GG6: Tastenkürzel nennen die Tasten des Sticker-Blatts');
+    ok(/Sticker-Blatt\s[\s\S]*Sticker verschieben/.test(text) && /beim Verschieben ablegen/.test(text) && /Verschieben abbrechen/.test(text), 'GG6: Tastenkürzel nennen die Tasten des Sticker-Blatts');
+    for (const [b, h] of [[1024, 768], [1366, 768], [1440, 900], [2000, 1250]]) {
+      await p.setViewportSize({ width: b, height: h }); await w(p, 300);
+      const r = await p.evaluate(() => { const m = document.querySelector('.modal-body'); return { rollt: m.scrollHeight - m.clientHeight, eng: [...m.querySelectorAll('.row-item')].filter((z) => { const g = document.createRange(); g.selectNodeContents(z.querySelector('.row-text')); return g.getBoundingClientRect().right > z.querySelector('.row-suffix').getBoundingClientRect().left; }).length }; });
+      ok(r.rollt <= 0 && r.eng === 0, `Rest 11: Tastenkürzel bei ${b}x${h} ganz zu sehen (rollt ${r.rollt}, überlappt ${r.eng})`);
+    }
     await ctx.close();
   }
 

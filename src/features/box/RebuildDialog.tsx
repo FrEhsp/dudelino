@@ -29,7 +29,7 @@ import { Button, Callout, Progress, Spinner, Steps } from '../../ui/components/c
 import { Dialog } from '../../ui/components/Dialog';
 import { errorText } from '../../ui/components/Hints';
 import { toast } from '../../ui/components/Toast';
-import { checkTargetAgain, DOCUMENTS_HINT, PlaceError, prepareBackupPlace, readCardForBackup, runBackup, targetCandidates, tidyAfterRestore, type BackupPlace, type TargetCheck, type TargetMemo } from './rebuildFlow';
+import { checkTargetAgain, DOCUMENTS_HINT, FOLDER_NOT_FORMATTED, isFolderCard, neverFormat, PlaceError, prepareBackupPlace, readCardForBackup, runBackup, targetCandidates, tidyAfterRestore, type BackupPlace, type TargetCheck, type TargetMemo } from './rebuildFlow';
 import {
   backupErrorText,
   canRestoreTo,
@@ -145,9 +145,11 @@ function RebuildDialog({ start, onClose }: { start: RebuildStart; onClose: () =>
     const s = card.peek();
     if (!s || s.status !== 'ready' || !s.catalog) return;
     let live = true;
-    readCardForBackup(s.volume.root)
-      .then(({ scan, entries }) => {
+    Promise.all([readCardForBackup(s.volume.root), start === 'rebuild' && isFolderCard(plat(), s.volume.root)])
+      .then(([{ scan, entries }, folder]) => {
         if (!live) return;
+        // Without a source there is no way on: formatting would hit the computer's own drive.
+        if (folder) return setError([FOLDER_NOT_FORMATTED]);
         setSource({
           volume: s.volume,
           boxName: s.catalog?.name ?? s.volume.label,
@@ -723,7 +725,10 @@ function TargetStep({
       for (const v of candidates.values()) {
         try {
           const info = await plat().volumes.info(v).catch(() => v.info);
-          out.push({ volume: v, check: await checkTargetAgain(v, saved.manifest, info, looked.current, { force }) });
+          const check = await checkTargetAgain(v, saved.manifest, info, looked.current, { force });
+          const never = canRestoreTo(check.judgement) ? undefined : await neverFormat(p, v.root, saved.place.dir);
+          if (!never) out.push({ volume: v, check });
+          else if (picked.includes(v) || v.id !== open?.id) out.push({ volume: v, error: never });
         } catch (e) {
           // A remembered card that is not there: nothing to show.
           if (picked.includes(v)) out.push({ volume: v, error: errorText(e) });

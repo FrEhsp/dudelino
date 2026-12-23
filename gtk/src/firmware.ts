@@ -1,7 +1,8 @@
 // Firmware aufspielen (wie FirmwareTool.tsx und FirmwareBaukasten.tsx in 0.7.4): Platine, Tasten,
 // Extras oder Firmware, Verhalten, Aufspielen. Die Regeln sind wizard.ts, das Aufspielen flashsession.ts.
 // Ohne die gezeichneten Bilder der Extras (Baukasten-Regel): Auswahl als Listen.
-// @ts-nocheck
+import type { Fenster } from './main';
+import { linkOeffnen } from './links';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -36,9 +37,10 @@ import {
 } from '../../src/features/workshop/wizard';
 import { saetze, woMarke } from './saetze';
 import { kopf, knoepfe, knopf, ICON } from './leser';
-import { beimWeg } from './weg';
+import { beimWeg, menueMitTipp } from './weg';
 import { anschlussFreigeben, seiteAbbauen } from './bastler';
 import { anleitungZeile } from './ziffer';
+import { desktopSerial } from '../../src/features/workshop/ports';
 
 const fehlerText = (e: any) => (e?.message ?? String(e));
 const SHUTDOWN_SHORT = { switch: 'Schalter oder Powerbank', pololu: 'Pololu-Schalter', traeger: 'CubieKid- oder Trägerplatine', unknown: 'Unbekannt' };
@@ -63,25 +65,29 @@ function auswahlGruppe(g, eintraege, wert, onPick) {
 }
 
 /** Ein Problem wie ProblemView in 0.7.4: was passiert ist, was du tun kannst, Knöpfe, Details. */
+/** Das Fenster, für Meldungen aus problemGruppen. */
+let F: Fenster = null;
+
 function problemGruppen(add, problem, knoepfeListe = [], onFlashAnyway?) {
   add(kopf(problem.title, problem.explanation, problem.code === 'aborted' ? 'neutral' : 'error'));
   if (problem.steps?.length) {
     const g = new Adw.PreferencesGroup({ title: 'Was jetzt?' });
     problem.steps.forEach((s, i) => g.add(anleitungZeile(i + 1, s)));
-    if (problem.link) { const r = zeile(problem.link.label); r.activatable = true; r.add_suffix(new Gtk.Image({ icon_name: 'adw-external-link-symbolic' })); r.connect('activated', () => void plat().openExternal(problem.link.url)); g.add(r); }
+    if (problem.link) { const r = zeile(problem.link.label); r.activatable = true; r.add_suffix(new Gtk.Image({ icon_name: 'adw-external-link-symbolic' })); r.connect('activated', () => linkOeffnen(F, problem.link.url)); g.add(r); }
     if (problem.code?.startsWith('port-')) { const r = zeile('Mehr Hilfe bei USB-Problemen'); r.activatable = true; r.action_name = 'win.usbhilfe'; r.add_suffix(new Gtk.Image({ icon_name: 'go-next-symbolic' })); g.add(r); }
     add(g);
   }
   const a = problem.action, extra = [];
-  if (a?.kind === 'link') extra.push(knopf(a.label, () => void plat().openExternal(a.url), true));
-  else if (a?.kind === 'usb-access-setup' && plat().serial.setupAccess) extra.push(knopf(a.label, async () => { try { await plat().serial.setupAccess(); } catch (e) { /* steht im Problem */ } }, true));
+  if (a?.kind === 'link') extra.push(knopf(a.label, () => linkOeffnen(F, a.url), true));
+  else if (a?.kind === 'usb-access-setup' && desktopSerial(plat().serial)) extra.push(knopf(a.label, async () => { try { await desktopSerial(plat().serial).setupAccess(); F?.meldung('USB-Zugriff eingerichtet. Box neu einstecken.'); } catch (e) { F?.meldung(`Das Einrichten hat nicht geklappt: ${fehlerText(e)}`, { fehler: true }); } }, true));
   else if (a?.kind === 'flash-anyway' && onFlashAnyway) extra.push(knopf(a.label, onFlashAnyway));
   const alle = [...extra, ...knoepfeListe];
   if (alle.length) add(knoepfe(...alle));
   if (problem.technical) { const g = new Adw.PreferencesGroup(); const ex = new Adw.ExpanderRow({ title: 'Technische Details' }); ex.add_row(zeile(problem.technical)); g.add(ex); add(g); }
 }
 
-export function firmwareAufspielen(f) {
+export function firmwareAufspielen(f: Fenster) {
+  F = f;
   const seite = new Adw.PreferencesPage();
   // Feste Breite: Die Klammer der Seite richtet ihre Breite sonst nach der Mindestbreite des Inhalts, und die
   // ändert sich mit jeder Antwort unter „Verhalten“; dann rückte die Spalte seitlich (Audit 0.5.5 R5).
@@ -89,7 +95,7 @@ export function firmwareAufspielen(f) {
   let gruppen = [], schluessel = '';
   const add = (g) => { seite.add(g); gruppen.push(g); return g; };
   // Was nur diese Seite weiß (0.7.4: useState).
-  const lokal = { probe: { kind: 'idle' }, ports: [], quelle: null, laed: false, problem: null, fileProblem: null, liest: false, gehalten: false, build: { busy: false, problem: null, wofuer: '' }, pruefung: null, mehrOffen: undefined, anpassen: false };
+  const lokal: any = { probe: { kind: 'idle' }, ports: [], quelle: null, quelleFuer: '', laed: false, laedFuer: '', problem: null, fileProblem: null, liest: false, gehalten: false, build: { busy: false, problem: null, wofuer: '' }, pruefung: null, mehrOffen: undefined, anpassen: false };
   let geplant = 0;
   const neu = () => { if (geplant) return; geplant = GLib.idle_add(0, () => { geplant = 0; zeichne(); return false; }); };
   let manifest = null;
@@ -123,7 +129,7 @@ export function firmwareAufspielen(f) {
       });
       lb.connect('row-activated', (_l, r) => { pop.popdown(); set(goTo(session.wizard.value, steps[r.get_index()].id)); });
       pop.set_child(lb);
-      g.header_suffix = new Gtk.MenuButton({ icon_name: 'view-list-symbolic', css_classes: ['flat'], popover: pop, tooltip_text: 'Zu einem Schritt springen', valign: Gtk.Align.CENTER });
+      g.header_suffix = menueMitTipp({ icon_name: 'view-list-symbolic', css_classes: ['flat'], popover: pop, tooltip_text: 'Zu einem Schritt springen', valign: Gtk.Align.CENTER });
     }
     return g;
   };
@@ -207,7 +213,8 @@ export function firmwareAufspielen(f) {
   const datei = async (board, danach) => {
     let file;
     try { [file] = await plat().pickFiles({ extensions: ['hex'], multiple: false }); } catch (e) { f.meldung(`Die Dateiauswahl ging nicht auf: ${fehlerText(e)}`); return; }
-    if (!file) return;
+    // Nichts gewählt: die Seite neu zeichnen, sonst bleibt der Kreis bei „Eigene Datei“ und lässt sich nicht noch einmal wählen.
+    if (!file) { schluessel = ''; neu(); return; }
     lokal.fileProblem = null; lokal.liest = true; neu();
     const read = await readOwnFirmware(file, board);
     lokal.liest = false;
@@ -386,7 +393,9 @@ export function firmwareAufspielen(f) {
 
   // Schritt 3 bei den anderen Platinen: fertige Firmware oder eigene Datei
   const quelleSchritt = (s, board) => {
-    const variant = s.variant;
+    const variant = s.variant, wofuer = `${board.id}/${variant}`;
+    // Die Wahl gilt für diese Platine; mit einer anderen (oder nach „Andere Platine oder Firmware“) wird neu gefragt.
+    if (lokal.quelleFuer !== board.id) { lokal.quelleFuer = board.id; lokal.quelle = null; lokal.problem = null; lokal.fileProblem = null; }
     const kind = lokal.quelle ?? (s.firmware?.kind === 'download' || s.firmware?.kind === 'file' ? s.firmware.kind : null);
     const fetchReadyMade = async () => {
       lokal.quelle = 'download'; lokal.problem = null;
@@ -395,11 +404,24 @@ export function firmwareAufspielen(f) {
       const have = session.wizard.value.firmware;
       if (have?.kind === 'download' && have.board === board.id && have.variant === variant) { neu(); return; }
       set(chooseFirmware(session.wizard.value, undefined));
-      lokal.laed = true; neu();
-      try { const fw = await loadReadyMade(plat().fetch, board, variant); set(chooseFirmware(session.wizard.value, fw)); }
-      catch (e) { lokal.problem = e instanceof FirmwareDownloadError ? e.problem : describeFlashError(e, { board }); }
-      lokal.laed = false; neu();
+      const lauf = {};
+      lokal.laed = lauf; lokal.laedFuer = wofuer; neu();
+      let fw, problem = null;
+      try { fw = await loadReadyMade(plat().fetch, board, variant); }
+      catch (e) { problem = e instanceof FirmwareDownloadError ? e.problem : describeFlashError(e, { board }); }
+      // Inzwischen andere Tasten oder eine andere Platine: diese Firmware gehört nicht mehr dazu (K4).
+      if (lokal.laed !== lauf) return;
+      lokal.laed = false;
+      const jetzt = session.wizard.value;
+      if (jetzt.board === board.id && jetzt.variant === variant && lokal.quelle === 'download') {
+        lokal.problem = problem;
+        if (fw) set(chooseFirmware(jetzt, fw));
+      }
+      neu();
     };
+    // „Fertige Firmware“ ist gewählt, aber die passende fehlt (nach dem Laden andere Tasten gewählt): gleich laden (K3).
+    const passt = s.firmware?.kind === 'download' && s.firmware.variant === variant;
+    if (kind === 'download' && !passt && readyMadeAllowed(board, s.shutdown) && !(lokal.laedFuer === wofuer && (lokal.laed || lokal.problem))) GLib.idle_add(0, () => { const w = session.wizard.value; if (w.step === 'source' && `${w.board}/${w.variant}` === wofuer && !(lokal.laed && lokal.laedFuer === wofuer)) void fetchReadyMade(); return false; });
     const g = add(new Adw.PreferencesGroup());
     auswahlGruppe(g, [
       { id: 'download', titel: 'Fertige Firmware (für die meisten Boxen)', text: `Neuester Stand von TonUINO TNG für „${board.shortName}“, ${VARIANTS[variant].label}.` },
@@ -453,14 +475,14 @@ export function firmwareAufspielen(f) {
         const b = new Gtk.Button({ label: lokal.laed ? 'Lädt …' : 'Firmware herunterladen', css_classes: ['suggested-action'], valign: Gtk.Align.CENTER, sensitive: allowed && !lokal.laed });
         b.connect('clicked', async () => {
           lokal.laed = true; lokal.problem = null; neu();
-          try { const file = await downloadFirmwareFile(plat().fetch, board, s.variant); if (await plat().files.save(file.fileName, new Blob([file.bytes], { type: 'application/octet-stream' }))) f.meldung(`Firmware gespeichert: „${file.fileName}“.`); }
+          try { const file = await downloadFirmwareFile(plat().fetch, board, s.variant); if (await plat().files.save(file.fileName, new Blob([file.bytes as BlobPart], { type: 'application/octet-stream' }))) f.meldung(`Firmware gespeichert: „${file.fileName}“.`); }
           catch (e) { lokal.problem = e instanceof FirmwareDownloadError ? e.problem : { code: 'unknown', title: 'Das Speichern hat nicht geklappt', explanation: fehlerText(e), steps: ['Noch einmal mit einem anderen Ordner.'] }; }
           lokal.laed = false; neu();
         });
         r.add_suffix(b);
         if (!allowed) r.subtitle = ASK_SHUTDOWN_FIRST;
       }
-      if (st.link) { const b = new Gtk.Button({ label: st.link.label, valign: Gtk.Align.CENTER }); b.connect('clicked', () => void plat().openExternal(st.link.url)); r.add_suffix(b); }
+      if (st.link) { const b = new Gtk.Button({ label: st.link.label, valign: Gtk.Align.CENTER }); b.connect('clicked', () => linkOeffnen(F, st.link.url)); r.add_suffix(b); }
       g.add(r);
     });
     if (lokal.problem) problemGruppen(add, lokal.problem);
@@ -565,10 +587,14 @@ export function firmwareAufspielen(f) {
       const sg = add(new Adw.PreferencesGroup({ title: 'Einstellungen der Box' }));
       const pr = lokal.pruefung;
       const lies = async () => {
+        if (session.run.value !== run) return;
         lokal.pruefung = { step: 'reading' }; neu();
-        try { const read = await readStartSettings(request.serial, request.port, {}); lokal.pruefung = { step: 'done', verdict: judgeSettings(read, request.board.id) }; }
-        catch (e) { lokal.pruefung = { step: 'error', message: fehlerText(e) }; }
-        neu();
+        let was;
+        try { const read = await readStartSettings(request.serial, request.port, {}); was = { step: 'done', verdict: judgeSettings(read, request.board.id) }; }
+        catch (e) { was = { step: 'error', message: fehlerText(e) }; }
+        // Inzwischen läuft schon wieder ein Aufspielen: das hier war die Firmware davor.
+        if (session.run.value !== run) return;
+        lokal.pruefung = was; neu();
       };
       if (!pr) { if (!hold) { lokal.pruefung = { step: 'wait' }; GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => { void lies(); return false; }); } else lokal.pruefung = { step: 'wait' }; }
       const st = lokal.pruefung?.step;
@@ -586,7 +612,7 @@ export function firmwareAufspielen(f) {
       }
     }
     const saved = session.saved.value?.board === request.board.id ? session.saved.value : null;
-    if (saved && !restored) add(gesichert(saved, () => void session.restore(), false));
+    if (saved && !restored) add(gesichert(saved, () => void session.restore(), run.before !== saved));
     const wizard = session.wizard.value;
     const shutdown = wizard.board === request.board.id ? wizard.shutdown : undefined;
     const backup = !!saved && !restored && saved.backup.data.length > 0;
@@ -601,9 +627,9 @@ export function firmwareAufspielen(f) {
       ng.add(r);
     }
     const nb = new Gtk.Box({ spacing: 8 });
-    nb.append(knopf('Andere Platine oder Firmware', () => { lokal.pruefung = null; session.reset(); }));
+    nb.append(knopf('Andere Platine oder Firmware', () => { lokal.quelle = null; session.reset(); }));
     nb.append(new Gtk.Box({ hexpand: true }));
-    nb.append(knopf('Nächste Box bespielen', () => { lokal.pruefung = null; session.dismiss(); }, true));
+    nb.append(knopf('Nächste Box bespielen', () => session.dismiss(), true));
     fuss(nb);
   };
 
@@ -627,7 +653,7 @@ export function firmwareAufspielen(f) {
     }
     problemGruppen(add, problem, kn, () => again({ ignoreUsbMismatch: true }));
     if (holdAgainFits(request.board, problem)) add(kopf('Vor dem nächsten Versuch Play/Pause wieder drücken.', '', 'warn'));
-    if (saved && request.firmware.kind !== 'backup') add(gesichert(saved, boxMayBeChanged(problem) ? () => void session.restore() : undefined, false));
+    if (saved && request.firmware.kind !== 'backup') add(gesichert(saved, boxMayBeChanged(problem) ? () => void session.restore() : undefined, run.before !== saved));
   };
 
   let letzterSchritt = '';
@@ -639,15 +665,15 @@ export function firmwareAufspielen(f) {
     schluessel = k;
     // Wie in „Box einstellen“: beim Neubau im selben Schritt an der Stelle bleiben. Vorher sprang die Seite nach
     // jeder Antwort unter „Mehr“ (Verhalten) nach oben, weil der Fokus auf den ersten Knopf ging.
-    { const vp = seite.get_first_child()?.get_child?.(); if (vp && 'scroll_to_focus' in vp) vp.scroll_to_focus = false; }
-    const pos = seite.get_first_child()?.get_vadjustment?.()?.value;
+    { const vp = (seite.get_first_child() as Gtk.ScrolledWindow)?.get_child?.(); if (vp && 'scroll_to_focus' in vp) vp.scroll_to_focus = false; }
+    const pos = (seite.get_first_child() as Gtk.ScrolledWindow)?.get_vadjustment?.()?.value;
     for (const g of gruppen.splice(0)) seite.remove(g);
     balken = meldung = phasen = null;
     fuss(null);
     // Neuer Schritt: oben anfangen, die Überschrift „Schritt N von M“ soll zu sehen sein.
     const wo = `${s.step}/${run.phase}`;
     if (wo !== letzterSchritt) { letzterSchritt = wo; seite.scroll_to_top(); }
-    else if (pos) { let n = 0; seite.add_tick_callback(() => { const a = seite.get_first_child()?.get_vadjustment?.(); if (!a) return false; a.set_value(pos); return Math.abs(a.value - pos) > 1 && ++n < 30; }); }
+    else if (pos) { let n = 0; seite.add_tick_callback(() => { const a = (seite.get_first_child() as Gtk.ScrolledWindow)?.get_vadjustment?.(); if (!a) return false; a.set_value(pos); return Math.abs(a.value - pos) > 1 && ++n < 30; }); }
     const titel = s.step === 'source' && board?.method === 'esp32' ? 'Update über WLAN' : TITLES[s.step];
     add(kopfzeile(s, board, run.phase === 'done' ? 'done' : run.phase === 'idle' ? 'idle' : 'running', run.phase === 'idle' ? titel : undefined));
     if (run.phase === 'running') return laeuft(run);
@@ -674,6 +700,11 @@ export function firmwareAufspielen(f) {
   const aus = effect(() => {
     void session.wizard.value; void session.port.value; void session.guess.value; void session.saved.value; void session.portGone.value; void verhalten.value; void knownBuild.value;
     const run = session.run.value;
+    // Jeder Lauf fängt neu an: die Einstellungen danach neu lesen, auch wenn die alte Firmware zurückkommt, und Play/Pause
+    // für den nächsten neu bestätigen (K8).
+    if (run.phase === 'running' && !lokal.lief) lokal.pruefung = null;
+    if (run.phase !== 'running' && lokal.lief) lokal.gehalten = false;
+    lokal.lief = run.phase === 'running';
     if (run.phase === 'running' && balken) { balken.fraction = percent(run.status) / 100; balken.text = `${percent(run.status)} %`; meldung.label = run.status.message; zeigePhasen(run); }
     neu();
   });
@@ -691,7 +722,7 @@ export function firmwareAufspielen(f) {
 
 /** Für Fotos: der Assistent auf einem Schritt, z. B. „classic-3-source“ oder „aioplus-5-flash“. */
 export function fotoWizard(arg: string) {
-  const [b, v, step] = arg.split('-');
+  const [b, v, step] = arg.split('-') as [any, any, any];
   let w = chooseVariant(chooseBoard(session.wizard.value, b), v);
   if (step !== 'source' && askShutdown(getBoard(b))) w = chooseShutdown(w, 'switch');
   set(goTo(w, step === 'flash' ? 'verhalten' : step));

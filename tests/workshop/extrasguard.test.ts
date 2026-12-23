@@ -5,7 +5,9 @@ import { gunzipSync } from 'node:zlib';
 import type { BaukastenBuild, BaukastenManifest } from '../../src/core/firmware/baukasten';
 import { parseIntelHex, toIntelHex } from '../../src/core/firmware/intelhex';
 import { getBoard } from '../../src/core/firmware/variants';
-import { FlashSession, type StartFlash } from '../../src/features/workshop/flashsession';
+import { boxProfile, releaseDecision } from '../../src/app/state';
+import { boxWritesCards } from '../../src/features/workshop/writeability';
+import { FlashSession, noteFlashed, type StartFlash } from '../../src/features/workshop/flashsession';
 import { backupCheckFor } from '../../src/features/workshop/extrasguard';
 import { knownBuild, knownFrom, noteManifestBuilds, rememberBuild, rememberFlashed } from '../../src/features/workshop/boxbuild';
 import { takeOverExtras } from '../../src/features/workshop/ExtrasLost';
@@ -63,9 +65,41 @@ describe('the check before an update, in the app', () => {
     noteManifestBuilds([knobRing]);
     rememberFlashed({ firmware: { kind: 'download', baukasten: { id: knobRing.id } } });
     expect(knownBuild.value).toMatchObject({ id: knobRing.id, from: 'flashed' });
-    rememberFlashed({ firmware: { kind: 'backup' } });
-    expect(knownBuild.value?.id).toBe(knobRing.id);
     rememberFlashed({ firmware: { kind: 'download' } });
     expect(knownBuild.value).toBeNull();
+  });
+
+  it('after the old firmware went back on, the old build counts, not the one it replaced (K11)', async () => {
+    const writes = manifest.builds.find((b) => b.id === 'classic-3-writeCard')!;
+    noteManifestBuilds(manifest.builds);
+    const back = (data: Uint8Array) => rememberFlashed({ firmware: { kind: 'backup', image: { data } } });
+    const put = () => rememberFlashed({ firmware: { kind: 'download', baukasten: { id: writes.id } } });
+    await put();
+    expect(boxWritesCards.value).toBe(true);
+    await back(new Uint8Array(imageOf(knobRing)));
+    expect(knownBuild.value).toMatchObject({ id: knobRing.id, from: 'read' });
+    expect(boxWritesCards.value).toBe(false);
+    // Not one of the builds: nothing is known about its extras.
+    await put();
+    await back(firmwareBytes(3000, 5));
+    expect(knownBuild.value).toBeNull();
+    expect(boxWritesCards.value).toBe(false);
+    // The one that writes cards went back on.
+    await back(new Uint8Array(imageOf(writes)));
+    expect(knownBuild.value?.id).toBe(writes.id);
+    expect(boxWritesCards.value).toBe(true);
+  });
+
+  it('the version of the firmware counts from the upload on, without the Box-Logbuch (K2)', () => {
+    const request = (image: Uint8Array) => ({ board: getBoard('classic'), firmware: { ...readyMade(new Uint8Array(image)), kind: 'backup' } }) as unknown as StartFlash;
+    noteFlashed(request(imageOf(knobRing)));
+    expect(boxProfile.value).toBe('tng');
+    expect(releaseDecision.value).toEqual({ release: 'newer', detected: true });
+    // The old one goes back on: it says 2.1, or nothing at all.
+    noteFlashed(request(new TextEncoder().encode('....TonUINO Version 2.1\0....')));
+    expect(boxProfile.value).toBe('classic21');
+    noteFlashed(request(firmwareBytes(3000, 5)));
+    expect(boxProfile.value).toBeNull();
+    expect(releaseDecision.value.detected).toBe(false);
   });
 });

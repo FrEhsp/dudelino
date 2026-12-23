@@ -28,6 +28,8 @@ mod loudness;
 #[cfg(desktop)]
 mod nfc;
 #[cfg(desktop)]
+mod opus;
+#[cfg(desktop)]
 mod pick;
 // "Anhören": the computer's own player (symphonia and cpal), not the WebView's.
 #[cfg(desktop)]
@@ -397,6 +399,9 @@ pub fn run_dienst() {
         .plugin(tauri_plugin_opener::init())
         .manage(state)
         .setup(|app| {
+            // No second icon in the Dock next to the app this service belongs to.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             volumes::start_watcher(app.handle().clone());
             dienst::serve(app.handle());
             Ok(())
@@ -410,6 +415,7 @@ pub fn run_dienst() {
             dienst::dienst_pick_folder,
             dienst::dienst_save,
             dienst::dienst_drop,
+            dienst::dienst_temp,
         ))
         .build(tauri::generate_context!("tauri.dienst.conf.json"))
         .expect("error while running the TonUINO Studio service")

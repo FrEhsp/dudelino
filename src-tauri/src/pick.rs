@@ -2,7 +2,7 @@
 //! registered in the allow-list, so the WebView can read it afterwards.
 
 use crate::error::{blocking, CmdError, CmdResult};
-use crate::util::natural_cmp;
+use crate::util::{name_text, natural_cmp, path_from, path_text};
 use crate::SharedState;
 use serde::Serialize;
 use std::fs;
@@ -59,12 +59,12 @@ fn matches_ext(name: &str, extensions: &[String]) -> bool {
 /// so album grouping sees the same paths on every platform.
 pub fn walk(root: &Path, extensions: &[String]) -> CmdResult<Vec<PickedFile>> {
     let mut out = Vec::new();
-    let top = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let top = root.file_name().map(name_text).unwrap_or_default();
     let mut stack: Vec<(PathBuf, String, usize)> = vec![(root.to_path_buf(), top, 0)];
     while let Some((dir, prefix, depth)) = stack.pop() {
         let rd = fs::read_dir(&dir).map_err(|e| CmdError::io(&e, dir.display()))?;
         for entry in rd.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = name_text(&entry.file_name());
             if is_junk(&name) {
                 continue;
             }
@@ -85,7 +85,7 @@ pub fn walk(root: &Path, extensions: &[String]) -> CmdResult<Vec<PickedFile>> {
                 return Err(CmdError::new("too-many-files", format!("more than {MAX_FILES} files in {}", root.display())));
             }
             out.push(PickedFile {
-                path: entry.path().to_string_lossy().into_owned(),
+                path: path_text(&entry.path()),
                 name,
                 size: meta.len(),
                 relative_path: Some(rel),
@@ -101,8 +101,8 @@ pub fn walk(root: &Path, extensions: &[String]) -> CmdResult<Vec<PickedFile>> {
 fn picked_file(path: &Path) -> CmdResult<PickedFile> {
     let meta = fs::metadata(path).map_err(|e| CmdError::io(&e, path.display()))?;
     Ok(PickedFile {
-        path: path.to_string_lossy().into_owned(),
-        name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        path: path_text(path),
+        name: path.file_name().map(name_text).unwrap_or_default(),
         size: meta.len(),
         relative_path: None,
     })
@@ -191,8 +191,8 @@ pub async fn dialog_pick_folder(
         st.access.grant_tree(&path, write)?;
         let files = if write { None } else { Some(walk(&path, &extensions.unwrap_or_default())?) };
         Ok(Some(PickedFolder {
-            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned()),
-            path: path.to_string_lossy().into_owned(),
+            name: path.file_name().map(name_text).unwrap_or_else(|| path.to_string_lossy().into_owned()),
+            path: path_text(&path),
             files,
         }))
     })
@@ -222,7 +222,7 @@ pub async fn dialog_save(
 }
 
 fn resolve_dropped(st: &crate::AppState, raw: &str, extensions: &[String]) -> CmdResult<Vec<PickedFile>> {
-    let path = PathBuf::from(raw);
+    let path = path_from(raw);
     // The window event that records the drop may run a moment later.
     let mut dropped = st.access.was_dropped(&path);
     for _ in 0..10 {
@@ -309,7 +309,7 @@ pub fn recent_in(dir: &Path, since_ms: u64, extensions: &[String]) -> Vec<Recent
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     let mut out = Vec::new();
     for entry in rd.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = name_text(&entry.file_name());
         if is_junk(&name) || extensions.is_empty() || !matches_ext(&name, extensions) {
             continue;
         }
@@ -326,10 +326,14 @@ pub fn recent_in(dir: &Path, since_ms: u64, extensions: &[String]) -> Vec<Recent
         if modified_ms < since_ms {
             continue;
         }
-        if PARTIAL.iter().any(|p| dir.join(format!("{name}.{p}")).exists()) {
+        if PARTIAL.iter().any(|p| {
+            let mut n = entry.file_name();
+            n.push(format!(".{p}"));
+            dir.join(n).exists()
+        }) {
             continue;
         }
-        out.push(RecentFile { path: entry.path().to_string_lossy().into_owned(), name, size: meta.len(), modified_ms });
+        out.push(RecentFile { path: path_text(&entry.path()), name, size: meta.len(), modified_ms });
     }
     out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| natural_cmp(&a.name, &b.name)));
     out.truncate(MAX_RECENT);
@@ -353,7 +357,7 @@ pub async fn downloads_recent(
         let Some(dir) = dir else { return Ok(RecentDownloads { folder: None, files: Vec::new() }) };
         let mut files = Vec::new();
         for f in recent_in(&dir, since_ms, &extensions) {
-            if st.access.grant_file(Path::new(&f.path), false).is_ok() {
+            if st.access.grant_file(&path_from(&f.path), false).is_ok() {
                 files.push(f);
             }
         }
@@ -420,6 +424,36 @@ mod tests {
         assert_eq!(mp3.len(), 4);
         assert_eq!(mp3[0].name, "1 Intro.mp3");
         assert_eq!(mp3[0].size, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A name in Latin-1 ("K\xE4se") is readable in the list, and the path
+    /// handed out finds the file again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_are_not_utf8_stay_readable_and_found() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("tonuino-latin1-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dir = root.join(std::ffi::OsStr::from_bytes(b"M\xE4rchen"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(std::ffi::OsStr::from_bytes(b"01 K\xE4se 100%41.mp3")), b"abc").unwrap();
+        let st = crate::AppState::default();
+        st.access.grant_tree(&dir, false).unwrap();
+        let mut found = walk(&dir, &["mp3".to_string()]).unwrap();
+        found.push(picked_file(&path_from(&found[0].path)).unwrap());
+        for f in &found {
+            assert_eq!((f.name.as_str(), f.size), ("01 Käse 100%41.mp3", 3));
+            let path = st.access.check(&f.path, crate::access::Access::Read).unwrap();
+            assert_eq!(fs::read(path).unwrap(), b"abc");
+        }
+        assert_eq!(found[0].relative_path.as_deref(), Some("Märchen/01 Käse 100%41.mp3"));
+        // The address says nothing the allow-list would let through.
+        assert!(st.access.check("file:///etc/passwd", crate::access::Access::Read).is_err());
+        assert!(st.access.check(&format!("{}/%2E%2E/x.mp3", path_text(&dir)), crate::access::Access::Read).is_err());
+        assert!(st.access.check("file:///tmp/a%00b", crate::access::Access::Read).is_err());
+        // An ordinary path stays as it is.
+        assert_eq!(path_text(Path::new("/tmp/Käse 100%41.mp3")), "/tmp/Käse 100%41.mp3");
         let _ = fs::remove_dir_all(&root);
     }
 

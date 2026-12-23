@@ -101,6 +101,14 @@ describe('prepareAlbum', SLOW, () => {
     expect(parseId3v2(fresh.files[0])?.tags).toEqual({ title: '04 Abendlied', artist: 'Oma', album: 'Gute-Nacht-Lieder von Oma' });
   });
 
+  it('keeps who sings each song in a new folder by many (Prüfung M9)', async () => {
+    const songs = () => [track(monoMp3(), 'a.mp3', { artist: 'Anna' }), track(monoMp3(), 'b.mp3', { artist: 'Ben' }), { ...track(monoMp3(), 'c.mp3', { artist: 'Der Mond' }), title: 'Der Mond', titleAuto: true }];
+    for (const artist of [undefined, 'Verschiedene Interpreten']) {
+      const { files } = await run(album(songs(), { artist, kind: 'musik' }), options({ stripTags: true }));
+      expect(files.map((f) => parseId3v2(f)?.tags.artist)).toEqual(['Anna', 'Ben', artist]);
+    }
+  });
+
   it('brings an album to the target loudness with the same change for every MP3', async () => {
     const tracks = [track(monoMp3(), '01.mp3'), track(stereoMp3(), '02.mp3')];
     const before = await Promise.all([analyzeBytes(monoMp3()), analyzeBytes(stereoMp3())]);
@@ -491,6 +499,18 @@ describe('prepareAlbum', SLOW, () => {
     expect(rest.files).toEqual(whole.files.slice(1));
   });
 
+  it('names a part after its longest chapter, not after the opening before it', async () => {
+    const chapters = [
+      { startSec: 0, title: 'Vorspann' },
+      { startSec: 0.8, title: 'Kapitel 1 – Der Wald' },
+      { startSec: 3, title: 'Kapitel 2 – Der See' },
+      { startSec: 5.6, title: 'Abspann' },
+    ];
+    const m4b = buildMp4({ sampleRate: SR, channels: 1, packets: pcmPackets([synth(SR, [{ sec: 6, freq: 440 }])], 1024), frameSamples: 1024, chapters });
+    const { jobs } = await run(album([track(m4b, 'Buch.m4b', { durationSec: 1500, chapters })], { split: 'chapters' }), options({ minPartSec: 1, parallel: 2 }));
+    expect(jobs.map((j) => j.title)).toEqual(['Kapitel 1 – Der Wald', 'Kapitel 2 – Der See']);
+  });
+
   it('goes on with a converted file after the chapters on the card', async () => {
     const tones = [
       { sec: 2, freq: 440, amp: 0.2 },
@@ -548,6 +568,54 @@ describe('prepareAlbum', SLOW, () => {
     // Measured on its own, it would have got another change.
     const alone = await run(album([second]), options({ normalizeLoudness: true }));
     expect(alone.gain).not.toEqual(whole.gain);
+  });
+
+  describe('songs from many albums (Prüfung M5)', () => {
+    /** The same sound, as loud as `amp`. */
+    const song = (amp: number, name: string, info: TrackInfo) => track(encodeMp3([sine(SR, 440, 3, amp)], SR, 96), name, info);
+    const lufsOf = async (bytes: Uint8Array) => albumLoudness([await audio.analyze(bufferSource(bytes))]);
+    const spread = (l: number[]) => Math.max(...l) - Math.min(...l);
+    const both = (a: TrackInfo, b: TrackInfo) => [song(0.5, '01 Laut.mp3', a), song(0.05, '02 Leise.mp3', b)];
+    const level = async (tracks: DraftTrack[], patch: Partial<AlbumDraft> = {}, opts: Partial<ProcessOptions> = {}) => {
+      const r = await run(album(tracks, { kind: 'musik', ...patch }), options({ normalizeLoudness: true, ...opts }));
+      return { ...r, lufs: await Promise.all(r.files.map(lufsOf)) };
+    };
+
+    it('brings each to the level, and leaves an album as it was mixed', async () => {
+      const mixed = await level(both({ album: 'A', artist: 'Anna' }, { album: 'B', artist: 'Ben' }));
+      expect(spread(mixed.lufs)).toBeLessThan(2);
+      for (const l of mixed.lufs) expect(Math.abs(l - TARGET_LUFS)).toBeLessThan(1.5);
+      // Without album tags the artists tell it.
+      expect(spread((await level(both({ artist: 'Anna' }, { artist: 'Ben' }))).lufs)).toBeLessThan(2);
+      const same: [string, TrackInfo, TrackInfo, Partial<AlbumDraft>?][] = [
+        ['one album', { album: 'A', artist: 'Anna' }, { album: 'A', artist: 'Ben' }],
+        ['no tags', {}, {}],
+        ['a story and who reads it', { artist: 'Anna' }, { artist: 'Ben' }, { kind: 'hoerbuch' }],
+      ];
+      for (const [name, a, b, patch] of same) expect(Math.abs(spread((await level(both(a, b), patch)).lufs) - 20), name).toBeLessThan(2);
+    });
+
+    it('keeps two songs of one album to each other, also next to others', async () => {
+      const { lufs } = await level([...both({ album: 'A' }, { album: 'A' }), song(0.1, '03 Andere.mp3', { album: 'B' })]);
+      expect(Math.abs(lufs[0] - lufs[1] - 20)).toBeLessThan(2);
+      expect(Math.abs(lufs[2] - TARGET_LUFS)).toBeLessThan(1.5);
+    });
+
+    it('goes on with a stopped transfer at the level of each song, without measuring again', async () => {
+      const tracks = both({ album: 'A' }, { album: 'B' });
+      const whole = await level(tracks);
+      const { backend, analyzed } = countingAnalyze();
+      const rest = await run(album([tracks[1]], { kind: 'musik' }), options({ audio: backend, normalizeLoudness: true, gain: whole.gain }));
+      expect(analyzed).toEqual([]);
+      expect(rest.files).toEqual(whole.files.slice(1));
+    });
+
+    it('says that each was changed by itself', async () => {
+      const prepared = await prepareAlbum(album(both({ album: 'A' }, { album: 'B' }), { kind: 'musik' }), options({ normalizeLoudness: true }));
+      prepared.close();
+      expect(prepared.levelEach).toBe(true);
+      expect(prepared.levelDb).toBeUndefined();
+    });
   });
 
   it('names the file with its path in the picked folder, where many files share a name', async () => {

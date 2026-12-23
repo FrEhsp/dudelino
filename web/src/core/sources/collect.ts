@@ -182,7 +182,7 @@ async function seriesData(net: Net, entry: Extract<CatalogEntry, { type: 'link' 
     }
   }
   for (const url of [...known, ...newOnes]) if (!(url in pages) && cache[url]) pages[url] = cache[url].facts;
-  return { links, pages, from };
+  return { links, pages, from, ...(read < series.urls.length ? { incomplete: true } : {}) };
 }
 
 /** Fetches the sources of every included entry. Never throws: failures are stored per entry. */

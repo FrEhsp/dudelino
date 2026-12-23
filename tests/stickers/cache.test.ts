@@ -91,4 +91,18 @@ describe('LeaseCache', () => {
     expect((await cache.lease('a', fixed)).value.name).toBe('a');
     expect(fixed).toHaveBeenCalledTimes(1);
   });
+
+  it('clear() frees everything, leased values with their last release', async () => {
+    const { cache, freed, load } = setup(100);
+    (await cache.lease('a', load('a', 10))).release();
+    const b = await cache.lease('b', load('b', 10));
+    cache.clear();
+    expect(freed).toEqual(['a']);
+    expect(cache.usage).toBe(0);
+    b.release();
+    expect(freed).toEqual(['a', 'b']);
+    const again = load('a', 10);
+    (await cache.lease('a', again)).release();
+    expect(again).toHaveBeenCalledTimes(1);
+  });
 });

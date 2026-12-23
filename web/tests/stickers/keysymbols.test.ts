@@ -9,6 +9,8 @@ describe('Tasten-Sticker (TODO 0.3 #94, forum 2130/9551)', () => {
   it('one sticker per key, as many as the box has keys', () => {
     expect(keyStickers(5).map((s) => s.key)).toEqual(['Zurück', 'Play/Pause', 'Vor', 'Leiser', 'Lauter']);
     expect(keyStickers(5).map((s) => s.mark.main)).toEqual(['prev', 'playpause', 'next', 'minus', 'plus']);
+    // Swapped pairs: the sign is what the key does.
+    expect(keyStickers(5, { shortPressVolume: true }).map((s) => s.mark.main)).toEqual(['minus', 'playpause', 'plus', 'prev', 'next']);
     expect(keyStickers(3).map((s) => s.key)).toEqual(['Zurück', 'Play/Pause', 'Vor']);
   });
 

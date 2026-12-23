@@ -302,6 +302,31 @@ describe('one number and the flap line (audit 20.10.2026, TODO #91)', () => {
   });
 });
 
+describe('the number of an episode is never lost (Frank 21.12.2026: „Folge 38“ verschwindet)', () => {
+  const item: StickerItem = { key: 'f5', title: 'Die Weihnachtsmänner', spineAuto: 'Bibi Blocksberg', kindWord: 'Hörspiel', episode: 'Folge 38', number: '05', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' }, length: { tracks: 27, durationSec: 64 * 60, story: true } };
+  const base = { r: 226, g: 0, b: 122 };
+  const image = new FakeCanvas(600, 600) as unknown as OffscreenCanvas;
+  const logo = new FakeCanvas(300, 80) as unknown as OffscreenCanvas;
+  const cases = [[83.8, 50.8], [50.8, 83.8], [63.5, 38.1], [38.1, 63.5], [99, 67.7], [70, 25], [60, 20]].flatMap(([w, h]) =>
+    [true, false].flatMap((withLogo) => [true, false].flatMap((showTitle) => [undefined, false].map((showSpine) => ({ w, h, withLogo, showTitle, showSpine })))));
+  it.each(cases)('$w × $h, logo $withLogo, title $showTitle, strip $showSpine', ({ w, h, withLogo, showTitle, showSpine }) => {
+    // Without title and strip the sticker is the cover alone: nothing to write it on.
+    if (!showTitle && showSpine === false) return;
+    const look = (i: StickerItem) =>
+      (renderSticker({ item: i, picture: { image, palette: { ...palette, swatches: [{ color: base, population: 0.03 }, { color: { r: 128, g: 128, b: 128 }, population: 0.97 }] }, base, generated: false }, design: { ...DEFAULT_DESIGN, style: 'tape', showTitle, showSpine, logo: withLogo ? 'tonuino' : 'none' }, geometry: { ...CARD, widthMm: w, heightMm: h }, pxPerMm: K, font: stickerFont('round'), logo: withLogo ? logo : null }) as unknown as FakeCanvas).ctx.texts.map((t) => t.text).join(' ');
+    expect(look(item).match(/38/g), look(item)).toHaveLength(1);
+    // Cards of a folder with a series say it as before.
+    const known = look({ ...item, episode: undefined, spineAuto: undefined, series: 'Bibi Blocksberg, Folge 38' });
+    expect(known.match(/38/g), known).toHaveLength(1);
+  });
+  it('also when it stood in the title together with the name', () => {
+    const texts = draw({ title: 'Bibi Blocksberg, Folge 38: Die Weihnachtsmänner', spineAuto: 'Bibi Blocksberg' }, base).texts.map((t) => t.text).join(' ');
+    expect(texts).toMatch(/Folge\s38/);
+    const brackets = draw({ title: 'Das Kürbisfest (Folge 50)', spineAuto: 'Bibi & Tina', length: { tracks: 8, durationSec: 41 * 60, story: true } }, base).texts.map((t) => t.text).join(' ');
+    expect(brackets).toMatch(/Kürbisfest Folge\s50 · 41\sMin\.$/);
+  });
+});
+
 describe('the back of "Kassette" in the colours of its front (Frank 17.10.2026, audit 20.10.2026)', () => {
   const picture = (base: RGB) => ({ image: new FakeCanvas(600, 600) as unknown as OffscreenCanvas, palette: { ...palette, swatches: [{ color: base, population: 0.03 }, { color: { r: 128, g: 128, b: 128 }, population: 0.97 }] }, base, generated: false });
   const item: StickerItem = { key: 'f5', title: 'Spuckepack', number: '05', icon: Music, flatColor: '#0e76bd', picture: { kind: 'url', url: 'x' } };

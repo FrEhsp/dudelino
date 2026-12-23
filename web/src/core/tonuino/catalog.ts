@@ -1,5 +1,6 @@
 import type { Dir } from '../../platform/types';
 import type { FirmwareProfile } from './card';
+import { coverFolder } from './covers';
 import { modeByCode } from './modes';
 import type { PlanStep, RepairPlan } from './repair';
 import { assertWritable, noteRead, UnreadableCardFile } from './unreadable';
@@ -296,6 +297,22 @@ const byte = (v: unknown): number | undefined => {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KINDS = new Set<string>(CONTENT_KINDS.map((k) => k.id));
 
+type Known<T> = Record<keyof T, true>;
+const CATALOG_KEYS: Known<Catalog> = { app: true, format: true, id: true, name: true, profile: true, profileFrom: true, firmware: true, systemSounds: true, formatChecked: true, swap: true, folders: true, extraCards: true, updatedAt: true };
+const FOLDER_KEYS: Known<CatalogFolder> = { title: true, artist: true, series: true, episode: true, kind: true, card: true, tracks: true, fingerprint: true, cover: true, coverSource: true, color: true, sticker: true, origins: true, levelOffsetDb: true, renumbered: true, addedAt: true, updatedAt: true };
+const TRACK_KEYS: Known<CatalogTrack> = { file: true, title: true, titleAuto: true, durationSec: true, durationExact: true, size: true, origin: true, episode: true };
+const EXTRA_KEYS: Known<ExtraCard> = { id: true, label: true, folder: true, mode: true, special: true, special2: true, version: true, sticker: true, color: true, cover: true };
+const TWEAK_KEYS: Known<StickerTweaks> = { title: true, spine: true, focusX: true, focusY: true, zoom: true, orientation: true, design: true, recipe: true, pictogram: true };
+
+/**
+ * Fields of a newer version: this one does not use them, but writes them back
+ * as they are. Else the first change here would drop them without a word, and
+ * the newer version could not tell.
+ */
+function unknownFields(raw: Record<string, unknown>, known: Record<string, true>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(raw).filter(([k]) => !Object.hasOwn(known, k)));
+}
+
 /** Reads a catalog, tolerating missing or broken fields. Null when it is not a catalog at all. */
 export function parseCatalog(text: string): Catalog | null {
   let raw: unknown;
@@ -317,7 +334,7 @@ export function parseCatalog(text: string): Catalog | null {
         ? v.tracks.filter(isObj).flatMap((t) => {
             const file = str(t.file);
             if (!file) return [];
-            const track: CatalogTrack = { file, title: str(t.title), durationSec: num(t.durationSec), size: num(t.size) };
+            const track: CatalogTrack = { ...unknownFields(t, TRACK_KEYS), file, title: str(t.title), durationSec: num(t.durationSec), size: num(t.size) };
             const origin = str(t.origin);
             if (origin && originIds.has(origin)) track.origin = origin;
             if (t.titleAuto === true && track.title) track.titleAuto = true;
@@ -329,6 +346,7 @@ export function parseCatalog(text: string): Catalog | null {
         : [];
       const card = isObj(v.card) && byte(v.card.mode) ? { mode: byte(v.card.mode)!, special: byte(v.card.special), special2: byte(v.card.special2) } : undefined;
       folders[folderName(n)] = {
+        ...unknownFields(v, FOLDER_KEYS),
         title: str(v.title) ?? `Ordner ${folderName(n)}`,
         artist: str(v.artist),
         series: str(v.series),
@@ -354,7 +372,7 @@ export function parseCatalog(text: string): Catalog | null {
         const folder = byte(c.folder);
         const mode = byte(c.mode);
         if (folder === undefined || mode === undefined) return [];
-        const card: ExtraCard = { id: str(c.id) ?? newId(), label: str(c.label) ?? '', folder, mode, special: byte(c.special) ?? 0, special2: byte(c.special2) ?? 0 };
+        const card: ExtraCard = { ...unknownFields(c, EXTRA_KEYS), id: str(c.id) ?? newId(), label: str(c.label) ?? '', folder, mode, special: byte(c.special) ?? 0, special2: byte(c.special2) ?? 0 };
         if (c.version === 1) card.version = 1;
         const sticker = parseTweaks(c.sticker);
         if (sticker) card.sticker = sticker;
@@ -370,6 +388,7 @@ export function parseCatalog(text: string): Catalog | null {
   const sa = isObj(raw.swap) ? byte(raw.swap.a) : undefined;
   const sb = isObj(raw.swap) ? byte(raw.swap.b) : undefined;
   return {
+    ...unknownFields(raw, CATALOG_KEYS),
     app: CATALOG_APP,
     format: num(raw.format) ?? CATALOG_FORMAT,
     id: str(raw.id) ?? newId(),
@@ -432,6 +451,7 @@ function parseTweaks(v: unknown): StickerTweaks | undefined {
   };
   const zoom = num(v.zoom);
   const out: StickerTweaks = {
+    ...unknownFields(v, TWEAK_KEYS),
     title: str(v.title),
     spine: str(v.spine),
     focusX: unit(v.focusX),
@@ -482,17 +502,20 @@ export function catalogContent(c: Catalog): string {
 /**
  * Writes the catalog. A save that would change nothing but the time leaves
  * the file as it is, so a card read for a Paket gets no change from it.
+ * Resolves with the text the card has now.
  */
-export async function saveCatalog(root: Dir, c: Catalog): Promise<void> {
+export async function saveCatalog(root: Dir, c: Catalog): Promise<string> {
   assertWritable(root, CATALOG_FILE);
   const before = (await root.exists(CATALOG_FILE)) ? new TextDecoder().decode(await root.read(CATALOG_FILE)) : null;
   const at = before === null ? undefined : savedAt(before);
   if (at !== undefined && serializeCatalog({ ...c, updatedAt: at }) === before) {
     c.updatedAt = at;
-    return;
+    return before!;
   }
   c.updatedAt = Date.now();
-  await root.write(CATALOG_FILE, new TextEncoder().encode(serializeCatalog(c)));
+  const text = serializeCatalog(c);
+  await root.write(CATALOG_FILE, new TextEncoder().encode(text));
+  return text;
 }
 
 function savedAt(text: string): number | undefined {
@@ -882,7 +905,7 @@ export function moveExtraCards(c: Catalog, from: number, to: number): string[] {
  */
 export function forgetFolder(c: Catalog, folder: number, entries: Iterable<string> = []): string[] {
   const name = folderName(folder);
-  const stray = [...entries].filter((e) => e.startsWith(`${name}.`));
+  const stray = [...entries].filter((e) => coverFolder(e) === name);
   const pictures = [c.folders[name]?.cover, ...c.extraCards.filter((x) => x.folder === folder).map((x) => x.cover), ...stray];
   delete c.folders[name];
   c.extraCards = c.extraCards.filter((x) => x.folder !== folder);

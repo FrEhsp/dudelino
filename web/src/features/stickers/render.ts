@@ -4,12 +4,12 @@
  * at the requested resolution, so the preview and the 300-dpi print come out
  * identical.
  */
-import { isCompact, pictureFrame, placementBox, stickerLayout, type Box, type Slot, type StickerGeometry, type StickerLayout } from '../../core/stickers/layout';
-import { ellipsize, fitLine, fitText, type Measure } from '../../core/stickers/text';
+import { isCompact, pictureFrame, placementBox, safeInset, stickerLayout, type Box, type Slot, type StickerGeometry, type StickerLayout } from '../../core/stickers/layout';
+import { ellipsize, fitLine, fitMark, fitText, MARK_LEAD, MARK_TWO, type Measure } from '../../core/stickers/text';
 import { BLACK, bestTextColor, contrast, fromHex, oklabToRgb, panelColor, rgbToOklab, paperOf, darkeningFor, ensureContrast, inkOnPhoto, lightestCell, luminance, mix, toCss, WHITE, type Palette, type RGB } from '../../core/stickers/color';
 import { DEFAULT_FOCUS_Y, atPrintQuality, blurredBackground, createCanvas, drawContain, drawImageHQ, fitContain, get2d, imageSize, placePicture, type CanvasLike, type Context2D, type DrawableImage, type RectPx } from '../../core/stickers/image';
 import { EDGE_STRIP, flatness } from '../../core/covers/analyse';
-import { fontCss, wordmarkFont, type StickerFont } from './fonts';
+import { fontCss, textMeasure, wordmarkFont, type StickerFont } from './fonts';
 import type { StickerItem, PreparedPicture } from './content';
 import type { StickerDesign } from './design';
 import type { BackInk } from './backside';
@@ -23,7 +23,7 @@ import { MM_PER_INCH } from '../../core/stickers/templates';
  * fonts): shelf stickers kept on this computer are then drawn again instead
  * of showing the old look.
  */
-export const STICKER_LOOK = 11;
+export const STICKER_LOOK = 12;
 
 /** The resolution of print (300 dpi): colours that are measured off the sticker are measured there, in preview too. */
 const MEASURE_PX_PER_MM = 300 / MM_PER_INCH;
@@ -43,7 +43,8 @@ export interface RenderOptions {
    * series brings for its title (Frank, 22.10.2026, TODO #114: „optischer Bug bei den Zahlen“). Missing: the title font.
    */
   numberFont?: StickerFont;
-  /** Narrow type for a long title on the flap of "Kassette". */
+  /** The density the sticker is printed in: its text is measured there (fonts.ts textMeasure). Missing: a sheet's 600 dpi. */
+  textPxPerMm?: number;
 }
 
 const MIN_TITLE_MM = 2.6;
@@ -134,8 +135,11 @@ export function titleShown(item: StickerItem, design: StickerDesign): boolean {
   return design.showTitle || !!item.part;
 }
 
-/** `pictureAspect`: width / height of the picture, so tall pictures (cassette covers) lose less. */
-export function layoutFor(item: StickerItem, design: StickerDesign, geometry: StickerGeometry, hasLogo: boolean, pictureAspect?: number, badgeOn?: boolean): StickerLayout {
+/**
+ * `pictureAspect`: width / height of the picture, so tall pictures (cassette covers) lose less. `band`: Vollbild with
+ * its colour band (a sticker without a picture).
+ */
+export function layoutFor(item: StickerItem, design: StickerDesign, geometry: StickerGeometry, hasLogo: boolean, pictureAspect?: number, badgeOn?: boolean, band = false): StickerLayout {
   return stickerLayout(geometry, {
     // Bildkarte draws itself (bildkarte.ts); on round and square labels, and for the print check of its
     // picture, it is placed as on Klassisch.
@@ -148,7 +152,7 @@ export function layoutFor(item: StickerItem, design: StickerDesign, geometry: St
     // Vollbild is the whole picture with the title on it, no colour band (Frank 17.11.2026: „Ganzes Bild, kein
     // Band“), always edge to edge (Frank 18.11.2026: a cover above a band is Kassette without its strip). The
     // band stays for a sticker without a picture.
-    darken: design.style === 'full' ? true : design.darken,
+    darken: band ? false : design.style === 'full' ? true : design.darken,
     spine: design.showSpine !== false,
   });
 }
@@ -615,12 +619,13 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   const X = (mm: number) => (mm + B) * k;
   const Y = (mm: number) => (mm + B) * k;
   const logoOn = hasLogo(design, o.logo);
+  const inset = safeInset(g);
   const source = imageSize(picture.image);
   let layout = layoutFor(item, design, g, logoOn, source.width / source.height);
   // A generated picture carries its title strip low down, where the wordmark of Vollbild would go: it moves to the top right.
   if (picture.generated && layout.logo && layout.background === 'picture' && !layout.band && !layout.scrim) {
     const l = layout.logo;
-    layout = { ...layout, logo: { ...l, x: W - g.safeMm - l.width, y: g.safeMm, align: 'right', valign: 'top' } };
+    layout = { ...layout, logo: { ...l, x: W - inset.x - l.width, y: inset.y, align: 'right', valign: 'top' } };
   }
   // Kassette without a cover (7-agenten S6, B22): no number tile; the number small on the spine's plate, the
   // title big in ink on paper tinted with the folder's colour, across the cover's window and the flap.
@@ -630,7 +635,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const p = layout.picture;
     const t = layout.text;
     const l = layout.logo;
-    const x = p.x + Math.max(1.6, g.safeMm * 0.6);
+    const x = p.x + Math.max(1.6, (g.over?.safeMm ?? g.safeMm) * 0.6);
     if (t) layout = { ...layout, text: { ...t, x, width: Math.max(1, t.x + t.width - x), maxLines: 3, maxSize: 7.2, cap: 7.2 } };
     if (l && layout.logo) layout = { ...layout, logo: { ...l, x, width: Math.max(1, l.x + l.width - x), align: 'right' } };
   }
@@ -648,7 +653,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       const row = layout.badge ?? layout.logo;
       const pillH = row ? row.height : 0;
       const logoW = layout.logo && o.logo ? pillH * 0.84 + (imageSize(o.logo).width / imageSize(o.logo).height) * pillH * 0.5 : 0;
-      const pills = row ? { h: (pillH + g.safeMm) / H, left: (g.safeMm + logoW) / W, right: (g.safeMm + (layout.badge ? pillH * 2.2 : 0)) / W } : undefined;
+      const pills = row ? { h: (pillH + inset.y) / H, left: (inset.x + logoW) / W, right: (inset.x + (layout.badge ? pillH * 2.2 : 0)) / W } : undefined;
       const win = coverWindow(picture.image, cw, ch, pills, item.zoom !== undefined);
       if (win) Object.assign(focus, { zoom: focus.zoom * win.zoom, focusX: win.x, focusY: win.y });
       // Still cut through a wide line of lettering: this sticker a little smaller, if the switch allows it (V1).
@@ -706,7 +711,7 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     if (layout.badge) pills.push({ x: layout.badge.x + layout.badge.width - badgeW, y: layout.badge.y, width: badgeW, height: layout.badge.height });
     // Each pill on its own: to the top only where it is clearly calmer there and no lettering runs (Momo: the
     // logo off the castle, the number staying on the calm night).
-    const top = g.safeMm;
+    const top = inset.y;
     // Around it too: lettering that starts beside the pill (Karlsson, Mio: the banner „Astrid Lindgren“).
     const near = (r: Box) => ({ x: Math.max(-B, r.x - r.width * 0.25), y: Math.max(-B, r.y - r.height * 0.3), width: r.width * 1.5, height: r.height * 1.6 });
     const moved = pills.map((r) => {
@@ -788,12 +793,8 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     ctx.restore();
   };
 
-  const measureWith =
-    (face: StickerFont['title']): Measure =>
-    (str, size) => {
-      ctx.font = fontCss(face, size * k);
-      return ctx.measureText(str).width / k;
-    };
+  // Measured as in print, whatever this canvas is: the preview breaks lines as the PDF does (S4).
+  const measureWith = (face: StickerFont['title']): Measure => textMeasure(ctx, (px) => fontCss(face, px), k, o.textPxPerMm);
   const measureTitle = measureWith(font.title);
   const measureText = measureWith(font.text);
 
@@ -828,8 +829,9 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     // the busier it is there, the more the darkening covers it.
     const busy = Math.min(1, Math.max(0, (busyRegion(ctx, X(t.x), Y(top), (right - t.x) * k, (t.y + t.height - top) * k) - 0.03) / 0.05));
     if (picture.generated) {
-      layout = layoutFor(item, { ...design, darken: false }, g, logoOn, source.width / source.height);
-      // The band takes the foot: the picture again, in the room above it.
+      layout = layoutFor(item, design, g, logoOn, source.width / source.height, undefined, true);
+      // The band takes the foot, in the flat colour and with writing that reads on it: the picture again, in the room above
+      // it, so its number does not lie under the title (S3, 22.12.2026).
       drawPictureBackground(layout);
     } else scrim = { top: Math.max(layout.scrim.y, top - SCRIM_FADE_MM), alpha: Math.min(busy > 0.3 ? SCRIM_BUSY_MAX : SCRIM_MAX, Math.max(SCRIM_MIN, need, 0.36 + 0.32 * busy)), ink: scrimInk(picture.palette) };
   }
@@ -1053,14 +1055,18 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   let titled = item;
   const head = layout.tape?.head;
   // Only with the flap's line shown does the episode leave the spine: it must stay on the sticker.
-  const said = layout.tape && layout.text && !layout.text.up ? tapeText(item) : undefined;
+  let said = layout.tape && layout.text && !layout.text.up ? tapeText(item) : undefined;
   // A known work names the spine when the folder says no series (TODO #127: „Benjamin Blümchen - …“ as title).
   const named = said ? (said.spine ?? item.work?.name) : (item.spine ?? item.spineAuto ?? item.series ?? item.subtitle)?.trim();
   const foldName = (x?: string) => (x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   // The spine would only repeat the title ("Das Einhorn-Einschlafbuch" twice): it names who wrote or sings it,
   // as a real tape's spine does (Fable 17.11.2026).
   const byAuthor = flat && !item.work && !!said && !!named && !!item.byline && foldName(named) === foldName(item.title) && foldName(item.byline) !== foldName(named);
-  const series = byAuthor ? item.byline! : named || (!layout.text ? item.title.trim() : '');
+  // Without the flap nothing else says "Folge 38": it goes to the name, or to the title along the spine.
+  const ofSeries = layout.text?.up && item.series ? splitEpisode(item.series.trim()).episode : undefined;
+  const alone = !said && layout.tape && !item.part ? (item.episode ?? (ofSeries && `Folge ${ofSeries}`)) : undefined;
+  const series = byAuthor ? item.byline! : (named || (!layout.text ? item.title.trim() : '')) + (alone && head && !named?.includes(alone) ? `, ${alone}` : '');
+  if (alone && layout.text?.up && !item.title.includes(alone)) titled = { ...item, title: `${item.title.trim()}, ${alone}` };
   if (head && tape && series) {
     ctx.save();
     let slot: Box = head;
@@ -1074,7 +1080,8 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     // With a cover the spine in capitals, as the series name on a real tape's spine.
     // A name too long for capitals keeps its own spelling rather than being cut short.
     const upper = flat ? headLines(series.toLocaleUpperCase('de-DE'), measureTitle, slot) : undefined;
-    const fitted = upper && upper.lines[0] === series.toLocaleUpperCase('de-DE') ? upper : headLines(series, measureTitle, slot);
+    const roomy = Math.min(slot.height * 0.5, HEAD_SIZE) * 0.9 - 1e-6;
+    const fitted = upper && upper.size >= roomy && upper.lines[0] === series.toLocaleUpperCase('de-DE') ? upper : headLines(series, measureTitle, slot);
     ctx.font = fontCss(font.title, fitted.size * k);
     ctx.fillStyle = toCss(tape.onBand);
     ctx.textAlign = 'left';
@@ -1094,9 +1101,21 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     // The spine says the series: the flap's title does not say it again (TODO #117, #127).
     if (said && named && !byAuthor) {
       const series = item.series ? splitEpisode(item.series.trim()).name : undefined;
-      titled = { ...titled, title: withoutSeries(item.title, [named, series, item.work?.name]) };
+      const title = withoutSeries(item.title, [named, series, item.work?.name]);
+      // "Bibi Blocksberg, Folge 38: Die Weihnachtsmänner": the number went with the name, the small line says it.
+      const lost = /\b(Folge|Teil)\s*(\d+)\b/i.exec(item.title);
+      if (lost && !item.part && !title.includes(lost[0]) && !/^(Folge|Teil)/.test(said.meta ?? '')) said = { ...said, meta: flapLine({ ...item, episode: `${lost[1].toLowerCase() === 'teil' ? 'Teil' : 'Folge'} ${lost[2]}` }, false) };
+      titled = { ...titled, title };
     }
   }
+  // „Das Kürbisfest (Folge 50)“: that number beside the running time as on every other card.
+  const inBrackets = said && !item.part ? /^(.{3,}?)\s*\((Folge|Teil)\s+(\d+)\)$/i.exec(titled.title.trim()) : null;
+  if (said && inBrackets && !/^(Folge|Teil)/.test(said.meta ?? '')) {
+    said = { ...said, meta: flapLine({ ...item, episode: `${inBrackets[2].toLowerCase() === 'teil' ? 'Teil' : 'Folge'} ${inBrackets[3]}` }, false) };
+    titled = { ...titled, title: inBrackets[1] };
+  }
+  // The number of the episode in the small line: "Folge 38"; it must not get lost where that line is short of room.
+  const episode = /^((?:Folge|Teil|Band|CD)\u00a0\d[^·]*?)(?: ·|$)/.exec(said?.meta ?? '')?.[1];
   // Upright, the line stands on the wordmark's row, left of it, where the field is empty anyway: every
   // sticker then shows it in the same place, also under a title of two lines (final audit 20.10.2026).
   let footLine: { text: string; size: number } | undefined;
@@ -1108,8 +1127,11 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       left = mark.x + mark.width - Math.min(mark.width, Math.min(mark.height * 0.8, 7.5) * (size.width / size.height));
     }
     const room = left - 1.5 - layout.text.x;
-    const size = fitLine(said.meta, measureText, room, ASIDE_MIN_MM, 2.1);
-    if (measureText(said.meta, size) <= room) footLine = { text: said.meta, size };
+    for (const text of [said.meta, ...(episode ? [episode] : [])]) {
+      const size = fitLine(text, measureText, room, ASIDE_MIN_MM, 2.1);
+      // Sizes are written in hundredths of a pixel: a line made to fit exactly may come out a hair wider.
+      if (!footLine && measureText(text, size) <= room + 0.01) footLine = { text, size };
+    }
   }
   // The spine already says the title ("Der kleine Vampir" twice): the flap names who wrote or sings it, as
   // real tapes and CDs do, and the small line goes under it (Fable 17.11.2026).
@@ -1131,16 +1153,20 @@ export function renderSticker(o: RenderOptions): CanvasLike {
     const t = layout.text;
     const room = t.width - 2 * BOX_PAD;
     // Too long for the box ("17 Titel · 1 Std. 4 Min."): the running time alone.
-    const line = [said.meta, said.meta.split(' · ').pop()!].find((m) => measureText(m, fitLine(m, measureText, room, BOX_TEXT, ASIDE_MIN_MM * 0.9)) <= room);
+    const line = [said.meta, said.meta.split(' · ').pop()!, ...(episode ? [episode] : [])].find((m) => measureText(m, fitLine(m, measureText, room, BOX_TEXT, ASIDE_MIN_MM * 0.9)) <= room);
     if (line) {
       const size = fitLine(line, measureText, room, BOX_TEXT, ASIDE_MIN_MM * 0.9);
       const height = size * 1.55;
       const top = stripTop - BOX_GAP - height;
       boxMeta = { text: line, size, top, height };
       // The kind small in capitals over the title, as „HÖRSPIEL“ on a real inlay; whole words, no hyphenated title.
-      const kindTop = item.kindWord && !item.part ? t.y : undefined;
+      // The running time alone in the box: the episode's number joins that word, or takes its place.
+      const kinds = [item.kindWord && !item.part ? item.kindWord : undefined];
+      if (episode && !line.startsWith(episode)) kinds.unshift(...(kinds[0] ? [`${kinds[0]} · ${episode}`] : []), episode);
+      const kind = kinds.map((x) => x?.toLocaleUpperCase('de-DE')).find((x) => x && (kinds.length === 1 || measureText(x, KIND_SIZE) + x.length * KIND_SIZE * 0.12 <= t.width));
+      const kindTop = kind ? t.y : undefined;
       const y = kindTop !== undefined ? t.y + KIND_SIZE * 1.9 : t.y;
-      if (kindTop !== undefined) kindLine = { text: item.kindWord!.toLocaleUpperCase('de-DE'), top: kindTop };
+      if (kindTop !== undefined) kindLine = { text: kind!, top: kindTop };
       layout = { ...layout, text: { ...t, y, height: Math.max(1, top - 1.2 - y), valign: 'top', hyphenGain: 1.15, maxLines: 4 } };
       // The title at the top and the running time right under it, as on a tape inlay (Frank 01.12.2026: „Ich versteh
       // diese mittigen Titel nicht, müssten die nicht oben sein und die Länge darunter?“). The room for the title still
@@ -1151,15 +1177,17 @@ export function renderSticker(o: RenderOptions): CanvasLike {
   }
   // Else the flap's small line takes the place of the subtitle, never making the title smaller.
   if (said?.meta && !boxMeta && !footLine && layout.text && !layout.text.up && !titled.subtitle) {
-    titled = { ...titled, subtitle: said.meta };
-    layout = { ...layout, text: { ...layout.text, aside: true } };
-  }
+    const width = layout.text.width;
+    const fits = said.meta.split(' · ').every((part) => measureText(part, 2.1) <= width);
+    titled = { ...titled, subtitle: episode && !fits ? episode : said.meta };
+    layout = { ...layout, text: { ...layout.text, aside: !episode } };
+  } else if (episode && !boxMeta && !footLine && titled.subtitle && !bylined) titled = { ...titled, subtitle: `${episode} · ${titled.subtitle}` };
 
   // Klassisch: under the title the series or artist, then the line of the cassette's flap ("Folge 50 · 44 Min.",
   // "14 Titel · 52 Min."), filling the panel's empty middle (sticker style audit 20.10.2026: better, blind).
   let meta: string | undefined;
   if (design.style === 'blur' && layout.text && !item.part) {
-    const t = tapeText(item);
+    const t = tapeText({ ...item, episode: undefined });
     // Nothing the title already says ("Unter meinem Bett 8" over "Unter meinem Bett"), as folderSubtitle.
     const named = t.spine && !item.title.toLowerCase().includes(t.spine.toLowerCase()) ? t.spine : undefined;
     titled = { ...titled, subtitle: named };
@@ -1229,18 +1257,18 @@ export function renderSticker(o: RenderOptions): CanvasLike {
       const photo = onPicture && !onBand;
       const inkAt = (spot: Box): RGB =>
         photo ? inkOnPhoto(averageRegion(ctx, X(spot.x), Y(spot.y), spot.width * k, spot.height * k)) : tape ? (onFoot && !flat ? tape.onBand : tape.onPaper) : text;
+      // The official logo is black on transparent: always in the colour of the writing around it.
+      const tint = design.logoTint || design.logo === 'tonuino';
       if (design.logo === 'text') {
         const word = design.logoText.trim();
-        const measureMark: Measure = (str, size) => {
-          ctx.font = wordmarkFont(size * k, font);
-          return ctx.measureText(str).width / k;
-        };
+        const measureMark = textMeasure(ctx, (px) => wordmarkFont(px, font), k, o.textPxPerMm);
         // Straight on the photo: white letters with a dark outline, as titles stand on real covers.
         const outline = photo ? mix(base, BLACK, 0.7) : undefined;
         drawWordmark(ctx, word, { ...l, width: avail, x: l.align === 'right' ? l.x + l.width - avail : l.x }, measureMark, photo ? WHITE : inkAt(l), outline, X, Y, k, font);
-      } else if (o.logo && photo && design.style === 'full' && !layout.text && hasClearBackground(o.logo)) {
+      } else if (o.logo && photo && (design.style === 'full' || isCompact(g)) && !layout.text && hasClearBackground(o.logo) && (tint || traitsOf(o.logo).onWhite)) {
         // Vollbild with only the cover (Frank 18.11.2026: the focus on the cover; as in the forum, no title): the
-        // logo on the same white pill as the number, so it reads on any cover without darkening it.
+        // logo on the same white pill as the number, so it reads on any cover without darkening it. On square labels in
+        // every style: straight on the cover it ran into the cover's own lettering (S2, 22.12.2026).
         const h = l.height;
         const pad = h * 0.42;
         const size = imageSize(o.logo);
@@ -1257,15 +1285,14 @@ export function renderSticker(o: RenderOptions): CanvasLike {
         ctx.fillStyle = 'rgb(255 255 255 / 0.94)';
         ctx.fill();
         ctx.restore();
-        drawContain(ctx, tinted(o.logo, PILL_TEXT), X(x + pad), Y(y + (h - lhh) / 2), lw * k, lhh * k, { alignX: 0.5, alignY: 0.5 });
+        drawContain(ctx, tint ? tinted(o.logo, PILL_TEXT) : o.logo, X(x + pad), Y(y + (h - lhh) / 2), lw * k, lhh * k, { alignX: 0.5, alignY: 0.5 });
       } else if (o.logo) {
         const h = Math.min(l.height * 0.8, 7.5);
         const box = { x: l.align === 'right' ? l.x + l.width - avail : l.x, y: l.valign === 'top' ? l.y : l.valign === 'middle' ? l.y + (l.height - h) / 2 : l.y + l.height - h, width: avail, height: h };
         const align = { alignX: l.align === 'center' ? 0.5 : l.align === 'right' ? 1 : 0, alignY: l.valign === 'top' ? 0 : l.valign === 'middle' ? 0.5 : 1 };
         let img = o.logo;
         let ink: RGB | undefined;
-        // The official logo is black on transparent: always in the colour of the writing around it.
-        if ((design.logoTint || design.logo === 'tonuino') && hasClearBackground(img)) {
+        if (tint && hasClearBackground(img)) {
           const size = imageSize(img);
           const r = fitContain(size.width, size.height, box.width, box.height, align.alignX, align.alignY);
           ink = inkAt({ x: box.x + r.x, y: box.y + r.y, width: r.width, height: r.height });
@@ -1335,14 +1362,19 @@ function drawTitle(
  * short, or the subtitle does not fit after all, the title gets all of the
  * slot and the subtitle is left out.
  */
-export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number }, item: Pick<StickerItem, 'title' | 'subtitle'>, measureTitle: Measure, measureText: Measure) {
+export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; aside?: boolean; cap?: number; hyphenGain?: number; wise?: boolean }, item: Pick<StickerItem, 'title' | 'subtitle'>, measureTitle: Measure, measureText: Measure) {
   const maxSize = Math.min(slot.cap ?? 5.4, slot.height * 0.42, slot.maxSize ?? Infinity);
   const sub = item.subtitle?.trim();
-  const fit = (reserve: number) =>
+  const fit = (reserve: number, maxLines = slot.maxLines): ReturnType<typeof fitText> => {
+    const fitted = fitWith(reserve, maxLines);
+    // "Kokosnuss / und die…" on a small label: rather more lines than a title cut short, where the height allows it.
+    return fitted.truncated && slot.wise && maxLines < 8 ? fit(reserve, maxLines + 1) : fitted;
+  };
+  const fitWith = (reserve: number, maxLines: number) =>
     fitText(item.title.trim(), measureTitle, {
       maxWidth: slot.width,
       maxHeight: Math.max(slot.height - reserve, MIN_TITLE_MM * 1.1),
-      maxLines: slot.maxLines,
+      maxLines,
       maxSize,
       minSize: MIN_TITLE_MM,
       lineHeight: 1.08,
@@ -1350,6 +1382,7 @@ export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; asid
       hyphenGain: slot.hyphenGain ?? (slot.width < 26 ? 1.6 : undefined),
       // Long words break only where the parts of a compound meet ("Regenbogen-fisch", never "Regenbo-genfisch").
       compound: true,
+      wise: slot.wise,
     });
   // Reserve room for at least one subtitle line while fitting the title; a small aside (the flap's line
   // of "Kassette") never makes the title smaller: it goes where room is left, or not at all.
@@ -1360,13 +1393,14 @@ export function fitTitle(slot: Slot & { maxLines: number; maxSize?: number; asid
     const size = slot.hyphenGain !== undefined ? Math.max(2.1, Math.min(3.1, title.size * 0.58)) : Math.min(3.3, Math.max(slot.aside ? ASIDE_MIN_MM : 2.1, title.size * 0.62));
     const room = slot.height - title.height - title.size * 0.38;
     if (room >= size * 1.15) {
-      const fitSub = (maxLines: number, minSize: number) => fitText(sub, measureText, { maxWidth: slot.width, maxHeight: room, maxLines, maxSize: size, minSize, lineHeight: 1.15 });
+      const fitSub = (maxLines: number, minSize: number) => fitText(sub, measureText, { maxWidth: slot.width, maxHeight: room, maxLines, maxSize: size, minSize, lineHeight: 1.15, ...(slot.wise ? { wise: true, compound: true } : {}) });
       // The flap's small line stays one line where it can, a breath smaller rather than broken ("Folge 50 · 44 Min.").
       const one = slot.aside ? fitSub(1, ASIDE_MIN_MM) : undefined;
       subtitle = one && !one.truncated ? one : fitSub(slot.hyphenGain !== undefined ? 3 : 2, Math.min(size, 2.1));
       if (!subtitle.lines.length) subtitle = null;
     }
-    if (title.truncated || !subtitle) {
+    // On "Kassette" the title does not go below its smallest size for a line under it either.
+    if (title.truncated || !subtitle || (slot.wise && title.size < MIN_TITLE_MM - 1e-6 && fit(0).size > title.size + 1e-6)) {
       title = fit(0);
       subtitle = null;
     }
@@ -1448,36 +1482,63 @@ function lightestRegion(ctx: Context2D, x: number, y: number, w: number, h: numb
 const TINTS_PER_LOGO = 8;
 const tintCache = new WeakMap<object, Map<string, CanvasLike>>();
 
-const clearCache = new WeakMap<object, boolean>();
+const traitsCache = new WeakMap<object, LogoTraits>();
+
+/** What a logo looks like, from the pixels of a small copy. */
+export interface LogoTraits {
+  /** Can take one colour and keep its shape. */
+  oneColour: boolean;
+  /** Its own colours read on the white plate of "Vollbild". */
+  onWhite: boolean;
+}
 
 /**
- * Whether a logo has a see-through background (a tenth of it or more),
- * looked at once in a small copy. Only such a logo can take one colour and
- * keep its shape: a JPG or a PNG on a white or coloured ground would become a
- * plain block of colour, so it stays in its own colours.
+ * A logo can take one colour when a tenth of it or more is see-through: a JPG or a PNG on a white or coloured ground
+ * would become a plain block of colour, so it stays in its own colours. The same goes for a filled badge with writing in
+ * another colour on it (a round KiTa logo, a name on a red plate): only its corners are see-through.
  */
-export function hasClearBackground(img: DrawableImage): boolean {
-  const known = clearCache.get(img);
-  if (known !== undefined) return known;
+export function logoTraits(data: ArrayLike<number>, w: number, h: number): LogoTraits {
+  const light: number[] = [];
+  let [x0, y0, x1, y1] = [w, h, -1, -1];
+  for (let i = 0; i < w * h; i++) {
+    if (data[i * 4 + 3] < 200) continue;
+    light.push(luminance({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }));
+    const x = i % w;
+    const y = (i - x) / w;
+    [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  }
+  const clear = w * h - light.length >= (w * h) / 10;
+  if (!light.length) return { oneColour: clear, onWhite: false };
+  const middle = [...light].sort((a, b) => a - b)[light.length >> 1];
+  const stands = (l: number) => (Math.max(l, middle) + 0.05) / (Math.min(l, middle) + 0.05) >= 1.5;
+  const badge = light.length >= (x1 - x0 + 1) * (y1 - y0 + 1) * 0.7 && light.filter(stands).length >= light.length * 0.03;
+  return { oneColour: clear && !badge, onWhite: 1.05 / (middle + 0.05) >= 1.6 };
+}
+
+function traitsOf(img: DrawableImage): LogoTraits {
+  const known = traitsCache.get(img);
+  if (known) return known;
   const w = 'naturalWidth' in img ? img.naturalWidth : img.width;
   const h = 'naturalHeight' in img ? img.naturalHeight : img.height;
   const s = Math.min(1, 64 / Math.max(w, h, 1));
   const cw = Math.max(1, Math.round(w * s));
   const ch = Math.max(1, Math.round(h * s));
-  let clear = false;
+  let traits: LogoTraits = { oneColour: false, onWhite: false };
   try {
     const c = createCanvas(cw, ch);
     const x = get2d(c);
     x.drawImage(img, 0, 0, cw, ch);
-    const data = x.getImageData(0, 0, cw, ch).data;
-    let see = 0;
-    for (let i = 3; i < data.length; i += 4) if (data[i] < 200) see++;
-    clear = see >= (cw * ch) / 10;
+    traits = logoTraits(x.getImageData(0, 0, cw, ch).data, cw, ch);
   } catch {
-    clear = false;
+    // Unreadable pixels: the logo stays in its own colours.
   }
-  clearCache.set(img, clear);
-  return clear;
+  traitsCache.set(img, traits);
+  return traits;
+}
+
+/** Whether a logo can take one colour (logoTraits), looked at once. */
+export function hasClearBackground(img: DrawableImage): boolean {
+  return traitsOf(img).oneColour;
 }
 
 /** The logo in one colour, keeping its shape (transparent PNG or SVG). */
@@ -1522,6 +1583,29 @@ function drawWordmark(ctx: Context2D, word: string, l: Slot, measure: Measure, i
     const ys = [x0, x0 + w].flatMap((x) => [-0.74 * size, 0.1 * size].map((y) => x * sin + y * cos));
     return { min: Math.min(...ys), max: Math.max(...ys), w };
   };
+  const fitted = fitMark(word, measure, { width: l.width * 0.98, height: l.height, maxSize: Math.min(l.height * 0.62, 5.6), minSize: 1.6 });
+  if (fitted.lines.length > 1) {
+    const { size, lines } = fitted;
+    const h = size * MARK_TWO;
+    const top = l.valign === 'top' ? l.y : l.valign === 'middle' ? l.y + (l.height - h) / 2 : l.y + l.height - h;
+    ctx.save();
+    ctx.font = wordmarkFont(size * k, font);
+    ctx.textAlign = l.align === 'center' ? 'center' : l.align === 'right' ? 'right' : 'left';
+    ctx.textBaseline = 'alphabetic';
+    const x = X(l.align === 'right' ? l.x + l.width : l.align === 'center' ? l.x + l.width / 2 : l.x);
+    const at = (i: number) => Y(top + size * (0.74 + i * MARK_LEAD));
+    if (outline) {
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      ctx.lineWidth = size * 0.2 * k;
+      ctx.strokeStyle = toCss(outline);
+      lines.forEach((line, i) => ctx.strokeText(line, x, at(i)));
+    }
+    ctx.fillStyle = toCss(ink);
+    lines.forEach((line, i) => ctx.fillText(line, x, at(i)));
+    ctx.restore();
+    return;
+  }
   // Never louder than the number beside it: at most about half the row's height.
   let size = fitLine(word, measure, l.width * 0.98, Math.min(l.height * 0.62, 5.6), 1.6);
   for (let i = 0; i < 6; i++) {
@@ -1673,11 +1757,13 @@ export function prefersLightText(c: RGB): boolean {
 const HEAD_LINE_HEIGHT = 1.15;
 /** The size the series is written in, mm: capitals 2.2 mm high. */
 const HEAD_SIZE = 3.15;
+/** Smallest name in the band before it is cut short, mm: as the smallest small line. */
+const HEAD_MIN = 2.1;
 
 /**
  * The series in the head band of a portrait cassette sticker: one line if it
- * fits, else "Bibi & Tina · 5", then a breath smaller, and only then the name cut
- * short. The number of the episode always stays: it is what tells two
+ * fits, else "Bibi & Tina · 5", then a breath smaller, then smaller still or in two
+ * lines, and only then the name cut short. The number of the episode always stays: it is what tells two
  * stickers of a series apart (with a title shown it stands on the flap, see tapeText).
  */
 export function headLines(series: string, measure: Measure, head: Pick<Box, 'width' | 'height'>): { size: number; lines: string[] } {
@@ -1685,12 +1771,22 @@ export function headLines(series: string, measure: Measure, head: Pick<Box, 'wid
   const maxSize = Math.min(head.height * 0.5, HEAD_SIZE);
   // A little room: text does not shrink exactly in step with its size, and must not be cut off for a hair.
   const one = (text: string, size = maxSize) => (measure(text, size) <= head.width * 0.97 ? { size, lines: [text] } : undefined);
-  const m = series.match(/^(.*?),\s*Folge\s+(\d+)$/);
+  const m = series.match(/^(.*?),\s*(?:Folge|Teil|Band|CD)\s+(\d+)$/);
   const short = m ? `${m[1]} · ${m[2]}` : undefined;
-  // Only a breath smaller for a long name, then cut short: never a second, smaller line.
+  // A breath smaller for a long name.
   const small = maxSize * 0.9;
   const fitted = one(series) ?? (short ? one(short) : undefined) ?? one(series, small) ?? (short ? one(short, small) : undefined);
   if (fitted) return fitted;
+  // Rather than cut short ("Die Bremer Stadtmus…"): smaller still, or two lines where the band is high enough,
+  // whichever comes out larger (Frank 20.12.2026).
+  const min = Math.min(HEAD_MIN, small);
+  const line = one(series, min) ?? (short ? one(short, min) : undefined);
+  const text = line?.lines[0] ?? short ?? series;
+  const single = line ? { size: fitLine(text, measure, head.width * 0.97, small, min), lines: [text] } : undefined;
+  const two = fitText(short ?? series, measure, { maxWidth: head.width * 0.97, maxHeight: head.height, maxLines: 2, maxSize: small, minSize: min, lineHeight: HEAD_LINE_HEIGHT, wise: true });
+  const double = !two.truncated && two.lines.length === 2 && two.size >= min - 1e-9 ? { size: two.size, lines: two.lines } : undefined;
+  if (single && (!double || single.size >= double.size * 0.85)) return single;
+  if (double) return double;
   if (!m) return { size: small, lines: [ellipsize(series, small, head.width, measure)] };
   const tail = ` · ${m[2]}`;
   return { size: small, lines: [ellipsize(m[1], small, head.width - measure(tail, small), measure) + tail] };

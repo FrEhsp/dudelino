@@ -9,7 +9,7 @@ import { buildIndex, linkKey } from '../../src/core/sources/build';
 import { collectAndBuild, collectInputs, emptyState, MAX_REFRESH_PER_RUN, PAGE_REFRESH_DAYS, readState } from '../../src/core/sources/collect';
 import { Net } from '../../src/core/sources/net';
 import { validateCatalog, validateIndex } from '../../src/core/sources/validate';
-import type { CatalogEntry, SourceCatalog } from '../../src/core/sources/types';
+import type { CatalogEntry, SourceCatalog, SourceIndex } from '../../src/core/sources/types';
 import { fxText } from './sample';
 
 const NOW = new Date('2026-10-13T06:00:00Z');
@@ -44,12 +44,13 @@ function entry(over: Partial<Extract<CatalogEntry, { type: 'link' }>> = {}): Ext
 const catalog = (e = entry()): SourceCatalog => ({ format: 1, updatedAt: '2026-10-13', entries: [e], blocked: [], notUsed: [] });
 
 /** A net that answers from the page fixtures; other episodes are plain pages without facts, `gone` ones answer 404. */
-function pagesNet(opts: { gone?: string[]; failShow?: boolean } = {}) {
+function pagesNet(opts: { gone?: string[]; failShow?: boolean; down?: string[] } = {}) {
   const asked: string[] = [];
   const fetchFn = (async (input: RequestInfo | URL) => {
     const url = String(input);
     asked.push(url);
     if (url === SHOW) return opts.failShow ? new Response('', { status: 503 }) : new Response(fxText('pages/ard-show.html'));
+    if (opts.down?.includes(url)) return new Response('', { status: 500 });
     if (opts.gone?.includes(url)) return new Response('weg', { status: 404 });
     if (url === SCHATZ) return new Response(fxText('pages/ard-episode.html'));
     if (url === NEW) return new Response(fxText('pages/ard-episode-new.html'));
@@ -61,9 +62,9 @@ function pagesNet(opts: { gone?: string[]; failShow?: boolean } = {}) {
   return { net, asked };
 }
 
-async function run(e = entry(), opts: Parameters<typeof pagesNet>[0] = {}, state = emptyState()) {
+async function run(e = entry(), opts: Parameters<typeof pagesNet>[0] = {}, state = emptyState(), previous?: SourceIndex) {
   const { net, asked } = pagesNet(opts);
-  const result = await collectAndBuild(catalog(e), { net, include: ['active'], state, released: [], now: NOW, origins: [] });
+  const result = await collectAndBuild(catalog(e), { net, include: ['active'], state, released: [], previous, now: NOW, origins: [] });
   return { ...result, asked, state };
 }
 
@@ -212,5 +213,39 @@ describe('a series that keeps itself up to date', () => {
   it('leaves out an entry the source said is gone', () => {
     const { index } = buildIndex(catalog(), { now: NOW, feeds: {}, archive: {}, gsb: {}, hosts: {}, released: [], include: ['active'], gone: new Set(['ard-hoerspielklassiker']) });
     expect(index.entries).toEqual([]);
+  });
+});
+
+describe('a page that does not answer for a moment (Prüfbericht netz N7)', () => {
+  const keys = (i: SourceIndex) => i.entries.flatMap((e) => e.items.map((it) => it.key)).sort();
+
+  it('keeps the titles of the last list: the series page, one of two series pages, a title page', async () => {
+    const first = await run();
+    expect(keys(first.index).length).toBeGreaterThan(1);
+    expect(keys(first.index)).toContain(linkKey('ard-hoerspielklassiker', NEW));
+
+    const show = await run(entry(), { failShow: true }, emptyState(), first.index);
+    expect(keys(show.index)).toEqual(keys(first.index));
+    expect(show.report.notes.map((n) => n.note).join()).toMatch(/aus der letzten Liste behalten/);
+
+    // A second series page answers, the first does not: what only the first linked stays.
+    const OTHER = 'https://www.ardsounds.de/sendung/zweite/urn:ard:show:0000000000000001/';
+    const both = await run(entry({ series: { reader: 'ardsounds', urls: [SHOW, OTHER] } }), { failShow: true }, emptyState(), first.index);
+    expect(keys(both.index)).toEqual(keys(first.index));
+
+    const title = await run(entry(), { down: [NEW] }, emptyState(), first.index);
+    expect(keys(title.index)).toEqual(keys(first.index));
+  });
+
+  it('but not one that is gone, or that the series page does not link any more', async () => {
+    const first = await run();
+    const gone = await run(entry(), { gone: [NEW] }, emptyState(), first.index);
+    expect(keys(gone.index)).not.toContain(linkKey('ard-hoerspielklassiker', NEW));
+    // Gone for good, also when the series page is down the next day.
+    const later = await run(entry(), { failShow: true }, gone.state, first.index);
+    expect(keys(later.index)).not.toContain(linkKey('ard-hoerspielklassiker', NEW));
+    const old = structuredClone(first.index);
+    old.entries[0].items.push({ ...old.entries[0].items[1], key: linkKey('ard-hoerspielklassiker', EP('0123456789abcdef')), pageUrl: EP('0123456789abcdef') });
+    expect(keys((await run(entry(), {}, emptyState(), old)).index)).toEqual(keys(first.index));
   });
 });

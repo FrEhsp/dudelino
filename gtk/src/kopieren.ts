@@ -1,10 +1,11 @@
 // „Auf eine andere SD-Karte kopieren“ wie CopyToCardDialog.tsx in 0.7.4: Ordner dieser Karte unter derselben
 // Nummer auf die Karte einer zweiten Box (oder in einen Ordner auf dem Computer). Diese Karte wird nur gelesen.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { folderLabel, formatBytes, plural } from '../../src/app/format';
-import { card, isBuiltInDrive, plat, platform, volumes } from '../../src/app/state';
+import { card, isBuiltInDrive, plat, platform, volumes, workOnCard } from '../../src/app/state';
+import { zurKarte } from './kartenwechsel';
 import { writeGuard } from '../../src/app/writeguard';
 import { loadCatalog, serializeCatalog } from '../../src/core/tonuino/catalog';
 import { cloneCatalog, cloneCovers, cloneSpace, copiedFolders, executeClone, FIRMWARE_NAMES, planClone, prepareExportFolder, soundsFit, takenText } from '../../src/core/tonuino/clone';
@@ -14,12 +15,13 @@ import { folderFiles, readBackupManifest, systemFiles, totalBytes } from '../../
 import { CATALOG_FILE, COVERS_FILE, scanSd } from '../../src/core/tonuino/sd';
 import { copyErrorText, fsName } from '../../src/features/box/rebuildTexts';
 import { anleitungZeile } from './ziffer';
+import { enterDrueckt } from './weg';
 
 const TITEL = 'Auf eine andere SD-Karte kopieren';
 const isAbort = (e) => e?.name === 'AbortError';
 const errorText = (e) => (e?.message ?? String(e));
 
-export function aufAndereKarte(f) {
+export function aufAndereKarte(f: Fenster) {
   const s = card.peek();
   if (!s || s.status !== 'ready' || !s.scan || s.volume.access === 'snapshot') { f.meldung('Keine SD-Karte geöffnet.'); return; }
   const scan = s.scan;
@@ -32,6 +34,8 @@ export function aufAndereKarte(f) {
 
   const dlg = new Adw.Dialog({ title: TITEL, content_width: 640, content_height: 560, can_close: false });
   dlg.connect('close-attempt', () => { if (st.view !== 'running') dlg.force_close(); });
+  // Ohne die SD-Karte, von der kopiert wird, geht nichts; mitten im Kopieren und nach einem Fehler bleibt stehen, was war.
+  const key = zurKarte(f, dlg, () => st.view === 'running' || st.view === 'done' || !!st.error);
   const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar());
   const sw = new Gtk.ScrolledWindow({ hscrollbar_policy: Gtk.PolicyType.NEVER, vexpand: true });
   const clamp = new Adw.Clamp({ maximum_size: 620 });
@@ -58,6 +62,7 @@ export function aufAndereKarte(f) {
     for (const k of rechts) { const b = knopf(k); fuss.append(b); out.push(b); }
     return out;
   };
+  let weiter = null; // Hauptknopf der Seite „Name der anderen Box“
   const fehler = () => { if (st.error) box.append(hinweis(st.error.join('\n'), 'error')); };
   let lauf = null; // nur Balken und Text ändern, nicht die Knöpfe (Audit 2, 1.8)
   const set = (patch) => { lauf = null; Object.assign(st, patch); zeige(); };
@@ -113,7 +118,7 @@ export function aufAndereKarte(f) {
     try {
       const catalog = cloneCatalog(t.catalog, source.catalog, pl, { name: st.name, profile: profil() });
       const covers = cloneCovers(t.covers, source.covers, source.catalog, pl);
-      await writeGuard.during('tracks', () => executeClone(source.root, t.dir, pl, { catalog, covers, signal: ctrl.signal, onProgress: tick }));
+      await writeGuard.during('tracks', () => workOnCard(key, (root) => executeClone(root, t.dir, pl, { catalog, covers, signal: ctrl.signal, onProgress: tick })));
       set({ view: 'done', done: pl });
     } catch (e) {
       const lines = isAbort(e)
@@ -139,7 +144,7 @@ export function aufAndereKarte(f) {
       const neu = () => {
         alle.label = st.chosen.size === folders.length ? 'Keinen' : 'Alle';
         summe.label = `Zusammen ${formatBytes(chosenBytes())}. Auf dieser SD-Karte ändert sich nichts.`;
-        if (weiter) weiter.sensitive = !!st.chosen.size || st.sounds;
+        if (weiter) weiter.sensitive = !!st.chosen.size || (st.sounds && hasSounds);
       };
       for (const x of folders) {
         const c = new Gtk.CheckButton({ active: st.chosen.has(x.number), valign: Gtk.Align.CENTER });
@@ -185,7 +190,7 @@ export function aufAndereKarte(f) {
         }
         const reihe = new Gtk.Box({ spacing: 12 });
         const ersteWahl = !others.length && !direct;
-        reihe.append(knopf([direct ? 'Karte selbst wählen' : 'Andere SD-Karte wählen', () => andereWaehlen('card'), ersteWahl ? ['suggested-action'] : []]));
+        reihe.append(knopf([direct ? 'SD-Karte selbst wählen' : 'Andere SD-Karte wählen', () => andereWaehlen('card'), ersteWahl ? ['suggested-action'] : []]));
         reihe.append(knopf(['Ordner auf dem Computer', () => andereWaehlen('folder')]));
         box.append(reihe);
       }
@@ -229,6 +234,7 @@ export function aufAndereKarte(f) {
         const g = new Adw.PreferencesGroup();
         const n = new Adw.EntryRow({ title: 'Name der anderen Box', text: st.name });
         n.connect('changed', () => { st.name = n.text; });
+        enterDrueckt(n, () => weiter);
         g.add(n);
         const fws = ['tng', 'classic21', 'unknown'];
         const fw = new Adw.ComboRow({ title: 'Welche Firmware hat die andere Box?', model: Gtk.StringList.new([FIRMWARE_NAMES.tng, FIRMWARE_NAMES.classic21, 'Unbekannt']), selected: fws.indexOf(st.otherFw) });
@@ -243,6 +249,7 @@ export function aufAndereKarte(f) {
       fehler();
       const [, go] = knoepfe([], [['Zurück', () => set({ view: 'target', error: null })], [replacing.length ? 'Weiter' : 'Kopieren', () => (replacing.length ? ersetzenFragen(replacing, pl) : los()), ['suggested-action']]]);
       go.sensitive = !!pl.files && !tooSmall;
+      weiter = go;
       return;
     }
     if (v === 'running') {

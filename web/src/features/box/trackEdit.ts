@@ -10,7 +10,8 @@
 import { folderFingerprint, type CatalogFolder } from '../../core/tonuino/catalog';
 import { folderName, isOutOfOrder, type SdFolder } from '../../core/tonuino/sd';
 import type { Dir } from '../../platform/types';
-import { card, rescan, updateCatalog } from '../../app/state';
+import type { CardKey } from '../../app/cardkey';
+import { card, needCard, rescan, updateCatalog } from '../../app/state';
 import { fixOrder, removeTwins } from '../add/session';
 import { emptyEntry } from './shownRows';
 import { isMp3 } from './tagWrite';
@@ -78,20 +79,21 @@ export function noteRewritten(e: CatalogFolder, written: readonly Rewritten[], f
  * After files of a folder got new contents: hidden twins away, the order
  * on the card as before (some players play in the order the files lie),
  * and the catalog up to date. `before` is the folder as scanned before the
- * writes.
+ * writes. With `key` it fails when that card is not the open one any more.
  */
-export async function afterRewrite(dir: Dir, folder: number, before: SdFolder, written: readonly Rewritten[]): Promise<void> {
+export async function afterRewrite(dir: Dir, folder: number, before: SdFolder, written: readonly Rewritten[], key?: CardKey): Promise<void> {
   if (!written.length) return;
+  if (key) needCard(key);
   const s = card.value;
   if (!s) return;
   await removeTwins(
     dir,
     written.map((w) => w.file),
   ).catch(() => undefined);
-  let scan = await rescan().catch(() => undefined);
+  let scan = await rescan(key).catch(() => undefined);
   if (s.volume.access !== 'snapshot' && !isOutOfOrder(before.tracks)) {
     const now = scan?.folders.find((x) => x.number === folder);
-    if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(s.volume.root, scan, [folder]).catch(() => undefined))?.scan ?? scan;
+    if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(s.volume.root, scan, [folder], key).catch(() => undefined))?.scan ?? scan;
   }
   const after = scan?.folders.find((x) => x.number === folder);
   const sizes = new Map(written.map((w) => [w.file.toLowerCase(), w.size]));
@@ -103,7 +105,7 @@ export async function afterRewrite(dir: Dir, folder: number, before: SdFolder, w
       const e = c.folders[name] ?? (c.folders[name] = emptyEntry(folder));
       noteRewritten(e, written, { before: folderFingerprint(before), after: afterPrint });
     },
-    { touchFolders: known ? [] : [folder] },
+    { touchFolders: known ? [] : [folder], key },
   );
 }
 

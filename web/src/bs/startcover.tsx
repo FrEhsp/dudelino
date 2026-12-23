@@ -4,7 +4,7 @@
 // fehlt es im Cover-Speicher, holt der Speicher es), sonst das bisherige Logo. Gemeinfreie Bilder gestrichen (Frank 14.11. 17:59: „bleib bei denen aus den Empfehlungen“). Form und Farben wie in logo-cover-test/einbau/AUFTRAG.md.
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useMemo } from 'preact/hooks';
+import { useMemo, useRef } from 'preact/hooks';
 import { parseBoxMemory, memoryCatalog } from '../core/tonuino/remember';
 import { kv } from '../platform/web/idb';
 import { SCHRIFT_D } from './dudeloSchrift';
@@ -21,7 +21,7 @@ export interface StartCover {
   folge?: string;
 }
 
-/** undefined: wird noch gewählt; null: bisheriges Logo. */
+/** undefined: wird noch gewählt; null: keins. In beiden Fällen steht das Dudelino-Zeichen da. */
 export const startCover = signal<StartCover | null | undefined>(undefined);
 
 const zufall = <T,>(xs: readonly T[]): T | undefined => (xs.length ? xs[Math.floor(Math.random() * xs.length)] : undefined);
@@ -133,28 +133,38 @@ type Kandidat = { id: string; titel: string; cover: string; folge?: string };
 
 /**
  * Die Cover für die Startkarte: nur Sendungs-Cover, die man klar erkennt (Frank 14.11. 19:42: „Alles, was man nicht klar erkennt,
- * das kann raus“), aus der festen Liste startkarte-erlaubt.json, und nur von Sendungen, die Entdecken gerade hat. Keine Folgen-Cover.
+ * das kann raus“), aus der festen Liste startkarte-erlaubt.json. Keine Folgen-Cover. Die Liste von Entdecken (200 kB) lädt dafür
+ * nicht mehr (messung-web.md, M5); dass sie jede dieser Sendungen hat, prüft tests/bs/startcover.test.ts.
  */
-export function startcoverAuswahl(entries: readonly { id: string; title: string }[]): Kandidat[] {
-  const da = new Set(entries.map((e) => e.id));
+export function startcoverAuswahl(): Kandidat[] {
   return (startkarteErlaubt.erlaubt as { id: string; titel: string; cover: string }[])
-    .filter((x) => da.has(x.id))
     .map((x) => ({ id: x.id, titel: x.titel.split(' – ')[0].trim() || x.titel, cover: x.cover }));
 }
 
-async function entdeckenEintraege(): Promise<Kandidat[]> {
-  const { peekKept, teaserIndex } = await import('../features/sources/state');
-  peekKept();
-  for (let i = 0; i < 15 && !teaserIndex.peek(); i++) await new Promise((r) => setTimeout(r, 100));
-  return startcoverAuswahl(teaserIndex.peek()?.entries ?? []);
-}
+/** So lange sucht die Startkarte höchstens nach einem Cover; danach bleibt das Dudelino-Zeichen (Messung 22.12.2026, Fund 2). */
+const HOECHSTENS_MS = 4000;
+/** „Daten sparen“ im Browser: kein fremdes Cover. */
+const datenSparen = () => typeof navigator !== 'undefined' && !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
-/** Ein Entdecken-Cover, zufällig; gelingt eins nicht (offline, ohne CORS), das nächste. Kleine Bilder (unter 100 px) zählen nicht. Höchstens sechs Versuche. */
+/**
+ * Lässt sich das Bild laden? Als gewöhnliches <img>, ohne es zu lesen: schlägt das fehl (kein Netz, gesperrt), bleibt es
+ * still. Ein fetch() meldet Firefox dagegen als Fehler der Seite (Schlussprüfung 23.12.2026, Nr. 7).
+ */
+const erreichbar = (url: string) => new Promise<boolean>((r) => {
+  const img = new Image();
+  img.referrerPolicy = 'no-referrer';
+  img.onload = () => r(true);
+  img.onerror = () => r(false);
+  img.src = url;
+});
+
+/** Ein Entdecken-Cover, zufällig; gelingt eins nicht (offline, ohne CORS), noch ein zweites. Kleine Bilder (unter 100 px) zählen nicht. */
 async function entdeckenCover(): Promise<StartCover | undefined> {
-  const eintraege = (await entdeckenEintraege().catch(() => [])).sort(() => Math.random() - 0.5).slice(0, 6);
+  const eintraege = startcoverAuswahl().sort(() => Math.random() - 0.5).slice(0, 2);
   if (!eintraege.length) return undefined;
-  const { coverSrc, ensureCover } = await import('../features/sources/coverCache');
+  const { coverSrc, ensureCover, storedCover } = await import('../features/sources/coverCache');
   for (const e of eintraege) {
+    if (!(await storedCover(e.cover)) && !(await mitFrist(erreichbar(e.cover), 3000))) continue;
     await mitFrist(ensureCover(e.cover), 3000);
     const src = coverSrc(e.cover);
     // Nur ein Bild aus dem Cover-Speicher (Blob): fremde Seiten ohne CORS geben keine Farben her.
@@ -167,7 +177,8 @@ async function entdeckenCover(): Promise<StartCover | undefined> {
 
 async function waehle(nurEntdecken = false): Promise<StartCover | null> {
   const eigen = nurEntdecken ? undefined : await mitFrist(eigenesCover().catch(() => undefined), 3000);
-  return eigen ?? (await entdeckenCover()) ?? null;
+  if (eigen) return eigen;
+  return datenSparen() ? null : (await entdeckenCover()) ?? null;
 }
 
 let gestartet = false;
@@ -175,7 +186,7 @@ let gestartet = false;
 export function startCoverWaehlen(): void {
   if (gestartet) return;
   gestartet = true;
-  void waehle().then((c) => { startCover.value = c; if (c) void tabBild(c); }, () => (startCover.value = null));
+  void mitFrist(waehle(), HOECHSTENS_MS).then((c) => c ?? null).then((c) => { startCover.value = c; if (c) void tabBild(c); }, () => (startCover.value = null));
 }
 
 /**
@@ -225,10 +236,38 @@ fotoModus('startcover', async (arg) => {
 
 let naechsteId = 0;
 
-/** Rücken, Cover und Klappe im Kartenmaß 86 × 54 (Teile eines SVG mit diesen Koordinaten). */
-function KartenTeile({ c }: { c: StartCover | undefined }) {
+/** Das Dudelino-Zeichen in denselben Maßen (bilder/dudelo-icon.svg). */
+const ZEICHEN = (
+  <>
+    <path d="M3.2 0H13V54H3.2Q0 54 0 50.8V3.2Q0 0 3.2 0Z" fill="#9c5d98" />
+    <rect x="1.82" y="4.16" width="9.36" height="6.24" rx="3.12" fill="#fffef9" />
+    <path d="M6.5 47.5V22.68" stroke="#fffef9" stroke-width="2.21" stroke-linecap="round" opacity=".9" />
+    <rect x="14.4" y="0" width="40" height="54" fill="#f8c228" />
+    <ellipse cx="31" cy="37" rx="6.51" ry="4.83" transform="rotate(-20 31 37)" fill="#23262c" />
+    <rect x="35.41" y="13.9" width="2.94" height="23.1" fill="#23262c" />
+    <path d="M36.88 13.9 Q39.4 22.3 46.75 24.4 Q42.55 26.5 38.35 23.35Z" fill="#23262c" />
+    <path d="M55.8 0H82.8Q86 0 86 3.2V50.8Q86 54 82.8 54H55.8Z" fill="#f1e2ef" />
+    <path d="M59.8 9H78.67M59.8 16H72.01" stroke="#9c5d98" stroke-width="3.6" stroke-linecap="round" />
+  </>
+);
+
+/**
+ * Rücken, Cover und Klappe im Kartenmaß 86 × 54 (Teile eines SVG mit diesen Koordinaten). Ohne Cover steht das
+ * Dudelino-Zeichen da, die Karte ist nie leer; kommt das Cover, blendet es darüber ein und das Zeichen aus.
+ */
+function KartenTeile({ c }: { c: StartCover | null | undefined }) {
   const id = useMemo(() => `startcover-${++naechsteId}`, []);
-  if (!c) return <rect x="0" y="0" width="86" height="54" rx="3.2" class="startcover-platz" />;
+  const gleich = useRef(!!c).current;
+  if (gleich && c) return <CoverTeile c={c} id={id} />;
+  return (
+    <>
+      <g class={`startcover-zeichen${c ? ' weg' : ''}`}>{ZEICHEN}</g>
+      {c ? <g class="startcover-ein"><CoverTeile c={c} id={id} /></g> : null}
+    </>
+  );
+}
+
+function CoverTeile({ c, id }: { c: StartCover; id: string }) {
   return (
     <>
       <defs><clipPath id={id}><rect x="14.4" y="0" width="54" height="54" /></clipPath></defs>
@@ -258,10 +297,9 @@ export function CoverLogo({ hoehe, alt }: { hoehe: number; alt: ComponentChildre
   );
 }
 
-/** Startseite: die große Karte (250 px) mit dem Titel klein darunter. Null: das bisherige Zeichen. */
-export function StartKarte({ alt, oeffne }: { alt: string; oeffne?: (quelle: string, folge?: string) => void }) {
+/** Startseite: die große Karte (250 px). Der Name des Covers nur als Tooltip: darunter las er sich wie ein Teil der Meldung. Ohne Cover: das Dudelino-Zeichen. */
+export function StartKarte({ oeffne }: { oeffne?: (quelle: string, folge?: string) => void }) {
   const c = startCover.value;
-  if (c === null) return <img class="status-img" src={alt} alt="" />;
   const karte = (
     <svg class="startkarte-bild" viewBox="0 0 86 54" width="250" height={Math.round((250 * 54) / 86)} aria-hidden="true">
       <KartenTeile c={c} />
@@ -269,8 +307,9 @@ export function StartKarte({ alt, oeffne }: { alt: string; oeffne?: (quelle: str
   );
   return (
     <div class="startkarte">
-      {c?.quelle && oeffne ? <button type="button" class="btn btn-flat startkarte-knopf" aria-label={`${c.titel} in Entdecken`} onClick={() => oeffne(c.quelle!, c.folge)}>{karte}</button> : karte}
-      <p class="caption dim-label startkarte-titel" title={c?.titel}>{c?.titel ?? ' '}</p>
+      {karte}
+      {/* Der Knopf liegt über der Karte: kommt das Cover, bleibt das Bild darunter dasselbe und blendet nur um. */}
+      {c?.quelle && oeffne ? <button type="button" class="btn btn-flat startkarte-knopf" title={c.titel} aria-label={`${c.titel} in Entdecken`} onClick={() => oeffne(c.quelle!, c.folge)} /> : null}
     </div>
   );
 }

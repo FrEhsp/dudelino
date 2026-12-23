@@ -5,7 +5,8 @@
  *
  * - Loudness: one change for the whole folder towards TARGET_LUFS, or
  *   quieter or louder on purpose by the folder's offset (levelTarget), via
- *   planAlbumGain, so the levels between its tracks stay. MP3s change
+ *   planAlbumGain, so the levels between its tracks stay; songs picked from
+ *   many albums each by their own, as when adding (cardLoudnessGroups). MP3s change
  *   losslessly like MP3Gain (global_gain steps, applyGain); a quiet folder
  *   whose loudest sample leaves no room is converted anew with the
  *   converter's true-peak limiter, when "Leise MP3s lauter machen" is on.
@@ -34,6 +35,8 @@ import {
   type Mp3Index,
   type SmallTags,
 } from '../../core/audio';
+import { loudnessGroups } from '../../core/library/grouping';
+import type { CatalogFolder } from '../../core/tonuino/catalog';
 import type { AudioAnalysis, AudioBackend, ByteSource, Dir } from '../../platform/types';
 
 export type SoundJob = 'level' | 'shrink';
@@ -55,6 +58,8 @@ export interface Measured {
   index?: Mp3Index;
   /** Decoded and measured (loudness, peak); only when the job needs it. */
   analysis?: AudioAnalysis;
+  /** What its tags say, to tell an album from picked songs; only when analyzed. */
+  tags?: BasicTags;
 }
 
 /** What happens to one file. */
@@ -72,8 +77,10 @@ export interface FolderPlan {
   lufs?: number;
   /** The change the folder gets (planAlbumGain); undefined when it is close enough or not measured. */
   gain?: AlbumGain;
-  /** Loudness: the folder is within LEVEL_TOLERANCE_DB of the target already. */
+  /** Loudness: the folder is within LEVEL_TOLERANCE_DB of the target already (with `each`: every part of it that could be measured). */
   already?: boolean;
+  /** Songs from many albums: the change of each part by itself (one title, or the titles of one album); `gain` is not set then. */
+  each?: { files: string[]; lufs?: number; gain?: AlbumGain; already?: boolean }[];
   /** The offset the loudness was planned with (dB from TARGET_LUFS, see levelTarget); 0 when as loud as the others. */
   offsetDb: number;
   /** Bytes of the files that change, before and (estimated) after. */
@@ -130,6 +137,10 @@ export async function measureFolder(
     done[i] = scanShare;
     report();
     if (m.index && opts.analyze) {
+      m.tags = await readTags(f.source).then(
+        (t) => t.tags,
+        () => undefined,
+      );
       try {
         m.analysis = await audio.analyze(
           f.source,
@@ -159,6 +170,22 @@ function measuredLoudness(measured: readonly Measured[]): { lufs: number; analys
   return Number.isFinite(lufs) ? { lufs, analyses } : undefined;
 }
 
+/**
+ * Which files keep their loudness to each other: the rule for adding
+ * (loudnessGroups), with the tags of the files on the card. The app writes
+ * the folder's name as the album into every file („Eigene Titel“, on by
+ * default), so one album name for all is no proof of an album when the files
+ * have neither a track number nor an album artist: then the artists decide.
+ */
+export function cardLoudnessGroups(measured: readonly Measured[], folder?: Pick<CatalogFolder, 'kind'>): string[] {
+  const albums = new Set(measured.flatMap((m) => m.tags?.album?.trim() || []));
+  const ours = albums.size === 1 && !measured.some((m) => m.tags?.track || m.tags?.albumArtist);
+  return loudnessGroups({
+    kind: folder?.kind ?? 'sonstiges',
+    tracks: measured.map((m) => ({ title: m.file, source: m.source, info: { artist: m.tags?.artist, albumArtist: m.tags?.albumArtist, album: ours ? undefined : m.tags?.album } })),
+  });
+}
+
 /** Bitrate of a file converted for its loudness: the app's setting, but never below what the file had. */
 function keptBitrate(index: Mp3Index, bitrateKbps: number): number {
   return Math.min(MAX_KEPT_KBPS, Math.max(bitrateKbps, Math.round(index.avgBitrateKbps)));
@@ -180,9 +207,10 @@ function sizes(measured: readonly Measured[], actions: readonly FileAction[], af
  * "Lautstärke anpassen": the folder's change towards TARGET_LUFS, as when
  * adding an album, or towards its own level with `offsetDb` (levelTarget).
  * `bitrateKbps`: the app's setting, for files that are converted (a quiet
- * folder with boostQuietMp3).
+ * folder with boostQuietMp3). `groups` (cardLoudnessGroups): songs from many
+ * albums each get their own change; one that fits already stays as it is.
  */
-export function planLevel(measured: readonly Measured[], opts: { boostQuietMp3: boolean; bitrateKbps: number; offsetDb?: number }): FolderPlan {
+export function planLevel(measured: readonly Measured[], opts: { boostQuietMp3: boolean; bitrateKbps: number; offsetDb?: number; groups?: readonly string[] }): FolderPlan {
   const offsetDb = opts.offsetDb ?? 0;
   const keepAll = (extra: Partial<FolderPlan> = {}): FolderPlan => ({
     job: 'level',
@@ -194,6 +222,22 @@ export function planLevel(measured: readonly Measured[], opts: { boostQuietMp3: 
   });
   const loud = measuredLoudness(measured);
   if (!loud) return keepAll();
+  if (opts.groups && new Set(opts.groups).size > 1) {
+    const actions = keepAll().actions;
+    const each: NonNullable<FolderPlan['each']> = [];
+    let bytesBefore = 0;
+    let bytesAfter = 0;
+    for (const key of new Set(opts.groups)) {
+      const at = measured.flatMap((m, i) => (opts.groups![i] === key && m.index ? [i] : []));
+      if (!at.length) continue;
+      const p = planLevel(at.map((i) => measured[i]), { ...opts, groups: undefined });
+      p.actions.forEach((a, n) => (actions[at[n]] = a));
+      bytesBefore += p.bytesBefore;
+      bytesAfter += p.bytesAfter;
+      each.push({ files: at.map((i) => measured[i].file), lufs: p.lufs, gain: p.gain, already: p.already });
+    }
+    return { job: 'level', actions, lufs: loud.lufs, each, already: each.every((e) => e.already || e.lufs === undefined), offsetDb, bytesBefore, bytesAfter };
+  }
   const { targetLufs, ceilingDb } = levelTarget(offsetDb);
   if (Math.abs(targetLufs - loud.lufs) < LEVEL_TOLERANCE_DB) return keepAll({ lufs: loud.lufs, already: true });
   const gain = planAlbumGain({ lufs: loud.lufs, mp3Peaks: measured.filter((m) => m.index && m.analysis).map((m) => m.analysis!.peak), boostQuietMp3: opts.boostQuietMp3, targetLufs, ceilingDb });
@@ -346,14 +390,38 @@ export interface FolderRun {
  * same once read back from the card stops the run (the card misbehaves).
  * `onFile(done, total, fraction)` reports the progress. Stopping keeps what
  * is written; the result says what (also in `into` when the run throws).
+ * With `whole` it stops only as long as nothing is written: half an album
+ * louder than the other half would be worse than before.
  */
 export async function runFolderPlan(
   dir: Dir,
   measured: readonly Measured[],
   plan: FolderPlan,
-  opts: { audio: AudioBackend; signal: AbortSignal; onFile?: (done: number, total: number, fraction: number) => void; into?: FolderRun },
+  opts: { audio: AudioBackend; signal: AbortSignal; onFile?: (done: number, total: number, fraction: number) => void; into?: FolderRun; whole?: boolean },
 ): Promise<FolderRun> {
   const run: FolderRun = opts.into ?? { written: [], left: [] };
+  const ctl = new AbortController();
+  let writing = false;
+  const stop = () => {
+    if (!opts.whole || !writing) ctl.abort();
+  };
+  if (opts.signal.aborted) stop();
+  opts.signal.addEventListener('abort', stop);
+  try {
+    await runFiles(dir, measured, plan, { ...opts, signal: ctl.signal, onWrite: () => (writing = true) }, run);
+  } finally {
+    opts.signal.removeEventListener('abort', stop);
+  }
+  return run;
+}
+
+async function runFiles(
+  dir: Dir,
+  measured: readonly Measured[],
+  plan: FolderPlan,
+  opts: { audio: AudioBackend; signal: AbortSignal; onFile?: (done: number, total: number, fraction: number) => void; onWrite: () => void },
+  run: FolderRun,
+): Promise<void> {
   const todo = measured.flatMap((m, i) => {
     const a = plan.actions[i];
     return a.kind === 'keep' ? [] : [{ m, a }];
@@ -380,6 +448,7 @@ export async function runFolderPlan(
       continue;
     }
     if (opts.signal.aborted) break;
+    opts.onWrite();
     const edges = await fileEdges(blob);
     await dir.write(m.file, blob);
     if (!(await sameOnCard(dir, m.file, edges))) {
@@ -388,5 +457,4 @@ export async function runFolderPlan(
     run.written.push({ file: m.file, oldSize: m.source.size, size: blob.size, durationSec: check.index.durationSec });
   }
   opts.onFile?.(todo.length, todo.length, 1);
-  return run;
 }

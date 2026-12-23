@@ -1,6 +1,6 @@
 // Werkstatt: Box verbinden (wie PortPicker/ConnectCard) und das Box-Logbuch (wie LogbookTool.tsx in 0.7.4).
 // Die Arbeit machen logSession, Logbook und boxFacts aus 0.7.4; hier ist nur die Oberfläche neu.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -17,7 +17,7 @@ import { AFTER_CALIBRATION, BatCalibration, batNote, calibrationOffered, gapWarn
 import { parseLogLine } from '../../src/core/firmware/logline';
 import { cloneAdvice, detectClonePlayer } from '../../src/core/tonuino/mp3clone';
 import { trackCounts } from '../../src/features/cards/items';
-import { beimWeg } from './weg';
+import { beimWeg, menueMitTipp } from './weg';
 
 const fehlerText = (e: any) => (e?.message ?? String(e));
 const TON = { ok: 'success', warn: 'warning', error: 'error' };
@@ -57,18 +57,18 @@ function zeile(t: string, klassen: string[] = []) {
  * Liest die Liste alle 2 Sekunden neu, solange die Gruppe zu sehen ist.
  */
 /** Gibt den USB-Anschluss frei, wenn keine Box-Seite (Logbuch, Tests) mehr offen ist. Dann kann die Firmware ihn nutzen. */
-export function anschlussFreigeben(f) {
+export function anschlussFreigeben(f: Fenster) {
   GLib.idle_add(0, () => {
     const st = f.nav.navigation_stack;
     // Eine Seite im Stapel braucht die Box noch (Box-Werkzeuge, „USB an die Box“ beim Karten-Schreiben: _usbAn).
-    for (let i = 0; i < st.get_n_items(); i++) { const p = st.get_item(i); if (String(p.tag ?? '').startsWith('box-') || p._usbAn) return false; }
+    for (let i = 0; i < st.get_n_items(); i++) { const p = st.get_item(i) as Adw.NavigationPage; if (String(p.tag ?? '').startsWith('box-') || p._usbAn) return false; }
     void logSession.disconnect();
     return false;
   });
 }
 
 /** `o.ohneKnopf`: „Verbinden“ steht beim Aufrufer in der Fußleiste (g._los liefert Beschriftung, Zustand, Klick). */
-export function verbindenGruppe(f, o: { ohneKnopf?: boolean; ohneTitel?: boolean } = {}) {
+export function verbindenGruppe(f: Fenster, o: { ohneKnopf?: boolean; ohneTitel?: boolean } = {}) {
   const g = new Adw.PreferencesGroup({ title: o.ohneTitel ? '' : 'Box verbinden', description: '' });
   const wahl = new Adw.ComboRow({ title: 'Anschluss', model: Gtk.StringList.new([]) });
   const keiner = new Adw.ActionRow({ title: 'Noch keine Box gefunden', subtitle: '', use_markup: false });
@@ -89,7 +89,7 @@ export function verbindenGruppe(f, o: { ohneKnopf?: boolean; ohneTitel?: boolean
     const link = logSession.link.value;
     const ranked = rankPorts(ports);
     const ids = ranked.map((r) => r.port.id);
-    const alt = wahl.model.get_n_items() ? Array.from({ length: wahl.model.get_n_items() }, (_, i) => wahl.model.get_string(i)).join('|') : '';
+    const alt = wahl.model.get_n_items() ? Array.from({ length: wahl.model.get_n_items() }, (_, i) => (wahl.model as Gtk.StringList).get_string(i)).join('|') : '';
     const neu = ranked.map((r) => `${r.port.label}${portDetail(r.port) ? ` · ${portDetail(r.port)}` : ''}`);
     if (neu.join('|') !== alt) wahl.model = Gtk.StringList.new(neu);
     if (!gewaehlt || !ids.includes(gewaehlt)) gewaehlt = preselectPort(ranked, gewaehlt)?.id;
@@ -132,7 +132,7 @@ export function verbindenGruppe(f, o: { ohneKnopf?: boolean; ohneTitel?: boolean
 
 let filter: 'important' | 'all' = 'important';
 
-export function logbuch(f) {
+export function logbuch(f: Fenster) {
   const s = logSession;
   const page0 = new Adw.NavigationPage({ title: 'Box-Logbuch', tag: 'box-logbuch' });
   const split = new Adw.OverlaySplitView({ sidebar_position: Gtk.PackType.END, min_sidebar_width: 320, max_sidebar_width: 400, sidebar_width_fraction: 0.34 });
@@ -183,7 +183,7 @@ export function logbuch(f) {
   const forum = eintrag('Fürs Forum kopieren');
   const oeffnen = eintrag('Logbuch-Datei öffnen …');
   const leeren = eintrag('Leeren');
-  const menueKnopf = new Gtk.MenuButton({ icon_name: 'view-more-symbolic', tooltip_text: 'Mehr', popover: menue });
+  const menueKnopf = menueMitTipp({ icon_name: 'view-more-symbolic', tooltip_text: 'Mehr', popover: menue });
   fuss.append(zahl);
   links.append(fuss);
   split.set_content(links);
@@ -250,7 +250,7 @@ export function logbuch(f) {
     const leerText = emptyLogText({ shown, filter, paused: !!p, live, canConnect: true });
     leer.title = !shown.length && !live && !p ? 'Noch keine Meldungen' : '';
     leer.description = leer.title ? '' : leerText;
-    zumVerbinden.visible = !live && !p && link.kind !== 'connected';
+    zumVerbinden.visible = !live && !p;
     const lines = shown.filter((e) => e.kind === 'line').length;
     let count = !lines ? '' : filter === 'important' ? `${rows.filter((e) => e.kind === 'line').length} wichtige von ${plural(lines, 'Zeile', 'Zeilen')}` : plural(lines, 'Zeile', 'Zeilen');
     if (book.dropped) count += ` · ${plural(book.dropped, 'ältere Zeile', 'ältere Zeilen')} nicht mehr in der Liste`;
@@ -270,6 +270,9 @@ export function logbuch(f) {
     laden.visible = !!load;
     if (load) { ladenText.label = `„${load.name}“ wird gelesen … ${Math.round(load.progress * 100)} %`; ladenBalken.fraction = load.progress; }
     leeren.sensitive = book.entries.length > 0; sichern.sensitive = forum.sensitive = lines > 0; oeffnen.sensitive = !load;
+    // Der Grund, warum etwas grau ist, als Tipp.
+    for (const b of [leeren, sichern, forum]) b.tooltip_text = b.sensitive ? null : 'Das Logbuch ist noch leer';
+    oeffnen.tooltip_text = load ? 'Eine Datei wird gerade gelesen' : null;
     zeichneSeite(book.info, book.issues, link.kind === 'connected');
     akku.zeige(book.info, link.kind === 'connected');
   };
@@ -390,7 +393,7 @@ function akkuGruppe() {
   const aus = () => { ohrAus(); if (uhr) GLib.source_remove(uhr); uhr = 0; };
   feld.connect('apply', async () => {
     const r = readMeter(feld.text);
-    if (!r.ok) { problem = r.problem; return neu(); }
+    if (r.ok === false) { problem = r.problem; return neu(); }
     const gap = gapWarning(r.millivolts, cal.boxMillivolts);
     if (gap && geprueft !== feld.text) { problem = gap; geprueft = feld.text; return neu(); }
     problem = undefined;

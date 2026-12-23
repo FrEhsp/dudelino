@@ -91,6 +91,26 @@ function firstScreenFontPreload(): Plugin {
   };
 }
 
+/**
+ * tests/gtk runs sources of the Linux app, which lie next to this checkout (../gjs): GTK and GLib are
+ * replaced (tests/gtk/gi-stub.ts), packages come from here.
+ */
+function linuxAppSources(): Plugin {
+  const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+  const own = (id: string | undefined) => !!id && /\/gjs\/src\//.test(id);
+  return {
+    name: 'linux-app-sources',
+    enforce: 'pre',
+    // Vitest leaves "gi://…" to Node before it asks a plugin: replaced in the source itself.
+    transform(code, id) {
+      if (own(id)) return { code: code.replace(/^import (\w+) from 'gi:\/\/\w+[^']*';/gm, (_all, name: string) => `import { ${name} } from ${JSON.stringify(here('./tests/gtk/gi-stub.ts'))};`), map: null };
+    },
+    resolveId(id, importer) {
+      if (own(importer) && /^[@a-z]/.test(id)) return this.resolve(id, here('./src/main.tsx'), { skipSelf: true });
+    },
+  };
+}
+
 // Tauri expects a fixed port and does not need the browser to open.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ROOT, ENV_PREFIX);
@@ -110,7 +130,7 @@ export default defineConfig(({ mode }) => {
   const selfUpdate = target === 'desktop' && !android && env.VITE_SELF_UPDATE === 'on';
   return {
     // The web app is installable and has a service worker (scripts/pwa.ts); the apps update in their own way.
-    plugins: [preact(), licenses.main, sourcesReleaseCheck(env, target, entdecken, localList, android), firstScreenFontPreload(), pwaPlugin(target === 'web' && mode !== 'test')],
+    plugins: [preact(), licenses.main, sourcesReleaseCheck(env, target, entdecken, localList, android), firstScreenFontPreload(), pwaPlugin(target === 'web' && mode !== 'test'), mode === 'test' && linuxAppSources()],
     // Relative paths: the web app runs from any folder of a website (for example example.org/test/), not only from the top.
     base: './',
     clearScreen: false,
@@ -120,6 +140,9 @@ export default defineConfig(({ mode }) => {
       alias: [{ find: /^(?:\.\.\/)+sources\/snapshot\/index-v1\.json$/, replacement: fileURLToPath(new URL(bundledList(), import.meta.url)) }],
     },
     define: {
+      // Only vite.desk.config.ts builds a desktop interface.
+      __DESK__: JSON.stringify(''),
+      __LOETPLAN__: JSON.stringify(''),
       // What only the desktop app can do stays out of the web build; the tests see everything.
       __DESKTOP_BUILD__: JSON.stringify(mode === 'test' || target === 'desktop'),
       __SOURCES_ENABLED__: JSON.stringify(entdecken),
@@ -149,6 +172,8 @@ export default defineConfig(({ mode }) => {
     worker: { format: 'es', plugins: licenses.worker, rolldownOptions: { output: { sourcemapExcludeSources: true } } },
     test: {
       environment: 'node',
+      // tests/gtk runs sources of the Linux app, which lie next to this checkout (../gjs).
+      server: { deps: { inline: [/\/gjs\/src\//] } },
       include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
       // The default of 5 s per test: tests with real audio work or builds set a longer one themselves (SLOW in their files).
     },

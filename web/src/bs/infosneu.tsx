@@ -1,5 +1,5 @@
 // „Infos neu suchen …“ und der Interpret, der ein Liedtitel ist (wie fach.ts der GTK-App 0.4.39, Frank 14.11.2026).
-import { card, updateCatalog } from '../app/state';
+import { card, openCardKey, updateCatalog } from '../app/state';
 import { readTrackInfo, type TrackInfo } from '../core/library/tags';
 import { checkedArtist, tidyName } from '../core/library/tidy';
 import { discoverFolder } from '../features/box/discover';
@@ -17,6 +17,7 @@ type Wahl = 'nur' | 'ja';
 export async function infosNeuSuchen(nr: number) {
   const c = card.peek();
   if (!c?.scan || c.status !== 'ready' || !darfAendern()) return;
+  const key = openCardKey();
   let v;
   try { v = await discoverFolder(c.volume.root, c.scan, nr); }
   catch (e) { meldeFehler(`Die Titel-Infos ließen sich nicht lesen: ${fehlerText(e)}`); return; }
@@ -40,7 +41,7 @@ export async function infosNeuSuchen(nr: number) {
     if (wahl === 'ja') x.title = neuName;
     x.artist = neuWer;
     x.updatedAt = Date.now();
-  }, { touchFolders: e ? [] : [nr] }).catch((err) => meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(err)}`));
+  }, { touchFolders: e ? [] : [nr], key }).catch((err) => meldeFehler(`Speichern hat nicht geklappt: ${fehlerText(err)}`));
 }
 
 const geprueft = new Set<string>();
@@ -60,6 +61,7 @@ export async function interpretPruefen(nr: number) {
   const k = `${c.volume.id}|${f.name}|${alt}`;
   if (geprueft.has(k)) return;
   geprueft.add(k);
+  const key = openCardKey();
   const gleich = (a?: string) => !!a && a.trim().toLocaleLowerCase('de') === alt.toLocaleLowerCase('de');
   // Nur lesen, wenn ein Titel so heißt: sonst bleibt alles, wie es ist.
   const titel = new Map(e.tracks.map((t) => [t.file.toLowerCase(), t.title]));
@@ -80,5 +82,5 @@ export async function interpretPruefen(nr: number) {
   await updateCatalog((kat) => {
     const x = kat.folders[f.name];
     if (x && tidyName(x.artist) === alt) { x.artist = neu; x.updatedAt = Date.now(); }
-  }).catch(() => undefined);
+  }, { key }).catch(() => undefined);
 }

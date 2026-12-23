@@ -214,6 +214,17 @@ describe('special cards in the list', () => {
   });
 });
 
+describe('a card of another firmware in the list (mode 6, Always Queue)', () => {
+  const x: ExtraCard = { id: 'f', label: 'Titel 3 bis 7', folder: 5, mode: 6, special: 3, special2: 7 };
+
+  it('can be written while the firmware of the box is not known, and not to a TNG or 2.1 box', () => {
+    const [open] = buildCardItems(undefined, null, [x], 'tng', 'unknown', false);
+    expect([open.unsupported, open.needs, open.summary]).toEqual([undefined, 'TonUINO TNG und 2.1 kennen diese Karte nicht.', 'Hörspiel von-bis (Modus 6)']);
+    expect(open.data).toEqual({ folder: 5, mode: 6, special: 3, special2: 7 });
+    expect(buildCardItems(undefined, null, [x], 'tng')[0].unsupported).toBe('TonUINO TNG und 2.1 kennen diese Karte nicht.');
+  });
+});
+
 describe('adoptLooseExtras', () => {
   it('takes the special cards made without SD card into its list, without doubles', () => {
     const onCard: ExtraCard = { id: 'k', label: 'Stopptanz', folder: 0, mode: 2, special: 0, special2: 0 };

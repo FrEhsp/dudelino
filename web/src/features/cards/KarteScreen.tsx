@@ -24,7 +24,7 @@ import { ChoiceList, type Choice } from '../../ui/components/Schlank';
 import { playCue } from '../../ui/sound';
 import { quietMoment } from '../../ui/quiet';
 import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
-import { boxScan, card, catalog, chooseCardMethod, plat, profile, settings, shelfOpen, type CardMethod } from '../../app/state';
+import { boxScan, card, catalog, chooseCardMethod, firmwareIsKnown, plat, profile, releaseDecision, settings, shelfOpen, type CardMethod } from '../../app/state';
 import { lazyPage } from '../../app/lazyPage';
 import { navigate, routeToHash } from '../../app/router';
 import { handheldWord } from '../../app/device';
@@ -261,7 +261,7 @@ export function KarteScreen({ folder: asked }: { folder?: number }) {
   const play = chosenPlay.value ?? { mode: own.mode, special: own.special ?? 0, special2: own.special2 ?? 0 };
   const data: CardData = { folder, mode: play.mode, special: play.special, special2: play.special2 };
   const counts = useMemo(() => trackCounts(scan), [scan]);
-  const item = singleItem(data, { title: entry?.title, trackCount: scan ? (n) => counts.get(n) : undefined, profile: profile.value, release: settings.value.tngRelease });
+  const item = singleItem(data, { title: entry?.title, trackCount: scan ? (n) => counts.get(n) : undefined, profile: profile.value, release: releaseDecision.value.release, known: firmwareIsKnown.value });
 
   const ways = waysHere();
   const way = ways.find((w) => w.id === settings.value.cardMethod) ?? ways[0];
@@ -380,7 +380,7 @@ function KarteWeg({ folder, data, way, ways, direct, writer, warning, unsupporte
       </p>
     ) : null;
   if (way.id === 'box') {
-    const guide = boxGuide(data, prof, { start: 'blank', access: effectiveAccess(settings.value.adminAccess, prof), trackCount: (n) => counts.get(n), release: settings.value.tngRelease });
+    const guide = boxGuide(data, prof, { start: 'blank', access: effectiveAccess(settings.value.adminAccess, prof), trackCount: (n) => counts.get(n), release: releaseDecision.value.release });
     return (
       <div class="karte-schritte">
         <KarteBild folder={folder} />
@@ -388,11 +388,12 @@ function KarteWeg({ folder, data, way, ways, direct, writer, warning, unsupporte
           <h2 class="warte">An der Box einrichten</h2>
           {guide.ok ? (
             <ol class="schritte">
-              {guide.guide.steps
-                .filter((st) => !st.optional)
-                .map((st) => (
-                  <li>{st.text}</li>
-                ))}
+              {guide.guide.steps.map((st) => (
+                <li>
+                  {st.optional ? <b>Nur falls die Box fragt: </b> : null}
+                  {st.text}
+                </li>
+              ))}
             </ol>
           ) : (
             <p class="zeile-warn">{guide.reason}</p>

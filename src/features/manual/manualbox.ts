@@ -5,6 +5,7 @@
  * special cards on the list. What nobody told the app is the factory setting,
  * and the user can change it.
  */
+import { factoryInvert, invertKind, type InvertKind } from '../../core/firmware/tngstands';
 import type { BoxInfo } from '../../core/firmware/bootlog';
 import type { CardData, FirmwareProfile } from '../../core/tonuino/card';
 import type { ManualBox } from '../../core/tonuino/manual';
@@ -22,6 +23,8 @@ export interface ManualFacts {
   box: ManualBox;
   /** What came from the box itself ("automatisch erkannt"). */
   detected: Set<ManualFact>;
+  /** Whether „Tasten umdrehen“ does anything on this box: not with 5 keys and TNG before 26.10.2026. */
+  invertWorks: boolean;
 }
 
 export function manualFacts(opts: { info?: BoxInfo; profile: FirmwareProfile; build?: KnownBuild | null; specials?: CardData[]; choice?: ManualChoice }): ManualFacts {
@@ -50,12 +53,17 @@ export function manualFacts(opts: { info?: BoxInfo; profile: FirmwareProfile; bu
     detected.delete('buttons');
   }
 
-  let shortPressVolume = true;
-  if (s?.invertVolumeButtons !== undefined) {
+  // 2.1 swaps with 3 and with 5 keys, on from the factory. With 5 keys and an unknown TNG: as labelled.
+  const version = info?.firmware === profile ? { version: info.version, date: info.versionDate } : {};
+  const kind: InvertKind | undefined = profile === 'classic21' || buttons === 3 ? 'three' : invertKind({ buttons: '5', ...version });
+  const invertWorks = kind !== 'none';
+  let shortPressVolume = kind === 'three' && factoryInvert(kind);
+  // Off means the same everywhere; on counts only where it is known to work.
+  if (s?.invertVolumeButtons === false || (s?.invertVolumeButtons && (kind === 'three' || kind === 'five'))) {
     shortPressVolume = s.invertVolumeButtons;
     detected.add('shortPressVolume');
   }
-  if (choice.shortPressVolume !== undefined && choice.shortPressVolume !== shortPressVolume) {
+  if (invertWorks && choice.shortPressVolume !== undefined && choice.shortPressVolume !== shortPressVolume) {
     shortPressVolume = choice.shortPressVolume;
     detected.delete('shortPressVolume');
   }
@@ -85,7 +93,7 @@ export function manualFacts(opts: { info?: BoxInfo; profile: FirmwareProfile; bu
     if (build.preset) box.preset = build.preset;
     if (build.knob || build.light || build.preset) detected.add('extras');
   }
-  return { box, detected };
+  return { box, detected, invertWorks };
 }
 
 /** The line under the title: firmware and keys. */

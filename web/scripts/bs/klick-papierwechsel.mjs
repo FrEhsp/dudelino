@@ -37,7 +37,7 @@ const zieh = async (a, b) => {
 const abziehen = async (slot) => {
   await p.locator(`.sheet-hit[data-slot="${slot}"]`).click(); await w(300);
   if (!(await p.locator('ul.dropdown-menu.show').count())) { await p.locator(`.sheet-hit[data-slot="${slot}"]`).click(); await w(300); }
-  await p.locator('ul.dropdown-menu.show .dropdown-item', { hasText: 'Schon abgezogen' }).click(); await w(600);
+  await p.locator('ul.dropdown-menu.show .dropdown-item', { hasText: /(Nur dieses|Schon) abgezogen/ }).click(); await w(600);
 };
 const papierFeld = () => p.locator('.sticker-leiste .combo-row', { hasText: 'Stickerpapier' }).locator('select');
 const papier = async () => { const s = papierFeld(); return s.evaluate((e) => e.options[e.selectedIndex].text); };
@@ -45,10 +45,15 @@ const nimmPapier = async (name) => { await papierFeld().selectOption({ label: na
 
 await zumSticker();
 await p.getByRole('button', { name: 'Ganzes Blatt' }).click().catch(() => {}); await w(600);
-await p.locator('.sticker-leiste').getByText('Aussuchen …').click(); await w(500);
-await p.locator('.modal').getByRole('button', { name: 'Keine' }).click();
-for (const i of [0, 1, 2, 3, 4]) await p.locator('.modal .auswahl-zeile').nth(i).locator('input[type=checkbox]').check();
-await p.locator('.modal').getByRole('button', { name: 'Fertig' }).click(); await w(1500);
+// Nur die ersten fünf Ordner.
+const nurFuenf = async () => {
+  await p.locator('#sticker-teil-sticker').click(); await w(300);
+  await p.locator('.sticker-kopf').getByRole('button', { name: 'Keine', exact: true }).click();
+  for (const i of [0, 1, 2, 3, 4]) await p.locator('.auswahl-zeile').nth(i).locator('input[type=checkbox]').check();
+  await w(1500);
+};
+await nurFuenf();
+await p.locator('#sticker-teil-papier').click(); await w(300);
 await abziehen(6);
 await zieh(1, 8);
 const erstes = await papier();
@@ -72,6 +77,7 @@ await nimmPapier(anderes);
 await p.reload();
 await p.waitForFunction(() => window.__bsFoto && window.__bsFoto.bereit(), null, { timeout: 60000 });
 await zumSticker();
+await p.locator('#sticker-teil-papier').click(); await w(300);
 if ((await papier()) !== anderes) fehl(`Nach dem Neuladen anderes Papier: ${await papier()}`);
 await nimmPapier(erstes);
 const neu = await blatt();

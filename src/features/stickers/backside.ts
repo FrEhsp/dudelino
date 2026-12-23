@@ -7,7 +7,7 @@
 import { computed } from '@preact/signals';
 import { backListLayout, fitTrackTitle, moreLine, trackListText, wrappedBackList, type BackMode, type BackTrack } from '../../core/stickers/backside';
 import { createCanvas, get2d, type CanvasLike, type Context2D } from '../../core/stickers/image';
-import type { StickerGeometry } from '../../core/stickers/layout';
+import { safeInset, type StickerGeometry } from '../../core/stickers/layout';
 import { ellipsize, fitLine, fitText, tokenize, wrap, type Measure } from '../../core/stickers/text';
 import { trackRows } from '../../core/tonuino/catalog';
 import { MODIFIER_HOWTO, modeByCode, specialSummary } from '../../core/tonuino/modes';
@@ -19,7 +19,8 @@ import { design, designFor, printSetup, template } from './design';
 import { pictogramKnown } from './pictograms';
 import { PICTOGRAM_CREDIT } from '../../core/stickers/arasaac';
 import { isCompact } from '../../core/stickers/layout';
-import { fontCss, type StickerFont } from './fonts';
+import { fontCss, textMeasure, type StickerFont } from './fonts';
+import { MM_PER_INCH } from '../../core/stickers/templates';
 
 /** What goes on the back of each sticker now: only with the extra switched on, and only for paper printed at home. */
 export const backMode = computed<BackMode>(() => (settings.value.stickerBacks && template.value.output === 'pdf' ? (printSetup.value.back ?? 'none') : 'none'));
@@ -121,12 +122,13 @@ interface Pen {
 
 /** The part of the label text may use: inside the safe margin, for round labels the square inside the circle. */
 function textArea(g: StickerGeometry): Box {
-  const pad = Math.max(g.safeMm, 2.5);
+  const { x, y } = safeInset(g);
+  const [padX, padY] = [Math.max(x, 2.5), Math.max(y, 2.5)];
   if (g.shape === 'round') {
     const side = Math.min(g.widthMm, g.heightMm) / Math.SQRT2 - 1;
     return { x: (g.widthMm - side) / 2, y: (g.heightMm - side) / 2, width: side, height: side };
   }
-  return { x: pad, y: pad, width: g.widthMm - 2 * pad, height: g.heightMm - 2 * pad };
+  return { x: padX, y: padY, width: g.widthMm - 2 * padX, height: g.heightMm - 2 * padY };
 }
 
 let qrLib: typeof import('qrcode') | undefined;
@@ -149,12 +151,8 @@ export function renderBack(content: BackContent | undefined, mode: Exclude<BackM
   ctx.fillStyle = ink.paper;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!content) return canvas;
-  const measureWith =
-    (face: StickerFont['title']): Measure =>
-    (str, size) => {
-      ctx.font = fontCss(face, size * k);
-      return ctx.measureText(str).width / k;
-    };
+  // Backs are printed at 300 dpi (pipeline.ts): the preview breaks lines as they do.
+  const measureWith = (face: StickerFont['title']): Measure => textMeasure(ctx, (px) => fontCss(face, px), k, 300 / MM_PER_INCH);
   const pen: Pen = { ctx, k, X: (mm) => (mm + B) * k, Y: (mm) => (mm + B) * k, font, title: measureWith(font.title), text: measureWith(font.text), ink };
   const { X, Y } = pen;
   const area = textArea(geometry);

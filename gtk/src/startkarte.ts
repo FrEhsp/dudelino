@@ -8,6 +8,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import { kv } from '../../src/platform/web/idb';
 import { memoryCatalog, parseBoxMemory, type MemoryThumbs } from '../../src/core/tonuino/remember';
 import { bild } from './pfade';
+import { pixbufGleich } from './bilder';
 import { peekKept, teaserIndex } from '../../src/features/sources/state';
 import { card } from '../../src/app/state';
 
@@ -59,6 +60,8 @@ function merkListe(): Gemerkt[] {
   try { const l = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(merkIndex)[1])); return Array.isArray(l) ? l : []; } catch { return []; }
 }
 let zuletztGemerkt = '';
+/** Welche Cover als Nächstes verkleinert und gemerkt werden; sie warten, bis das Regal längst steht. */
+let merkUhr = 0;
 function karteMerken() {
   const c = card.value;
   if (!c || c.status !== 'ready' || !c.covers?.size) return;
@@ -66,28 +69,37 @@ function karteMerken() {
   const schluessel = ordner.map((f) => f.cover).join('|');
   if (!ordner.length || schluessel === zuletztGemerkt) return;
   zuletztGemerkt = schluessel;
-  try {
-    GLib.mkdir_with_parents(merkOrdner, 0o700);
-    let liste = merkListe();
-    const jetzt = Date.now();
-    for (const f of ordner.sort(() => Math.random() - 0.5).slice(0, MERK_MAX)) {
-      const bytes = c.covers.get(f.cover!)!;
-      const datei = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA1, new GLib.Bytes(bytes)) + '.jpg';
-      liste = liste.filter((x) => x.datei !== datei);
-      const pfad = GLib.build_filenamev([merkOrdner, datei]);
-      if (!GLib.file_test(pfad, GLib.FileTest.EXISTS)) {
-        const pb = pixbuf(bytes);
-        if (!pb) continue;
-        const k = 600 / Math.max(pb.get_width(), pb.get_height());
-        const klein = k < 1 ? pb.scale_simple(Math.round(pb.get_width() * k), Math.round(pb.get_height() * k), GdkPixbuf.InterpType.HYPER) : pb;
-        klein?.savev(pfad, 'jpeg', ['quality'], ['90']);
-      }
-      liste.push({ datei, titel: f.title || undefined, zeit: jetzt });
-    }
-    liste.sort((a, b) => b.zeit - a.zeit);
-    for (const x of liste.slice(MERK_MAX)) GLib.unlink(GLib.build_filenamev([merkOrdner, x.datei]));
-    GLib.file_set_contents(merkIndex, JSON.stringify(liste.slice(0, MERK_MAX)));
-  } catch (e) { printerr(`startkarte merken: ${e}`); }
+  // Erst nach dem Start und einzeln: zwölf Cover auf einmal hielten das Regal an (jedes wird ausgepackt, verkleinert, gespeichert).
+  const offen = ordner.sort(() => Math.random() - 0.5).slice(0, MERK_MAX), jetzt = Date.now(), neu: Gemerkt[] = [];
+  if (merkUhr) GLib.source_remove(merkUhr);
+  merkUhr = GLib.timeout_add(GLib.PRIORITY_LOW, 4000, () => {
+    merkUhr = GLib.timeout_add(GLib.PRIORITY_LOW, 150, () => {
+      try {
+        const f = offen.pop();
+        if (f) { const bytes = c.covers.get(f.cover!); if (bytes?.length) neu.push({ datei: merkeCover(bytes), titel: f.title || undefined, zeit: jetzt }); return GLib.SOURCE_CONTINUE; }
+        const da = new Set(neu.map((x) => x.datei));
+        const liste = [...merkListe().filter((x) => !da.has(x.datei)), ...neu].sort((a, b) => b.zeit - a.zeit);
+        for (const x of liste.slice(MERK_MAX)) GLib.unlink(GLib.build_filenamev([merkOrdner, x.datei]));
+        GLib.file_set_contents(merkIndex, JSON.stringify(liste.slice(0, MERK_MAX)));
+      } catch (e) { printerr(`startkarte merken: ${e}`); if (offen.length) return GLib.SOURCE_CONTINUE; }
+      merkUhr = 0;
+      return GLib.SOURCE_REMOVE;
+    });
+    return GLib.SOURCE_REMOVE;
+  });
+}
+/** Ein Cover verkleinert in den Cache legen (höchstens 600 px); gibt den Dateinamen zurück. */
+function merkeCover(bytes: Uint8Array): string {
+  GLib.mkdir_with_parents(merkOrdner, 0o700);
+  const datei = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA1, new GLib.Bytes(bytes)) + '.jpg';
+  const pfad = GLib.build_filenamev([merkOrdner, datei]);
+  if (!GLib.file_test(pfad, GLib.FileTest.EXISTS)) {
+    const pb = pixbuf(bytes)!;
+    const k = 600 / Math.max(pb.get_width(), pb.get_height());
+    const klein = k < 1 ? pb.scale_simple(Math.round(pb.get_width() * k), Math.round(pb.get_height() * k), GdkPixbuf.InterpType.HYPER) : pb;
+    klein?.savev(pfad, 'jpeg', ['quality'], ['90']);
+  }
+  return datei;
 }
 card.subscribe(() => { try { karteMerken(); } catch { /* nächstes Mal */ } });
 
@@ -148,8 +160,9 @@ function mitFarben(k: { bytes: Uint8Array; titel?: string }): Startkarte | null 
 }
 
 function pixbuf(bytes: Uint8Array, breite?: number, hoehe?: number) {
+  if (!breite || !hoehe) return pixbufGleich(bytes, 1200);
   const l = new GdkPixbuf.PixbufLoader();
-  if (breite && hoehe) l.connect('size-prepared', (ld) => ld.set_size(breite, hoehe));
+  l.connect('size-prepared', (ld) => ld.set_size(breite, hoehe));
   l.write_bytes(new GLib.Bytes(bytes)); l.close();
   return l.get_pixbuf();
 }
@@ -189,8 +202,10 @@ export function kartenTextur(k: Startkarte, breite: number): Gdk.Texture | null 
     const pb = pixbuf(k.bytes);
     if (!pb) return null;
     const seite = Math.min(pb.get_width(), pb.get_height());
+    // Doppelt so fein wie im fertigen Bild (54 von 86 Einheiten), nicht mehr: das PNG dazwischen kostete für das kleine Logo 40 ms.
+    const kante = Math.min(seite, 600, Math.ceil((breite * 54 * 2) / 86));
     const quad = pb.new_subpixbuf(Math.floor((pb.get_width() - seite) / 2), Math.floor((pb.get_height() - seite) / 2), seite, seite)
-      .scale_simple(Math.min(seite, 600), Math.min(seite, 600), GdkPixbuf.InterpType.HYPER);
+      .scale_simple(kante, kante, GdkPixbuf.InterpType.HYPER);
     const [ok, png] = quad.save_to_bufferv('png', [], []);
     if (!ok) return null;
     void mime;

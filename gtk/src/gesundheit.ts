@@ -1,20 +1,23 @@
 // „Karte prüfen“ wie HealthDialog.tsx in 0.7.4: was mit der SD-Karte nicht stimmt, einzeln oder alles reparieren.
 // Die Reparaturen selbst (planFix, runRepair, repairAll) sind die der App.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk?version=4.0';
-import { card, catalogAfterRepair, healthContext, rescan, runRepair, saveAfterRepair, setCover, settings, updateCatalog } from '../../src/app/state';
+import { card, cardError, catalogAfterRepair, CoverNamesError, healthContext, needCard, rescan, runRepair, saveAfterRepair, setCover, settings, updateCatalog, watchCard } from '../../src/app/state';
+import { grundFuer, kartePruefen, zurKarte } from './kartenwechsel';
 import { CLOSE_RISKS, writeGuard } from '../../src/app/writeguard';
 import { checkHealth } from '../../src/core/tonuino/health';
 import { isAutoFixable, KEEP_WORDS_LINE, noteNewFolder, planFix, repairAll, touchedFolders } from '../../src/core/tonuino/repair';
 import { folderName } from '../../src/core/tonuino/sd';
+import { sdWords } from '../../src/core/tonuino/sdwords';
 import { normalizeCover } from '../../src/ui/image';
 import { discoverFolder } from '../../src/features/box/discover';
 import { ansagenDialog } from './ansagen';
 import { hilfeLink } from './hilfe';
 import { gruendlichPruefen } from './gruendlich';
+import type { Issue } from '../../src/core/tonuino/health';
 
 const ICON = { error: ['dialog-error-symbolic', 'error'], warning: ['dialog-warning-symbolic', 'warning'], info: ['dialog-information-symbolic', 'accent'] };
 const HELPER_WAITING = 'Es ging nichts verloren. Ein Teil der Dateien wartet im Hilfsordner der App: „Dateien zurücklegen“ bringt alles wieder an seinen Platz.';
@@ -24,10 +27,12 @@ function itemsLabel(items, total = items.length) {
   const label = folders === items.length ? `${n} ${n === 1 ? 'betroffener Ordner' : 'betroffene Ordner'}` : `${n} betroffene ${folders ? 'Dateien und Ordner' : n === 1 ? 'Datei' : 'Dateien'}`;
   return n > items.length ? `${label}, hier die ersten ${items.length}` : label;
 }
-const sd = (t) => t.replace(/auf der Karte/g, 'auf der SD-Karte');
-const message = (e) => (e instanceof Error ? e.message : String(e));
+const sd = sdWords;
+const coverZeile = (fehler) => (fehler ? [`Die Cover ließen sich nicht neu ablegen: ${fehler}`] : []);
+const message = (e) => sd(e instanceof Error ? e.message : String(e));
 
-async function fillFromFiles(scan, n) {
+async function fillFromFiles(scan, n, key) {
+  if (key) needCard(key);
   const s = card.value;
   const name = folderName(n);
   const d = await discoverFolder(s.volume.root, scan, n);
@@ -36,20 +41,21 @@ async function fillFromFiles(scan, n) {
     const known = c.folders[name];
     if (known?.tracks.length) return;
     c.folders[name] = known ? { ...d.entry, ...known, tracks: d.entry.tracks, updatedAt: Date.now() } : d.entry;
-  }, { touchFolders: [n] });
+  }, { touchFolders: [n], key });
   return d.cover;
 }
-async function takeCover(scan, take) {
+async function takeCover(scan, take, key) {
+  if (key) needCard(key);
   const s = card.value;
   const name = folderName(take.folder);
-  if (!s.catalog?.folders[name]) await fillFromFiles(scan, take.folder);
+  if (!s.catalog?.folders[name]) await fillFromFiles(scan, take.folder, key);
   const bytes = await (await s.volume.root.dir(name)).read(take.file);
   const img = await normalizeCover(bytes, /\.png$/i.test(take.file) ? 'image/png' : 'image/jpeg');
-  await setCover(take.folder, img.data, img.mimeType, 'Datei');
+  await setCover(take.folder, img.data, img.mimeType, 'Datei', undefined, key);
   if (!card.value?.catalog?.folders[name]?.cover) throw new Error('Das Cover ließ sich nicht im Katalog speichern.');
 }
-async function completeNewFolder(scan, n) {
-  try { const cover = await fillFromFiles(scan, n); if (cover && !card.value?.catalog?.folders[folderName(n)]?.cover) await setCover(n, cover.data, cover.mimeType, 'Datei'); } catch { /* Titel kommen später */ }
+async function completeNewFolder(scan, n, key) {
+  try { const cover = await fillFromFiles(scan, n, key); if (cover && !card.value?.catalog?.folders[folderName(n)]?.cover) await setCover(n, cover.data, cover.mimeType, 'Datei', undefined, key); } catch { /* Titel kommen später */ }
 }
 function skippedHints(skipped) {
   if (!skipped.length) return [];
@@ -57,10 +63,11 @@ function skippedHints(skipped) {
   return [topLevelOnly ? 'Liegen außerhalb der Ordner, stören meist nicht.' : 'Noch einmal versuchen oder von Hand löschen.'];
 }
 
-/** Der Gesundheitscheck. `fix`: gleich diese eine Reparatur (aus „Noch zu tun“), danach zu. */
-export function gesundheit(f, fix?) {
+/** Der Gesundheitscheck. `fix`: gleich diese eine Reparatur (aus „Noch zu tun“), danach zu. `mehrere`: gleich diese zusammen. */
+export function gesundheit(f: Fenster, fix?, mehrere?) {
   const s = card.value;
   if (!s?.report) { f.meldung('Keine SD-Karte geöffnet.'); return; }
+  if (f.wartet()) return;
   if (fix?.fix?.kind === 'install-system-sounds') { ansagenDialog(f); return; }
   // Ohne feste Höhe (Audit 0.4.5, L11): so hoch wie der Inhalt, höchstens 620, darüber rollt die Seite.
   const dlg = new Adw.Dialog({ title: 'SD-Karte prüfen', content_width: 640 });
@@ -69,7 +76,8 @@ export function gesundheit(f, fix?) {
   const fuss = new Gtk.Box({ spacing: 12, halign: Gtk.Align.END, margin_top: 8, margin_bottom: 12, margin_start: 16, margin_end: 16 });
   tv.add_bottom_bar(fuss);
   dlg.set_child(tv);
-  let laeuft = false;
+  let laeuft = false, zeigtErgebnis = false;
+  const key = zurKarte(f, dlg, () => laeuft || zeigtErgebnis);
   // Schließen mitten im Reparieren fragt wie beim Übertragen „Wirklich schließen?“; vorher blieb alles stumm offen
   // (Audit 0.4.8, F8). Kam das Schließen vom Fenster, geht danach auch das Fenster zu.
   let offen = true;
@@ -111,9 +119,9 @@ export function gesundheit(f, fix?) {
     d.present(f.win);
   });
   dlg.can_close = false;
-  const knoepfe = (...k) => { for (let c = fuss.get_first_child(); c; c = fuss.get_first_child()) fuss.remove(c); for (const [label, tun, haupt] of k) { const b = new Gtk.Button({ label, css_classes: haupt ? ['suggested-action'] : [] }); b.connect('clicked', tun); fuss.append(b); } };
+  const knoepfe = (...k) => { dlg.set_default_widget(null); for (let c = fuss.get_first_child(); c; c = fuss.get_first_child()) fuss.remove(c); for (const [label, tun, haupt] of k) { const b = new Gtk.Button({ label, css_classes: haupt ? ['suggested-action'] : [] }); b.connect('clicked', tun); fuss.append(b); if (haupt) dlg.set_default_widget(b); } };
   const zeige = (w, titel) => { w = w.w ?? w; const alt = stack.get_child_by_name('x'); if (alt) stack.remove(alt); stack.add_named(w, 'x'); stack.set_visible_child_name('x'); dlg.title = titel; };
-  const back = () => (fix ? dlg.force_close() : liste());
+  const back = () => { zeigtErgebnis = false; if (fix || mehrere || !card.value?.report || (key && grundFuer(key))) dlg.force_close(); else liste(); };
   /** Wie Adw.PreferencesPage, aber nur so hoch wie der Inhalt. */
   const neueSeite = () => {
     const sw = new Gtk.ScrolledWindow({ hscrollbar_policy: Gtk.PolicyType.NEVER, propagate_natural_height: true, max_content_height: 620 });
@@ -128,7 +136,8 @@ export function gesundheit(f, fix?) {
   };
 
   const liste = () => {
-    const report = card.value.report;
+    const report = card.value?.report;
+    if (!report) return; // Karte weg: Der Dialog geht gleich zu
     const fixable = report.issues.filter(isAutoFixable);
     const okTitle = report.issues.some((i) => i.id === 'fs-unknown' || i.id === 'not-a-card') ? 'Ordner und Dateien sind in Ordnung' : 'Die SD-Karte ist in Ordnung';
     const p = neueSeite();
@@ -163,7 +172,7 @@ export function gesundheit(f, fix?) {
           z.add_prefix(new Gtk.Image({ icon_name: icon, css_classes: [kl] }));
           const alle = liste.filter(isAutoFixable);
           if (alle.length > 1) { const b = new Gtk.Button({ label: 'Alle reparieren', valign: Gtk.Align.CENTER }); b.connect('clicked', () => alleFragen(alle)); z.add_suffix(b); }
-          if (issue.detail) z.add_row(new Adw.ActionRow({ title: issue.detail, title_lines: 0, use_markup: false, css_classes: ['dim-label'] }));
+          if (issue.detail) z.add_row(new Adw.ActionRow({ title: sd(issue.detail), title_lines: 0, use_markup: false, css_classes: ['dim-label'] }));
           for (const x of liste) {
             const n = folderName(x.folder);
             const r = new Adw.ActionRow({ title: `${n}  ${card.value.catalog?.folders[n]?.title ?? ''}`.trim(), use_markup: false });
@@ -179,8 +188,8 @@ export function gesundheit(f, fix?) {
           : new Adw.ActionRow({ title: sd(issue.title), title_lines: 0, use_markup: false });
         z.add_prefix(new Gtk.Image({ icon_name: icon, css_classes: [kl] }));
         if (issue.fix) z.add_suffix(fixKnopf(issue));
-        if (issue.detail) z.add_row(new Adw.ActionRow({ title: issue.detail, title_lines: 0, use_markup: false, css_classes: ['dim-label'] }));
-        if (issue.items?.length) {
+        if (z instanceof Adw.ExpanderRow && issue.detail) z.add_row(new Adw.ActionRow({ title: sd(issue.detail), title_lines: 0, use_markup: false, css_classes: ['dim-label'] }));
+        if (z instanceof Adw.ExpanderRow && issue.items?.length) {
           z.add_row(new Adw.ActionRow({ title: itemsLabel(issue.items, issue.itemsTotal), css_classes: ['dim-label'] }));
           for (const x of issue.items) z.add_row(new Adw.ActionRow({ title: x, use_markup: false, css_classes: ['monospace'] }));
         }
@@ -195,7 +204,7 @@ export function gesundheit(f, fix?) {
     nb.connect('activated', () => { dlg.force_close(); f.win.activate_action('neu_aufbauen', null); });
     mehr.add(nb);
     if (card.peek()?.scan) {
-      const gr = new Adw.ActionRow({ title: 'Gründlich prüfen …', subtitle: 'Liest jede MP3 einmal ganz. Findet kaputte Dateien und eine SD-Karte, die schwächelt.', activatable: true });
+      const gr = new Adw.ActionRow({ title: 'Gründlich prüfen …', subtitle: 'Liest jede MP3 einmal ganz. Findet kaputte Dateien, eine SD-Karte, die schwächelt, und doppelte Titel.', activatable: true });
       gr.add_suffix(new Gtk.Image({ icon_name: 'go-next-symbolic' }));
       gr.connect('activated', () => { dlg.force_close(); gruendlichPruefen(f, () => gesundheit(f)); });
       mehr.add(gr);
@@ -207,10 +216,10 @@ export function gesundheit(f, fix?) {
 
   const startFix = (issue) => {
     const sc = card.value;
-    if (!issue.fix || !sc.scan) return back();
+    if (!issue.fix || !sc?.scan) return back();
     if (issue.fix.kind === 'install-system-sounds') { dlg.force_close(); ansagenDialog(f, () => gesundheit(f)); return; }
     if (issue.fix.kind === 'confirm-fat32') {
-      void updateCatalog((c) => { c.formatChecked = Date.now(); }).then(() => f.meldung('Notiert')).catch((e) => f.meldung(`Das ließ sich nicht auf der SD-Karte speichern: ${message(e)}`));
+      void updateCatalog((c) => { c.formatChecked = Date.now(); }, { key }).then(() => f.meldung('Notiert')).catch((e) => f.meldung(`Das ließ sich nicht auf der SD-Karte speichern: ${message(e)}`));
       return back();
     }
     let plan;
@@ -220,10 +229,11 @@ export function gesundheit(f, fix?) {
     if (issue.fixWarning) { const g = new Adw.PreferencesGroup(); const w = new Adw.ActionRow({ title: issue.fixWarning, title_lines: 0, use_markup: false, css_classes: ['warning'] }); w.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic' })); g.add(w); p.add(g); }
     const g = new Adw.PreferencesGroup({ title: 'Das passiert' });
     for (const l of plan.summary.filter((l) => l && !(issue.fixWarning && l === KEEP_WORDS_LINE)).slice(0, 30)) g.add(new Adw.ActionRow({ title: l, title_lines: 0, use_markup: false }));
-    p.add(g);
+    if (plan.steps.length) p.add(g);
     if (plan.leftovers.length) { const lg = new Adw.PreferencesGroup({ title: 'Nicht sicher lösbar' }); for (const l of plan.leftovers) lg.add(new Adw.ActionRow({ title: l, title_lines: 0, use_markup: false })); p.add(lg); }
     zeige(p, plan.title);
-    knoepfe(['Abbrechen', back], [plan.steps.length ? 'Jetzt reparieren' : 'Nichts zu tun', () => plan.steps.length && runPlan(plan), true]);
+    if (plan.steps.length) knoepfe(['Abbrechen', back], ['Jetzt reparieren', () => runPlan(plan), true]);
+    else knoepfe([fix ? 'Schließen' : 'Zurück', back]);
   };
 
   const balken = new Gtk.ProgressBar();
@@ -235,15 +245,15 @@ export function gesundheit(f, fix?) {
     if (stack.get_visible_child()?._lauf) return;
     const b = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 14, valign: Gtk.Align.CENTER, margin_start: 32, margin_end: 32 });
     b._lauf = true;
-    if (balken.get_parent()) balken.get_parent().remove(balken);
-    if (laufText.get_parent()) laufText.get_parent().remove(laufText);
+    if (balken.get_parent()) (balken.get_parent() as Gtk.Box).remove(balken);
+    if (laufText.get_parent()) (laufText.get_parent() as Gtk.Box).remove(laufText);
     b.append(laufText); b.append(balken);
     b.append(new Gtk.Label({ label: 'SD-Karte stecken lassen.', wrap: true, css_classes: ['warning'] }));
     zeige(b, 'SD-Karte wird repariert …');
     knoepfe();
   };
   const ergebnis = (titel, zeilen, ok) => {
-    laeuft = false;
+    laeuft = false; zeigtErgebnis = offen; kartePruefen();
     if (!offen) { f.meldung(titel, ok ? undefined : { fehler: true }); return; }
     zeige(textSeite(zeilen), titel);
     knoepfe(['Weiter', back, true]);
@@ -252,59 +262,67 @@ export function gesundheit(f, fix?) {
 
   const runPlan = async (plan) => {
     const sc = card.value;
-    if (plan.takeCover && sc.scan) {
+    if (plan.takeCover && sc?.scan) {
       laufend(`${plan.takeCover.file} wird als Cover übernommen …`, 0, 1);
-      try { await takeCover(sc.scan, plan.takeCover); }
+      try { await takeCover(sc.scan, plan.takeCover, key); }
       catch (e) { return ergebnis('Das Cover ließ sich nicht übernehmen', [message(e), 'Gelöscht wurde nichts.'], false); }
     }
     laufend(plan.title, 0, plan.steps.length);
     try {
-      const { result, done, scan } = await runRepair(plan, { kind: 'repair', onProgress: (p) => laufend(plan.title, p.done, p.total), prepare: (c, sofar) => noteNewFolder(c, plan, sofar) });
-      if (plan.newTitle && done.length && scan) await completeNewFolder(scan, plan.newTitle.folder);
-      const problems = [...result.skipped.map((x) => x.message), ...plan.leftovers];
+      const { result, done, scan, coverError } = await runRepair(plan, { kind: 'repair', key, onProgress: (p) => laufend(plan.title, p.done, p.total), prepare: (c, sofar) => noteNewFolder(c, plan, sofar) });
+      if (plan.newTitle && done.length && scan) await completeNewFolder(scan, plan.newTitle.folder, key);
+      const problems = [...result.skipped.map((x) => x.message), ...plan.leftovers, ...coverZeile(coverError)];
       if (result.error) ergebnis('Die Reparatur wurde unterbrochen', [result.error.message, scan?.tempDirs.length ? HELPER_WAITING : 'Es ging nichts verloren.'], false);
       else if (problems.length) ergebnis('Nicht alles hat geklappt', [...problems.map((p) => `• ${p}`), ...skippedHints(result.skipped)], false);
-      else { laeuft = false; f.meldung(`${plan.title}: erledigt.`); if (offen) back(); }
+      else { laeuft = false; f.meldung(`${plan.title}: erledigt.`); if (offen) back(); kartePruefen(); }
     } catch (e) { ergebnis('Die Reparatur wurde unterbrochen', [message(e)], false); }
   };
 
-  const alleFragen = (issues) => {
+  const alleFragen = (issues: Issue[]) => {
     const warnings = [...new Set(issues.map((i) => i.fixWarning).filter(Boolean))];
     const p = textSeite(issues.map((i) => sd(i.title)), 'Wird repariert:');
     const g = new Adw.PreferencesGroup({ description: 'Titel werden nur umbenannt oder verschoben, nie gelöscht.' });
     if (warnings[0]) { const w = new Adw.ActionRow({ title: warnings[0], title_lines: 0, use_markup: false, css_classes: ['warning'] }); w.add_prefix(new Gtk.Image({ icon_name: 'dialog-warning-symbolic' })); g.add(w); }
     p.add(g);
-    zeige(p, 'Alles reparieren?');
-    knoepfe(['Abbrechen', back], ['Jetzt reparieren', runAll, true]);
+    zeige(p, mehrere ? 'Alle reparieren?' : 'Alles reparieren?');
+    knoepfe(['Abbrechen', back], ['Jetzt reparieren', () => runAll(issues), true]);
   };
 
-  const runAll = async () => {
+  const runAll = async (issues) => {
     const sc = card.value;
+    if (!sc?.catalog) return back();
+    // „Alle reparieren“ für einen Befund: nur, was in der Liste stand, nicht alles andere auf der SD-Karte mit.
+    const gemeint = issues.length < sc.report.issues.filter(isAutoFixable).length ? new Set(issues.map((i) => i.id)) : null;
+    const pruefe = (scan) => { const r = checkHealth(scan, healthContext(card.value ?? sc)); return gemeint ? { ...r, issues: r.issues.filter((i) => gemeint.has(i.id)) } : r; };
     laufend('Alles reparieren', 0, 1);
+    const wache = watchCard(key);
+    let cover = '';
     try {
-      const touched = new Set(), renamed = [];
+      const touched = new Set<number>(), renamed = [];
       const result = await writeGuard.during('repair', () =>
-        repairAll(sc.volume.root, (scan) => checkHealth(scan, healthContext(card.value ?? sc)), {
-          planOptions: { pureNumbers: settings.value.pureNumbers, catalog: sc.catalog },
+        repairAll(sc.volume.root, pruefe, {
+          planOptions: { pureNumbers: settings.value.pureNumbers, catalog: sc.catalog }, check: wache.check,
           onExecuted: async (_i, plan, done) => {
-            await catalogAfterRepair(plan, done, (c) => noteNewFolder(c, plan, done));
+            await catalogAfterRepair(plan, done, (c) => noteNewFolder(c, plan, done), key);
             for (const n of touchedFolders(done)) touched.add(n);
             if (plan.newTitle && done.length) renamed.push(plan.newTitle.folder);
           },
           onProgress: (p) => laufend(sd(p.issue.title), p.done, p.total),
-        }).then(async (r) => { const scan = await rescan().catch(() => undefined); await saveAfterRepair([...touched], scan).catch(() => undefined); return { ...r, fresh: scan }; }));
-      if (result.fresh) for (const n of renamed) await completeNewFolder(result.fresh, n);
+        }).then(async (r) => { const scan = await rescan(key).catch(() => undefined); await saveAfterRepair([...touched], scan, key).catch((e) => { if (e instanceof CoverNamesError) cover = e.message; }); return { ...r, fresh: scan }; }));
+      if (result.fresh) for (const n of renamed) await completeNewFolder(result.fresh, n, key);
       const skipped = result.steps.flatMap((st) => st.skipped);
       const lines = result.steps.map((st) => (st.error ? `✗ ${sd(st.issue.title)}: ${st.error}` : st.skipped.length ? `✗ ${sd(st.issue.title)} (nur zum Teil)` : `✓ ${sd(st.issue.title)}`));
       for (const l of result.leftovers) lines.push(`• ${l}`);
-      lines.push(...skippedHints(skipped));
+      lines.push(...skippedHints(skipped), ...coverZeile(cover));
+      if (result.error) { const e = new Error(''), warum = await cardError(sc.volume.root, wache, e); if (warum !== e) lines.unshift(message(warum)); }
       if (result.error && result.scan.tempDirs.length) lines.push(HELPER_WAITING);
-      const ok = !result.error && !skipped.length && !result.leftovers.length;
+      const ok = !result.error && !skipped.length && !result.leftovers.length && !cover;
       ergebnis(ok ? 'Fertig repariert' : 'Nicht alles hat geklappt', lines, ok);
-    } catch (e) { ergebnis('Die Reparatur wurde unterbrochen', [message(e)], false); }
+    } catch (e) { ergebnis('Die Reparatur wurde unterbrochen', [message(await cardError(sc.volume.root, wache, e))], false); }
+    finally { wache.stop(); }
   };
 
-  if (fix) startFix(fix); else liste();
+  if (fix) startFix(fix); else if (mehrere) alleFragen(mehrere); else liste();
   dlg.present(f.win);
   return dlg;
 }

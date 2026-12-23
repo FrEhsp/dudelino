@@ -1,0 +1,241 @@
+# Dudelino für Windows und für den Mac: bauen, dann auf echten Rechnern von GitHub installieren, starten, durchklicken und
+# fotografieren. Die Pakete und die Bilder hängen am Lauf (Artifacts). Ein Release mit allen Paketen legt release.yml an;
+# der Aufruf von dort baut nur (nur_bauen).
+# In diesem Repository liegt die gemeinsame Oberfläche unter web/ (web/docs/DESK.md).
+name: Windows und Mac
+
+on:
+  workflow_call:
+    inputs:
+      nur_bauen: { type: boolean, default: false }
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['web/**', '.github/workflows/windows-mac.yml']
+
+permissions:
+  contents: read
+
+env:
+  # Wie das Linux-Paket: „Entdecken“ ohne Kontaktadresse. Ohne Foto-Modi (BS_PROBEN).
+  SOURCES_RELEASE_CHECK: 'off'
+  BS_PROBEN: 'off'
+  VITE_SOURCES_CONTACT: ${{ vars.SOURCES_CONTACT }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: web
+
+jobs:
+  oberflaeche:
+    name: Oberfläche bauen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      # Beide zugleich; die Vite-Configs kennen nur Pfade wie unter Linux und macOS, darum nicht auf dem Windows-Rechner.
+      - run: |
+          cargo fetch --manifest-path src-tauri/Cargo.toml
+          DESK=win npm run build:desk & w=$!
+          DESK=mac npm run build:desk & m=$!
+          wait $w && wait $m
+          if grep -rqsiE 'yt-dlp|ytdlp|youtube-dl|spotdl' dist-desk; then echo "Teile eines Downloads von Videoseiten"; exit 1; fi
+          du -sh dist-desk/*
+      - uses: actions/upload-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk/, retention-days: 1 }
+
+  karte:
+    name: Erfundene SD-Karte
+    if: ${{ !inputs.nur_bauen }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          BENCH_TMP="$RUNNER_TEMP/bench" node scripts/bench/card.mjs
+          mkdir -p "$RUNNER_TEMP/karte"
+          tar -C "$RUNNER_TEMP"/bench/card-* -cf "$RUNNER_TEMP/karte/karte.tar" .
+      - uses: actions/upload-artifact@v4
+        with: { name: karte, path: '${{ runner.temp }}/karte/karte.tar', retention-days: 1 }
+
+  windows:
+    name: Windows bauen
+    needs: oberflaeche
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: web/src-tauri -> target }
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk }
+      # Mit WebView2 im Installer (für Windows 10 ohne Internet).
+      - run: npx tauri build --config '{"build":{"beforeBuildCommand":null}}'
+      - run: |
+          mkdir -p out
+          v="$(node -p 'require("./package.json").version')"
+          mv src-tauri/target/release/bundle/nsis/*-setup.exe "out/Dudelino_${v}_Windows.exe"
+      # Dasselbe Programm, klein: holt WebView2 nur dann aus dem Netz, wenn es fehlt.
+      - run: |
+          v="$(node -p 'require("./package.json").version')"
+          npx tauri bundle --bundles nsis --config '{"bundle":{"windows":{"webviewInstallMode":{"type":"embedBootstrapper"}}}}'
+          mv src-tauri/target/release/bundle/nsis/*-setup.exe "out/Dudelino_${v}_Windows_klein.exe"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: Dudelino-Windows, path: web/out/*_Windows.exe, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: Dudelino-Windows-klein, path: web/out/*_klein.exe, compression-level: 0, if-no-files-found: error }
+
+  # Eigene Rechner, damit die Tests das Paket nicht aufhalten.
+  rust-tests:
+    name: Rust-Tests
+    if: ${{ !inputs.nur_bauen }}
+    needs: oberflaeche
+    strategy:
+      fail-fast: false
+      matrix:
+        rechner: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.rechner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: web/src-tauri -> target }
+      - uses: actions/download-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk }
+      - run: cargo test --lib
+        working-directory: web/src-tauri
+
+  windows-start:
+    name: Windows starten und durchklicken
+    if: ${{ !inputs.nur_bauen }}
+    needs: [windows, karte]
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-11-arm ist das einzige echte Windows 11 (das Programm läuft dort übersetzt), windows-latest ist ein Server.
+        rechner: [windows-11-arm, windows-latest]
+    runs-on: ${{ matrix.rechner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: Dudelino-Windows-klein, path: web/out }
+      - uses: actions/download-artifact@v4
+        with: { name: karte, path: web/out }
+      - run: npm i --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core
+      - name: Installieren, SD-Karte anlegen, durchklicken
+        shell: pwsh
+        run: ./scripts/desk/echt-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'bilder-${{ matrix.rechner }}', path: web/bilder/, if-no-files-found: warn }
+
+  mac:
+    name: Mac bauen
+    needs: oberflaeche
+    # Intel: die Rechner mit Apple-Chip sind bei GitHub oft lange nicht frei. Gebaut wird für beide.
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: web/src-tauri -> target, cache-on-failure: true }
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk }
+      # CI=false: sonst lässt Tauri das Fenster des dmg ungeordnet (Programm links, Ordner „Programme“ rechts).
+      - run: npx tauri build --bundles app --target universal-apple-darwin --config '{"build":{"beforeBuildCommand":null}}'
+        env: { CI: 'false' }
+      # Das dmg ordnet der Finder, und der ist auf diesen Rechnern manchmal noch nicht so weit: bis zu viermal.
+      - name: dmg packen
+        run: |
+          for n in 1 2 3 4; do
+            npx tauri bundle --verbose --bundles dmg --target universal-apple-darwin && exit 0
+            echo "Versuch $n ging nicht"
+            for v in /Volumes/Dudelino* /Volumes/dmg.*; do [ -d "$v" ] && hdiutil detach -force "$v" || true; done
+            rm -f src-tauri/target/universal-apple-darwin/release/bundle/*/rw.*.dmg
+            sleep 20
+          done
+          exit 1
+        env: { CI: 'false' }
+      - run: |
+          set -euo pipefail
+          v="$(node -p 'require("./package.json").version')"
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p out m
+          mv "$b"/dmg/*.dmg "out/Dudelino_${v}_Mac.dmg"
+          # Geprüft wird das Programm im dmg: das daneben räumt Tauri nach dem Packen weg.
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/m" "out/Dudelino_${v}_Mac.dmg"
+          lipo "m/Dudelino.app/Contents/MacOS/Dudelino" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict m/Dudelino.app
+          hdiutil detach "$PWD/m" || hdiutil detach -force "$PWD/m"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: Dudelino-Mac, path: web/out/*.dmg, compression-level: 0, if-no-files-found: error }
+
+  # Dieselbe Oberfläche in einem Programm, das eine Liste von Schritten abarbeitet (src-tauri/src/proben.rs): in ein
+  # WKWebView kommt sonst niemand hinein. Nur für den Test, nicht zum Weitergeben.
+  mac-proben:
+    name: Mac-Programm zum Durchklicken bauen
+    if: ${{ !inputs.nur_bauen }}
+    needs: oberflaeche
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: web/src-tauri -> target }
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk }
+      - run: |
+          mkdir -p out
+          npx tauri build --debug --bundles app --target universal-apple-darwin --features proben --config '{"build":{"beforeBuildCommand":null}}'
+          ditto -c -k --keepParent src-tauri/target/universal-apple-darwin/debug/bundle/macos/Dudelino.app out/proben.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-proben, path: web/out/proben.zip, compression-level: 0, retention-days: 3 }
+
+  mac-start:
+    name: Mac starten und durchklicken
+    if: ${{ !inputs.nur_bauen }}
+    needs: [mac, mac-proben, karte]
+    strategy:
+      fail-fast: false
+      matrix:
+        rechner: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.rechner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Dudelino-Mac, path: web/out }
+      - uses: actions/download-artifact@v4
+        with: { name: mac-proben, path: web/out }
+      - uses: actions/download-artifact@v4
+        with: { name: karte, path: web/out }
+      - run: scripts/desk/echt-mac.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'bilder-${{ matrix.rechner }}', path: web/bilder/, if-no-files-found: warn }

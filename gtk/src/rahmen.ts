@@ -44,24 +44,41 @@ export function entpacke(rumpf: Uint8Array): any {
   return auf(k);
 }
 
-/** Liest Nachrichten aus einem Gio.InputStream, nacheinander, bis zum Ende. */
-export function leseNachrichten(GLib: any, Gio: any, ein: any, jede: (m: any) => void, ende: (fehler?: unknown) => void) {
+/** Setzt gelesene Stücke zu Nachrichten zusammen; `jede` bekommt sie der Reihe nach. */
+function sammler(jede: (m: any) => void) {
   let puffer = new Uint8Array(0);
-  const weiter = () => ein.read_bytes_async(1 << 20, GLib.PRIORITY_DEFAULT, null, (_s: any, r: any) => {
-    let b;
-    try { b = ein.read_bytes_finish(r); } catch (e) { ende(e); return; }
-    const neu = b.get_size() ? (b.toArray() as Uint8Array) : null;
-    if (!neu) { ende(); return; }
+  return (neu: Uint8Array) => {
     const z = new Uint8Array(puffer.byteLength + neu.byteLength); z.set(puffer); z.set(neu, puffer.byteLength); puffer = z;
     while (puffer.byteLength >= 4) {
       const n = new DataView(puffer.buffer, puffer.byteOffset, 4).getUint32(0, true);
       if (puffer.byteLength < 4 + n) break;
       const rumpf = puffer.subarray(4, 4 + n);
       puffer = puffer.slice(4 + n);
-      try { jede(entpacke(rumpf)); } catch (e) { ende(e); return; }
+      jede(entpacke(rumpf));
     }
+  };
+}
+
+/** Liest Nachrichten aus einem Gio.InputStream, nacheinander, bis zum Ende, ohne zu warten (für das Fenster). */
+export function leseNachrichten(GLib: any, ein: any, jede: (m: any) => void, ende: (fehler?: unknown) => void) {
+  const dazu = sammler(jede);
+  const weiter = () => ein.read_bytes_async(1 << 20, GLib.PRIORITY_DEFAULT, null, (_s: any, r: any) => {
+    try {
+      const b = ein.read_bytes_finish(r);
+      if (!b.get_size()) { ende(); return; }
+      dazu(b.toArray());
+    } catch (e) { ende(e); return; }
     weiter();
   });
   weiter();
-  void Gio;
+}
+
+/** Dasselbe der Reihe nach und wartend, für den Helfer-Prozess: kein Rückruf, den GJS verlieren könnte. */
+export function leseWartend(ein: any, jede: (m: any) => void) {
+  const dazu = sammler(jede);
+  for (;;) {
+    const b = ein.read_bytes(1 << 20, null);
+    if (!b.get_size()) return;
+    dazu(b.toArray());
+  }
 }

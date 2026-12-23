@@ -1,6 +1,5 @@
 // Nur für Tests ohne echte Box: TONUINO_SERIELL=/dev/pts/N (siehe scratchpad/testbox/box.py) erscheint als
 // „Testbox“ und wird hier direkt geöffnet, weil der Dienst nur echte serielle Anschlüsse kennt.
-// @ts-nocheck
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 

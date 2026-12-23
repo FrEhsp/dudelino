@@ -26,8 +26,8 @@ async function load() {
 const lose = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `S${i}.png`, blob: new Blob([new Uint8Array(10 + i)]) }));
 const slots = (spots: { sheet: number; slot: number }[]) => spots.map((s) => `${s.sheet}:${s.slot}`);
 
-describe('marking labels as already gone (GTK 0.4.38)', () => {
-  it('leaves the other stickers on their labels', async () => {
+describe('marking labels as already gone: the stickers close up in order (22.12.2026)', () => {
+  it('moves the stickers on in their order', async () => {
     const a = await load();
     a.content.addLooseStickers(lose(4));
     const vorher = slots(a.placement.placement.value.spots);
@@ -35,17 +35,16 @@ describe('marking labels as already gone (GTK 0.4.38)', () => {
     a.placement.setUsedSlots([1]);
     expect(a.design.usedSlots.value).toEqual([1]);
     const nachher = slots(a.placement.placement.value.spots);
-    // Only the sticker on label 1 moves, to the next free label; the rest stay put.
-    expect(nachher).toEqual(['0:0', '0:4', '0:2', '0:3']);
+    expect(nachher).toEqual(['0:0', '0:2', '0:3', '0:4']);
   });
 
-  it('a label given back stays empty, nobody slides into it', async () => {
+  it('a label given back is filled again, without a gap', async () => {
     const a = await load();
     a.content.addLooseStickers(lose(3));
     a.placement.setUsedSlots([0]);
-    expect(slots(a.placement.placement.value.spots)).toEqual(['0:3', '0:1', '0:2']);
+    expect(slots(a.placement.placement.value.spots)).toEqual(['0:1', '0:2', '0:3']);
     a.placement.setUsedSlots([]);
     expect(a.design.usedSlots.value).toEqual([]);
-    expect(slots(a.placement.placement.value.spots)).toEqual(['0:3', '0:1', '0:2']);
+    expect(slots(a.placement.placement.value.spots)).toEqual(['0:0', '0:1', '0:2']);
   });
 });

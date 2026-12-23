@@ -64,7 +64,7 @@ function localList(): LocalListSource | undefined {
   const builder = () => import('../../core/sources/local');
   return {
     // The build runs to its end, also when the page asks again meanwhile; it then gets the same result.
-    load: async () => {
+    load: async (_signal, asked) => {
       const [{ loadLocalList }, catalog, released] = await Promise.all([builder(), import('../../../sources/catalog.json'), import('../../../sources/released.json')]);
       return loadLocalList({
         catalog: catalog.default as unknown,
@@ -73,6 +73,7 @@ function localList(): LocalListSource | undefined {
         snapshot,
         fetch: access.fetch,
         store,
+        force: asked,
         now: () => Date.now(),
         isOnline,
         log: (m) => console.info(`Entdecken: ${m}`),
@@ -156,6 +157,7 @@ export const {
   indexState,
   currentIndex,
   online,
+  setOnline,
   ensureIndex,
   peekKept,
   teaserIndex,

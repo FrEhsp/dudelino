@@ -244,7 +244,7 @@ pub async fn serial_open(state: State<'_, SharedState>, path: String, baud: u32)
             .timeout(Duration::from_millis(100))
             .open()
             .map_err(|e| map_serial_error(&e, &path))?;
-        let handle = st.serial.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let handle = crate::util::first_handle() + st.serial.next.fetch_add(1, Ordering::Relaxed);
         st.serial
             .open
             .lock()

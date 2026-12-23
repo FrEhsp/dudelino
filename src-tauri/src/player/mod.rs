@@ -29,7 +29,7 @@ use crate::error::{blocking, CmdError, CmdResult};
 use crate::util::{body_bytes, header, optional_header};
 use crate::SharedState;
 use engine::{Engine, EventSink, LoadOptions, Loaded, PlayerEvent};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tauri::ipc::Request;
 use tauri::{AppHandle, Emitter, State};
@@ -64,11 +64,26 @@ impl PlayerState {
         }
     }
 
+    /// Before a card is ejected: nothing below `root` stays open.
+    pub fn close_under(&self, root: &Path) {
+        if let Some(e) = self.engine.get() {
+            let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+            e.close_under(&root, std::time::Duration::from_secs(2));
+        }
+    }
+
     pub fn shutdown(&self) {
         if let Some(e) = self.engine.get() {
             e.shutdown();
         }
     }
+}
+
+/// Whether the player can open a file and decode its start.
+#[cfg(test)]
+pub fn opens(path: &Path) -> CmdResult<()> {
+    use track::Decode;
+    Track::open(Media::File(path.to_path_buf()))?.next(&mut Vec::new()).map(|_| ())
 }
 
 fn options(at: Option<f64>, play: Option<bool>, volume: Option<f32>) -> LoadOptions {

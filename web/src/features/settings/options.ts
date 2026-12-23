@@ -102,7 +102,7 @@ export function cardMethodsFor(mobile: boolean, device: 'Handy' | 'Tablet' = 'Ha
   return mobile ? [phoneCardMethod(device), ...CARD_METHODS.filter((m) => m.value === 'box' || m.value === 'wifi')] : CARD_METHODS;
 }
 
-export const DESKTOP_ONLY = 'Nur in der Desktop-App für Windows und Linux';
+export const DESKTOP_ONLY = 'Nur in der Desktop-App für Windows, Mac und Linux';
 
 export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
   theme: {
@@ -133,7 +133,7 @@ export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
   },
   profile: {
     label: 'Firmware der Box',
-    hint: 'Nicht sicher? Fragt die Box bei einer neuen Karte zuerst nach dem Ordner, ist es 2.1.',
+    hint: 'Fragt die Box bei einer neuen Karte zuerst nach dem Ordner, ist es TonUINO 2.1, sonst TonUINO TNG.',
     more: [
       'Die Firmware ist das Programm auf der Box. TonUINO TNG wird weiterentwickelt. Ältere Boxen laufen oft noch mit TonUINO 2.1.',
       'Die Wahl entscheidet, welche Wiedergabearten und Spezialkarten es gibt, in welcher Reihenfolge die Anleitung „An der Box“ fragt und welche Systemansagen auf die SD-Karte gehören.',
@@ -243,12 +243,12 @@ export const SETTING_TEXTS: Record<SettingKey, SettingText> = {
     help: 'dateinamen',
   },
   cardMethod: {
-    label: 'Weg für „Karte einrichten“',
+    label: 'Karte einrichten mit',
     name: 'Karte einrichten',
     hint: '', // Sagt nur, was der Name schon sagt (Audit 0.4.95: zu viele graue Sätze).
     more: [
       'An der Box: Schritt für Schritt mit den Tasten. Mit dem Handy: ein Android-Handy mit NFC schreibt die Karten, mit Dudelino für Android oder über einen QR-Code.',
-      'Ein NFC-Leser am USB, z. B. der ACR122U, schreibt viele Karten am schnellsten. Boxen mit ESP32 bekommen die Karte über WLAN. Diese beiden Wege gehen nur in der Desktop-App für Windows und Linux.',
+      'Ein NFC-Leser am USB, z. B. der ACR122U, schreibt viele Karten am schnellsten. Boxen mit ESP32 bekommen die Karte über WLAN. Diese beiden Wege gehen nur in der Desktop-App.',
     ],
     help: 'vier-wege',
   },

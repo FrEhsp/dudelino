@@ -38,3 +38,15 @@ declare const __SOURCES_BUNDLED__: boolean;
  * (src/platform/tauri/updater.ts). False everywhere else, also in the tests.
  */
 declare const __SELF_UPDATE__: boolean;
+
+/**
+ * Which desktop interface the build has (vite.desk.config.ts): 'win' for the Windows app (Fluent UI, src/desk/win),
+ * 'mac' for the Mac app (src/desk/mac), '' in every other build (the web version, src/bs alone).
+ */
+declare const __DESK__: '' | 'win' | 'mac';
+
+/** Where the packaged desktop app has its wiring plans (src-tauri/src/loetplan.rs), '' in every other build. */
+declare const __LOETPLAN__: string;
+
+/** The icons the pages after the start page need (vite.bs.config.ts, symboleAlsBilder). */
+declare module 'virtual:bs-symbole-rest.css';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardBytesText, cardFromBytes, emptyCardBytes, folderNumberOf, fullCard, isFolderCard, parseCardHex, rawCardProblems, rawTextsValid, rawValue, sleepMinutesProblem, storedCard } from '../../src/core/tonuino/cardedit';
+import { cardBytesText, cardFromBytes, copyNote, emptyCardBytes, folderNumberOf, fullCard, isFolderCard, parseCardHex, rawCardProblems, rawTextsValid, rawValue, sleepMinutesProblem, storedCard } from '../../src/core/tonuino/cardedit';
 import { encodeCard } from '../../src/core/tonuino/card';
 import { sleepMaxMinutes, sleepMinutesOf, describeCard } from '../../src/core/tonuino/modes';
 import { extraLabel } from '../../src/features/cards/items';
@@ -51,6 +51,32 @@ describe('cards made by hand', () => {
     expect(cardFromBytes(emptyCardBytes())).toBeUndefined();
     expect(cardFromBytes(new Uint8Array(16).fill(0xaa))).toBeUndefined();
     expect([...emptyCardBytes()]).toEqual(new Array(16).fill(0));
+  });
+
+  it('makes a card of another firmware once more byte for byte', () => {
+    for (const version of [1, 2]) {
+      for (const mode of [6, 7, 8, 9]) {
+        const read = encodeCard({ version, folder: 5, mode, special: 3, special2: 7 });
+        expect([...encodeCard(storedCard(cardFromBytes(read)!))]).toEqual([...read]);
+      }
+    }
+  });
+
+  it('says with a copy what depends on the firmware or stays behind', () => {
+    const read = (mode: number, folder = 5) => encodeCard({ folder, mode, special: 3, special2: 7 });
+    expect(copyNote(read(7), false)).toBe('Wie sie spielt, hängt von der Firmware der Box ab.');
+    expect(copyNote(read(7), true)).toBeUndefined();
+    expect(copyNote(read(2), false)).toBeUndefined();
+    expect(copyNote(read(7, 0), false)).toBeUndefined();
+    const more = read(10);
+    more[9] = 4;
+    expect(copyNote(more, true)).toBe('Ein Teil der Karte (ab Byte 10) kommt nicht mit.');
+    expect(copyNote(emptyCardBytes(), false)).toBeUndefined();
+  });
+
+  it('warns about mode 6 on TNG and 2.1', () => {
+    expect(rawCardProblems({ version: 2, folder: 5, mode: 6, special: 3, special2: 7 }, 'tng')).toEqual(['TonUINO TNG und 2.1 kennen diese Karte nicht.']);
+    expect(rawCardProblems({ version: 2, folder: 5, mode: 42, special: 0, special2: 0 }, 'tng')).toEqual(['Modus 42 kennt die Box nicht.']);
   });
 
   it('tells folder cards from special cards', () => {

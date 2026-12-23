@@ -11,5 +11,5 @@ export const APP_VERSION: string = version;
 export function runsAs(p: (Pick<Platform, 'kind' | 'os' | 'mobile'> & { capabilities?: Pick<Platform['capabilities'], 'sd' | 'sdPackage'> }) | null | undefined): string {
   if (p?.mobile) return 'App für Android';
   if (p?.kind !== 'desktop') return p?.capabilities && !p.capabilities.sd && p.capabilities.sdPackage ? 'Web-App im Browser (Karte über Pakete)' : 'Web-App im Browser';
-  return p.os === 'windows' ? 'Desktop-App für Windows' : p.os === 'linux' ? 'Desktop-App für Linux' : 'Desktop-App';
+  return p.os === 'windows' ? 'Desktop-App für Windows' : p.os === 'linux' ? 'Desktop-App für Linux' : p.os === 'macos' ? 'Desktop-App für den Mac' : 'Desktop-App';
 }

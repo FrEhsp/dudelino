@@ -56,7 +56,7 @@ const AREA_MESSAGES: Record<string, string> = {
   'fs:too-many-files': 'Der Ordner enthält zu viele Dateien.',
   'fs:source-changed': 'Die Quelldatei hat sich während des Kopierens verändert.',
   'volume:busy': 'Die SD-Karte wird noch benutzt.',
-  'volume:unsupported': 'Diese Karte lässt sich hier nicht auswerfen.',
+  'volume:unsupported': 'Diese SD-Karte lässt sich hier nicht auswerfen.',
   'volume:permission': 'Zum Auswerfen fehlt die Berechtigung.',
   'volume:not-found': 'Die SD-Karte ist nicht mehr da. Vielleicht wurde sie schon entfernt.',
   'remount:busy':
@@ -79,6 +79,7 @@ const AREA_MESSAGES: Record<string, string> = {
   'nfc:pcsc-unavailable': 'Der Dienst für NFC-Leser läuft nicht.',
   'nfc:no-reader': 'Kein NFC-Leser gefunden.',
   'nfc:no-card': 'Keine Karte auf dem Leser.',
+  'nfc:wrong-card': 'Inzwischen liegt eine andere Karte auf dem Leser. Nichts geschrieben.',
   'nfc:auth-failed': 'Die Karte ist gesperrt: Ihr Schlüssel wurde geändert, zum Beispiel von einer Handy-App.',
   'nfc:unsupported-card': 'Diese Karte passt nicht zur TonUINO-Box.',
   'nfc:write-failed': 'Die Karte konnte nicht beschrieben werden.',

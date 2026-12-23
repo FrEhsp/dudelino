@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memDir } from '../../src/platform/memory';
-import { copyUnit, isUnitName, mergeCatalog, mergeCovers, planSync, unitSigs, wholeCard, type Sigs } from '../../src/core/tonuino/workcopy';
-import type { Catalog } from '../../src/core/tonuino/catalog';
+import { copyUnit, isUnitName, planSync, unitSigs, wholeCard, type Sigs } from '../../src/core/tonuino/workcopy';
 
 const sig = (shape: string, t = 0): Sigs[string] => ({ shape, full: `${shape}@${t}` });
 
@@ -40,17 +39,5 @@ describe('workcopy', () => {
     expect(Object.keys(sigs)).toEqual(['01']);
     await copyUnit(memDir({}), copy, '01');
     expect(await copy.exists('01')).toBe(false);
-  });
-
-  it('merges catalogs and covers folder by folder', () => {
-    const cat = (folders: Record<string, { title: string; updatedAt: number; cover?: string }>, updatedAt: number, name: string) =>
-      ({ id: 'box', name, updatedAt, folders, extraCards: [] }) as unknown as Catalog;
-    const card = cat({ '01': { title: 'Karte 1', updatedAt: 5, cover: '01.jpg' }, '02': { title: 'Karte 2', updatedAt: 1 } }, 5, 'Karte');
-    const copy = cat({ '01': { title: 'PC 1', updatedAt: 3, cover: '01.png' }, '02': { title: 'PC 2', updatedAt: 9 }, '03': { title: 'PC 3', updatedAt: 9 } }, 9, 'PC');
-    const m = mergeCatalog(card, copy, (k) => (k === '01' ? 'copy' : null))!;
-    expect(m.name).toBe('PC');
-    expect(Object.fromEntries(Object.entries(m.folders).map(([k, f]) => [k, f.title]))).toEqual({ '01': 'PC 1', '02': 'PC 2', '03': 'PC 3' });
-    const covers = mergeCovers(m, card, new Map([['01.jpg', new Uint8Array([1])]]), new Map([['01.png', new Uint8Array([2])]]));
-    expect(covers.get('01.png')).toEqual(new Uint8Array([2]));
   });
 });

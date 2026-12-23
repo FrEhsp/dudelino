@@ -5,8 +5,8 @@ import type { NfcAccess, NfcCardInfo, PhoneNfcState } from '../../platform/types
 import { Button, Callout, IconButton, Spinner } from '../../ui/components/controls';
 import { MenuButton } from '../../ui/components/Menu';
 import { errorHints, errorText, HintList, type Hint } from '../../ui/components/Hints';
-import { describeCard } from '../../core/tonuino/modes';
-import { plat, profile } from '../../app/state';
+import { describeReadCard } from '../../core/tonuino/modes';
+import { firmwareIsKnown, plat, profile } from '../../app/state';
 import type { CardItem } from './items';
 import { newRunMemory, readCardNow, writeCards, type ReaderPort } from './readerRun';
 import { playCue } from '../../ui/sound';
@@ -182,7 +182,7 @@ export function ReaderPanel({ items }: { items: CardItem[] }) {
             // Eyes are on the card: a short "Klack" says it is done.
             void playCue('cardWritten');
             setResults((all) => {
-              const next: Record<string, CardResult> = { ...all, [key]: { status: 'done', before: before && describeCard(before, profile.value) } };
+              const next: Record<string, CardResult> = { ...all, [key]: { status: 'done', before: before && describeReadCard(before, profile.value, firmwareIsKnown.value) } };
               // Overwritten on purpose: that item needs a new card.
               if (replaced !== undefined) delete next[replaced];
               return next;

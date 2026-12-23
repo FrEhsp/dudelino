@@ -1,0 +1,296 @@
+/*
+ * Handy und Tablet: Anordnung bei wenig Höhe (Handy quer, stark vergrößerte Seite), am Finger, hochkant und mit großer
+ * Schrift. Nur Anordnung und Maße, keine Farben. #app davor, weil sticker.css und fach.css später laden.
+ * Wenig Höhe = max-height 480px und quer, dieselbe Grenze wie `flach` in fenster.tsx.
+ */
+
+/* ---------- Finger: jedes Ziel 44 px (Bewertung Web 22.12.2026, Nr. 8 und 9) ---------- */
+@media (pointer: coarse) {
+  #app .btn-icon { width: 44px; height: 44px; min-height: 44px; }
+  #app .btn-icon::after { inset: 0; }
+  /* „Alle“, „Keine“, „Mehr dazu“: selbst 44 px hoch; der Rand nach innen lässt die Zeile, wie sie war (Bewertung Web 2, Rest 7). */
+  #app .btn-sm { min-height: 44px; margin-block: -5px; }
+  #app .btn-link { min-height: 44px; }
+  #app .stufe-hinweis { margin-block: -8px -3px; font-size: inherit; }
+  #app .flex-wrap:has(> .btn-sm + .btn-sm) { row-gap: 10px !important; }
+  /* Links im Text: der Nachbar darunter deckt ihre Fläche nicht zu. */
+  #app a:not(.btn, .card, .list-group-item, .dropdown-item) { position: relative; z-index: 1; padding-inline: 4px; margin-inline: -4px; }
+  #app .headerbar { padding-block: calc(2px + env(safe-area-inset-top)) 2px; min-height: 48px; }
+  #app .kopf-logo { min-height: 44px; }
+  /* Das Feld reicht über seine Beschriftung, der Tipp trifft es überall in der Zeile. */
+  #app .row-item.entry-row .entry-wrap > label { pointer-events: none; }
+  #app .row-item.entry-row .entry-wrap > input { margin-top: -18px; padding-top: 20px; }
+  #app .titel-zeile .zieh-griff { width: 36px; }
+  #app .titel-zeile .row-suffix { gap: 0; }
+}
+@media (pointer: coarse) and (min-width: 641px) and (min-height: 481px) {
+  #app .titel-zeile .zeilen-pfeile, #app .titel-zeile .row-suffix { gap: 8px; }
+  #app .titel-zeile .zieh-griff { width: 44px; }
+}
+/* Tablet am Finger: „Blatt 1 von 2“ ohne das Wort, damit die Knöpfe daneben 44 px behalten. */
+@media (pointer: coarse) and (max-width: 900px) {
+  #app .sticker-split .blatt-titel { gap: 0; }
+  #app .sticker-split .blatt-titel > .btn { flex: none; }
+  #app .sticker-split .blatt-titel .was { display: none; }
+  #app .sticker-split .blatt-anfang .btn { padding-inline: 6px; }
+}
+
+/* ---------- Handy hochkant: der Ordner fängt mit den Titeln an (Bewertung Web 2, Rest 2) ---------- */
+#app .fach-kompakt { grid-template-columns: minmax(0, 1fr) 0 auto; column-gap: 4px; min-height: 60px; padding-left: calc(16px + env(safe-area-inset-left)); }
+#app .fach-kompakt .hb-start { gap: 12px; }
+#app .fach-kompakt .fach-cover { flex: none; width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 8px; overflow: hidden; }
+#app .fach-kompakt .fach-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#app .fach-kompakt .fach-cover .leer { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+#app .fach-kompakt .fach-cover .leer .bi { font-size: 1.3rem; }
+#app .fach-kompakt .titel-zwei { align-items: flex-start; }
+#app .fach-kompakt .titel-zwei > .caption { white-space: normal; }
+#app .fach-kompakt .titel-zwei > .window-title { text-align: start; font-size: 1.0625rem; }
+#app .fach-kompakt ~ .scroller .fach-knoepfe { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 0 12px; }
+#app .fach-kompakt ~ .scroller .fach-angaben { margin-bottom: 12px; }
+#app .fach-kompakt ~ .scroller .titel-liste > .pref-group-head { align-items: center; margin-bottom: 4px; }
+#app .fach-kompakt ~ .scroller .titel-liste > .pref-group-head .btn:not(.btn-icon) { padding-inline: 10px; }
+
+/* ---------- Tablet: Ordner breit genug für ganze Titelnamen ---------- */
+@media (min-width: 901px) and (max-width: 1100px) and (pointer: coarse) { #app .split.collapsed > .split-sidebar:has(.titel-liste) { width: 640px; } }
+/* Hochkant und in schmalen Fenstern über die ganze Breite, statt einen Streifen vom Regal stehen zu lassen; Angaben neben
+   dem Cover, darunter die Titel (Bewertung Web 3, Rest 5). */
+@media (min-width: 641px) and (max-width: 900px) and (min-height: 481px), (min-width: 641px) and (max-width: 1100px) and (orientation: portrait) {
+  #app .split.collapsed > .split-sidebar:has(.titel-liste) { width: 100%; box-shadow: none; }
+  #app .split.collapsed > .split-sidebar > .scroller > div:has(> .titel-liste) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 20px; align-content: start; }
+  #app .split.collapsed > .split-sidebar > .scroller > div:has(> .titel-liste) > :not(.fach-kopf, .fach-daten) { grid-column: 1 / -1; }
+  #app .split.collapsed .fach-kopf { grid-column: 1; }
+  #app .split.collapsed .fach-daten { grid-column: 2; }
+  #app .split.collapsed .fach-kopf .fach-cover { width: 160px; height: 160px; }
+}
+
+/* ---------- Wenig Höhe: Handy quer ---------- */
+@media (max-height: 480px) and (orientation: landscape) {
+  /* Reiter im Kopf, klein genug für Logo und Menü daneben. */
+  #app .headerbar { min-height: 44px; padding-block: env(safe-area-inset-top) 0; }
+  #app .view-switcher .btn { padding: 0 0.7rem; }
+
+  /* Aussparung der Kamera links oder rechts: auch der Inhalt hält Abstand, nicht nur der Kopf. */
+  #app .app-body, #app .nav-page > :is(.scroller, .split) { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+
+  /* „Meine Box“: Name, Zahl, Offenes und „Titel hinzufügen“ in einer Zeile. */
+  #app .regal-kopf { padding: 0 16px; }
+  #app .regal-kopf .title-1 { font-size: 1.25rem; word-break: normal !important; overflow-wrap: break-word; }
+  #app .regal-kopf > .d-flex > .flex-grow-1 { display: flex; align-items: center; column-gap: 12px; }
+  #app .regal-kopf .dim-label > .btn { margin: 0 !important; }
+  #app .regal-inhalt { padding: 2px 16px 12px; }
+  #app .shelf { gap: 8px 10px; }
+  #app .shelf-card { min-height: 66px; }
+  #app .shelf-card .edge { padding-top: 6px; }
+  #app .shelf-card .cover { width: 66px; }
+  #app .shelf-card .text { padding: 4px 10px; gap: 0; justify-content: center; }
+  #app .shelf-card .name { -webkit-line-clamp: 2; line-height: 1.25; }
+  #app .shelf-card .text:has(.artist) .name { -webkit-line-clamp: 1; }
+  #app .shelf-card .meta { margin-top: 0; }
+  /* „Beispiel“ in der Kopfleiste statt einer eigenen Zeile. */
+  #app .beispiel-marke { --bs-btn-bg: var(--adw-selected); --bs-btn-padding-x: 10px; --bs-btn-font-size: 0.875rem; margin-block: 0; }
+  #app .beispiel-marke .bi { font-size: 0.8rem; }
+
+  /* Ordner und „Noch zu tun“ über dem ganzen Fenster, auch über der Kopfleiste (leisteVoll in fenster.tsx). */
+  #app .regal-split.collapsed > .split-sidebar, #app .regal-split.collapsed > .split-sidebar:has(.titel-liste) { position: fixed; inset: 0; z-index: 19; width: 100%; box-shadow: none; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  #app .fach-titel .titel-zwei { flex-direction: row; align-items: baseline; gap: 10px; }
+  #app .fach-titel .titel-zwei > .window-title { -webkit-line-clamp: 1; }
+  #app .fach-titel .titel-zwei > .caption { flex: none; }
+
+  /* Ordner über die ganze Breite: links Cover, Knöpfe und Angaben, rechts die Titel. */
+  #app .split-sidebar > .scroller > div:has(> .titel-liste) {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: repeat(8, auto) 1fr; column-gap: 20px;
+    padding-top: 4px !important; padding-bottom: 12px !important;
+  }
+  #app .split-sidebar > .scroller > div > :not(.titel-liste) { grid-column: 1; }
+  #app .titel-liste { grid-column: 2; grid-row: 1 / -1; }
+  #app .titel-liste > .pref-group-head { margin-bottom: 2px; align-items: center; }
+  #app .fach-kopf { margin-bottom: 12px; gap: 12px; }
+  #app .fach-kopf .fach-cover { width: 116px; height: 116px; }
+  #app .fach-leiste { padding-block: 4px; }
+  /* Verschieben am Griff, im Menü oder in der Auswahl, wie hochkant am Handy: der Name braucht den Platz. */
+  #app .titel-zeile .zeilen-pfeile .btn-icon { display: none; }
+  #app .titel-zeile { --bs-list-group-item-padding-y: 3px; gap: 6px; }
+
+  /* „Sticker drucken“: links Teile und Liste über die ganze Höhe, rechts das Blatt und darunter die beiden Hauptknöpfe. */
+  #app .sticker-split { display: grid; grid-template: auto minmax(0, 1fr) auto / clamp(300px, 46%, 430px) minmax(0, 1fr); }
+  #app .sticker-split > .split-content { grid-area: 1 / 2 / 3 / 3; min-height: 0; }
+  #app .sticker-split > .sticker-leiste { display: contents; }
+  #app .sticker-leiste > .sticker-teile { grid-area: 1 / 1; background: var(--adw-sidebar); }
+  #app .sticker-leiste :is(.sticker-teil-liste, .scroller) { background: var(--adw-sidebar); }
+  #app .sticker-leiste > .d-contents > * { grid-area: 2 / 1 / 4 / 2; min-height: 0; }
+  #app .sticker-leiste > .sticker-fuss { grid-area: 3 / 2; }
+  #app .sticker-teile { padding: 2px 8px; }
+  /* Suche, Hinzufügen, Alle und Keine in einer Zeile; wie viele gewählt sind, steht auf dem Druckknopf und hier für Vorleser. */
+  #app .sticker-kopf { padding: 0 12px; display: flex; align-items: center; gap: 4px; }
+  #app .sticker-kopf > .d-flex { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  #app .sticker-kopf .search-entry { flex-basis: 0; min-width: 0; }
+  #app .sticker-zaehler { min-height: 0; padding: 0; gap: 0; }
+  #app .sticker-zaehler > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #app .sticker-zaehler > .btn { padding-inline: 8px; }
+  #app .sticker-liste, #app .sticker-fragen-innen { padding: 2px 12px 12px; }
+  #app .sticker-fuss { padding: 4px 12px; gap: 8px; }
+  #app .sticker-fuss > .btn { min-height: 44px; font-size: 0.9375rem; padding-inline: 10px; }
+  #app .sticker-liste > .pref-group > .pref-group-head { margin-bottom: 2px; }
+  /* Eine einzige Gruppe braucht keine Überschrift. */
+  #app .sticker-liste > .pref-group:only-child > .pref-group-head:not(:has(.btn)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #app .sticker-liste .zeilen-bild { width: 36px; height: 36px; }
+  #app .auswahl-zeile { --bs-list-group-item-padding-y: 0; min-height: 45px; }
+  #app .auswahl-zeile .row-text { line-height: 1.2; }
+  #app .blatt-leiste { padding-block: 0; min-height: 44px; }
+  #app .blatt-titel { gap: 0; }
+  #app .blatt-titel > .btn { flex: none; }
+  #app .blatt-platz { padding-block: 2px 6px; }
+
+  /* Lötplan: Zoom oben neben „Ganzer Plan“, das Blatt bekommt die Höhe. */
+  #app .lp-kopf { padding: 2px 12px; }
+  #app .lp-plan { padding: 2px 12px 6px; }
+  #app .lp-links-innen { padding-top: 6px; }
+  #app .lp-bild { position: relative; }
+  /* Schritt für Schritt: die Drähte links neben dem Bild. */
+  #app .lp-bild:has(> .lp-kasten) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-auto-rows: auto; grid-template-rows: none; }
+  #app .lp-bild:has(> .lp-kasten) > :not(.lp-kasten, .lp-plan) { grid-column: 1 / -1; }
+  #app .lp-bild:has(> .lp-kasten) > .lp-kasten { margin: 2px 0 6px 12px; padding: 6px 10px; align-self: start; font-size: 0.9rem; line-height: 1.35; }
+  /* Ein langer Text rollt mit der Seite, das Bild bleibt daneben stehen. */
+  #app .lp-bild:has(> .lp-kasten) > .lp-plan { position: sticky; top: 0; height: calc(100dvh - 96px - env(safe-area-inset-top)); }
+
+  /* Dialoge im Vollbild, die Knöpfe oben neben dem Titel. Kleine Fragen bleiben klein. */
+  #app .modal-dialog.sheet:not(.modal-sm2) { margin: 0; width: 100%; max-width: none; height: 100dvh; min-height: 0; }
+  #app .modal-dialog.sheet:not(.modal-sm2) > .modal-content {
+    display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto auto; align-items: center;
+    height: 100%; max-height: none; border-radius: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #app .modal-sm2.sheet { margin-block: 8px; min-height: calc(100% - 16px); }
+  #app .modal-sm2 > .modal-content { max-height: calc(100dvh - 16px); }
+  #app .sheet:not(.modal-sm2) > .modal-content > .headerbar { display: contents; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .headerbar > * { min-height: 48px; padding-inline: 6px; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .headerbar > .headerbar-title { align-items: center; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .modal-footer { grid-area: 1 / 3; padding: 0 6px; gap: 8px; flex-wrap: nowrap; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .headerbar > .hb-end { grid-area: 1 / 4; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .modal-body { grid-area: 2 / 1 / 3 / -1; align-self: stretch; padding: 8px 16px 16px; }
+  #app .sheet:not(.modal-sm2) > .modal-content > .modal-body.flush { padding: 0; }
+
+  /* Unterseiten und Listen: weniger Rand oben und unten. */
+  #app .clamp { padding-block: 10px 16px; }
+  #app .clamp:not(.wide, .full) { max-width: 760px; }
+  #app .pref-group { margin-bottom: 14px; }
+  #app .werkstatt { padding: 8px 16px 16px; gap: 14px 20px; }
+  #app .werkstatt-spalte { gap: 14px; }
+  #app .werkstatt-spalte > .pref-group { margin-bottom: 0; }
+  /* Die feste Fußzeile einer Unterseite steht im Kopf neben dem Titel. */
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto auto; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > .headerbar { display: contents; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > .headerbar > *,
+  #app .nav-page > .fuss-sicher:not(:empty) {
+    min-height: 44px; padding: env(safe-area-inset-top) 6px 0 !important; align-items: center; border: 0 !important;
+    background: var(--adw-header); box-shadow: inset 0 -1px var(--adw-shade);
+  }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > .headerbar > .hb-start { padding-left: calc(10px + env(safe-area-inset-left)) !important; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > .headerbar > .hb-end { padding-right: calc(6px + env(safe-area-inset-right)) !important; }
+  #app .nav-page > .fuss-sicher:not(:empty) { grid-area: 1 / 3; flex-wrap: nowrap !important; }
+  #app .nav-page > .fuss-sicher:not(:empty) .btn { min-height: 44px; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > .headerbar > .hb-end { grid-area: 1 / 4; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) > :not(.headerbar, .fuss-sicher) { grid-area: 2 / 1 / 3 / -1; }
+  #app .fw-nav { padding-block: 4px; }
+  #app .fw-schritte { margin-bottom: 6px; }
+  #app .toast-stack { bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+@media (max-height: 480px) and (orientation: landscape) and (min-width: 761px) {
+  #app .lp-bild:not(:has(> .banner-adw)) .zoom-leiste { position: absolute; top: 2px; right: 12px; padding: 0; }
+}
+/* „Sticker anpassen“ quer immer zweispaltig: links der Sticker, rechts die Zeilen. */
+@media (max-height: 480px) and (min-width: 481px) and (max-width: 760px) {
+  #app .anpassen { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; }
+  #app .anpassen-bild { display: flex; }
+  #app .anpassen-vorschau { position: static; padding: 6px 0; margin: 0; }
+  #app .anpassen-vorschau .sticker-thumb { height: auto; max-height: calc(100dvh - 210px); }
+}
+/* Quer und schmal (kleines Handy, 400 % vergrößert): Knöpfe wieder unten in einer Zeile, Reiter kürzer. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 760px) {
+  #app .view-switcher .btn > .bi { display: none; }
+  #app .regal-kopf .dim-label { flex: none; }
+  #app .regal-kopf .title-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #app .regal-kopf > .d-flex, #app .regal-kopf > .d-flex > .flex-grow-1 { column-gap: 4px !important; }
+  #app .regal-kopf > .d-flex > .flex-grow-1 > .d-flex { min-width: 0; }
+  #app .titel-liste > .pref-group-head { align-items: center; }
+  #app .titel-liste > .pref-group-head .btn:not(.btn-icon) { padding-inline: 8px; }
+  #app .regal-kopf .dim-label > span:first-child:not(:only-child) { display: none; }
+  #app .fach-kopf .fach-cover { width: 88px; height: 88px; }
+  #app .lp-schritt { flex-basis: 100%; }
+  #app .modal-dialog.sheet:not(.modal-sm2) > .modal-content:has(> .modal-footer > .btn:nth-of-type(3)) { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #app .modal-dialog.sheet:not(.modal-sm2) > .modal-content > .modal-footer:has(> .btn:nth-of-type(3)) { grid-area: 3 / 1 / 4 / -1; padding: 4px 12px; }
+}
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 600px) {
+  #app .regal-kopf .dim-label .was { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #app .modal-dialog.sheet:not(.modal-sm2) > .modal-content { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #app .modal-dialog.sheet:not(.modal-sm2) > .modal-content > .modal-footer { grid-area: 3 / 1 / 4 / -1; padding: 4px 12px; }
+  #app .nav-page:has(> .fuss-sicher:not(:empty)) { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #app .nav-page > .fuss-sicher:not(:empty) { grid-area: 3 / 1 / 4 / -1; padding: 4px 12px !important; background: var(--adw-window); }
+}
+/* „Sticker drucken“ quer am kleinen Handy: die Hauptknöpfe rechts neben den vier Teilen. */
+@media (max-height: 480px) and (orientation: landscape) and (min-width: 560px) and (max-width: 640px) {
+  #app .sticker-handy { display: grid !important; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  #app .sticker-handy > .sticker-teile { grid-area: 1 / 1; padding: 0 0 0 4px; gap: 0; }
+  #app .sticker-handy > .sticker-teile .btn { font-size: 0.875rem; padding: 0; }
+  #app .sticker-handy > .sticker-fuss { grid-area: 1 / 2; padding: 0 6px; gap: 4px; box-shadow: none; flex-wrap: nowrap; align-items: center; }
+  #app .sticker-handy > .sticker-fuss > .btn { font-size: 0.875rem; padding-inline: 8px; min-height: 44px; }
+  #app .sticker-handy > .sticker-fuss .bi, #app .sticker-handy > .sticker-fuss > p { display: none; }
+  #app .sticker-handy > .d-contents > * { grid-area: 2 / 1 / 4 / 3; min-height: 0; }
+  #app .sticker-handy > .d-contents > .blatt-leiste { grid-area: 2 / 1; }
+  #app .sticker-handy > .d-contents > .blatt-zeile { grid-area: 2 / 2; padding: 0 8px 0 0; }
+  #app .sticker-handy > .d-contents > .blatt-platz { grid-area: 3 / 1 / 4 / 3; }
+}
+/* 400 % vergrößert (320 × 256): Reiter nur als Symbole mit Namen für Vorleser, alles rollt. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 480px) {
+  #app .view-switcher { gap: 0; }
+  #app .view-switcher .btn { padding: 0; width: 44px; }
+  #app .view-switcher .btn > .bi { display: inline-block; }
+  #app .view-switcher .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #app .regal-kopf > .d-flex { flex-wrap: wrap; row-gap: 0; }
+  #app .regal-kopf > .d-flex > .flex-grow-1 { flex-wrap: wrap; flex-basis: 100%; }
+  #app .sticker-handy { overflow-y: auto; }
+  #app .sticker-handy > .d-contents > * { flex: none; }
+  #app .sticker-handy .blatt-platz { height: 200px; }
+  #app .lp-unter { overflow-y: auto; }
+  #app .lp-unter > .lp-bild { flex: none; }
+  #app .lp-unter > .lp-bild > .lp-plan { flex: none; height: 170px; }
+  #app .lp-unter > .split-sidebar { flex: none; }
+  #app .split-sidebar > .scroller > div:has(> .titel-liste) { display: block; }
+}
+
+/* ---------- Handy hochkant: der Lötplan nutzt die Höhe (Bewertung Web 2, Rest 13) ---------- */
+@media (max-width: 640px) and (orientation: portrait) {
+  /* Der ganze Plan zuerst, die Auswahl darunter bleibt angeschnitten zu sehen. */
+  #app .lp-split.lp-unter:has(> .lp-links) > .lp-bild > .lp-plan { height: clamp(240px, 52dvh, 620px); }
+  #app .lp-kopf { order: -1; }
+}
+@media (min-width: 350px) and (max-width: 640px) and (orientation: portrait) {
+  /* Zoom neben dem Umschalter statt in einer eigenen Zeile. */
+  #app .lp-bild:has(> .lp-kopf) { position: relative; }
+  #app .lp-bild:has(> .lp-kopf) .zoom-leiste { position: absolute; top: 6px; right: 6px; padding: 0; }
+}
+
+/* ---------- Große Schrift (Messung 22.12.2026, Fund 10) ---------- */
+/* Vier Reiter teilen sich die Breite: ihre Schrift wächst nur so weit, wie „Entdecken“ in ein Viertel passt. */
+#app .view-switcher-bar .btn { font-size: min(0.8rem, 4.4vw); }
+#app .view-switcher-bar .btn .bi { font-size: min(1.15rem, 26px); }
+/* Die Teile von „Sticker drucken“ brechen um, statt übereinander zu liegen. */
+#app .sticker-teile { flex-wrap: wrap; }
+#app .sticker-teile .btn { min-width: max-content; }
+/* Der Punkt eines Drahts bleibt vor seinem Text, auch wenn der umbricht. */
+#app .lp-draht > span:not(.lp-punkt, .caption) { flex: 1 1 0; min-width: 0; }
+#app :is(.lp-links, .sticker-leiste) .row-item.umgebrochen .form-select { max-width: 100%; }
+#app .search-entry .form-control { padding-left: max(32px, 2.1rem); }
+#app .look-wahl .caption { font-size: min(0.8rem, 14px); }
+#app .status-child .btn { white-space: normal; max-width: 100%; }
+#app .titel-liste > .pref-group-head, #app .titel-liste > .pref-group-head > .d-flex, #app .sticker-kopf > .d-flex { flex-wrap: wrap; }
+#app .titel-liste > .pref-group-head > .d-flex { flex: 0 1 auto !important; justify-content: flex-end; margin-left: auto; }
+#app .titel-liste > .pref-group-head > .head-text { flex: 1 0 auto; }
+#app .sticker-kopf .search-entry { flex-basis: 7em; }
+/* em zählt nach der im Browser eingestellten Schrift: bei doppelter Größe rollen Suche und Zähler mit der Liste. */
+@media (max-height: 31em) {
+  #app .sticker-teil-liste { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  #app .sticker-teil-liste > .scroller { overflow: visible; }
+}
+@media (pointer: coarse) {
+  #app :is(.row-item.entry-row input, .row-item.entry-row textarea, .form-control, .form-select) { font-size: max(16px, 0.9375rem); }
+}

@@ -11,13 +11,15 @@
 // eigener Adresse, „Zurück“ im Browser oder die Zurück-Geste schließt die oberste, „Vor“ öffnet sie wieder, Neu laden
 // öffnet die oberste Ebene wieder, soweit sie eine Adresse hat. Ein Doppelklick, der eine Ebene geöffnet hat, trifft
 // mit dem zweiten Klick nichts darin.
-import { signal, computed, effect } from '@preact/signals';
+import { batch, signal, computed, effect } from '@preact/signals';
 import { createContext, type ComponentChildren, type VNode } from 'preact';
 import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
-import { card, openVolume, platform, startingUp } from '../app/state';
+import { card, catalog, openVolume, platform, selection, startingUp, volumes, needsPermission, openCardKey } from '../app/state';
+import { isCard, readingAgain, type CardKey } from '../app/cardkey';
 import { parseHash } from '../app/router';
 import { buildShelf } from '../core/tonuino/catalog';
-import { cardItems, selectAll, setSelected } from '../features/cards/items';
+import { extraSelection } from '../features/cards/items';
+import { asked } from '../features/stickers/asked';
 import { chooseCardFolder } from '../app/pending';
 import * as Alt from '../ui/components/Toast';
 import { fsStateText, STATE_GONE } from '../platform/web/fsa';
@@ -49,6 +51,8 @@ export const minuten = (s?: number) => {
   const m = Math.max(1, Math.round(s / 60));
   return m < 60 ? `${m}${NB}Min.` : `${Math.floor(m / 60)}${NB}Std.${m % 60 ? `${NB}${m % 60}${NB}Min.` : ''}`;
 };
+/** „1 Std. 24 Min.“ und „2,1 MB“ bleiben in einer Zeile; umbrechen nur am „·“ (Audit 2, Nr. 49). */
+export const fest = (t: string) => t.replace(/ /g, NB);
 /** Dauer eines Titels „3:07“; erst auf ganze Sekunden runden, sonst stünde bei 119,6 s „1:60“ da (Audit 2, Nr. 56). */
 export const zeit = (s?: number) => {
   if (!s) return '';
@@ -58,22 +62,39 @@ export const zeit = (s?: number) => {
 
 export type Tab = 'box' | 'entdecken' | 'sticker' | 'werkstatt';
 export const tab = signal<Tab>('box');
+/** Der offene Teil von „Sticker drucken“; jeder Besuch beginnt bei „Sticker“ (sticker.tsx). */
+export type StickerTeil = 'sticker' | 'aussehen' | 'papier' | 'blatt';
+export const stickerTeil = signal<StickerTeil>('sticker');
 
 /** Breite des Fensters, wie die Breakpoints der GTK-App (640 und 1100). */
 const breite = signal(typeof window !== 'undefined' ? window.innerWidth : 1200);
-if (typeof window !== 'undefined') window.addEventListener('resize', () => (breite.value = window.innerWidth));
+const hoehe = signal(typeof window !== 'undefined' ? window.innerHeight : 800);
+if (typeof window !== 'undefined') window.addEventListener('resize', () => batch(() => { breite.value = window.innerWidth; hoehe.value = window.innerHeight; }));
 export const schmal = computed(() => breite.value <= 640);
-export const mittel = computed(() => breite.value <= 1100);
-/**
- * Bis zu welcher Breite die vier Reiter oben nicht neben Logo und Menü passen. Gemessen (app.tsx): ragen sie
- * über, merkt sich das Fenster die Breite und zeigt die Reiter unten, bis es breiter ist.
- */
-export const reiterZuEngBis = signal(0);
-/** Reiter unten (AdwViewSwitcherBar) statt oben: am Handy und wo oben kein Platz ist. */
-export const reiterUnten = computed(() => schmal.value || breite.value <= reiterZuEngBis.value);
+/** Der offene Ordner liegt über dem Regal statt daneben: mit der Maus erst bis 1000 px (ab 1024 bleiben daneben zwei
+ *  Kacheln je Reihe), am Finger bis 1100 px, dort braucht die Leiste 640 px für ihre großen Knöpfe (mobil.css).
+ *  Windows und Mac setzen ihre eigene Grenze (src/desk/<os>/system.tsx): dort nimmt die Seitenleiste Breite weg. */
+export const darueberBis = signal(1000);
+export function setzeDarueberBis(px: number) { darueberBis.value = px; }
+/** Unterseiten einspaltig statt zweispaltig (Box einstellen, Viele Karten); am Desktop zählt auch hier dessen Leiste mit. */
+export const mittel = computed(() => breite.value <= Math.max(1100, darueberBis.value));
+const finger = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+export const ordnerDarueber = computed(() => breite.value <= Math.max(darueberBis.value, finger?.matches ? 1100 : 0));
+/** Handy quer und stark vergrößerte Seite: wenig Höhe. Dieselbe Grenze steht in mobil.css. */
+export const flach = computed(() => hoehe.value <= 480 && breite.value > hoehe.value);
+/** Hochkant und nicht breit (Handy, Tablet), auch stark vergrößert: untereinander statt nebeneinander. */
+export const hochkant = computed(() => breite.value <= 820 && (hoehe.value >= breite.value || breite.value <= 480));
+/** Kleines Fenster am Computer: „Karte einrichten“ zeigt die Spielart als Auswahlfeld, damit die Schritte gleich zu sehen sind. */
+export const klein = computed(() => !schmal.value && (breite.value < 768 || hoehe.value <= 620));
+/** Handy quer: der offene Ordner und „Noch zu tun“ liegen über dem ganzen Fenster wie eine Unterseite, auch über der Kopfleiste. */
+export const leisteVoll = computed(() => flach.value && mittel.value && tab.value === 'box' && leisteOffen.value);
+/** Ob die vier Reiter oben neben Logo und Menü passen: gemessen bei jeder Änderung der Breite, auch zurück (app.tsx). */
+export const reiterPassen = signal(true);
+/** Reiter unten (AdwViewSwitcherBar) statt oben: am Handy und wo oben kein Platz ist; bei wenig Höhe immer oben. */
+export const reiterUnten = computed(() => !flach.value && (schmal.value || !reiterPassen.value));
 
 // ---------- Meldungen ----------
-export interface Toast { id: number; text: string; knopf?: { label: string; tun: () => void }; fehler?: boolean; art?: string }
+export interface Toast { id: number; text: string; knopf?: { label: string; tun: () => void }; fehler?: boolean; art?: string; /** wo und wann sie kam (meldungenAufraeumen) */ seite?: string; seit?: number }
 export const toasts = signal<Toast[]>([]);
 let toastId = 0;
 /** Woran eine Fehlermeldung zu erkennen ist (wie meldung() der GTK-App). */
@@ -96,11 +117,13 @@ export function meldung(text: string, knopf?: Toast['knopf'], sekunden?: number,
     const i = liste.findIndex((t) => !t.fehler);
     liste.splice(i < 0 ? 0 : i, 1);
   }
-  toasts.value = [...liste, { id, text, knopf, fehler, art }];
+  toasts.value = [...liste, { id, text, knopf, fehler, art, seite: woBinIch(), seit: Date.now() }];
   if (!fehler) setTimeout(() => toastWeg(id), (sekunden ?? 5) * 1000);
 }
 /** Fehlermeldung, die stehen bleibt, auch wenn der Text nicht danach klingt. */
 export const meldeFehler = (text: string, knopf?: Toast['knopf']) => meldung(text, knopf, 0);
+/** Eine Adresse im Browser öffnen; geht das nicht, steht es unten im Fenster. */
+export const linkOeffnen = (url: string) => void platform.value?.openExternal(url).catch((e) => meldeFehler(`Der Link ließ sich nicht öffnen: ${fehlerText(e)}`));
 export const toastWeg = (id: number) => (toasts.value = toasts.value.filter((t) => t.id !== id));
 
 // Die Logik meldet über toast.* und toastError aus der alten Oberfläche (src/ui/components/Toast.tsx):
@@ -134,6 +157,8 @@ interface EbeneBasis {
   karte?: boolean;
   /** Die SD-Karte, die beim Öffnen offen war. */
   vol: string | null;
+  /** Ihre Kennung für die Schreibwege (kartenwechsel.ts). */
+  key?: CardKey;
   /** Gemeldete Schließer, der zuletzt gemeldete gilt (ein Dialog im Dialog). */
   schliesser: Schliesser[];
 }
@@ -191,8 +216,12 @@ if (typeof HTMLMediaElement !== 'undefined') {
     return play.call(this);
   };
 }
+/** Der Spieler für „Anhören“ (fachdialoge.tsx), in der Desktop-App kein <audio>; `freigeben`: auch die Datei loslassen. */
+let spieler: ((freigeben: boolean) => void) | null = null;
+export function setzeSpieler(f: typeof spieler) { spieler = f; }
 /** Hält jede Wiedergabe an (Audit 2, Nr. 40): dort gäbe es keinen Knopf dafür. */
-export function wiedergabeAnhalten() {
+export function wiedergabeAnhalten(freigeben = false) {
+  spieler?.(freigeben);
   for (const m of spielt) { if (!m.paused) m.pause(); }
   spielt.clear();
 }
@@ -247,9 +276,9 @@ export function useSchliesser(zu: () => void, fest?: boolean) {
  */
 export function brauchtKarte(): boolean {
   const e = useContext(EbenenKontext);
-  if (e) { e.karte = true; e.vol ??= offeneKarte(); }
+  if (e) { e.karte = true; e.vol ??= offeneKarte(); e.key ??= openCardKey(); }
   const c = card.value;
-  return !!c && c.status === 'ready' && (!e?.vol || c.volume.id === e.vol);
+  return !!c && c.status === 'ready' && (e?.key ? isCard(c, e.key) : !e?.vol || c.volume.id === e.vol);
 }
 
 export const dialoge = signal<OffenerDialog[]>([]);
@@ -264,7 +293,7 @@ export function dialog<T = any>(inhalt: (zu: (wert?: T) => void) => VNode, art?:
       fertig(wert);
     };
     ebeneGeoeffnet();
-    dialoge.value = [...dialoge.peek(), { art: 'dialog', id, inhalt: () => inhalt(zu), zu, fertig, karte: art?.karte, vol: offeneKarte(), schliesser: [], adresse: adresseFuer(art) }];
+    dialoge.value = [...dialoge.peek(), { art: 'dialog', id, inhalt: () => inhalt(zu), zu, fertig, karte: art?.karte, vol: offeneKarte(), key: openCardKey(), schliesser: [], adresse: adresseFuer(art) }];
   });
 }
 
@@ -282,11 +311,49 @@ export interface FrageArgs {
 export function frage(a: FrageArgs, art?: EbenenArt): Promise<boolean> {
   return dialog<boolean>((zu) => <FrageDialog a={a} zu={zu} />, art).then((r) => r === true);
 }
+/** X, Escape und „Abbrechen“ in einem Dialog mit Eingaben: fragt erst, wenn sonst etwas verloren ginge (Bewertung 22.12. Nr. 5). */
+export async function verwerfenFrage(geaendert: boolean, zu: () => void) {
+  if (!geaendert || await frage({ titel: 'Änderungen verwerfen?', text: 'Noch nichts davon ist gespeichert.', ja: 'Verwerfen', nein: 'Weiter bearbeiten', art: 'destructive' })) zu();
+}
+/** Neu laden oder Seite schließen, solange `geaendert()` etwas Ungespeichertes meldet: der Browser fragt nach (Messung 22.12. Nr. 4). */
+export function useNeuladenFrage(geaendert: () => boolean) {
+  const f = useRef(geaendert);
+  f.current = geaendert;
+  useLayoutEffect(() => {
+    const vorher = (e: BeforeUnloadEvent) => { if (f.current()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', vorher);
+    return () => window.removeEventListener('beforeunload', vorher);
+  }, []);
+}
 // Die Form der Frage liegt in ui.tsx; hier nur der Verweis, damit fenster.tsx keine Bauteile kennt.
 let FrageDialog: (p: { a: FrageArgs; zu: (w?: boolean) => void }) => VNode = () => null as any;
 export function setzeFrageDialog(f: typeof FrageDialog) { FrageDialog = f; }
 
 export const seiten = signal<Unterseite[]>([]);
+/** Die Seite, die gerade zu sehen ist: ein Reiter oder eine Unterseite. */
+const woBinIch = () => { const s = seiten.peek().at(-1); return s ? `s${s.id}` : tab.peek(); };
+// Andere Seite: Meldungen der alten schließen (wie meldungenAufraeumen in main.ts der GTK-App). Fehler und „Rückgängig“
+// bleiben, um die Cover-Meldung kümmert sich regal.tsx; eine ganz frische gehört zum Wechsel selbst („… gespeichert“, dann zurück) und geht mit.
+/** Bleibt ein Fehler beim Wechsel stehen? In Windows nur mit Knopf oder ganz frisch, sonst läge er über einer Seite, mit der er nichts zu tun hat. */
+const bleibt = (t: Toast) => !!t.fehler && (__DESK__ !== 'win' || !!t.knopf || Date.now() - (t.seit ?? 0) < 1500);
+effect(() => {
+  tab.value; seiten.value;
+  const hier = woBinIch(), alt = toasts.peek();
+  const neu = alt.flatMap((t) => (t.seite === hier || bleibt(t) || t.art === 'cover' || /rückgängig|zurücknehmen/i.test(t.knopf?.label ?? '') ? [t] : Date.now() - (t.seit ?? 0) < 700 ? [{ ...t, seite: hier }] : []));
+  if (neu.length !== alt.length || neu.some((t, i) => t !== alt[i])) toasts.value = neu;
+});
+// Ein Dialog geht auf: gelesene Meldungen ohne Knopf schließen, sonst lägen sie noch Sekunden über seinem Inhalt (Bewertung
+// Web 3, Rest 2). Was bleibt, stellt useMeldungenUeberFuss (app.tsx) über seine Knopfzeile.
+{
+  let vorher = 0;
+  effect(() => {
+    const n = dialoge.value.length, mehr = n > vorher;
+    vorher = n;
+    if (!mehr) return;
+    const alt = toasts.peek(), neu = alt.filter((t) => bleibt(t) || t.knopf || t.art === 'cover' || Date.now() - (t.seit ?? 0) < 700);
+    if (neu.length !== alt.length) toasts.value = neu;
+  });
+}
 /** Legt eine Unterseite über das Fenster (mit Zurück-Knopf). `inhalt` ist eine Komponente ohne Kopfleiste
  *  oder mit eigener Page (ui.tsx). Ist die oberste Seite schon diese (gleicher Titel und gleiches `tag`, z. B.
  *  Strg+Komma auf den Einstellungen), kommt keine zweite dazu (Audit 2, Nr. 28). */
@@ -296,7 +363,7 @@ export function push(titel: string, inhalt: () => VNode, tag?: string, art?: Ebe
   if (oben && tag && oben.titel === titel && oben.tag === tag) { kommendeAdresse = null; return; }
   ebeneGeoeffnet();
   wiedergabeAnhalten();
-  seiten.value = [...seiten.peek(), { art: 'seite', id: ++ebenenId, titel, inhalt, tag, karte: art?.karte, vol: offeneKarte(), schliesser: [], adresse: adresseFuer(art, tag, titel) }];
+  seiten.value = [...seiten.peek(), { art: 'seite', id: ++ebenenId, titel, inhalt, tag, karte: art?.karte, vol: offeneKarte(), key: openCardKey(), schliesser: [], adresse: adresseFuer(art, tag, titel) }];
 }
 export function pop() { ebeneGeschlossen(); seiten.value = seiten.peek().slice(0, -1); }
 export function popZu(tag?: string) {
@@ -319,7 +386,10 @@ export const seitenleiste = signal<'zutun' | 'fach'>('zutun');
 export const leisteOffen = signal(false);
 /** Wo der Fokus vor dem Fach war: dorthin geht er beim Schließen zurück. */
 let fokusVorFach: HTMLElement | null = null;
+/** Dieser Ordner wurde aus „Noch zu tun“ geöffnet: von ihm geht es dorthin zurück. */
+export const ausListe = signal<number | null>(null);
 export function zeigeFach(nr: number) {
+  if (ausListe.peek() !== nr) ausListe.value = null;
   const vorher = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
   if (vorher && !vorher.closest?.('.split-sidebar')) fokusVorFach = vorher;
   if (offenesFach.peek() !== nr) ebeneGeoeffnet();
@@ -330,7 +400,7 @@ export function zeigeFach(nr: number) {
 }
 export function fachZu() {
   const imFach = typeof document !== 'undefined' && !!(document.activeElement as HTMLElement | null)?.closest?.('.split-sidebar');
-  offenesFach.value = null;
+  offenesFach.value = ausListe.value = null;
   seitenleiste.value = 'zutun';
   leisteOffen.value = false;
   if (imFach && fokusVorFach?.isConnected) fokusVorFach.focus();
@@ -342,6 +412,13 @@ export function fachZu() {
  */
 let fachWaechter: ((weiter: () => void) => boolean) | null = null;
 export function setzeFachWaechter(w: typeof fachWaechter) { fachWaechter = w; }
+/** Tasten des offenen Ordners (Entf, Strg+A, Strg+S, Esc bei gewählten Titeln): fach.tsx setzt sie. true: erledigt. */
+let fachTasten: ((e: KeyboardEvent) => boolean) | null = null;
+export function setzeFachTasten(f: typeof fachTasten) { fachTasten = f; }
+/** Nur, wenn der Ordner zu sehen ist und nichts darüber liegt. */
+export function fachTaste(e: KeyboardEvent): boolean {
+  return tab.peek() === 'box' && offenesFach.peek() !== null && !seiten.peek().length && !dialoge.peek().length && !!fachTasten?.(e);
+}
 /** Something unsaved in the open folder: ask first, then `weiter` (true); else false and nothing happens. */
 export function fachFragtErst(weiter: () => void): boolean { return offenesFach.peek() !== null && !!fachWaechter?.(weiter); }
 /**
@@ -359,6 +436,8 @@ export function neuLaden(laden: () => void = () => location.reload()) {
   // Das Speichern beim Verlassen des Feldes läuft an; kurz danach weiter.
   setTimeout(() => { if (offenesFach.peek() !== null && fachWaechter?.(laden)) return; laden(); }, 250);
 }
+/** Dem Ordner ist nichts mehr zu tun: zurück zur Liste, wenn er aus ihr kam, sonst zu. */
+export function fachFertig(nr: number) { const liste = ausListe.peek() === nr; if (offenesFach.peek() === nr) fachZu(); if (liste) zeigeZuTun(); }
 export function zeigeZuTun() { ebeneGeoeffnet(); seitenleiste.value = 'zutun'; leisteOffen.value = true; fokusInsFach(); }
 /** Das Fach bekommt den Fokus, damit Tab dort weitergeht und nicht erst durch alle übrigen Kacheln. */
 function fokusInsFach() {
@@ -371,16 +450,19 @@ function fokusInsFach() {
   }));
 }
 
-/** Sticker drucken mit nur diesem Fach ausgewählt. */
-export function stickerFuer(nr: number) {
-  const items = cardItems.value;
-  selectAll(items, false);
-  const it = items.find((i) => i.folder === nr);
-  if (it) setSelected(it, true);
+/** „Sticker drucken“ mit genau diesen Ordnern (oder weiteren Karten) auf dem Blatt, offen beim Teil „Sticker“. */
+export function stickerFuer(ordner: number | readonly number[], karten: readonly string[] = []) {
+  selection.value = new Set(typeof ordner === 'number' ? [ordner] : ordner);
+  extraSelection.value = new Set(karten);
+  asked.card = catalog.peek()?.id;
   popZu();
+  stickerTeil.value = 'sticker';
   tab.value = 'sticker';
-  // Own pictures stay off the sheet: only the sticker of this folder (audit 1b, S10). Loaded with the sticker page.
-  void import('../features/stickers/content').then((m) => m.setLooseSelected(false), () => undefined);
+  // Own pictures stay off the sheet: only what was asked for (audit 1b, S10), also those of the last visit. Loaded with the sticker page.
+  void Promise.all([import('../features/stickers/looseStore'), import('../features/stickers/content')]).then(async ([l, c]) => {
+    await l.restoreLooseStickers();
+    c.setLooseSelected(false);
+  }).catch(() => undefined);
 }
 
 /** Etwas auf die Karte schreiben; ein Fehler kommt als Meldung. */
@@ -388,14 +470,47 @@ export async function schreibe(f: () => Promise<any>): Promise<boolean> {
   try { await f(); return true; } catch (e) { console.error(e); meldeFehler(`Hat nicht geklappt: ${fehlerText(e)}`); return false; }
 }
 
+/** Die erfundene Box aus „Beispiel ansehen“ ist offen (beispiel.ts). */
+export const beispielOffen = computed(() => !!card.value?.volume.example);
+/** Zurück zum Start: neu laden, damit nichts aus dem Beispiel bleibt. */
+export function beispielZu() {
+  neuLaden(() => {
+    beispielGeht = true;
+    const laden = () => { history.replaceState(null, '', basis()); location.reload(); };
+    if (!imVerlauf) { laden(); return; }
+    // Erst zurück zum ersten Schritt: danach verlässt die Zurück-Taste die Seite wie vor dem Beispiel.
+    eigeneSchritte++;
+    const uhr = setTimeout(laden, 500);
+    window.addEventListener('popstate', () => { clearTimeout(uhr); laden(); }, { once: true });
+    history.go(-imVerlauf);
+  });
+}
+/** Das Beispiel schließt gerade: der Verlauf bleibt, wie er ist, bis die Seite neu lädt. */
+let beispielGeht = false;
+
 /** SD-Karte wählen (im Browser: Ordner der Karte). */
 export async function oeffnen() {
   const p = platform.value;
   if (!p) return;
+  // Aus dem Beispiel: erst wählen, dann neu laden, damit nichts daraus bleibt. Der Browser merkt sich die SD-Karte, die
+  // App öffnet sie beim Start. Wo er sich keinen Ordner merken kann, geht es zurück zum Start.
+  if (beispielOffen.peek()) {
+    if (p.capabilities.sd && !(await p.volumes.pick().catch((e) => { if (e?.name !== 'AbortError') meldeFehler(fehlerText(e)); return null; }))) return;
+    beispielZu();
+    return;
+  }
   // Firefox, Safari: kein Ordnerzugriff, die Karte wird eingelesen (Paket-Weg wie 0.7.4).
   if (!p.capabilities.sd && p.cardSnapshot) { chooseCardFolder('card'); return; }
   // Handy-Browser: weder Ordnerzugriff noch Einlesen (Text wie NoSdSupport in 0.7.4).
   if (!p.capabilities.sd) { meldung(p.handheld ? 'SD-Karte im Handy-Browser nicht möglich. Nur am Computer oder in der Android-App.' : 'Dieser Browser kann keine SD-Karte lesen. Geht mit Firefox, Chrome, Edge oder Safari.', undefined, 8); return; }
+  // Desktop-App: stecken noch andere Karten, erst unter ihnen wählen (dort geht auch ein Ordner).
+  if (p.capabilities.sdAutoDetect && volumes.peek().some((v) => v.id !== card.peek()?.volume.id)) {
+    const m = await nachladen(() => import('./desktop'));
+    if (!m) return;
+    const w = await m.laufwerkWaehlen();
+    if (!w) return;
+    if (w !== 'ordner') { await openVolume(w); return; }
+  }
   const v = await p.volumes.pick().catch((e) => { if (e?.name !== 'AbortError') meldeFehler(fehlerText(e)); return null; });
   if (v) await openVolume(v);
 }
@@ -408,12 +523,20 @@ export const karteBereit = computed(() => card.value?.status === 'ready');
 const WEG = STATE_GONE;
 /** „SD-Karte nicht mehr da.“, for a message that says what did not happen because of it. */
 export const KARTE_WEG = WEG;
+/** Die App wirft gerade aus: das Laufwerk verschwindet, bevor das System „fertig“ sagt. Bis dahin keine Meldung WEG. */
+export const auswurf = { laeuft: false };
+/** Die SD-Karte steckt noch, der Browser lässt nur nicht mehr an sie heran (Prüfung 22.12.2026, X7). */
+export const ZUGRIFF_WEG = 'Der Browser erlaubt den Zugriff auf die SD-Karte nicht mehr.';
+const wegSatz = () => (needsPermission.peek() && platform.peek()?.volumes.requestPermission ? ZUGRIFF_WEG : WEG);
+const sagtWeg = (t: { text: string }) => t.text.startsWith(WEG) || t.text === ZUGRIFF_WEG;
 {
   let warBereit: string | null = null;
   effect(() => {
     const c = card.value;
     const jetzt = c && c.status !== 'error' ? c.volume.id : null;
-    const weg = (e: Ebene) => !!e.karte && !!e.vol && e.vol !== jetzt && !e.schliesser.some((s) => s.fest);
+    // Eine andere Karte im selben Leser hat denselben Platz (vol), aber eine andere Kennung.
+    const andere = (e: Ebene) => !!e.key?.volumeId && c?.status === 'ready' && !isCard(c, e.key) && !readingAgain(c, e.key);
+    const weg = (e: Ebene) => !!e.karte && !!e.vol && (e.vol !== jetzt || andere(e)) && !e.schliesser.some((s) => s.fest);
     const d = dialoge.peek(), s = seiten.peek();
     let zu = 0;
     const offen = d.length + s.length;
@@ -422,12 +545,13 @@ export const KARTE_WEG = WEG;
     if (!c && offenesFach.peek() !== null) { fachZu(); zu++; }
     const verloren = !c && !!warBereit && offen > 0;
     // A message that says so already (e.g. „SD-Karte nicht mehr da. Nicht gespeichert.“) is enough (audit 1, P10).
-    const schonGesagt = () => toasts.peek().some((t) => t.text.startsWith(WEG));
-    if (zu) { if (!schonGesagt()) meldung(WEG); }
+    const schonGesagt = () => toasts.peek().some(sagtWeg);
+    if (auswurf.laeuft) { /* app.tsx meldet es */ }
+    else if (zu) { if (!schonGesagt()) meldung(wegSatz()); }
     // Auswerfen meldet sich gleich danach selbst: nicht doppelt.
-    else if (verloren) setTimeout(() => { if (!card.peek() && !schonGesagt() && !toasts.peek().some((t) => /ausgeworfen|Auswerfen/.test(t.text))) meldung(WEG); }, 0);
+    else if (verloren) setTimeout(() => { if (!card.peek() && !schonGesagt() && !toasts.peek().some((t) => /ausgeworfen|Auswerfen/.test(t.text))) meldung(wegSatz()); }, 0);
     if (c?.status === 'ready') {
-      if (schonGesagt()) toasts.value = toasts.peek().filter((t) => !t.text.startsWith(WEG));
+      if (schonGesagt()) toasts.value = toasts.peek().filter((t) => !sagtWeg(t));
       warBereit = c.volume.id;
     } else if (!c) warBereit = null;
   });
@@ -533,6 +657,7 @@ const WERKZEUGE: Record<string, Werkzeug> = {
   kopieren: W(() => import('./kopieren'), (m) => m.kopieren(), true),
   paket: W(() => import('./paket'), (m) => m.paketAufKarte()),
   viele: W(() => import('./karte'), (m) => m.vieleKarten()),
+  'karte-lesen': W(() => import('./karte'), (m) => m.karteAmLeser()),
   inhaltsliste: W(() => import('./inhaltsliste'), (m) => m.inhaltsliste(), true),
   drucker: W(() => import('./druck'), (m) => m.druckerEinrichten()),
 };
@@ -564,15 +689,25 @@ export function beiDrucken(f: () => void): () => void {
 export const druckAktion = () => druckAktionen[druckAktionen.length - 1];
 
 // ---------- Oberste Ebene schließen (Escape, Zurück) ----------
+/** Offene Menüs (Menu und KontextMenue in ui.tsx) mit dem, was sie schließt. Auch ein Menü ist ein Schritt im Verlauf:
+ *  Zurück schließt erst das Menü, sonst verließe es die App (messung-web.md, M7). */
+const menues = signal<readonly (() => void)[]>([]);
+/** Ein Menü ist aufgegangen. Liefert die Abmeldung. */
+export function menueOffen(zu: () => void): () => void {
+  menues.value = [...menues.peek(), zu];
+  return () => { if (menues.peek().includes(zu)) menues.value = menues.peek().filter((m) => m !== zu); };
+}
 const fachIstEbene = () => tab.value === 'box' && leisteOffen.value;
 /** Wie viele Schritte über „Meine Box“ das Fenster gerade steht. */
-const tiefe = () => (tab.value !== 'box' ? 1 : 0) + (fachIstEbene() ? 1 : 0) + seiten.value.length + dialoge.value.length;
+const tiefe = () => (beispielOffen.value ? 1 : 0) + (tab.value !== 'box' ? 1 : 0) + (fachIstEbene() ? 1 : 0) + seiten.value.length + dialoge.value.length + menues.value.length;
 
 /**
- * Schließt die oberste Ebene: Dialog, sonst Unterseite, sonst Fach; bei `zurueck` auch den Reiter (zurück zu „Meine Box“).
+ * Schließt die oberste Ebene: ein offenes Menü, sonst Dialog, sonst Unterseite, sonst Fach; bei `zurueck` auch den Reiter (zurück zu „Meine Box“) und zuletzt das Beispiel.
  * false: es gab nichts zu schließen, oder der oberste Dialog lässt sich gerade nicht schließen.
  */
 export function obersteZu(zurueck = false): boolean {
+  const m = menues.peek().at(-1);
+  if (m) { menues.value = menues.peek().slice(0, -1); m(); return true; }
   const d = dialoge.peek().at(-1);
   if (d) {
     const s = d.schliesser.at(-1);
@@ -587,6 +722,7 @@ export function obersteZu(zurueck = false): boolean {
     return true;
   }
   if (zurueck && tab.peek() !== 'box') { tab.value = 'box'; return true; }
+  if (zurueck && beispielOffen.peek()) { beispielZu(); return true; }
   return false;
 }
 
@@ -594,18 +730,21 @@ export function obersteZu(zurueck = false): boolean {
 const ADRESSE: Record<Tab, string> = { box: '', entdecken: '#/entdecken', sticker: '#/sticker', werkstatt: '#/werkstatt' };
 const basis = () => (typeof location === 'undefined' ? '' : location.pathname + location.search);
 /**
- * Die Adresse jeder Ebene von unten nach oben (Reiter, Fach, Unterseiten, Dialoge), so viele wie tiefe(): Eine Ebene
+ * Die Adresse jeder Ebene von unten nach oben (Reiter, Fach, Unterseiten, Dialoge, Menü), so viele wie tiefe(): Eine Ebene
  * ohne eigene Adresse hat die der Ebene darunter. 0.7.4 hatte für jede Seite eine (Audit 2, Nr. 12).
  */
 function adressen(): string[] {
   const out: string[] = [];
   let jetzt = '';
+  // Das Beispiel ist der unterste Schritt: am Handy führt die Zurück-Taste aus ihm zum Start, nicht von der Seite.
+  if (beispielOffen.value) out.push(jetzt);
   if (tab.value !== 'box') out.push((jetzt = ADRESSE[tab.value]));
   if (fachIstEbene()) {
     const n = offenesFach.value;
     out.push((jetzt = n !== null && seitenleiste.value === 'fach' ? `#/ordner/${nr2(n)}` : jetzt));
   }
   for (const e of [...seiten.value, ...dialoge.value]) out.push((jetzt = e.adresse ?? jetzt));
+  for (const _ of menues.value) out.push(jetzt);
   return out;
 }
 /** Die Adresse der obersten Ebene (ohne Seite und Suche). */
@@ -620,6 +759,7 @@ const stufe = (s: any) => (typeof s?.bs === 'number' ? s.bs : 0);
 
 function abgleich() {
   geplant = false;
+  if (beispielGeht) return;
   // Solange eine Ebene noch lädt oder auf die SD-Karte wartet: erst danach (sonst ginge der Verlauf schon zurück).
   if (eigeneSchritte > 0 || warten > 0) return;
   const liste = adressen();
@@ -723,6 +863,7 @@ export function starteVerlauf() {
     planeAbgleich();
   });
   window.addEventListener('hashchange', (e) => {
+    if (beispielGeht) return;
     // Zwischen eigenen Schritten: das hat popstate schon erledigt.
     if (typeof history.state?.bs === 'number') return;
     // Neuer Schritt von einem Link oder location.hash = … (navigate() der Logik): zählen und der Adresse folgen.

@@ -111,6 +111,8 @@ export interface Volume {
   access?: 'direct' | 'snapshot';
   /** When the snapshot was read (ms since epoch). */
   snapshotAt?: number;
+  /** Browser: takes the card for changes, so no other tab changes it meanwhile. Throws, in German, when one does. */
+  claim?(): Promise<void>;
 }
 
 export interface VolumeWatcher {
@@ -130,6 +132,12 @@ export interface VolumeWatcher {
   eject(volume: Volume): Promise<void>;
   /** Re-reads free space and filesystem details. */
   info(volume: Volume): Promise<VolumeInfo>;
+  /** Browser: `busy` says whether a job on the card runs; between its steps no other tab may change the card. */
+  holdWhile?(busy: () => boolean): void;
+  /** Browser: the list on this card (tonuino-studio.json) was written by another tab or program. */
+  onChanged?(cb: (volumeId: string) => void): () => void;
+  /** Browser: the app found another card where `volume` was. The watcher takes it off the list and puts the new one on. */
+  exchanged?(volume: Volume): void;
   /**
    * Desktop (Linux): mounts the card again so this user may write to it
    * ("Schreibrechte holen"). The system may ask for a password in its own
@@ -231,9 +239,8 @@ export interface NfcAccess {
   waitForCard(reader: string, timeoutMs: number): Promise<NfcCardInfo | null>;
   read(reader: string): Promise<NfcReadResult>;
   /**
-   * `uid`: the card the caller read and means. The phone (Android) refuses
-   * with code 'wrong-card' when another card came meanwhile; a reader on
-   * the desktop holds one card and ignores it.
+   * `uid`: the card the caller read and means. Refused with code
+   * 'wrong-card', and nothing written, when another card came meanwhile.
    */
   write(reader: string, data: Uint8Array, uid?: string): Promise<void>;
   /**

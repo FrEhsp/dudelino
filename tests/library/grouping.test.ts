@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planSplits, type Pause } from '../../src/core/audio/silence';
 import { memSource } from '../../src/platform/memory';
-import { estimateTrackCount, groupIntoAlbums, guessKind, isPlayableAsIs, isSplit, SPLIT_TOLERANCE, titleFromFileName, type DraftTrack, type InputFile } from '../../src/core/library/grouping';
+import { estimateTrackCount, albumsInside, groupIntoAlbums, guessKind, splitByAlbum, isPlayableAsIs, isSplit, SPLIT_TOLERANCE, titleFromFileName, type DraftTrack, type InputFile } from '../../src/core/library/grouping';
 import type { TrackInfo } from '../../src/core/library/tags';
 
 const file = (relativePath: string, info?: TrackInfo): InputFile => ({ source: memSource(relativePath.split('/').pop()!, new Uint8Array(1), relativePath), info });
@@ -34,11 +34,11 @@ describe('groupIntoAlbums', () => {
     ]);
   });
 
-  it('names one file from a video site without its leftovers, and keeps the file\'s title (TODO 0.5 #81)', () => {
+  it('names one file from a video site without its leftovers, the title too (TODO 0.5 #81)', () => {
     const name = 'Lotta & Lu - Das Kürbisfest (Folge 50) | HÖRSPIEL DES MONATS OKTOBER [Xq7Lm2Pz9Rt]';
     const [a] = groupIntoAlbums([file(`${name}.mp3`, { title: name, durationSec: 2464 })]);
     expect(a.title).toBe('Lotta & Lu - Das Kürbisfest (Folge 50)');
-    expect(a.tracks[0].title).toBe(name);
+    expect(a.tracks[0].title).toBe('Lotta & Lu - Das Kürbisfest (Folge 50)');
     // The kind still sees the whole name: "HÖRSPIEL" says what it is.
     expect(a.kind).toBe('hoerspiel');
     // A file named by its album tag keeps that name.
@@ -152,7 +152,143 @@ describe('groupIntoAlbums', () => {
   });
 });
 
+describe('a folder is one album (Frank, 20.12.2026)', () => {
+  const show = (files: InputFile[]) => groupIntoAlbums(files).map((d) => [d.title, d.artist, d.tracks.map((t) => t.title)]);
+
+  it('keeps songs of many albums in one folder together, under the folder\'s name and in the order of the files', () => {
+    const files = [
+      file('Weihnachtslieder/b.mp3', { title: 'O Tannenbaum', album: 'Weihnachtsbäckerei', artist: 'Rolf Zuckowski', albumArtist: 'Various Artists', trackNo: 1 }),
+      file('Weihnachtslieder/a.mp3', { title: 'Schneeflöckchen', album: 'Die schönsten Weihnachtslieder', artist: 'Kinderchor', trackNo: 9 }),
+      file('Weihnachtslieder/c.mp3', { title: 'Last Christmas', album: 'Last Christmas', artist: 'Wham!', trackNo: 1 }),
+      file('Weihnachtslieder/d.mp3', { title: 'Ohne Album' }),
+    ];
+    expect(show(files)).toEqual([['Weihnachtslieder', undefined, ['Schneeflöckchen', 'O Tannenbaum', 'Last Christmas', 'Ohne Album']]]);
+    expect(albumsInside(groupIntoAlbums(files)[0])).toBe(0);
+  });
+
+  it('does not take an album apart because only some titles name an album artist', () => {
+    const t = (n: number, title: string, albumArtist?: string) => file(`Weihnachtsbäckerei/${n}.mp3`, { title, album: 'Weihnachtsbäckerei', artist: 'Rolf Zuckowski', albumArtist, trackNo: n });
+    expect(show([t(1, 'Morgen, Kinder'), t(2, 'O Tannenbaum', 'Various Artists'), t(3, 'In der Weihnachtsbäckerei', 'Various Artists'), t(4, 'Dezemberträume')])).toEqual([
+      ['Weihnachtsbäckerei', 'Rolf Zuckowski', ['Morgen, Kinder', 'O Tannenbaum', 'In der Weihnachtsbäckerei', 'Dezemberträume']],
+    ]);
+  });
+
+  it('keeps a chapter without an album tag in its place', () => {
+    const [a, ...more] = groupIntoAlbums(Array.from({ length: 10 }, (_, i) => file(`Olchis Folge 1/${String(i + 1).padStart(2, '0')}.mp3`, { title: `Kapitel ${i + 1}`, album: i === 6 ? undefined : 'Die Olchis - Folge 1', trackNo: i + 1, durationSec: 200 })));
+    expect(more).toEqual([]);
+    expect(a.title).toBe('Die Olchis - Folge 1');
+    expect(a.tracks.map((t) => t.title)).toEqual(Array.from({ length: 10 }, (_, i) => `Kapitel ${i + 1}`));
+    expect(a.kind).toBe('hoerbuch');
+  });
+
+  it('makes an album of every subfolder, and one of disc folders, also when the disc is in the folder\'s name', () => {
+    expect(
+      show([
+        file('Hörspiele/Bibi 1/01.mp3', { title: 'A', album: 'Bibi Blocksberg', trackNo: 1 }),
+        file('Hörspiele/Bibi 2/01.mp3', { title: 'B', album: 'Bibi Blocksberg', trackNo: 1 }),
+        file('Hörspiele/Räuber CD 2/01 D.mp3'),
+        file('Hörspiele/Räuber CD 1/01 C.mp3'),
+        file('Hörspiele/lose.mp3', { title: 'E' }),
+      ]).map(([title, , tracks]) => [title, tracks]),
+    ).toEqual([
+      ['Bibi Blocksberg', ['A']],
+      ['Bibi Blocksberg', ['B']],
+      ['Hörspiele', ['E']],
+      ['Räuber', ['C', 'D']],
+    ]);
+  });
+
+  it('keeps disc folders apart that hold an album each', () => {
+    expect(show([file('Box/CD 1/01.mp3', { title: 'A', album: 'Folge 1' }), file('Box/CD 2/01.mp3', { title: 'B', album: 'Folge 2' })]).map((a) => a[0])).toEqual(['Folge 1', 'Folge 2']);
+    expect(show([file('Box/CD 1/01.mp3', { title: 'A', album: 'Buch (CD 1)' }), file('Box/CD 2/01.mp3', { title: 'B', album: 'Buch (CD 2)' })])).toHaveLength(1);
+  });
+
+  it('puts loose files together by the folder they lie in', () => {
+    const at = (path: string, info?: TrackInfo): InputFile => ({ source: { ...memSource(path.split('/').pop()!, new Uint8Array(1)), path }, info });
+    expect(show([at('/home/f/Weihnachten/a.mp3'), at('/home/f/Weihnachten/b.mp3'), at('/home/f/Aufnahmen/c.mp3'), at('/home/f/Aufnahmen/d.mp3')]).map((a) => [a[0], a[2]])).toEqual([
+      ['Aufnahmen', ['c', 'd']],
+      ['Weihnachten', ['a', 'b']],
+    ]);
+    // "Downloads" names nothing; one file alone is named by its title.
+    expect(show([at('/home/f/Downloads/a.mp3'), at('/home/f/Downloads/b.mp3')])[0][0]).toBe('Neues Album');
+    expect(show([at('/home/f/Weihnachten/Stille Nacht.mp3')])[0][0]).toBe('Stille Nacht');
+  });
+
+  it('offers to take whole albums apart that lie in one folder', () => {
+    const song = (album: string, n: number) => file(`Musik/${album} ${n}.mp3`, { title: `${album} ${n}`, album, artist: 'Rolf', trackNo: n, durationSec: 180 });
+    const [a, ...more] = groupIntoAlbums([song('Zwei', 2), song('Eins', 1), song('Zwei', 1), song('Eins', 3), song('Zwei', 3), song('Eins', 2)]);
+    expect(more).toEqual([]);
+    expect(a.title).toBe('Musik');
+    // One album after the other, not 1, 1, 2, 2.
+    expect(a.tracks.map((t) => t.title)).toEqual(['Eins 1', 'Eins 2', 'Eins 3', 'Zwei 1', 'Zwei 2', 'Zwei 3']);
+    expect(albumsInside(a)).toBe(2);
+    expect(splitByAlbum(a).map((d) => [d.title, d.artist, d.tracks.length])).toEqual([
+      ['Eins', 'Rolf', 3],
+      ['Zwei', 'Rolf', 3],
+    ]);
+  });
+
+  it('offers it for whole episodes in one file each, not for albums with gaps', () => {
+    const [long] = groupIntoAlbums([1, 2].map((n) => file(`Hörspiele/${n}.mp3`, { title: `Folge ${n}`, album: `Folge ${n}`, durationSec: 2700 })));
+    expect(albumsInside(long)).toBe(2);
+    const [gaps] = groupIntoAlbums([1, 2, 5].flatMap((n) => ['A', 'B'].map((album) => file(`Musik/${album}${n}.mp3`, { title: `${n}`, album, trackNo: n }))));
+    expect(albumsInside(gaps)).toBe(0);
+  });
+});
+
+describe('titles from downloads', () => {
+  const titles = (files: InputFile[]) => groupIntoAlbums(files)[0].tracks.map((t) => t.title);
+
+  it('drops the video id, "(1)" and the artist in front', () => {
+    const files = ['Kinderchor Berlin - O du fröhliche [LM_Ov1lXGtU].mp3', 'Kinderchor Berlin - Schneeflöckchen (1).mp3', '03 Kinderchor Berlin - Stille Nacht (Official Video).mp3'].map((n) => file(`Lieder/${n}`));
+    const [a] = groupIntoAlbums(files);
+    expect(a.tracks.map((t) => t.title).sort()).toEqual(['O du fröhliche', 'Schneeflöckchen', 'Stille Nacht']);
+    expect(a.artist).toBe('Kinderchor Berlin');
+  });
+
+  it('does so in title tags as well, also when "_" became a space', () => {
+    expect(
+      titles([
+        file('x/1.mp3', { title: 'Rolf Zuckowski - In der Weihnachtsbäckerei [LM Ov9lXGtU]', artist: 'Rolf Zuckowski' }),
+        file('x/2.mp3', { title: 'Wham! - Last Christmas', artist: 'Rolf Zuckowski' }),
+      ]),
+    ).toEqual(['In der Weihnachtsbäckerei', 'Wham! - Last Christmas']);
+  });
+
+  it('drops "(Remastered 2011)", unless the song is there without it as well', () => {
+    expect(titles([file('x/1.mp3', { title: 'Jingle Bells (Remastered 2011)' }), file('x/2.mp3', { title: 'Let It Snow - 2009 Remaster' }), file('x/3.mp3', { title: 'Winter (Live)' })])).toEqual(['Jingle Bells', 'Let It Snow', 'Winter (Live)']);
+    const both = ['Jingle Bells', 'Jingle Bells (Remastered 2011)', 'Winter'];
+    expect(titles(both.map((title, i) => file(`x/${i}.mp3`, { title })))).toEqual(both);
+  });
+
+  it('keeps brackets that belong to the title', () => {
+    const real = ['Der Schatz [Teil 2]', 'Stille Nacht [Weihnachten]', 'Reise [Teil 2 CD 1]', 'Lass jetzt los (Deutsch)', 'Tanz (Live)', 'Lied (Remix)', 'Kapitel 1 - Der Anfang'];
+    expect(titles(real.map((title, i) => file(`x/${i}.mp3`, { title })))).toEqual(real);
+  });
+
+  it('keeps "(1)" and "(2)" of a title in parts, and drops it from a second download', () => {
+    expect(titles([file('x/a.mp3', { title: 'Der Schatz (1)' }), file('x/b.mp3', { title: 'Der Schatz (2)' })])).toEqual(['Der Schatz (1)', 'Der Schatz (2)']);
+    expect(titles([file('x/Lied.mp3'), file('x/Lied (2).mp3')])).toEqual(['Lied', 'Lied']);
+  });
+});
+
 describe('guessKind', () => {
+  it('counts the titles that short chapters become together', () => {
+    const chapters = [0, 20, 700, 1400, 2090].map((startSec) => ({ startSec }));
+    const [a] = groupIntoAlbums([file('buch.m4b', { durationSec: 2100, codec: 'aac', chapters })], { splitMinutes: 8 });
+    expect(a.split).toBe('chapters');
+    // The opening joins the first chapter, the end the last.
+    expect(estimateTrackCount(a)).toBe(3);
+  });
+
+  it('takes chapters for a book and a few short songs for music', () => {
+    const kind = (dir: string, titles: string[], sec: number, artist?: string) => groupIntoAlbums(titles.map((title, i) => file(`${dir}/${i}.mp3`, { title, artist, durationSec: sec, trackNo: i + 1 })))[0].kind;
+    expect(kind('Die Olchis', ['Kapitel 1', 'Kapitel 2', 'Kapitel 3', 'Kapitel 4', 'Kapitel 5'], 240)).toBe('hoerbuch');
+    expect(kind('Weihnachtsbäckerei', ['In der Weihnachtsbäckerei', 'O Tannenbaum'], 180)).toBe('lieder');
+    expect(kind('Best of', ['One', 'Two', 'Three'], 200)).toBe('musik');
+    expect(kind('Bibi Blocksberg Folge 12', ['Intro', 'Die Hexe', 'Ende', 'Eins', 'Zwei'], 240)).toBe('hoerspiel');
+  });
+
   const t = (info: TrackInfo) => ({ source: memSource('a.mp3', new Uint8Array(1)), info, title: 'a' });
   it('uses the genre, then track lengths', () => {
     expect(guessKind([t({ genre: 'Hörspiel' })])).toBe('hoerspiel');

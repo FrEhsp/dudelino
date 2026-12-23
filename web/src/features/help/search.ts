@@ -419,7 +419,7 @@ interface Scored {
   doc: Doc;
   score: number;
   matched: number;
-  /** 2: the query as typed stands in the title or a keyword ("kein Ton"), 1: its search words do, in a row. */
+  /** 3: a title or keyword is the query as typed ("geht nicht"), 2: it stands in one ("geht nicht aus"), 1: its search words do, in a row. */
   phrase: number;
   /** How many search words stand as words, not only as part of a longer word. */
   whole: number;
@@ -464,7 +464,7 @@ function scoreDoc(doc: Doc, q: Query): Scored {
   // Title and keywords, not the texts: nearly every text says "nicht" somewhere.
   const titled = doc.own.filter((f) => f.weight >= KEYWORD);
   const phraseIn = (p: Term | null) => !!p && titled.some((f) => bestFit(f.s, p) === WORD);
-  const phrase = phraseIn(q.typed) ? 2 : phraseIn(q.joined) ? 1 : 0;
+  const phrase = q.typed && titled.some((f) => f.s.ae.text === q.typed!.ae) ? 3 : phraseIn(q.typed) ? 2 : phraseIn(q.joined) ? 1 : 0;
   // A negation right before a search word says more than one anywhere: "geht nicht aus" is "Die Box geht
   // nicht von selbst aus" (keyword "schaltet sich nicht aus"), not "… oder reagiert nicht mehr".
   const negated = (n: Term) => q.terms.some((t) => titled.some((f) => bestFit(f.s, termOf(`${n.raw} ${t.raw}`)) === WORD));

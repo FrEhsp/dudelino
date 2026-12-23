@@ -7,11 +7,17 @@
  *   and files cut off while written (sd.ts OPEN_SUFFIX);
  * - files the card cannot read back. That is often the first sign of a card
  *   that wears out: then the whole card should be built anew, on a new one.
+ * - titles that are on the card twice, by their sound (sameaudio.ts), in one
+ *   folder or in several. They are only named: some families want a song in
+ *   two folders. Short ones (JINGLE_SEC) are left out: announcements and the
+ *   same intro before every chapter are there on purpose.
  * Nothing is written. Takes a while on a full card; it can be stopped.
  */
 import type { Dir, ByteSource } from '../../platform/types';
 import { checkMp3, type Mp3Check } from '../audio/mp3frames';
 import { isAbortError } from '../audio/errors';
+import { JINGLE_SEC } from '../library/doubles';
+import { sameSoundGroups, soundFingerprint, type SoundPrint } from '../library/sameaudio';
 import type { SdScan } from './sd';
 
 export interface ThoroughFile {
@@ -30,6 +36,8 @@ export interface ThoroughResult {
   damaged: ThoroughFile[];
   /** Could not be read: the card may be wearing out. */
   unreadable: (ThoroughFile & { error: string })[];
+  /** Titles with the very same sound, each group in card order. */
+  doubles: ThoroughFile[][];
   /** Stopped before the end. */
   stopped: boolean;
 }
@@ -48,6 +56,8 @@ export interface ThoroughOptions {
   onProgress?: (p: ThoroughProgress) => void;
   /** The check per file (tests). */
   check?: (source: ByteSource, signal?: AbortSignal) => Promise<{ check: Mp3Check }>;
+  /** The fingerprint per file (tests). */
+  print?: (source: ByteSource) => Promise<SoundPrint | undefined>;
 }
 
 /** The MP3s of the folders 01 to 99, in order. WAV files are left out: the box plays them rarely, and they are read as they are. */
@@ -65,7 +75,9 @@ export async function thoroughCheck(root: Dir, scan: SdScan, opts: ThoroughOptio
   const targets = thoroughTargets(scan);
   const bytesTotal = targets.reduce((n, t) => n + t.size, 0);
   const check = opts.check ?? ((source, signal) => checkMp3(source, { signal }));
-  const result: ThoroughResult = { checked: 0, bytes: 0, damaged: [], unreadable: [], stopped: false };
+  const result: ThoroughResult = { checked: 0, bytes: 0, damaged: [], unreadable: [], doubles: [], stopped: false };
+  const print = opts.print ?? soundFingerprint;
+  const prints = new Map<ThoroughFile, SoundPrint>();
   // Cut off while written (card pulled): broken whatever the frames say, the end is missing.
   const unfinished = new Set(scan.folders.flatMap((f) => (f.unfinished ?? []).map((n) => `${f.name}/${n}`)));
   const dirs = new Map<string, Dir>();
@@ -87,8 +99,14 @@ export async function thoroughCheck(root: Dir, scan: SdScan, opts: ThoroughOptio
         dir = await root.dir(t.folderName);
         dirs.set(t.folderName, dir);
       }
-      const { check: c } = await check(await dir.source(t.file), opts.signal);
+      const source = await dir.source(t.file);
+      const { check: c } = await check(source, opts.signal);
       if (c.rebuild === 'damaged') result.damaged.push(file);
+      // Just read from end to end: the few pieces for the comparison cost next to nothing.
+      else if (c.durationSec === undefined || c.durationSec >= JINGLE_SEC) {
+        const p = await print(source);
+        if (p) prints.set(file, p);
+      }
       result.checked++;
     } catch (e) {
       if (isAbortError(e) || opts.signal?.aborted) {
@@ -99,6 +117,7 @@ export async function thoroughCheck(root: Dir, scan: SdScan, opts: ThoroughOptio
     }
     result.bytes += t.size;
   }
+  result.doubles = sameSoundGroups([...prints.keys()], (f) => prints.get(f));
   if (!result.stopped) opts.onProgress?.({ done: targets.length, total: targets.length, bytesDone: result.bytes, bytesTotal });
   return result;
 }
@@ -106,7 +125,7 @@ export async function thoroughCheck(root: Dir, scan: SdScan, opts: ThoroughOptio
 export type ThoroughVerdict = 'fine' | 'damaged' | 'wearing';
 
 /** Worst first: a card that cannot read its files back, then broken files. */
-export function thoroughVerdict(r: ThoroughResult): ThoroughVerdict {
+export function thoroughVerdict(r: Pick<ThoroughResult, 'unreadable' | 'damaged'>): ThoroughVerdict {
   if (r.unreadable.length) return 'wearing';
   if (r.damaged.length) return 'damaged';
   return 'fine';

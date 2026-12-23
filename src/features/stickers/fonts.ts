@@ -14,6 +14,9 @@ import nunitoText from '@expo-google-fonts/nunito/700Bold/Nunito_700Bold.ttf?url
 import anton from '../../assets/fonts/anton-latin.woff2?url';
 import lilitaOne from '../../assets/fonts/lilita-one-latin.woff2?url';
 import caprasimo from '../../assets/fonts/caprasimo-latin.woff2?url';
+import type { Measure } from '../../core/stickers/text';
+import type { Context2D } from '../../core/stickers/image';
+import { MM_PER_INCH } from '../../core/stickers/templates';
 
 export type FontId = 'round' | 'detective' | 'comic' | 'storybook' | 'clear' | 'book' | 'hand';
 
@@ -73,6 +76,25 @@ export function fontCss(face: Face, sizePx: number): string {
  */
 export function wordmarkFont(sizePx: number, font: StickerFont): string {
   return fontCss(font.title, sizePx);
+}
+
+/** The density sheets are printed in (600 dpi): text is measured there (textMeasure). */
+export const SHEET_DPI = 600;
+export const TEXT_PX_PER_MM = SHEET_DPI / MM_PER_INCH;
+
+/**
+ * Widths of text in mm, always measured as large as it is printed (`pxPerMm`), whatever canvas it is drawn on: canvases
+ * round letters to whole pixels, so at the few pixels of a preview a line came out wider or narrower, and titles broke
+ * into other lines than in the PDF (S4, 22.12.2026). `css`: the font at a size in pixels. Afterwards the context holds
+ * the font as it is drawn (`k`): much of the drawing code measures last and then writes.
+ */
+export function textMeasure(ctx: Pick<Context2D, 'font' | 'measureText'>, css: (sizePx: number) => string, k: number, pxPerMm = TEXT_PX_PER_MM): Measure {
+  return (str, size) => {
+    ctx.font = css(size * pxPerMm);
+    const { width } = ctx.measureText(str);
+    if (k !== pxPerMm) ctx.font = css(size * k);
+    return width / pxPerMm;
+  };
 }
 
 const loading = new Map<string, Promise<void>>();

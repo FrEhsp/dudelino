@@ -6,7 +6,7 @@
  * with the folder's own name ("Bibi Blocksberg/CD 1/01 Intro.mp3"), like
  * the browser build, so album grouping sees the same paths everywhere.
  */
-import type { ByteSource, Dir, PickFilesOptions, RecentDownload, SaveFolderPurpose } from '../types';
+import type { ByteSource, Dir, DropPoint, PickFilesOptions, RecentDownload, SaveFolderPurpose } from '../types';
 import type { Bridge } from './bridge';
 import { PathByteSource, TauriDir } from './fs';
 
@@ -84,18 +84,29 @@ export async function pickSaveFolder(bridge: Bridge, opts: { purpose?: SaveFolde
 /**
  * Delivers files dropped onto the window. Folders arrive expanded
  * (recursively, in natural order). Resolves nothing for drops the backend
- * cannot read; those are logged.
+ * cannot read; those are logged. `hover` hears when files come over the
+ * window (not text or pictures dragged inside it: those carry no paths).
  */
-export function onFileDrop(bridge: Bridge, cb: (sources: ByteSource[]) => void): () => void {
+export function onFileDrop(bridge: Bridge, cb: (sources: ByteSource[], at?: DropPoint) => void, hover?: (over: boolean) => void): () => void {
   let disposed = false;
   let unlisten: (() => void) | null = null;
   bridge.ipc
     .onDragDrop((event) => {
-      if (disposed || event.type !== 'drop' || !event.paths.length) return;
+      if (disposed) return;
+      if (event.type === 'enter') {
+        if (event.paths.length) hover?.(true);
+        return;
+      }
+      if (event.type === 'over') return;
+      hover?.(false);
+      if (event.type !== 'drop' || !event.paths.length) return;
+      // Windows counts in screen pixels, the page in CSS pixels; macOS and Linux already hand out the latter.
+      const scale = bridge.os === 'windows' && typeof devicePixelRatio === 'number' ? devicePixelRatio || 1 : 1;
+      const at = event.position ? { x: event.position.x / scale, y: event.position.y / scale } : undefined;
       bridge
         .call<PickedFileDto[]>('dialog', 'drop_resolve', { paths: event.paths })
         .then((files) => {
-          if (!disposed && files.length) cb(toSources(bridge, files));
+          if (!disposed && files.length) cb(toSources(bridge, files), at);
         })
         .catch((e: unknown) => console.error('Dropped files could not be read', e));
     })

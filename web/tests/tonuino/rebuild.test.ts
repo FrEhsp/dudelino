@@ -354,7 +354,9 @@ describe('texts and numbers', () => {
 
   it('estimates the time for backing up and writing back', () => {
     expect(durationText(estimateMinutes(9.4e9))).toBe('etwa 20 Minuten');
-    expect(durationText(estimateMinutes(50e6))).toBe('ein paar Minuten');
+    expect(durationText(estimateMinutes(50e6))).toBe('unter einer Minute');
+    expect(durationText(estimateMinutes(1.2e9))).toBe('ein paar Minuten');
+    expect(durationText(estimateMinutes(1.2e9, true))).toBe('unter einer Minute');
     expect(durationText(estimateMinutes(30e9))).toBe('etwa 1 Stunde');
     expect(durationText(85)).toBe('etwa 1 Stunde 30 Minuten');
   });

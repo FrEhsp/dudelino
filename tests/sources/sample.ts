@@ -20,42 +20,15 @@ export const WEB_ORIGIN = 'https://studio.example.de';
 export const ORIGINS = appOrigins(WEB_ORIGIN);
 export const NOW = new Date('2026-10-05T04:00:00Z');
 
-/**
- * The entries the owner released on 2026-10-06 as his picks, in the order of their ranks (the LibriVox books left in 0.4).
- * Podcasts until 0.4, now links to their episodes on ARD Sounds like the others.
- */
+/** The owner's own picks (2026-10-06), in the order of their ranks 2, 3, 4 and 7; the tests about picks stand on them. */
 export const OWNER_PICKS: readonly string[] = ['wdr-mumins', 'ndr-pfefferkoerner', 'wdr-maushoerspiel-lang', 'rbb-unser-sandmaennchen'];
-
-/**
- * Public broadcasters' plays added in 0.2 as links to their pages on ARD Sounds
- * (no free licence: the family downloads there), with picks 10 to 12.
- */
-export const LINKS_02: readonly string[] = ['ard-hoerspielklassiker', 'hr-mucks-wuestenfuchs', 'br-pumuckl-folgen'];
-
-/** Entries added in 0.2 after a check of rights, readers and how well known they are, without listening (review.by says so). */
-export const ADDED_02: readonly string[] = ['ohrka', ...LINKS_02];
-
-/** Knowledge shows added in 0.3: link entries whose titles come only from their show pages (none in the fixtures). */
-export const SHOWS_03: readonly string[] = ['kakadu-kinderpodcast', 'br-checkpod', 'br-anna-wilde-tiere'];
-
-/** Added in 0.3 on the owner's wish #2 (children's podcasts and knowledge shows), as links, without listening. */
-export const ADDED_03: readonly string[] = ['kakadu-kinderhoerspiel', ...SHOWS_03];
-
-/** Shows on ARD Sounds added (or made active) in 0.4 on the owner's wish for more picks, as links, without listening. */
-export const ADDED_04: readonly string[] = ['wdr-kleiner-prinz', 'rbb-ohrenbaer', 'rbb-dr-brumm', 'wdr-maushoerspiel-kurz'];
-
-/**
- * Shows on ARD Sounds added in 0.6 from the weekly round of 27.10.2026, as links, without listening.
- * Krümelgeschichten (MDR) came in the same round but waits as 'check': its age group is unclear.
- */
-export const ADDED_06: readonly string[] = ['rbb-mimi-sandmaedchen'];
-
-/** Every entry that lists episodes on ARD Sounds: links with ARD's player, the family saves on the page. */
-export const ARD_LINKS: readonly string[] = [...OWNER_PICKS, ...LINKS_02, ...ADDED_04, ...ADDED_06];
 
 export function realCatalog(): SourceCatalog {
   return JSON.parse(readFileSync(new URL('../../sources/catalog.json', import.meta.url), 'utf8')) as SourceCatalog;
 }
+
+/** Every entry that lists episodes on ARD Sounds: links, the family saves on the page. The catalogue says which, so a new show is covered by itself. */
+export const isArdLink = (e: CatalogEntry): e is Extract<CatalogEntry, { type: 'link' }> => e.type === 'link' && new URL(e.pageUrl).hostname === 'www.ardsounds.de';
 
 export interface CorsFixture {
   name: string;
@@ -196,7 +169,7 @@ export function sampleInputs(overrides: Partial<BuildInputs> = {}): BuildInputs 
  */
 export function sampleCatalog(): SourceCatalog {
   const c = realCatalog();
-  return { ...c, entries: [...c.entries.filter((e) => !ARD_LINKS.includes(e.id) && !SHOWS_03.includes(e.id)), ...TEST_ENTRIES] };
+  return { ...c, entries: [...c.entries.filter((e) => !isArdLink(e)), ...TEST_ENTRIES] };
 }
 
 /** The sample index (test entries removed), as written to tests/fixtures/sources/index/index-v1.sample.json. */

@@ -1,4 +1,5 @@
 import type { ByteSource, Dir, DirEntry, WriteOptions } from '../types';
+import type { CardGate } from './cardgate';
 
 /**
  * Dir on top of the File System Access API (Chrome, Edge). Directory order is
@@ -115,10 +116,19 @@ export class FsaDir implements Dir {
   constructor(
     readonly handle: FileSystemDirectoryHandle,
     readonly path?: string,
+    /** The SD card this folder is on: every step below goes through it (cardgate.ts). */
+    private readonly gate?: CardGate,
+    /** The name of the folder in the root of the card, or undefined for the root itself. */
+    private readonly top?: string,
   ) {}
 
   get name(): string {
     return this.handle.name;
+  }
+
+  /** A step on the card. `change`: it writes; `names`: the entries of this folder it touches. */
+  private step<T>(change: boolean, names: string[], work: () => Promise<T>): Promise<T> {
+    return this.gate ? this.gate.step(change, this.top === undefined ? names : [], work) : work();
   }
 
   private sub(name: string): string | undefined {
@@ -126,37 +136,45 @@ export class FsaDir implements Dir {
   }
 
   async list(): Promise<DirEntry[]> {
-    const out: DirEntry[] = [];
     try {
-      for await (const [name, h] of this.handle.entries()) {
-        if (h.kind === 'file') {
-          // Chrome's "*.crswap" helper files are listed too: one left by an
-          // interrupted save is junk the health check cleans up (see isJunk).
-          try {
-            const f = await (h as FileSystemFileHandle).getFile();
-            out.push({ name, kind: 'file', size: f.size, modified: f.lastModified });
-          } catch {
-            out.push({ name, kind: 'file' });
-          }
-        } else {
-          out.push({ name, kind: 'directory' });
-        }
-      }
+      return await this.step(false, [], () => this.entries());
     } catch (e) {
       throw explainFsError(e, `Ordner ${this.name || 'SD-Karte'} lesen`);
+    }
+  }
+
+  private async entries(): Promise<DirEntry[]> {
+    const out: DirEntry[] = [];
+    for await (const [name, h] of this.handle.entries()) {
+      if (h.kind === 'file') {
+        // Chrome's "*.crswap" helper files are listed too: one left by an
+        // interrupted save is junk the health check cleans up (see isJunk).
+        try {
+          const f = await (h as FileSystemFileHandle).getFile();
+          out.push({ name, kind: 'file', size: f.size, modified: f.lastModified });
+        } catch {
+          out.push({ name, kind: 'file' });
+        }
+      } else {
+        out.push({ name, kind: 'directory' });
+      }
     }
     return out;
   }
 
   async dir(name: string, opts: { create?: boolean } = {}): Promise<Dir> {
     try {
-      return new FsaDir(await this.handle.getDirectoryHandle(name, { create: !!opts.create }), this.sub(name));
+      return await this.step(!!opts.create, opts.create ? [name] : [], async () => new FsaDir(await this.handle.getDirectoryHandle(name, { create: !!opts.create }), this.sub(name), this.gate, this.top ?? name));
     } catch (e) {
       throw explainFsError(e, `Ordner ${name}`);
     }
   }
 
-  async exists(name: string): Promise<boolean> {
+  exists(name: string): Promise<boolean> {
+    return this.step(false, [], () => this.isThere(name));
+  }
+
+  private async isThere(name: string): Promise<boolean> {
     try {
       await this.handle.getFileHandle(name);
       return true;
@@ -174,7 +192,7 @@ export class FsaDir implements Dir {
 
   private async file(name: string): Promise<File> {
     try {
-      return await (await this.handle.getFileHandle(name)).getFile();
+      return await this.step(false, [], async () => (await this.handle.getFileHandle(name)).getFile());
     } catch (e) {
       throw explainFsError(e, name);
     }
@@ -194,6 +212,14 @@ export class FsaDir implements Dir {
   }
 
   async write(name: string, data: Uint8Array | Blob, opts: WriteOptions = {}): Promise<void> {
+    try {
+      await this.step(true, [name], () => this.writeFile(name, data, opts));
+    } catch (e) {
+      throw explainFsError(e, `${name} schreiben`);
+    }
+  }
+
+  private async writeFile(name: string, data: Uint8Array | Blob, opts: WriteOptions): Promise<void> {
     let writable: FileSystemWritableFileStream | undefined;
     let created = false;
     try {
@@ -205,6 +231,7 @@ export class FsaDir implements Dir {
       for (let pos = 0; pos < blob.size; pos += CHUNK) {
         opts.signal?.throwIfAborted();
         await writable.write(blob.slice(pos, Math.min(blob.size, pos + CHUNK)));
+        this.gate?.alive();
         opts.onProgress?.(Math.min(blob.size, pos + CHUNK));
       }
       await writable.close();
@@ -212,7 +239,8 @@ export class FsaDir implements Dir {
     } catch (e) {
       await writable?.abort().catch(() => undefined);
       // A file that was not there before must not stay behind empty or half written.
-      if (created) await this.handle.removeEntry(name).catch(() => undefined);
+      // Not when another card is there by now: a file of that name on it is not ours.
+      if (created && (await this.gate?.look().catch(() => 'other')) !== 'other') await this.handle.removeEntry(name).catch(() => undefined);
       throw explainFsError(e, `${name} schreiben`);
     }
     await dropTwins(this.handle, name);
@@ -220,7 +248,7 @@ export class FsaDir implements Dir {
 
   async remove(name: string, opts: { recursive?: boolean } = {}): Promise<void> {
     try {
-      await this.handle.removeEntry(name, { recursive: !!opts.recursive });
+      await this.step(true, [name], () => this.handle.removeEntry(name, { recursive: !!opts.recursive }));
     } catch (e) {
       // Chrome reports a folder that still has entries like a locked file; a file stays a locked file.
       if (!opts.recursive && e instanceof DOMException && e.name === 'InvalidModificationError' && (await this.isFolder(name))) {
@@ -232,6 +260,10 @@ export class FsaDir implements Dir {
 
   async rename(from: string, to: string): Promise<void> {
     if (from === to) return;
+    await this.step(true, [from, to], () => this.renameEntry(from, to));
+  }
+
+  private async renameEntry(from: string, to: string): Promise<void> {
     if (from.toLowerCase() === to.toLowerCase()) {
       // Only the case changes. On FAT both spellings are one entry; a detour gives it the new one.
       if (await this.hasEntryNamed(to)) throw new Error(`${to} gibt es schon.`);
@@ -248,8 +280,12 @@ export class FsaDir implements Dir {
     if (!(target instanceof FsaDir)) throw new Error('Verschieben ist nur innerhalb der SD-Karte möglich.');
     const to = newName ?? name;
     if (await this.handle.isSameEntry(target.handle)) return this.rename(name, to);
-    await this.moveEntry(name, target, to, `${name} verschieben`, `${to} gibt es dort schon.`);
-    await dropTwins(target.handle, to);
+    const move = async () => {
+      await this.moveEntry(name, target, to, `${name} verschieben`, `${to} gibt es dort schon.`);
+      await dropTwins(target.handle, to);
+    };
+    // From the root into a folder or the other way round.
+    await (target.top === undefined ? target.step(true, [to], move) : this.step(true, [name], move));
   }
 
   /**

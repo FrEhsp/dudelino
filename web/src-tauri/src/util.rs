@@ -3,11 +3,72 @@
 use crate::error::{CmdError, CmdResult};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicBool};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::ipc::{InvokeBody, Request};
+
+/// A path as text for the UI, read back by `path_from`. Linux file names are
+/// bytes; an old disk may have some that are not UTF-8. Such a path goes out
+/// as a file:// address with its bytes escaped, not with replacement characters
+/// nobody finds again.
+pub fn path_text(path: &Path) -> String {
+    #[cfg(unix)]
+    if path.to_str().is_none() {
+        use std::fmt::Write;
+        use std::os::unix::ffi::OsStrExt;
+        let mut out = String::from("file://");
+        for &b in path.as_os_str().as_bytes() {
+            if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+                out.push(b as char);
+            } else {
+                let _ = write!(out, "%{b:02X}");
+            }
+        }
+        return out;
+    }
+    path.to_string_lossy().into_owned()
+}
+
+/// The path `path_text` wrote (also the address GTK gives for such a file).
+pub fn path_from(text: &str) -> PathBuf {
+    #[cfg(unix)]
+    if let Some(rest) = text.strip_prefix("file://") {
+        use std::os::unix::ffi::OsStringExt;
+        let b = rest.as_bytes();
+        let hex = |i: usize| b.get(i).and_then(|&c| (c as char).to_digit(16));
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            match (b[i], hex(i + 1), hex(i + 2)) {
+                (b'%', Some(hi), Some(lo)) => {
+                    out.push((hi * 16 + lo) as u8);
+                    i += 3;
+                }
+                (c, _, _) => {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+        }
+        return PathBuf::from(std::ffi::OsString::from_vec(out));
+    }
+    PathBuf::from(text)
+}
+
+/// A file name to show: one that is not UTF-8 is read as Latin-1, the usual
+/// encoding of old Linux disks ("K\xE4se.mp3" is "Käse.mp3").
+pub fn name_text(name: &OsStr) -> String {
+    #[cfg(unix)]
+    if name.to_str().is_none() {
+        use std::os::unix::ffi::OsStrExt;
+        return name.as_bytes().iter().map(|&b| if (0x80..0xA0).contains(&b) { '\u{FFFD}' } else { b as char }).collect();
+    }
+    name.to_string_lossy().into_owned()
+}
 
 /// Cancellation flags of running jobs (copies, analyses), keyed by an id the
 /// bridge chooses. The bridge may send the cancel while the job's own
@@ -41,6 +102,20 @@ impl CancelFlags {
             .or_insert_with(|| Arc::new(AtomicBool::new(false)))
             .store(true, atomic::Ordering::Relaxed);
     }
+
+    /// Stops every running job.
+    pub fn cancel_all(&self) {
+        for flag in self.map().values() {
+            flag.store(true, atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Where this run starts to number its handles: another place for every process. The service
+/// (dienst.rs) may be started again while the app still holds a handle of the run before; that
+/// one must not name another file now.
+pub fn first_handle() -> u32 {
+    ((std::process::id() & 0xF_FFFF) << 11) | 1
 }
 
 /// Decodes `encodeURIComponent` output (UTF-8 percent encoding).

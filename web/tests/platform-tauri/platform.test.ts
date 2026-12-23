@@ -91,7 +91,7 @@ describe('serial and nfc', () => {
     });
     const err = await new TauriSerial(bridge).open({ id: '/dev/ttyUSB0', label: 'x' }, 57600).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'permission' });
-    expect((err as Error).message).toMatch(/USB-Zugriff einmalig/);
+    expect((err as Error).message).toBe('Kein Zugriff auf die Box.');
   });
 
   it('reads and writes the 16 TonUINO bytes', async () => {
@@ -105,6 +105,9 @@ describe('serial and nfc', () => {
     expect(r).toEqual({ uid: '04:A2:3B:12', type: 'mifare-classic-1k', details: 'ATR 3B 8F 80 01', data: Uint8Array.from(bytes) });
     await nfc.write('ACS ACR122U PICC Interface 00 00', Uint8Array.from(bytes));
     expect(ipc.callsOf('nfc_write')[0].args).toEqual({ reader: 'ACS ACR122U PICC Interface 00 00', data: bytes });
+    // The card that was read goes along: nfc.rs writes no other one.
+    await nfc.write('r', Uint8Array.from(bytes), '04:A2:3B:12');
+    expect(ipc.callsOf('nfc_write')[1].args).toEqual({ reader: 'r', data: bytes, uid: '04:A2:3B:12' });
     await expect(nfc.write('r', new Uint8Array(4))).rejects.toMatchObject({ code: 'invalid-argument' });
     expect(await nfc.waitForCard('r', 99_999_999)).toBeNull();
     expect(ipc.callsOf('nfc_wait_card')[0].args).toEqual({ reader: 'r', timeoutMs: 600_000 });

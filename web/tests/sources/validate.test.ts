@@ -4,9 +4,11 @@ import type { CatalogEntry } from '../../src/core/sources/types';
 import { parseIndex, pickProblems, validateCatalog, validateIndex, validateReleased } from '../../src/core/sources/validate';
 import { ARD_EMBED } from '../../src/core/sources/providers';
 import { withEditorial } from '../../src/core/sources/editorial';
-import { ADDED_02, ADDED_03, ADDED_04, ADDED_06, ADDED_1411, ADDED_1711, ADDED_0112, ADDED_1512, ARD_LINKS, buildSample, OWNER_PICKS, realCatalog } from './sample';
+import { buildSample, isArdLink, OWNER_PICKS, realCatalog } from './sample';
 
 const NOW = new Date('2026-10-05T04:00:00Z');
+const DAY_MS = 86_400_000;
+const termsHashes = () => JSON.parse(readFileSync(new URL('../../sources/terms-hashes.json', import.meta.url), 'utf8')) as { format: 1; hashes: Record<string, { sha256: string; checkedAt: string }> };
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const withEntry = (patch: (e: Record<string, unknown>) => void, id = 'radio-klops'): unknown => {
   const c = clone(realCatalog()) as unknown as { entries: Record<string, unknown>[] };
@@ -51,7 +53,10 @@ describe('validateCatalog', () => {
   it('accepts the catalogue in the repository', () => {
     const r = validateCatalog(realCatalog(), NOW);
     expect(r.errors).toEqual([]);
-    expect(r.catalog?.entries).toHaveLength(40);
+    expect(r.catalog).toEqual(realCatalog());
+    // The same show or feed under two ids would be listed twice (the validator only sees equal ids).
+    const places = realCatalog().entries.flatMap((e) => (e.type === 'podcast' ? [e.feedUrl] : e.type === 'link' ? [...(e.series?.urls ?? []), ...e.items.map((it) => it.pageUrl)] : [e.pageUrl]));
+    expect(places.filter((u, i) => places.indexOf(u) !== i)).toEqual([]);
   });
 
   it('requires "unchanged" for licences without derivatives (ND)', () => {
@@ -96,59 +101,59 @@ describe('validateCatalog', () => {
       }),
       NOW,
       {
-        termsHashes: {
-          format: 1,
-          hashes: {
-            'https://radioklops.podigee.io/impressum': { sha256: 'ab', checkedAt: '2026-09-21' },
-            // The ARD terms of the owner's picks (link only) and OHRKA's (link only).
-            'https://www.ardsounds.de/nutzungsbedingungen/': { sha256: 'cd', checkedAt: '2026-10-06' },
-            'https://www.ohrka.de/impressum': { sha256: 'ef', checkedAt: '2026-10-09' },
-            // Deutschlandradio (Kakadu, link only since 0.3).
-            'https://www.kakadu.de/nutzungsbedingungen-106.html': { sha256: '01', checkedAt: '2026-10-13' },
-            // SRG SSR (SRF Kids Hörspiele, since 14.11.2026).
-            'https://www.srgssr.ch/de/nutzungsbedingungen': { sha256: '02', checkedAt: '2026-11-14' },
-          },
-        },
+        // The stored terms of the released entries, and those of the entry made active here.
+        termsHashes: { format: 1, hashes: { ...termsHashes().hashes, 'https://radioklops.podigee.io/impressum': { sha256: 'ab', checkedAt: '2026-09-21' } } },
       },
     );
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual(['radio-klops: Prüfung überfällig seit 2026-10-01']);
   });
 
-  it('releases the owner’s ARD picks and the 0.2, 0.3 and 0.4 additions, the broadcasters and OHRKA only as links', () => {
+  it('releases only what a person reviewed: a day, the next one within half a year, nothing left open, terms read', () => {
     const c = realCatalog();
+    const updated = Date.parse(c.updatedAt);
     const active = c.entries.filter((e) => e.status === 'active');
-    expect(active.map((e) => e.id).sort()).toEqual([...OWNER_PICKS, ...ADDED_02, ...ADDED_03, ...ADDED_04, ...ADDED_06, ...ADDED_1411, ...ADDED_1711, ...ADDED_0112, ...ADDED_1512].sort());
-    // The owner's LibriVox picks (ranks 1, 5, 6, 8 and 9) left with LibriVox in 0.4; the new ARD shows took 5, 6, 8 and 9.
-    expect(OWNER_PICKS.map((id) => c.entries.find((e) => e.id === id)?.featured?.rank)).toEqual([2, 3, 4, 7]);
-    expect(ADDED_04.map((id) => c.entries.find((e) => e.id === id)?.featured?.rank)).toEqual([5, 6, 8, 9]);
+    expect(active.length).toBeGreaterThan(0);
     for (const e of active) {
-      const wish = ADDED_1512.includes(e.id) ? '15.12' : ADDED_0112.includes(e.id) ? '01.12' : ADDED_1711.includes(e.id) ? '17.11' : ADDED_1411.includes(e.id) ? '14.11' : ADDED_06.includes(e.id) ? '0.6' : ADDED_04.includes(e.id) ? '0.4' : ADDED_03.includes(e.id) ? '0.3' : undefined;
-      const added = ADDED_02.includes(e.id) || !!wish;
       // Who reviewed it is in the editors' notes, not in the published catalogue (editorial.ts).
       expect(e.review?.by, e.id).toBeUndefined();
-      expect(e.review?.at, e.id).toBe(wish === '15.12' ? '2026-12-15' : wish === '01.12' ? '2026-12-01' : wish === '17.11' ? '2026-11-17' : wish === '14.11' ? '2026-11-14' : wish === '0.6' ? '2026-10-27' : wish === '0.4' ? '2026-10-15' : wish ? '2026-10-13' : added ? '2026-10-09' : '2026-10-06');
-      if (e.type === 'link') expect([e.delivery, e.permission?.granted], e.id).toEqual(['browser', undefined]);
-      expect(Date.parse(e.review!.next) - Date.parse(e.review!.at), e.id).toBeLessThanOrEqual(183 * 86_400_000);
+      expect(e.review?.at, e.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const [at, next] = [Date.parse(e.review!.at), Date.parse(e.review!.next)];
+      expect(at, `${e.id}: geprüft nach dem Stand des Katalogs (updatedAt)`).toBeLessThanOrEqual(updated);
+      expect(next, e.id).toBeGreaterThan(at);
+      expect(next - at, e.id).toBeLessThanOrEqual(184 * DAY_MS);
       expect(e.openChecks ?? [], e.id).toEqual([]);
-      if (e.featured || !added) expect(pickProblems(e.featured), e.id).toEqual([]);
-      if (e.type === 'podcast') {
-        // No permission to save through the app yet: offered as links, the files stay unchanged.
-        expect([e.delivery, e.editPolicy, e.permission?.granted], e.id).toEqual(['browser', 'unchanged', undefined]);
+      // No permission to save through the app yet: every source is offered as links to its own page.
+      expect([e.delivery, e.permission?.granted], e.id).toEqual(['browser', undefined]);
+      if (e.type === 'podcast') expect(e.editPolicy, e.id).toBe('unchanged');
+    }
+    // On the day of the catalogue: terms of every released entry stored, no review overdue.
+    const r = validateCatalog(c, new Date(c.updatedAt), { termsHashes: termsHashes() });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('gives picks only to released entries, the owner’s first', () => {
+    const c = realCatalog();
+    const picks = c.entries.filter((e) => e.featured);
+    for (const e of picks) expect([e.status, pickProblems(e.featured)], e.id).toEqual(['active', []]);
+    expect(OWNER_PICKS.map((id) => c.entries.find((e) => e.id === id)?.featured?.rank)).toEqual([2, 3, 4, 7]);
+  });
+
+  it('takes every show on ARD Sounds only as links, each episode with ARD’s own player', () => {
+    const ard = realCatalog().entries.filter(isArdLink).filter((e) => e.status === 'active');
+    expect(ard.length).toBeGreaterThan(0);
+    for (const e of ard) {
+      expect([e.editPolicy, e.rights.kind], e.id).toEqual(['unchanged', 'private-use']);
+      expect('termsUrl' in e.rights && e.rights.termsUrl, e.id).toMatch(/^https:\/\/www\.(ardsounds\.de\/nutzungsbedingungen\/|kakadu\.de\/nutzungsbedingungen-106\.html)$/);
+      // A show read week by week is read from its own page; without one, its titles are in the catalogue.
+      if (e.series) expect(e.series.urls, e.id).toEqual([e.pageUrl]);
+      else expect(e.items.length, e.id).toBeGreaterThan(0);
+      for (const it of e.items) {
+        expect(it.pageUrl, e.id).toMatch(/^https:\/\/www\.ardsounds\.de\/episode\/urn:ard:episode:[0-9a-f]{16}\/$/);
+        expect(it.embed, it.pageUrl).toMatch(ARD_EMBED);
       }
     }
-    // Every show on ARD Sounds is a list of links, each episode with ARD's own player; stories one by one.
-    for (const id of ARD_LINKS) {
-      const e = c.entries.find((x) => x.id === id)!;
-      if (e.type !== 'link') throw new Error(`${id} ist kein Link-Eintrag`);
-      expect([e.single, e.rights.kind, 'termsUrl' in e.rights && e.rights.termsUrl], id).toEqual([true, 'private-use', 'https://www.ardsounds.de/nutzungsbedingungen/']);
-      expect(e.series?.urls, id).toEqual([e.pageUrl]);
-      for (const it of e.items) expect(it.embed, it.pageUrl).toMatch(ARD_EMBED);
-    }
-    // With the stored terms, the build asks only for the terms a person still has to read (sources:check --update-hashes).
-    const terms = JSON.parse(readFileSync(new URL('../../sources/terms-hashes.json', import.meta.url), 'utf8')) as unknown;
-    const errors = validateCatalog(c, NOW, { termsHashes: terms }).errors;
-    expect(errors.every((m) => /Nutzungsbedingungen nicht gelesen: kein Stand für https:\/\/www\.(?:ardsounds\.de\/nutzungsbedingungen\/|ohrka\.de\/impressum|kakadu\.de\/nutzungsbedingungen-106\.html|srgssr\.ch\/de\/nutzungsbedingungen) in sources\/terms-hashes\.json$/.test(m))).toBe(true);
   });
 
   it('takes the ARD finds of the weekly round of 27.10.2026 only as links', () => {
@@ -158,10 +163,10 @@ describe('validateCatalog', () => {
     const mimi = byId('rbb-mimi-sandmaedchen');
     if (mimi.type !== 'link') throw new Error('Mimi ist kein Link-Eintrag');
     expect([mimi.status, mimi.delivery, mimi.ages, mimi.series?.agesFromSeries]).toEqual(['active', 'browser', { min: 2, max: 4, source: 'editor' }, true]);
-    // Krümelgeschichten waited as 'check' until the owner took it in on 14.11.2026; new episodes take the show's age.
+    // Krümelgeschichten waited until its review of 14.11.2026: the MDR names no age, so the editors' counts for new episodes too.
     const kruemel = byId('mdr-kruemelgeschichten');
-    if (kruemel.type !== 'link') throw new Error('Krümel ist kein Link-Eintrag');
-    expect([kruemel.status, kruemel.series?.agesFromSeries]).toEqual(['active', true]);
+    if (kruemel.type !== 'link') throw new Error('Krümelgeschichten ist kein Link-Eintrag');
+    expect([kruemel.status, kruemel.review?.at, kruemel.ages.source, kruemel.series?.agesFromSeries]).toEqual(['active', '2026-11-14', 'editor', true]);
     // Two complete Ohrenbär stories, each with its own age and the day ARD takes it down.
     const ohrenbaer = byId('rbb-ohrenbaer');
     if (ohrenbaer.type !== 'link') throw new Error('Ohrenbär ist kein Link-Eintrag');

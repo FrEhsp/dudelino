@@ -10,10 +10,11 @@ import { AudioError, bufferSource, createBrowserAudioBackend, encodeWav16, scanM
 import { isLongTrack, type DraftTrack } from '../../src/core/library/grouping';
 import { newCatalog } from '../../src/core/tonuino/catalog';
 import { scanSd, tempDirName } from '../../src/core/tonuino/sd';
-import { addSources, albumProgress, cancelImport, doubles, PREPARE_SHARE, prepareShare, problems, resetImport, resultNotes, resumeImport, runImport, session, setCoverFor, trackCountOf, updateAlbum, type ImportResult, type WriteState } from '../../src/features/add/session';
+import { addSources, albumProgress, cancelImport, doubles, keepDoubles, PREPARE_SHARE, prepareShare, problems, resetImport, resultNotes, resumeImport, runImport, session, setCoverFor, trackCountOf, updateAlbum, type ImportResult, type WriteState } from '../../src/features/add/session';
 import { memDir, memSource, type MemTree } from '../../src/platform/memory';
 import type { AudioAnalysis, AudioBackend, ByteSource, Dir, PcmReader, Platform } from '../../src/platform/types';
 import { fakeWebCodecs, opusFile } from '../audio/containers';
+import { AUDIO_EXTENSIONS } from '../../src/core/library/tags';
 import { workers } from '../audio/fakeWorkers';
 import { mono96Mp3, monoMp3, SR, stereoMp3, withInfoFrame } from '../audio/fixtures';
 import { concat, synth } from '../audio/helpers';
@@ -207,7 +208,7 @@ describe('reading the files', SLOW, () => {
     expect(tracks).toEqual(['Bibi Blocksberg 12/01 Anfang.mp3', 'Bibi Blocksberg 12/02 Ende.mp3']);
   });
 
-  it('warns when two titles of an album hold the same sound under different names (a broken download)', async () => {
+  it('leaves out a title with the very same sound under another name (a broken download), and says which', async () => {
     await useCard();
     const bytes = (...parts: Uint8Array[]) => {
       const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -222,14 +223,19 @@ describe('reading the files', SLOW, () => {
       memSource('2. Kapitel 02.mp3', other, 'Halloween/2. Kapitel 02.mp3'),
       memSource('3. Kapitel 03.mp3', bytes(new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 20]), new Uint8Array(20), long), 'Halloween/3. Kapitel 03.mp3'),
     ]);
-    const hints = doubles(session.value, undefined).map((p) => p.text);
-    expect(hints).toHaveLength(1);
-    expect(hints[0]).toMatch(/zweimal derselbe Ton unter anderem Namen: „.*Kapitel 01“ und „.*Kapitel 03“/);
+    const [a] = session.value.albums;
+    expect(a.tracks.map((t) => t.title)).toEqual(['Kapitel 01', 'Kapitel 02']);
+    const hints = doubles(session.value, undefined);
+    expect(hints).toEqual([{ album: a.id, inside: true, back: 'album', folder: undefined, text: '„Kapitel 03“ ist doppelt', detail: 'Weggelassen: „Kapitel 03“ (gleich wie „Kapitel 01“)' }]);
+    // „Trotzdem dazu“: back in its place, and no more word about it.
+    keepDoubles(a.id, 'album');
+    expect(session.value.albums[0].tracks.map((t) => t.title)).toEqual(['Kapitel 01', 'Kapitel 02', 'Kapitel 03']);
+    expect(doubles(session.value, undefined)).toEqual([]);
   });
 
   it('warns when titles are missing from the numbering or one is just a blip', async () => {
     await useCard();
-    const long = withInfoFrame(monoMp3(), Math.ceil((30 * SR) / 1152));
+    const long = concat(Array.from({ length: 30 }, () => monoMp3()));
     await addSources([
       memSource('01 Anfang.mp3', long, 'Hexe/01 Anfang.mp3'),
       memSource('02 Mitte.mp3', monoMp3().slice(0, 4000), 'Hexe/02 Mitte.mp3'),
@@ -238,6 +244,7 @@ describe('reading the files', SLOW, () => {
     ]);
     const hints = doubles(session.value, undefined).map((p) => p.text);
     expect(hints).toEqual([
+      '2 Titel sind doppelt', // the fixture has one sound for all
       expect.stringMatching(/fehlt Titel 3\.$/),
       expect.stringMatching(/ist „.*Mitte“ kürzer als 2 Sekunden/),
     ]);
@@ -250,6 +257,16 @@ describe('reading the files', SLOW, () => {
       { name: 'Bibi Blocksberg 12.zip', reason: 'ZIP-Datei: lässt sich nicht öffnen, vielleicht ist sie unvollständig. Zuerst entpacken, dann den Ordner mit den Audiodateien nehmen.' },
       { name: 'Benjamin 3.rar', reason: 'RAR-Datei. Nur ZIP-Archive lassen sich öffnen.' },
     ]);
+  });
+
+  it('names a format nothing decodes, and takes a voice message', async () => {
+    await useCard();
+    await addSources([memSource('Lied.wma', new Uint8Array(100)), memSource('Oma.opus', opusFile(1, 3))]);
+    expect(session.value.rejected).toEqual([{ name: 'Lied.wma', reason: 'WMA-Datei. Dieses Format lässt sich nicht umwandeln.' }]);
+    expect(session.value.albums.flatMap((a) => a.tracks).map((t) => t.title)).toEqual(['Oma']);
+    // Not offered in the file dialogs either.
+    expect(AUDIO_EXTENSIONS).toEqual(expect.arrayContaining(['opus', 'webm', 'mka']));
+    expect(AUDIO_EXTENSIONS).not.toContain('wma');
   });
 
   it('adds no empty album to a folder when none of the files can go there', async () => {
@@ -315,7 +332,7 @@ describe('files and albums picked twice', SLOW, () => {
   });
 
   it('hints at albums with the same name, in the selection or on the card, without stopping the transfer', async () => {
-    await useCard({ '01': { '001.mp3': monoMp3() } });
+    await useCard({ '01': { '001.mp3': stereoMp3() } });
     card.value!.catalog!.folders['01'] = { title: 'Bibi & Tina 1', artist: 'Kiddinx', kind: 'hoerspiel', tracks: [], addedAt: 0, updatedAt: 0 };
     const tracks = [memSource('1.mp3', monoMp3(), 'a/1.mp3'), memSource('2.mp3', monoMp3(), 'b/2.mp3'), memSource('3.mp3', monoMp3(), 'c/3.mp3')];
     const hints = new Map([
@@ -324,11 +341,11 @@ describe('files and albums picked twice', SLOW, () => {
       [tracks[2], { album: 'Bibi und Tina 1', albumArtist: 'Kiddinx' }],
     ]);
     await addSources(tracks, { hints });
-    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toEqual([expect.stringMatching(/^„Bibi Blocksberg (- )?3“ ist zweimal ausgewählt\. Ist es dasselbe Album, eins herausnehmen\.$/)]);
+    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toEqual([expect.stringMatching(/^„Bibi Blocksberg (- )?3“ ist zweimal ausgewählt\.$/)]);
     updateAlbum(session.value.albums.find((a) => a.title === 'Bibi und Tina 1')!.id, { title: 'Bibi & Tina 1' });
-    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toContain('„Bibi & Tina 1“ ist schon in Ordner 01 auf der SD-Karte. Ist es dasselbe Album, hier herausnehmen.');
+    expect(doubles(session.value, card.value!.catalog).map((p) => p.text)).toContain('„Bibi & Tina 1“ ist schon in Ordner 01 auf der SD-Karte.');
     // A folder that comes with the next Paket is not on the card yet.
-    expect(doubles(session.value, card.value!.catalog, new Set([1])).map((p) => p.text)).toContain('„Bibi & Tina 1“ wartet schon als Ordner 01 im Paket. Ist es dasselbe Album, hier weglassen.');
+    expect(doubles(session.value, card.value!.catalog, new Set([1])).map((p) => p.text)).toContain('„Bibi & Tina 1“ wartet schon als Ordner 01 im Paket.');
     expect(problems(session.value, card.value!.scan!)).toEqual([]);
   });
 });
@@ -374,7 +391,7 @@ describe('finding the cover', SLOW, () => {
   });
 
   it('lets „Ohne Bild“ stand when more files for the folder bring a picture', async () => {
-    await useCard({ '01': { '001.mp3': monoMp3() } });
+    await useCard({ '01': { '001.mp3': mono96Mp3() } });
     resetImport(1);
     await addSources([memSource('1.mp3', monoMp3()), memSource('Bild.jpg', jpeg)]);
     const [a] = session.value.albums;

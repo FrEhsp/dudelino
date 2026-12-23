@@ -1,20 +1,19 @@
 // Eigener Prozess, der MP3 kodiert (wie der Web Worker im Browser): mehrere davon laufen
 // gleichzeitig auf mehreren Kernen. Liest Anfragen von stdin, schreibt Antworten nach stdout.
-import GLib from 'gi://GLib';
+import System from 'system';
 import Gio from 'gi://Gio';
 import { loadMp3Encoder, Mp3StreamEncoder, type EncoderRequest, type EncoderResponse } from '../../src/core/audio/mp3encoder';
 import { serializeError } from '../../src/core/audio/errors';
-import { leseNachrichten, packe } from './rahmen';
+import { leseWartend, packe } from './rahmen';
 
 // GioUnix gibt es erst ab GLib 2.80, davor heißen sie Gio.UnixInputStream / Gio.UnixOutputStream.
 const GU: any = await import('gi://GioUnix').then((m) => m.default).catch(() => null);
 const ein = GU ? new GU.InputStream({ fd: 0, close_fd: false }) : new (Gio as any).UnixInputStream({ fd: 0, close_fd: false });
 const aus = GU ? new GU.OutputStream({ fd: 1, close_fd: false }) : new (Gio as any).UnixOutputStream({ fd: 1, close_fd: false });
 await loadMp3Encoder();
-const schleife = new GLib.MainLoop(null, false);
 const post = (msg: EncoderResponse) => {
   try { aus.write_all(packe(msg), null); aus.flush(null); }
-  catch (e) { printerr(`encoder-arbeiter: ${e}`); schleife.quit(); }
+  catch (e) { printerr(`encoder-arbeiter: ${e}`); System.exit(1); }
 };
 // Wie createEncoderWorkerHandler, aber ohne Promise-Kette: in diesem Prozess liefen deren Schritte nicht an.
 let enc: Mp3StreamEncoder | null = null;
@@ -27,5 +26,6 @@ const handler = (msg: EncoderRequest) => {
     else { const frames = enc.finish(); post({ type: 'done', seq, frames, info: enc.infoFrame() }); }
   } catch (err) { post({ type: 'error', seq, error: serializeError(err) }); }
 };
-leseNachrichten(GLib, Gio, ein, handler, () => schleife.quit());
-schleife.run();
+// Wartend lesen statt mit Rückrufen: GJS 1.80 verwirft Rückrufe, die während einer Speicherbereinigung fällig werden.
+// Dann las der Helfer nie weiter, die Pipe lief voll, und Dudelino stand mitten in der Übertragung (22.12.2026, 15-Minuten-WAV).
+leseWartend(ein, handler);

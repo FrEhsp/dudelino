@@ -8,7 +8,7 @@
  */
 
 import { commercialSeriesIn } from '../sources/commercial';
-import { cleanArtist, cleanForSearch, isDoubtfulVersion, isVariousArtists, prepareQuery, variantOf, variantsFit, type PreparedQuery } from '../covers/names';
+import { cleanArtist, cleanForSearch, isDoubtfulVersion, isVariousArtists, offshootDiffers, prepareQuery, variantOf, variantsFit, type PreparedQuery } from '../covers/names';
 import { abortError, RateLimiter, type Limiter } from '../covers/net';
 import { compareRelease } from '../library/releasename';
 import type { Catalog, CatalogFolder } from '../tonuino/catalog';
@@ -242,6 +242,82 @@ function artistFits(artist: string, hit: Pick<CoverCandidate, 'title' | 'artist'
 }
 const ARTIST_FILLERS = new Set(['the', 'die', 'der', 'das', 'und', 'and', 'feat', 'featuring', 'mit', 'seine', 'ihre', 'freunde', 'friends', 'band', 'orchester', 'ensemble']);
 
+/** Words behind a name that do not make it another one: "Astrid Lindgren Deutsch", "Bibi Blocksberg Hörspiele". */
+const SAME_ACT = new Set([...ARTIST_FILLERS, 'deutsch', 'deutschland', 'german', 'offiziell', 'official', 'hoerspiel', 'hoerspiele', 'hoerbuch', 'von', 'zu', 'im', 'in', 'zum', 'zur']);
+const JOINED_ACTS = /\s*(?:[,;/&+]|\b(?:und|and|feat\.?|featuring|ft\.?|mit|with|x)\b)\s*/iu;
+
+/**
+ * The hit's artist has our name in it and more ("The Guess Who" for "The
+ * Who", "TKKG Retro-Archiv" for "TKKG"), or the other way round: maybe
+ * somebody else. Not so for other acts next to it ("Peter Plate, Bibi und
+ * Tina & Ulf Leo Sommer") and words the rest of our name has.
+ */
+function maybeAnotherAct(p: PreparedQuery, artist: string): boolean {
+  const words = (s: string) => normalizeForMatch(s).split(' ').filter((w) => w.length >= 2 && !SAME_ACT.has(w));
+  const more = (name: string, known: readonly string[]) =>
+    name.split(JOINED_ACTS).some((part) => {
+      const w = words(part);
+      return w.some((x) => known.includes(x)) && w.some((x) => !known.includes(x));
+    });
+  return more(artist, words(p.raw)) || (!!p.artist && more(p.artist, words(artist)));
+}
+
+/** Words of a name that say which episode or album it is, without the series, numbers and words many share. */
+function tellingWords(p: PreparedQuery, title: string): string[] {
+  const lead = new Set(contentWords(p.artist ?? ''));
+  return contentWords(title).filter((w) => !lead.has(w) && !isCommonWord(w) && !COLLECTION_WORDS.has(w));
+}
+const COLLECTION_WORDS = new Set(['ultimate', 'greatest', 'hits', 'essential', 'definitive', 'anthology', 'complete', 'very', 'gold', 'platin', 'platinum', 'singles', 'works', 'box', 'alben', 'albums']);
+
+/** One of these words on one side only: another release ("Rolfs neue Schulweg-Hitparade", "Der Räuber Hotzenplotz - Alle Hörspiele"). */
+const OTHER_RELEASE = /\b(?:neue[rsn]?|alle)\b/;
+
+const EPISODE_WORD = '(?:folgen?|episode|teil|fall|band|nr|nummer|no|vol|volume|kapitel|box)';
+/**
+ * The episode number a hit's title gives: after a word that says so ("Folge
+ * 3"), in front ("003/…", "3: …"), at the end ("Unter meinem Bett 3") or
+ * right behind the words of our own name ("Die drei ??? 125 Feuermond").
+ * Other numbers only stand in the title: "Fußball - 1, 2, 3 ... Tor!".
+ */
+function namedEpisodes(title: string, ours: string): number[] {
+  const n = normalizeForMatch(title);
+  const labelled = [...n.matchAll(new RegExp(`\\b${EPISODE_WORD} (\\d{1,4})\\b`, 'g'))].map((m) => Number(m[1]));
+  const front = /^\s*0*(\d{1,3})\s*(?:[/:.)]|[-–—]\s)\s*\D/.exec(title);
+  if (front) labelled.push(Number(front[1]));
+  if (labelled.length) return labelled;
+  const tokens = n.split(' ');
+  const known = new Set(normalizeForMatch(ours).split(' '));
+  return tokens.flatMap((t, i) => {
+    if (!i || !/^\d{1,3}$/.test(t) || /^\d+$/.test(tokens[i - 1])) return [];
+    return i === tokens.length - 1 || tokens.slice(0, i).every((w) => known.has(w)) ? [Number(t)] : [];
+  });
+}
+
+/**
+ * Only the number tells that the hit is the folder's episode ("TKKG Folge 2"
+ * for "Folge 2: Vorsicht: Bissig!"): then the series must be the same, word
+ * for word, also in what stands in front of the number ("Benjamin Blümchen
+ * Gute-Nacht-Geschichten, Folge 12" is not "Benjamin Blümchen Folge 12").
+ */
+function numberIsEnough(p: PreparedQuery, hit: Pick<CoverCandidate, 'title' | 'artist'>, title: string): boolean {
+  const known = new Set(contentWords(`${p.raw} ${hit.artist}`));
+  const label = new RegExp(`^(.*?)\\b${EPISODE_WORD}\\.?\\s*\\d`, 'iu').exec(title);
+  if (label && contentWords(label[1]).some((w) => !known.has(w))) return false;
+  if (!namedEpisodes(title, p.raw).some((n) => p.episodes.includes(n))) return false;
+  return !maybeAnotherAct(p, hit.artist);
+}
+
+/** What the names alone cannot tell apart: such a hit is never taken without a look. */
+function maybeAnother(p: PreparedQuery, hit: Pick<CoverCandidate, 'title' | 'artist'>): boolean {
+  if (offshootDiffers(p.raw, `${hit.artist} ${hit.title}`)) return true;
+  const title = cleanForSearch(hit.title);
+  const theirs = new Set(tellingWords(p, title));
+  const told = tellingWords(p, p.album).some((w) => theirs.has(w) && !contentWords(hit.artist).includes(w));
+  if (p.episodes.length && !told) return !numberIsEnough(p, hit, title);
+  if (!p.episodes.length && OTHER_RELEASE.test(normalizeForMatch(p.raw)) !== OTHER_RELEASE.test(normalizeForMatch(hit.title))) return true;
+  return !told && maybeAnotherAct(p, hit.artist);
+}
+
 /** An episode label in front of a title: "Folge 3: ", "003 - ", "Teil 2/". */
 const EPISODE_LABEL = /^\s*(?:(?:folge|episode|teil|band|nr\.?|no\.?|vol\.?)\s*)?\d{1,4}\s*[:./–—-]\s+/i;
 
@@ -288,6 +364,7 @@ function matchesName(p: PreparedQuery, hit: Pick<CoverCandidate, 'title' | 'arti
 export function sameRelease(a: Pick<CoverCandidate, 'title' | 'artist'> & Partial<Pick<CoverCandidate, 'edition'>>, b: Pick<CoverCandidate, 'title' | 'artist'> & Partial<Pick<CoverCandidate, 'edition'>>): boolean {
   if (a.edition && b.edition && a.edition !== b.edition) return false;
   if (!variantsFit(variantOf(a.title), variantOf(b.title))) return false;
+  if (offshootDiffers(`${a.artist} ${a.title}`, `${b.artist} ${b.title}`)) return false;
   if (!(isVariousArtists(a.artist) && isVariousArtists(b.artist)) && !artistFits(a.artist, b)) return false;
   return compareRelease({ album: cleanForSearch(a.title), artist: a.artist }, { album: cleanForSearch(b.title), artist: b.artist }).strong;
 }
@@ -298,6 +375,9 @@ export function sameRelease(a: Pick<CoverCandidate, 'title' | 'artist'> & Partia
  * - the folder name points at one album (namesOneAlbum), not only at an
  *   artist or a series;
  * - the hit can be it (fitsName: number, version, kind, artist);
+ * - it is not of a series or act that only shares the name (maybeAnother:
+ *   "TKKG Junior", "The Guess Who"), least of all when only the episode
+ *   number tells;
  * - its name is the folder's word for word or with the same episode number
  *   (both cleaned, so "Disc 1" or "(Remastered 2009)" do not matter), or
  *   two services have it under the same name;
@@ -319,6 +399,7 @@ export function isConfident(target: ConfidenceTarget, hit: ConfidenceHit | undef
   if (!match.same) return false;
   const agreed = !!candidate.alsoFrom?.length || others.some((o) => o !== candidate && o.source !== candidate.source && sameRelease(o, candidate));
   if (!match.strong && !agreed) return false;
+  if (maybeAnother(p, candidate)) return false;
   const preferred = !!p.variant && variantOf(candidate.title) === p.variant;
   const rival = others.some(
     (o) =>

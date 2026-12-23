@@ -24,6 +24,7 @@ import { MODIFIER_HOWTO } from '../../core/tonuino/modes';
 import { CLASSIC21_SOUNDS_URL } from '../../core/tonuino/systemsounds';
 import { isContactAddress } from '../sources/release';
 import { DESKTOP_DOWNLOAD_URL } from './desktopapp';
+import { DESK_ALIASES, deskTopics } from './desktopHelp';
 import { forumLink } from './forum';
 import { filterHostLines } from './netHosts';
 import { glossaryEntry, type GlossaryEntry } from './glossary';
@@ -372,7 +373,8 @@ function foldSources(blocks: HelpBlock[]): HelpBlock[] {
   return [...groups[0], ...groups[howTo], { kind: 'mehr', title: 'Was in der Liste steht, Herkunft und Lizenz' }, ...rest];
 }
 
-export const HELP_TOPICS: readonly HelpTopic[] = [
+/** As written: for the web app and the Android app. */
+export const ALL_TOPICS: readonly HelpTopic[] = [
   {
     id: 'probleme',
     title: 'Die Box macht Probleme',
@@ -429,7 +431,10 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           'ton ist weg',
           'kein sound',
           'box spielt nicht',
+          'spielt nicht',
           'spielt nichts',
+          'musik spielt nicht',
+          'es kommt nichts',
           'sagt nichts',
           'spricht nicht',
           'box geht nicht an',
@@ -501,6 +506,8 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           'überspringt',
           'springt',
           'spielt nicht richtig',
+          'titel spielt nicht',
+          'lied spielt nicht',
         ],
         blocks: [
           {
@@ -946,7 +953,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         title: 'Eine Karte wird nicht erkannt',
         summary: 'Karte aufgelegt, nichts passiert. Oder manche Karten gehen und andere nicht.',
         forum: 14810,
-        keywords: ['karte reagiert nicht', 'nichts passiert', 'keine reaktion', 'karte kaputt', 'leer', 'formatiert', 'lampe', 'led', 'auflegen', 'neustart', 'schnell wechseln', 'hängt', 'wackler', 'geht erst nach neustart', 'nur manchmal', 'manchmal erkannt', 'empfindlich', 'lage', 'falsches hörspiel', 'alte karte', 'karte gewechselt'],
+        keywords: ['karte reagiert nicht', 'karte spielt nicht', 'karte spielt nicht ab', 'karte spielt nichts', 'karten spielen nicht', 'karte startet nicht', 'karte tut nichts', 'karte macht nichts', 'karte wird nicht gelesen', 'nfc-karte geht nicht', 'box reagiert nicht auf karte', 'nichts passiert', 'keine reaktion', 'karte kaputt', 'leer', 'formatiert', 'lampe', 'led', 'auflegen', 'neustart', 'schnell wechseln', 'hängt', 'wackler', 'geht erst nach neustart', 'nur manchmal', 'manchmal erkannt', 'empfindlich', 'lage', 'falsches hörspiel', 'alte karte', 'karte gewechselt'],
         blocks: [
           {
             kind: 'checks',
@@ -1138,6 +1145,12 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'p',
             text: 'Ein Ordner rückt dabei nie zwischen andere, sonst bräuchten viele Karten eine neue Nummer. Wird der Tausch unterbrochen, etwa weil die SD-Karte herausgezogen wurde, geht nichts verloren. Die Ordner kommen gleich wieder an ihren Platz, sonst mit [SD-Karte prüfen](#/werkstatt/pruefen) und „Dateien zurücklegen“.',
           },
+          // features/box/trashRun.ts, core/tonuino/trash.ts (TRASH_DAYS, TRASH_MAX_BYTES).
+          { kind: 'mehr', title: 'Gelöschtes zurückholen', id: 'geloeschtes-zurueckholen', keywords: ['gelöscht', 'gelöschter ordner', 'gelöschter titel', 'aus versehen gelöscht', 'zurückholen', 'rückgängig', 'papierkorb'] },
+          {
+            kind: 'p',
+            text: 'Nach dem Löschen steht in der Meldung „Rückgängig“, später im Menü der Box „Gelöschtes zurückholen …“. Ordner und Titel bleiben dafür höchstens 30 Tage im Speicher des Browsers, zusammen höchstens 2\u00a0GB. Löscht der Browser seine Daten, sind sie früher weg. Ist die Nummer des Ordners inzwischen belegt, kommt er in einen freien Ordner. Seine Karten brauchen dann neue Daten.',
+          },
         ],
       },
       {
@@ -1192,11 +1205,11 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         id: 'dateiformate',
         title: 'Welche Dateien gehen?',
         summary: 'Fast alle. Die App wandelt um, nummeriert und prüft.',
-        keywords: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'ogg', 'opus', 'wav', 'umwandeln', 'konvertieren', 'bitrate', 'kbit', 'qualität', 'audible', 'kopierschutz', 'drm', 'beschädigt', 'kaputt', 'zusammengesetzt', 'zusammengefügt'],
+        keywords: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'ogg', 'opus', 'sprachnachricht', 'whatsapp', 'wma', 'wav', 'umwandeln', 'konvertieren', 'bitrate', 'kbit', 'qualität', 'audible', 'kopierschutz', 'drm', 'beschädigt', 'kaputt', 'zusammengesetzt', 'zusammengefügt'],
         blocks: [
           {
             kind: 'p',
-            text: 'MP3 bleibt, wie es ist. M4A, M4B, AAC, FLAC, OGG, WAV und andere werden in MP3 umgewandelt. Kopiergeschützte Dateien, etwa von Audible, gehen nicht. Was nicht geht, steht vor dem Übertragen da.',
+            text: 'MP3 bleibt, wie es ist. M4A, M4B, AAC, FLAC, OGG, WAV, Sprachnachrichten (OPUS) und andere werden in MP3 umgewandelt. WMA und kopiergeschützte Dateien, etwa von Audible, gehen nicht. Was nicht geht, steht vor dem Übertragen da.',
           },
           {
             kind: 'p',
@@ -1311,15 +1324,19 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         id: 'lautstaerke',
         title: 'Gleiche Lautstärke für alle Alben',
         summary: 'Alle Alben gleich laut, ohne Schreck beim nächsten.',
-        keywords: ['leise', 'laut', 'normalisieren', 'mp3gain', 'pegel', 'lautheit', 'übersteuern', 'leiser geblieben', 'alles gleich laut', 'lautstärke angleichen', 'schon auf der karte', 'kleiner machen', 'platz sparen', 'mono', 'einschlafen', 'schlafmusik', 'abends', 'ordner leiser', 'ordner lauter', 'zu laut zum einschlafen'],
+        keywords: ['leise', 'laut', 'normalisieren', 'mp3gain', 'pegel', 'lautheit', 'übersteuern', 'leiser geblieben', 'alles gleich laut', 'lautstärke angleichen', 'schon auf der karte', 'kleiner machen', 'platz sparen', 'mono', 'einschlafen', 'schlafmusik', 'abends', 'ordner leiser', 'ordner lauter', 'zu laut zum einschlafen', 'mehrere ordner', 'alle ordner', 'viele ordner'],
         blocks: [
           {
             kind: 'p',
-            text: '„Gleiche Lautstärke“ misst beim Hinzufügen, wie laut ein Album ist, und bringt alle Alben auf einen Wert. Leise Stellen im Album bleiben leise. Nichts wird so laut, dass es übersteuert.',
+            text: '„Gleiche Lautstärke“ misst beim Hinzufügen, wie laut ein Album ist, und bringt alle Alben auf einen Wert. Leise Stellen im Album bleiben leise. Liegen Lieder aus verschiedenen Alben in einem Ordner, kommt jedes für sich auf den Wert. Nichts wird so laut, dass es übersteuert.',
           },
           {
             kind: 'p',
             text: 'Titel, die schon auf der SD-Karte sind: in [Meine Box](#/) den Ordner öffnen und unter „Ton“ „Lautstärke anpassen“ wählen. MP3-Dateien ändern sich dabei ohne Qualitätsverlust, wie mit dem Programm MP3Gain. Dort gibt es auch „Kleiner machen“: Die Titel werden in Mono oder mit weniger Qualität neu umgewandelt, damit mehr auf die SD-Karte passt.',
+          },
+          {
+            kind: 'p',
+            text: '**Mehrere Ordner auf einmal:** in „Meine Box“ mit gedrückter Strg-Taste anklicken, dann „Lautstärke anpassen …“. Das lässt sich anhalten.',
           },
           {
             kind: 'p',
@@ -1493,6 +1510,12 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'p',
             text: 'Beim Paket „SD-Karte komplett neu aufbauen“ wählen. Paket herunterladen und mit „Paket prüfen“ prüfen lassen. Erst dann mit FAT32 formatieren und das Paket auf die SD-Karte bringen. Das Paket ist danach eine gute Sicherung.',
           },
+          // core/tonuino/rebuild.ts (skipUnreadable), rebuildFlow.ts (unreadList).
+          { kind: 'mehr', title: 'Titel, die sich nicht lesen lassen', id: 'sicherung-nicht-lesbar', keywords: ['nicht lesbar', 'unlesbar', 'lesefehler', 'unvollständig', 'titel fehlen', 'noch einmal lesen'] },
+          {
+            kind: 'p',
+            text: 'Das Sichern läuft weiter, auch wenn sich einzelne Dateien nicht lesen lassen. Am Ende stehen sie mit Namen da, mit „Noch einmal lesen“. Manchmal liest ein anderer Kartenleser sie noch. Was in der Sicherung fehlt, ist nach dem Formatieren weg und muss aus der Originaldatei neu dazu. Die SD-Karte geht dann vermutlich kaputt: besser [auf eine neue umziehen](#/werkstatt/umziehen).',
+          },
           // Forum 5972 (#32, #33): FAT Sorter and fatsort sort the entries in place; fatsort refuses a mounted card unless forced (man page, -f).
           { kind: 'mehr', title: 'Nur die Reihenfolge ordnen', id: 'ohne-formatieren', keywords: ['fat sorter', 'fatsort', 'fat sortieren', 'drivesort', 'yafs'] },
           {
@@ -1644,7 +1667,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Eine Karte sagt der Box, welchen Ordner sie spielt und wie. In [Karte einrichten](#/karten) erst die Karten wählen, dann unter „Womit“ den Weg:',
+            text: 'Eine Karte sagt der Box, welchen Ordner sie spielt und wie. In [Karte einrichten](#/karten) erst die Karten wählen, dann unter „Karte einrichten mit“ den Weg:',
           },
           {
             kind: 'list',
@@ -1683,7 +1706,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'steps',
             items: [
               '„TonUINO NFC Tools“ auf einem Android-Handy mit NFC installieren. Die neueste Version gibt es bei F-Droid, bei Google Play nur eine ältere. iPhones können es nicht.',
-              'Unter „Womit“ „QR-Code fürs Handy“ wählen. In der Handy-App „Liste eingeben“ und „QRCode einlesen“ antippen, den Code scannen.',
+              'Unter „Karte einrichten mit“ „QR-Code fürs Handy“ wählen. In der Handy-App „Liste eingeben“ und „QRCode einlesen“ antippen, den Code scannen.',
               '„Abarbeiten starten“ antippen und die Karten nacheinander ans Handy halten.',
             ],
           },
@@ -1710,7 +1733,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           { kind: 'mehr', title: 'Mit dem NFC-Leser (z. B. ACR122U)', id: 'kartenleser', keywords: ['acr122u', 'leser', 'nfc-leser', 'kartenleser', 'usb', 'pcscd', 'viele karten', 'karte prüfen', 'auslesen', 'karte löschen', 'löschen', 'nachmachen', 'kopieren', 'karte ändern', 'klack'] },
           {
             kind: 'p',
-            text: 'Leser einstecken, unter „Womit“ „NFC-Leser am Computer“ wählen, dann „Karte einrichten“. Eine Karte nach der anderen auflegen. Ist eine fertig, kommt ein leises „Klack“, und sie wird zur Kontrolle wieder ausgelesen.',
+            text: 'Leser einstecken, unter „Karte einrichten mit“ „NFC-Leser am Computer“ wählen, dann „Karte einrichten“. Eine Karte nach der anderen auflegen. Ist eine fertig, kommt ein leises „Klack“, und sie wird zur Kontrolle wieder ausgelesen.',
           },
           {
             kind: 'list',
@@ -2047,7 +2070,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'steps',
             items: [
               '[Sticker drucken](#/sticker) öffnen und die Karten wählen. Ohne SD-Karte Bilder hineinziehen.',
-              'Unter „Aussehen“ den Stil wählen. Für Karten ohne Cover passt „Bildkarte“: ein gemaltes Bild und ein Wort. Schrift und Papier stehen darunter, Rand, Titel, Nummer und Logo bei „Papier“ unter „Mehr“. Ein Klick auf einen Sticker ändert ihn einzeln. Fehlt ein Bild: [Cover](#/hilfe/cover).',
+              'Unter „Aussehen“ den Stil wählen. Für Karten ohne Cover passt „Bildkarte“: ein gemaltes Bild und ein Wort. Schrift, Titel, Nummer und Logo stehen darunter, Stickerpapier und weißer Rand bei „Papier“. Ein Klick auf einen Sticker ändert ihn einzeln. Fehlt ein Bild: [Cover](#/hilfe/cover).',
               'Sticker auf ein anderes Etikett ziehen: Auf ein freies wandert er, auf einen anderen Sticker tauschen die beiden. Mit der Tastatur: Sticker anwählen, Pfeiltasten, Eingabe. Druck, PDF und Rückseiten richten sich danach; „Reihenfolge zurücksetzen“ ordnet sie wieder der Reihe nach.',
               '„Sticker drucken“ und im Druckdialog „Tatsächliche Größe“ oder 100\u00a0% einstellen. Bei Stickerblättern zuerst auf normales Papier drucken und den Ausdruck gegen das Stickerblatt halten. „Als PDF speichern“ gibt es auch, etwa für einen anderen Computer.',
             ],
@@ -2095,7 +2118,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Den **weißen Rand** gibt es bei „Papier“ unter „Mehr“, 1 bis 3\u00a0mm. Jedes Bild wird rundherum so viel kleiner gedruckt, und das Etikett bleibt dort weiß. Verrutscht ein Sticker um bis zu diese Breite, landet trotzdem nichts auf dem Nachbarn. Bei Blättern ohne Lücke zwischen den Etiketten, etwa HERMA 5028, ist 1\u00a0mm schon eingestellt. Der Rand gilt für jedes Papier einzeln.',
+            text: 'Den **weißen Rand** gibt es bei „Papier“, 1 bis 3\u00a0mm. Jedes Bild wird rundherum so viel kleiner gedruckt, und das Etikett bleibt dort weiß. Verrutscht ein Sticker um bis zu diese Breite, landet trotzdem nichts auf dem Nachbarn. Bei Blättern ohne Lücke zwischen den Etiketten, etwa HERMA 5028, ist 1\u00a0mm schon eingestellt. Der Rand gilt für jedes Papier einzeln.',
           },
           // The printer's own fault, not the sheet's: bs/druck.tsx „Sitzen die Sticker?“ › „Schrift doppelt oder Streifen“.
           { kind: 'mehr', title: 'Schrift doppelt oder Streifen im Bild', id: 'druckkopf', keywords: ['doppelt', 'doppelte schrift', 'doppelte buchstaben', 'streifen', 'linien im bild', 'druckkopf', 'ausrichtung', 'düse', 'eingetrocknet', 'druckqualität'] },
@@ -2515,7 +2538,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'app',
     title: 'App und Datenschutz',
     art: 'kat-app',
-    summary: 'Was die App kann, Browser oder Desktop-App, was auf dem Gerät bleibt, wer dahintersteht und ein kleines Wörterbuch.',
+    summary: 'Was die App kann, Browser oder Desktop-App, was auf dem Gerät bleibt und wer dahintersteht.',
     keywords: ['app', 'tonuino studio', 'anfangen', 'loslegen', 'impressum', 'about', 'wer'],
     sections: [
       {
@@ -2608,7 +2631,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           { kind: 'mehr', title: 'Sticker mit Rückseite', id: 'sticker-rueckseite', keywords: ['rückseite', 'beidseitig', 'duplex', 'titelliste', 'tracklist', 'inhalt', 'qr-code', 'rückseite drucken', 'zweiseitig'] },
           {
             kind: 'p',
-            text: 'Unter „Sticker drucken“ bei „Papier“ unter „Mehr“ eine Rückseite wählen: die Titelliste mit Nummern und Namen oder einen QR-Code, der die Liste auf dem Handy zeigt. Zu lange Namen werden gekürzt, bei sehr vielen Titeln stehen die ersten da und wie viele noch folgen.',
+            text: 'Unter „Sticker drucken“ bei „Papier“ eine Rückseite wählen: die Titelliste mit Nummern und Namen oder einen QR-Code, der die Liste auf dem Handy zeigt. Zu lange Namen werden gekürzt, bei sehr vielen Titeln stehen die ersten da und wie viele noch folgen.',
           },
           {
             kind: 'p',
@@ -2665,7 +2688,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             items: [
               '**Chrome und Edge:** ohne Installation. Schreibt direkt auf die SD-Karte und spricht über USB mit der Box.',
               '**Firefox und Safari:** dürfen nicht auf die SD-Karte schreiben, alles Neue kommt in ein Paket, mehr unter [Ein Paket auf die SD-Karte bringen](#/hilfe/paket). USB geht in Firefox ab Version 151, in Safari nicht.',
-              '**Desktop-App für Windows und Linux:** findet die SD-Karte selbst, wirft sie aus und prüft das Format. Nur mit ihr gehen NFC-Leser und Boxen mit WLAN. Warnt Windows beim Installieren: [Die App installieren und starten](#/hilfe/installieren).',
+              '**Desktop-App für Windows, Mac und Linux:** findet die SD-Karte selbst, wirft sie aus und prüft das Format. Nur mit ihr gehen NFC-Leser und Boxen mit WLAN. Warnt Windows beim Installieren: [Die App installieren und starten](#/hilfe/installieren).',
               '**Android-Handy und -Tablet:** mit der Android-App. Sie beschreibt Karten über NFC, nimmt mit dem Mikrofon auf und liest die SD-Karte über einen SD-Kartenleser am USB-Anschluss. Im Browser am Handy geht es nicht, am iPhone und iPad auch nicht. Der Browser am Handy kann NFC-Karten nur als Web-Link beschreiben, nicht so, wie die Box sie liest.',
               '**Web-App als App installieren:** Chrome und Edge bieten das in der Adressleiste an, Safari am Mac unter „Ablage“ › „Zum Dock hinzufügen“. Dann startet die Web-App in einem eigenen Fenster, auch ohne Internet. Ist eine neue Version da, steht oben ein Hinweis mit „Neu laden“.',
             ],
@@ -2906,6 +2929,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
+/** What the help shows: in the desktop app for Windows and macOS without the sentences about browsers (desktopHelp.ts). */
+export const HELP_TOPICS: readonly HelpTopic[] = __DESK__ ? deskTopics(ALL_TOPICS) : ALL_TOPICS;
+
 /**
  * Other words for pages, and the ids of pages that were merged into others,
  * so that guessed or older links (#/hilfe/faq, #/hilfe/acr122u,
@@ -3069,7 +3095,8 @@ export function findSection(id: string): { topic: HelpTopic; section: HelpSectio
 export function resolveHelp(raw?: string): HelpTarget {
   if (!raw?.trim()) return { kind: 'index' };
   const id = normalizeHelpId(raw);
-  const target = HELP_ALIASES[id] ?? id;
+  const known = HELP_ALIASES[id] ?? id;
+  const target = (__DESK__ && DESK_ALIASES[known]) || known;
   const topic = findTopic(target);
   if (topic) return { kind: 'topic', topic };
   const found = findSection(target);

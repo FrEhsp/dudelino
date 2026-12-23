@@ -2,14 +2,14 @@
  * Der Service Worker der Web-Version mit Bootstrap (scripts/bs/sw.js, gefüllt von scripts/bs/pwa.ts), in einer
  * Sandbox mit erfundenem Speicher und Netz wie tests/app/pwa.test.ts für die alte App. Geprüft wird, was Audit 2
  * fand: Teile, die erst bei Bedarf laden, kommen aus der Kopie, auch wenn der Server sie nicht mehr hat (Nr. 4);
- * Schriften, Bilder und lizenzen.json holt er im Hintergrund (Nr. 5); ein zweiter Versuch mit Anhang ist dieselbe
- * Datei (Nr. 24); gezeigte Lötpläne bleiben für ohne Netz (Nr. 36); Listen und Grundpläne des Lötplans holt er vorab
+ * Schriften und Bilder holt er im Hintergrund (Nr. 5), lizenzen.json erst, wenn sie gezeigt wird (22.12.2026, M5);
+ * ein zweiter Versuch mit Anhang ist dieselbe Datei (Nr. 24); gezeigte Lötpläne bleiben für ohne Netz (Nr. 36); Listen und Grundpläne des Lötplans holt er vorab
  * und behält sie für immer (Audit echt-1 P2, P5).
  */
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { extras, workerQuelle } from '../../scripts/bs/pwa';
+import { extras, mitRegeln, workerQuelle } from '../../scripts/bs/pwa';
 
 const TEMPLATE = readFileSync(new URL('../../scripts/bs/sw.js', import.meta.url), 'utf8');
 const SCOPE = 'https://studio.example.de/app/';
@@ -32,7 +32,7 @@ class FakeCache {
 }
 
 /** Ein Worker einer Version; `net.online` schaltet das Netz, `net.fehlt` sind Pfade, die der Server nicht (mehr) hat. */
-function worker(version: string, o: { shell: string[]; first: string[]; extra: string[]; assets: string[]; loetplan?: string[] }, stores = new Map<string, FakeCache>()) {
+function worker(version: string, o: { shell: string[]; first: string[]; extra: string[]; assets: string[]; loetplan?: string[] }, stores = new Map<string, FakeCache>(), navigator?: unknown) {
   const listeners = new Map<string, (e: unknown) => void>();
   const net = { online: true, asked: [] as string[], fehlt: new Set<string>(), html: new Set<string>(), status: new Map<string, number>() };
   const fetch = async (r: Req | string) => {
@@ -58,6 +58,7 @@ function worker(version: string, o: { shell: string[]; first: string[]; extra: s
     location: { origin: new URL(SCOPE).origin },
     clients: { claim: async () => undefined },
     skipWaiting: () => undefined,
+    navigator,
   };
   const setTimeout = (fn: () => void) => void Promise.resolve().then(fn);
   class Request { url: string; constructor(u: string) { this.url = u; } }
@@ -93,7 +94,7 @@ function worker(version: string, o: { shell: string[]; first: string[]; extra: s
 const BAU = {
   shell: ['bootstrap.html', 'favicon.svg', 'assets/bootstrap-a.js', 'assets/bootstrap-a.css', 'assets/hilfe-b.js'],
   first: ['assets/bootstrap-a.js', 'assets/bootstrap-a.css'],
-  extra: ['assets/Nunito-c.ttf', 'assets/tonuino-logo-d.png', 'lizenzen.json'],
+  extra: ['assets/Nunito-c.ttf', 'assets/tonuino-logo-d.png'],
   assets: ['assets/bootstrap-a.js', 'assets/bootstrap-a.css', 'assets/hilfe-b.js', 'assets/Nunito-c.ttf', 'assets/tonuino-logo-d.png', 'assets/karte-e.js'],
 };
 
@@ -142,7 +143,7 @@ describe('der Service Worker der Web-Version', () => {
     expect(await w.request('assets/hilfe-b.js?n=123')).toEqual({ status: 200, text: `net:${SCOPE}assets/hilfe-b.js` });
   });
 
-  it('holt Schriften, Logo und lizenzen.json im Hintergrund, wenn die Seite es sagt (Nr. 5)', async () => {
+  it('holt Schriften und Logo im Hintergrund, wenn die Seite es sagt (Nr. 5)', async () => {
     const w = worker('v1', BAU);
     await w.lifecycle('install');
     await w.lifecycle('activate');
@@ -151,8 +152,7 @@ describe('der Service Worker der Web-Version', () => {
     w.net.asked.length = 0;
     expect((await w.request('assets/Nunito-c.ttf'))?.status).toBe(200);
     expect((await w.request('assets/tonuino-logo-d.png'))?.status).toBe(200);
-    expect((await w.request('lizenzen.json'))?.text).toBe(`net:${SCOPE}lizenzen.json`);
-    expect(w.net.asked).toEqual([`${SCOPE}lizenzen.json`]);
+    expect(w.net.asked).toEqual([]);
     // Ein zweites Mal holt er nichts doppelt.
     w.net.online = true;
     w.net.asked.length = 0;
@@ -208,8 +208,30 @@ describe('der Service Worker der Web-Version', () => {
     const neu = worker('v2', { ...BAU, shell: ['bootstrap.html', 'assets/bootstrap-z.js'], first: ['assets/bootstrap-z.js'], assets: ['assets/bootstrap-z.js'] }, stores);
     await neu.lifecycle('install');
     await neu.lifecycle('activate');
-    expect([...stores.keys()].sort()).toEqual(['tonuino-bs-assets', 'tonuino-bs-v2', 'tonuino-studio-fedcba9876543210']);
+    expect([...stores.keys()].sort()).toEqual(['tonuino-bs-assets', 'tonuino-bs-v2', 'tonuino-bs-vorige', 'tonuino-studio-fedcba9876543210']);
     expect(await stores.get('tonuino-bs-assets')!.keys()).toEqual([]);
+  });
+
+  it('hat für einen Tab mit der vorigen Version noch deren Teile, bis die übernächste kommt (Prüfung 22.12.2026, X6)', async () => {
+    const stores = new Map<string, FakeCache>();
+    const alt = worker('v1', BAU, stores);
+    await alt.lifecycle('install');
+    await alt.lifecycle('activate');
+    await alt.request('assets/karte-e.js');
+    const bau = (n: string) => ({ ...BAU, shell: ['bootstrap.html', `assets/bootstrap-${n}.js`], first: [`assets/bootstrap-${n}.js`], assets: [`assets/bootstrap-${n}.js`] });
+    const neu = worker('v2', bau('y'), stores);
+    await neu.lifecycle('install');
+    await neu.lifecycle('activate');
+    // Der Server hat nur noch die neue Version; der alte Tab öffnet Hilfe und Karte.
+    for (const datei of ['assets/hilfe-b.js', 'assets/karte-e.js']) neu.net.fehlt.add(datei);
+    for (const datei of ['assets/hilfe-b.js', 'assets/karte-e.js']) expect(await neu.request(datei)).toEqual({ status: 200, text: `net:${SCOPE}${datei}` });
+    // Derselbe Bau übernimmt noch einmal (Worker neu gestartet): die Teile bleiben.
+    await neu.lifecycle('activate');
+    expect((await neu.request('assets/hilfe-b.js'))?.status).toBe(200);
+    const dann = worker('v3', bau('z'), stores);
+    await dann.lifecycle('install');
+    await dann.lifecycle('activate');
+    expect((await stores.get('tonuino-bs-vorige')!.keys()).map((r) => r.url)).toEqual([`${SCOPE}assets/bootstrap-y.js`]);
   });
 
   it('nimmt die Kopie der Seite, wenn der Server mit einem Fehler antwortet (P3)', async () => {
@@ -240,6 +262,59 @@ describe('der Service Worker der Web-Version', () => {
   });
 
   it('nimmt Schriften und Bilder unter assets/ als Extras, keine Skripte', () => {
-    expect(extras(['assets/a.js', 'assets/b.css', 'assets/c.ttf', 'assets/d.woff2', 'assets/e.png', 'assets/f.svg'], ['lizenzen.json'])).toEqual(['assets/c.ttf', 'assets/d.woff2', 'assets/e.png', 'assets/f.svg', 'lizenzen.json']);
+    expect(extras(['assets/a.js', 'assets/b.css', 'assets/c.ttf', 'assets/d.woff2', 'assets/e.png', 'assets/f.svg'])).toEqual(['assets/c.ttf', 'assets/d.woff2', 'assets/e.png', 'assets/f.svg']);
+  });
+
+  it('behält lizenzen.json erst, wenn sie gezeigt wurde (M5)', async () => {
+    const w = worker('v1', BAU);
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    await w.message({ type: 'extras' });
+    expect(w.net.asked).not.toContain(`${SCOPE}lizenzen.json`);
+    await w.request('lizenzen.json');
+    w.net.online = false;
+    expect((await w.request('lizenzen.json'))?.text).toBe(`net:${SCOPE}lizenzen.json`);
+  });
+
+  it('kennt die Seite auch als index.html und als Ordner (M12)', async () => {
+    const w = worker('v1', BAU);
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    w.net.online = false;
+    for (const adresse of ['', 'index.html', 'bootstrap.html']) expect((await w.request(adresse, { mode: 'navigate' }))?.text).toBe(`net:${SCOPE}bootstrap.html`);
+  });
+
+  it('fasst karte.py, starten.sh, LIESMICH.txt und .htaccess nicht an (M12)', async () => {
+    const w = worker('v1', BAU);
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    await w.message({ type: 'extras' });
+    for (const datei of ['karte.py', 'starten.sh', 'LIESMICH.txt', '.htaccess']) {
+      expect(await w.request(datei)).toBeUndefined();
+      expect(await w.request(datei, { mode: 'navigate' })).toBeUndefined();
+    }
+    expect([...w.stores.values()].flatMap((c) => [...c.map.keys()]).filter((u) => /karte\.py|starten|LIESMICH|htaccess/.test(u))).toEqual([]);
+  });
+
+  it('holt mit „Daten sparen“ im Voraus nur die Startdateien und behält, was gebraucht wurde (M5)', async () => {
+    const w = worker('v1', BAU, undefined, { connection: { saveData: true } });
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    await w.message({ type: 'extras' });
+    expect(w.net.asked).toEqual(['bootstrap.html', 'favicon.svg', 'assets/bootstrap-a.js', 'assets/bootstrap-a.css'].map((p) => `${SCOPE}${p}`));
+    await w.request('assets/hilfe-b.js');
+    w.net.online = false;
+    expect((await w.request('assets/hilfe-b.js'))?.status).toBe(200);
+  });
+});
+
+describe('was die Seite laden darf (Content-Security-Policy)', () => {
+  const seite = '<head>\n    <meta charset="UTF-8" />\n    <script>eins()</script>\n  </head><body><script>zwei()</script><script type="module" src="a.js"></script>';
+  it('steht vor dem ersten Skript und nennt die kleinen Skripte der Seite', () => {
+    const neu = mitRegeln(seite);
+    expect(neu.indexOf('Content-Security-Policy')).toBeLessThan(neu.indexOf('<script>'));
+    const script = /script-src ([^;]*)/.exec(neu)![1];
+    expect(script.match(/'sha256-[^']+'/g)).toHaveLength(2);
+    expect(script).not.toMatch(/unsafe|https:|\*/);
   });
 });

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { card, platform, settings, type CardState } from '../../src/app/state';
 import type { DraftTrack } from '../../src/core/library/grouping';
 import { scanSd } from '../../src/core/tonuino/sd';
-import { newCatalog } from '../../src/core/tonuino/catalog';
+import { loadCatalog, newCatalog, saveCatalog } from '../../src/core/tonuino/catalog';
 import type { AlbumGain, FileError, PreparedAlbum, ProcessOptions, TrackJob } from '../../src/features/add/process';
 import {
   addSources,
@@ -18,6 +18,7 @@ import {
   doubles,
   problems,
   resetImport,
+  restFits,
   resumeImport,
   runImport,
   session,
@@ -273,6 +274,66 @@ describe('a transfer that stops', () => {
     expect(await root.exists('01')).toBe(false);
   });
 
+  it('puts the rest on no other card, also when that one has the same folder (Prüfung 22.12.2026, R5)', async () => {
+    const boxed = async (id: string) => {
+      const c = newCatalog(id);
+      c.id = id;
+      await saveCatalog(root, c);
+      card.value = { ...card.value!, catalog: c, catalogOnCard: true };
+    };
+    await boxed('A');
+    fake.parts.set('Teil B', 4);
+    review([album([draft('Teil A'), draft('Teil B', 7200)])]);
+    stopAt(2);
+    await runImport();
+    expect(restFits(session.value.result!)).toBe(true);
+    // Another box, with as many titles in folder 01.
+    await insertCard();
+    for (const n of ['001.mp3', '002.mp3']) await (await root.dir('01', { create: true })).write(n, new Uint8Array(8));
+    card.value = { ...card.value!, scan: await scanSd(root) };
+    await boxed('B');
+    expect(restFits(session.value.result!)).toBe(false);
+    resumeImport();
+    expect(problems(session.value, card.value!.scan!).map((p) => p.text)).toEqual(['Der Rest gehört zu einer anderen SD-Karte.']);
+    await runImport();
+    expect(session.value.result?.error).toBe('Der Rest gehört zu einer anderen SD-Karte.');
+    expect((await folderFiles('01'))?.map(([name]) => name)).toEqual(['001.mp3', '002.mp3']);
+  });
+
+  it('brings the names of the first part along when the card went before they were noted (Prüfung 22.12.2026, X4)', async () => {
+    const c = newCatalog('A');
+    c.id = 'A';
+    await saveCatalog(root, c);
+    card.value = { ...card.value!, catalog: c, catalogOnCard: true };
+    review([album([draft('Teil A'), draft('Teil B'), draft('Teil C')])]);
+    // From the third title on the card cannot be written any more.
+    const write = root.write.bind(root);
+    let out = false;
+    root.write = async (name, ...more) => {
+      if (out) throw new Error('Die SD-Karte ist weg.');
+      return write(name, ...more);
+    };
+    const stop = session.subscribe((s) => {
+      if (s.phase === 'writing' && s.write?.track === 2 && s.write.step !== 'prepare') out = true;
+    });
+    fake.failOn = 'Teil C';
+    await runImport();
+    stop();
+    expect((await loadCatalog(root))!.folders['01']).toBeUndefined();
+    expect(session.value.result?.notes?.map((n) => n.kind)).toContain('names');
+
+    // The card is back.
+    out = false;
+    fake.failOn = undefined;
+    const back = (await loadCatalog(root))!;
+    card.value = { ...card.value!, catalog: back, scan: await scanSd(root) };
+    resumeImport();
+    await runImport();
+    expect(session.value.result?.error).toBeUndefined();
+    const f = (await loadCatalog(root))!.folders['01'];
+    expect([f.title, ...f.tracks.map((t) => t.title)]).toEqual(['Das Hörbuch', 'Teil A', 'Teil B', 'Teil C']);
+  });
+
   it('takes away the parts on the card of a cut file that breaks when it goes on', async () => {
     card.value = { ...card.value!, catalog: newCatalog(), catalogOnCard: true };
     fake.parts.set('Buch', 4);
@@ -349,6 +410,42 @@ describe('a transfer that stops', () => {
       ['002.mp3', 'Brief – Teil 2'],
       ['003.mp3', 'Brief – Teil 3'],
     ]);
+  });
+
+  it('gives every title its own name when both runs before stopped without noting any (schluss-kern K7)', async () => {
+    const c = newCatalog('A');
+    c.id = 'A';
+    await saveCatalog(root, c);
+    card.value = { ...card.value!, catalog: c, catalogOnCard: true };
+    let out = false;
+    const write = root.write.bind(root);
+    root.write = async (name, ...more) => {
+      if (out && name === 'tonuino-studio.json') throw new Error('Die SD-Karte ist weg.');
+      return write(name, ...more);
+    };
+    fake.parts.set('Buch', 3);
+    fake.parts.set('Brief', 3);
+    review([album([draft('Buch', 7200), draft('Brief', 7200)])]);
+    // Two runs stop after the first part of Buch and of Brief, and the names cannot be written either time.
+    for (const again of [false, true]) {
+      if (again) {
+        resumeImport();
+        updateTracks(session.value.albums[0].id, (list) => [list[1], list[0]]);
+      }
+      out = true;
+      stopAt(1);
+      await runImport();
+      out = false;
+      card.value = { ...card.value!, catalog: (await loadCatalog(root))!, scan: await scanSd(root) };
+    }
+    // Run 3: Buch cannot be read any more. Its part goes, the part of Brief takes its number.
+    fake.unreadable.add('Buch');
+    resumeImport();
+    await runImport();
+    expect(session.value.result?.error).toBeUndefined();
+    const f = (await loadCatalog(root))!.folders['01'];
+    expect(f.title).toBe('Das Hörbuch');
+    expect(f.tracks.map((t) => `${t.file}: ${t.title}`)).toEqual(['001.mp3: Brief – Teil 1', '002.mp3: Brief – Teil 2', '003.mp3: Brief – Teil 3']);
   });
 
   it('can still go on when the parts of a cut file went and the run stopped before a new file arrived', async () => {

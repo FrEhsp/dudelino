@@ -19,9 +19,9 @@ for (let i = 0; i < 3; i++) {
   const da = await knopf.count();
   ok(da === 1, `Startkarte mit Cover da (${i + 1})`);
   if (!da) continue;
-  const t = (await p.locator('.startkarte-titel').textContent())?.trim();
+  const t = (await knopf.getAttribute('title'))?.trim();
   titel.push(t);
-  ok(!!t, `Titel unter der Karte: ${t}`);
+  ok(!!t, `Name des Covers als Tooltip: ${t}`);
   ok((await p.locator('.dudelo-coverlogo image').count()) === 1, 'Kopf zeigt dasselbe Cover');
   ok((await p.locator('.dudelo-coverlogo image').getAttribute('href')) === (await p.locator('.startkarte image').getAttribute('href')), 'Kopf und Startkarte gleiches Bild');
   await p.waitForTimeout(300);

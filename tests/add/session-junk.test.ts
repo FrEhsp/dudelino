@@ -11,7 +11,7 @@ import { card, platform, settings } from '../../src/app/state';
 import { bufferSource, createBrowserAudioBackend, scanMp3 } from '../../src/core/audio';
 import { newCatalog } from '../../src/core/tonuino/catalog';
 import { scanSd } from '../../src/core/tonuino/sd';
-import { addSources, albumBytesOf, cancelImport, cleanImportJunk, doneNotes, foldersWords, levelNote, rebuildNote, resetImport, unorderedNote, resumeImport, runImport, session, updateAlbum, type ImportResult } from '../../src/features/add/session';
+import { addSources, albumBytesOf, cancelImport, cleanImportJunk, doneNotes, foldersWords, levelNote, rebuildNote, keepDoubles, resetImport, unorderedNote, resumeImport, runImport, session, updateAlbum, type ImportResult } from '../../src/features/add/session';
 import { memDir, memSource, type MemTree } from '../../src/platform/memory';
 import type { ByteSource, Dir, DirEntry, Platform, VolumeInfo, WriteOptions } from '../../src/platform/types';
 import { fakeWebCodecs } from '../audio/containers';
@@ -245,6 +245,9 @@ describe('notes after the transfer', SLOW, () => {
     resetImport();
     settings.value = { ...defaults, normalizeLoudness: true, boostQuietMp3: true };
     await addSources([memSource('Leise.mp3', clicky)]);
+    // Known by its sound, though the first transfer made it louder.
+    expect(session.value.albums[0]).toMatchObject({ tracks: [], leftOut: [{ kind: 'card', folder: 1 }] });
+    keepDoubles(session.value.albums[0].id, 'card');
     updateAlbum(session.value.albums[0].id, { title: 'Gute Nacht' });
     const boosted = await transfer();
     expect(boosted.notes).toEqual([

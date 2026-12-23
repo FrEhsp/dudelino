@@ -144,7 +144,8 @@ export interface SourcesDeps {
 /** The list built on this computer (src/core/sources/local.ts). */
 export interface LocalListSource {
   /** The current list: today's, else a new build, else the last one. */
-  load(signal: AbortSignal): Promise<LoadResult>;
+  /** `asked`: someone pressed "Erneut laden". */
+  load(signal: AbortSignal, asked?: boolean): Promise<LoadResult>;
   /** The last list without building. */
   kept(): Promise<Extract<LoadResult, { status: 'ready' }> | undefined>;
 }
@@ -229,7 +230,7 @@ export function createSourcesState(deps: SourcesDeps) {
     const s = indexState.value;
     if (s.status === 'loading' && !force) return;
     if (!force && s.status === 'ready' && deps.now() - s.loadedAt < (s.from === 'network' ? RELOAD_AFTER_MS : RETRY_AFTER_MS)) return;
-    void reload();
+    void reload(force);
   }
 
   function shownList(): ReadyState | undefined {
@@ -237,7 +238,8 @@ export function createSourcesState(deps: SourcesDeps) {
     return s.status === 'ready' ? s : s.status === 'loading' ? s.previous : undefined;
   }
 
-  async function reload(): Promise<void> {
+  /** `asked`: someone pressed "Erneut laden", so a list turned down today is built again. */
+  async function reload(asked = false): Promise<void> {
     listCtrl?.abort();
     const ctrl = new AbortController();
     listCtrl = ctrl;
@@ -258,7 +260,7 @@ export function createSourcesState(deps: SourcesDeps) {
         }, deps.keptAfterMs ?? KEPT_AFTER_MS);
     try {
       const r = local
-        ? await local.load(ctrl.signal)
+        ? await local.load(ctrl.signal, asked)
         : await loadIndex({
             url: deps.listUrl(),
             fetch: deps.fetch,
@@ -322,7 +324,7 @@ export function createSourcesState(deps: SourcesDeps) {
     online.value = on;
     if (!on) return;
     const s = indexState.value;
-    if (s.status === 'error' || (s.status === 'ready' && s.from !== 'network')) ensureIndex(true);
+    if (s.status === 'error' || (s.status === 'ready' && s.from !== 'network')) void reload();
   }
 
   /* ---------------------------------------------------------------- choices */

@@ -3,7 +3,7 @@
 // Die Schritte macht UsbCardWriter aus 0.7.4; Texte ohne Anrede.
 // Die Verbindung bleibt, solange die Seite den Weg zeigt (Audit R3 Sticker 1): „Andere Karte“, eine andere
 // Abspielart oder eine andere Auswahl bauen nur den Auftrag neu, die Box wird nicht neu verbunden.
-// @ts-nocheck
+import type { Fenster } from './main';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
@@ -15,6 +15,7 @@ import { logSession } from '../../src/features/workshop/logsession';
 import { boxWritesCards } from '../../src/features/workshop/writeability';
 import { UsbCardWriter } from '../../src/features/cards/usbwrite';
 import { anschlussFreigeben, verbindenGruppe } from './bastler';
+import { karteGemerkt } from './kartenstand';
 
 /** Gibt es den Weg „USB an die Box“ hier (nur für eine Box, die Karten schreibt; Audit 0.4.8, 8a)? */
 export function usbMoeglich() {
@@ -40,11 +41,11 @@ export interface UsbWegTeile {
 }
 
 /**
- * Den Weg zeigen. `karten`: { key, title, data }. `naechste`: nur bei einer Karte, für „Nächste Karte: …“ nach dem
+ * Den Weg zeigen. `karten`: { key, title, data, folder? } (`folder`: die Karte dieses Ordners, wird gemerkt). `naechste`: nur bei einer Karte, für „Nächste Karte: …“ nach dem
  * Schreiben (Beschriftung und was es tut), oder null.
  * Gibt `stop(behalten)` zurück: behalten = die Seite zeigt gleich wieder diesen Weg, die Box bleibt verbunden.
  */
-export function usbWeg(f, t: UsbWegTeile, karten: any[], naechste?: () => { label: string; tun: () => void } | null) {
+export function usbWeg(f: Fenster, t: UsbWegTeile, karten: any[], naechste?: () => { label: string; tun: () => void } | null) {
   const { weg, dazu, fuss, rechts, knopf, unten, textZeile } = t;
   t.seite._usbAn = true;
   weg.title = 'So geht’s';
@@ -121,7 +122,7 @@ export function usbWeg(f, t: UsbWegTeile, karten: any[], naechste?: () => { labe
         if (st.how === 'listen' && o === 'written') { zustand.title = `${vor(i)}Spielt die Box das Richtige?`; zustand.subtitle = `Karte zum Prüfen noch einmal auflegen. Soll: ${was}`; knopfe(['Nein', () => writer.confirmCheck(false), false], ['Ja, stimmt', () => writer.confirmCheck(true), true]); return; }
         {
           const stimmt = st.how === 'log' ? st.result?.kind === 'match' : o === 'checked';
-          zustand.title = stimmt ? `${vor(i)}Stimmt. Auf der Karte: ${was}` : st.how === 'log' ? `${vor(i)}Auf der Karte steht etwas anderes (${st.result?.read})` : 'Die Box spielt etwas anderes';
+          zustand.title = stimmt ? `${vor(i)}Stimmt. Auf der Karte: ${was}` : st.how === 'log' ? `${vor(i)}Auf der Karte steht etwas anderes (${(st.result as { read?: string })?.read})` : 'Die Box spielt etwas anderes';
           zustand.subtitle = ruhe;
           if (!stimmt) zustand.add_css_class('warning');
           const weiter = !eine && offen() > 0 ? 'Nächste Karte' : 'Fertig';
@@ -153,7 +154,11 @@ export function usbWeg(f, t: UsbWegTeile, karten: any[], naechste?: () => { labe
       }
     }
   };
-  const ohr = writer.onChange(() => zeichne());
+  const gemerkt = new Set();
+  const ohr = writer.onChange(() => {
+    writer.cards.forEach((c, i) => { const o = writer.outcomes.get(c.key); if ((o === 'written' || o === 'checked') && karten[i].folder && !gemerkt.has(c.key)) { gemerkt.add(c.key); karteGemerkt(karten[i].folder); } });
+    zeichne();
+  });
   const aus = effect(() => { void logSession.link.value; void logSession.writeAbility.value; zeichne(); });
   const uhr = setInterval(() => writer.tick(), 200);
   return {

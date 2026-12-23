@@ -1,13 +1,15 @@
 // „Gründlich prüfen“ (ThoroughDialog aus 0.7.4, hinter „Mehr“ im Gesundheitscheck): liest jede MP3 einmal ganz.
-// Findet kaputte Dateien und eine Karte, die schwächelt. Ändert nichts, lässt sich anhalten.
-// @ts-nocheck
+// Findet kaputte Dateien, eine Karte, die schwächelt, und doppelte Titel. Ändert nichts, lässt sich anhalten.
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
+import GLib from 'gi://GLib';
 import { formatBytes, plural } from '../../src/app/format';
 import { card } from '../../src/app/state';
+import { zurKarte } from './kartenwechsel';
 import { byFolder, thoroughCheck, thoroughTargets, thoroughVerdict } from '../../src/core/tonuino/thorough';
 
-export function gruendlichPruefen(f, zurueck?: () => void) {
+export function gruendlichPruefen(f: Fenster, zurueck?: () => void) {
   const s = card.peek();
   if (!s?.scan) return;
   const scan = s.scan;
@@ -17,6 +19,9 @@ export function gruendlichPruefen(f, zurueck?: () => void) {
 
   const dlg = new Adw.Dialog({ title: 'Gründlich prüfen', content_width: 620, can_close: false });
   dlg.connect('close-attempt', () => { abort?.abort(); dlg.force_close(); });
+  // Karte herausgezogen: anhalten und zu, sonst hieße es „geht vermutlich kaputt“, nur weil sie fehlt.
+  dlg.connect('closed', () => abort?.abort());
+  zurKarte(f, dlg);
   const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar());
   const sw = new Gtk.ScrolledWindow({ hscrollbar_policy: Gtk.PolicyType.NEVER, vexpand: true, propagate_natural_height: true, max_content_height: 560 });
   const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 14, margin_top: 12, margin_bottom: 18, margin_start: 24, margin_end: 24 });
@@ -44,9 +49,12 @@ export function gruendlichPruefen(f, zurueck?: () => void) {
   };
   const zurueckKnopf = (label) => (zurueck ? [[label, () => { dlg.force_close(); zurueck(); }]] : []);
 
+  /** So hoch wie der Inhalt, höchstens 560 und nie höher als das Fenster: der Dialog wächst sonst nicht mit (wie in aufbauen.ts). */
+  const hoehe = () => { const [, hoch] = box.measure(Gtk.Orientation.VERTICAL, Math.max(300, Math.min(620, f.win.get_width()) - 48)); sw.min_content_height = Math.max(80, Math.min(hoch + 30, 560, f.win.get_height() - 220)); };
+
   const frage = () => {
     leeren(box);
-    box.append(text('Jede MP3 wird ganz gelesen. Findet kaputte Dateien und eine schwache SD-Karte.'));
+    box.append(text('Jede MP3 wird ganz gelesen. Findet kaputte Dateien, eine schwache SD-Karte und doppelte Titel.'));
     box.append(text(`${plural(targets.length, 'Datei', 'Dateien')}, ${formatBytes(bytes)}. Ändert nichts.`, ['caption', 'dim-label']));
     const go = knoepfe([], [...zurueckKnopf('Zurück'), ['Prüfen', start, ['suggested-action']]]).at(-1);
     go.sensitive = targets.length > 0;
@@ -70,13 +78,35 @@ export function gruendlichPruefen(f, zurueck?: () => void) {
 
   const umbauen = (move) => { dlg.force_close(); f.win.activate_action(move ? 'umziehen' : 'neu_aufbauen', null); };
 
+  /** Titel, die mit genau demselben Klang mehrmals auf der SD-Karte liegen. Nur genannt: manche sollen in zwei Ordnern sein. */
+  function doppelte(gruppen) {
+    const kat = card.peek()?.catalog;
+    const eintrag = (x) => kat?.folders[x.folderName];
+    const titel = (x) => eintrag(x)?.tracks.find((t) => t.file.toLowerCase() === x.file.toLowerCase())?.title?.trim();
+    const g = new Adw.PreferencesGroup({ title: 'Doppelte Titel', description: `${plural(gruppen.length, 'Titel liegt', 'Titel liegen')} mehrmals auf der SD-Karte.` });
+    for (const gr of gruppen.slice(0, 100)) {
+      const ordner = [...new Set(gr.map((x) => x.folderName))];
+      const e = new Adw.ExpanderRow({ use_markup: false, title: gr.map(titel).find(Boolean) ?? gr[0].file, subtitle: `${gr.length}-mal, ${ordner.length === 1 ? 'Ordner' : 'in den Ordnern'} ${ordner.join(', ')}`, title_lines: 2 });
+      e.connect('notify::expanded', () => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 260, () => { if (e.get_mapped()) hoehe(); return GLib.SOURCE_REMOVE; }));
+      for (const x of gr) {
+        const r = new Adw.ActionRow({ use_markup: false, title: `Ordner ${x.folderName}${eintrag(x)?.title ? `, ${eintrag(x).title}` : ''}`, subtitle: [titel(x), x.file].filter(Boolean).join(' · '), activatable: true });
+        r.add_suffix(new Gtk.Image({ icon_name: 'go-next-symbolic' }));
+        r.connect('activated', () => { dlg.force_close(); f.zeigeTitel(x.folder, x.file); });
+        e.add_row(r);
+      }
+      g.add(e);
+    }
+    if (gruppen.length > 100) g.add(new Adw.ActionRow({ use_markup: false, title: `und ${gruppen.length - 100} weitere` }));
+    return g;
+  }
+
   function ergebnis(result) {
     leeren(box);
     const verdict = thoroughVerdict(result);
     const gelesen = `${plural(result.checked, 'Datei', 'Dateien')} gelesen${result.stopped ? ', dann angehalten' : ''}.`;
-    if (verdict === 'fine') box.append(hinweis(`${result.stopped ? 'Bis hierher ist alles in Ordnung.' : 'Alle MP3-Dateien sind in Ordnung, und die Karte liest sie ohne Fehler.'} ${gelesen}`, 'ok'));
+    if (verdict === 'fine') box.append(hinweis(`${result.stopped ? 'Bis hierher ist alles in Ordnung.' : 'Alle MP3-Dateien sind in Ordnung, und die SD-Karte liest sie ohne Fehler.'} ${gelesen}`, 'ok'));
     if (verdict === 'wearing') {
-      box.append(hinweis(`Die SD-Karte geht vermutlich kaputt. ${plural(result.unreadable.length, 'Datei ließ', 'Dateien ließen')} sich nicht lesen. Besser bald auf eine neue Karte umziehen.`, 'error'));
+      box.append(hinweis(`Die SD-Karte geht vermutlich kaputt. ${plural(result.unreadable.length, 'Datei ließ', 'Dateien ließen')} sich nicht lesen. Besser bald auf eine neue SD-Karte umziehen.`, 'error'));
       const r = new Gtk.Box({ spacing: 12 });
       const um = new Gtk.Button({ label: 'Auf eine neue SD-Karte umziehen …', css_classes: ['suggested-action'] }); um.connect('clicked', () => umbauen(true));
       const nb = new Gtk.Button({ label: 'SD-Karte neu aufbauen …' }); nb.connect('clicked', () => umbauen(false));
@@ -90,12 +120,14 @@ export function gruendlichPruefen(f, zurueck?: () => void) {
       for (const grp of byFolder(files)) {
         const r = new Adw.ActionRow({ title: `Ordner ${grp.folderName}`, subtitle: `${grp.files.slice(0, 6).join(', ')}${grp.files.length > 6 ? ` und ${grp.files.length - 6} weitere` : ''}`, use_markup: false, activatable: true });
         r.add_suffix(new Gtk.Image({ icon_name: 'go-next-symbolic' }));
-        r.connect('activated', () => { dlg.force_close(); f.zeigeFach(grp.folder); });
+        r.connect('activated', () => { dlg.force_close(); f.zeigeTitel(grp.folder, grp.files[0]); });
         g.add(r);
       }
       box.append(g);
     }
+    if (result.doubles.length) box.append(doppelte(result.doubles));
     knoepfe([], [...zurueckKnopf('Zurück zur Prüfung'), ['Fertig', () => dlg.force_close(), ['suggested-action']]]);
+    hoehe();
   }
 
   frage();

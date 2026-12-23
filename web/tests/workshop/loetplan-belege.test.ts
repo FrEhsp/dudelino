@@ -119,6 +119,13 @@ describe('Lötplan: every wire is proven', () => {
     // Classic board with Nano Every and poti: not offered since 17.11.2026 (the end at 5V is right only for the Nano).
     expect(extras({ ...DEFAULT_WAHL, nano: 'every' }).find((x) => x.id === 'poti')?.gesperrt).toBeTruthy();
     expect(kab({ nano: 'every' }, 'poti')).toEqual([]);
+    const x = (w: Partial<LoetplanWahl>, id: string) => extras({ ...DEFAULT_WAHL, ...w }).find((y) => y.id === id)!;
+    // A box with firmware before 3.3.3 went off again at once (forum 14738); TonUINO_Every_5f without a socket at D8 mutes the speaker.
+    expect(x({}, 'pololu').firmware).toContain('Ab Firmware 3.3.3');
+    expect(x({ kh: 'keine' }, 'lsaus').hinweis).toContain('ohne HPJACKDETECT');
+    expect(x({ nano: 'every', kh: 'keine' }, 'lsaus').firmware).toContain('ohne HPJACKDETECT');
+    expect(x({ nano: 'every', platine: 'frei' }, 'usbc').hinweis).toContain('5V-Pin des Nano Every');
+    expect(x({ platine: 'aioplus' }, 'drehgeber').hinweis).toContain('ROTARY_ENCODER');
     for (const id of ['drehgeber', 'poti'] as const)
       for (const platine of ['aio', 'aioplus'] as const) {
         const x = extras({ ...DEFAULT_WAHL, platine }).find((e) => e.id === id)!;

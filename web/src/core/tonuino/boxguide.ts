@@ -291,7 +291,7 @@ function folderStep(folder: number): BoxStep {
  * folder, so one press selects the folder itself). Older releases skip that
  * question: Hörbuch writes the card at once, Stück für Stück goes on with the
  * number of tracks. Without knowing the release, the step is one only some
- * boxes ask.
+ * boxes ask (`optional`, the pages mark it „Nur falls die Box fragt“).
  */
 function lastFolderStep(card: CardData, start: GuideStart, release: TngRelease): BoxStep | null {
   const last = card.folder + card.special2;
@@ -300,7 +300,7 @@ function lastFolderStep(card: CardData, start: GuideStart, release: TngRelease):
   }
   if (release === 'older') return null;
   if (release === 'newer') return menuStep(`Die Box fragt nach dem letzten Ordner. Damit sie nur Ordner ${card.folder} spielt`, card.folder - 1, last, 99, String(last));
-  const step = menuStep(`Neuere Boxen (ab TNG ${TNG_SEPTEMBER_2026}) fragen jetzt nach dem letzten Ordner`, card.folder - 1, last, 99, String(last));
+  const step = menuStep('Letzter Ordner', card.folder - 1, last, 99, String(last));
   const older =
     card.mode === 10
       ? 'Ältere Boxen fragen das nicht, sondern gleich nach der Zahl der Titel pro Auflegen. Dann geht es mit dem nächsten Schritt weiter.'

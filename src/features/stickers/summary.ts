@@ -75,3 +75,25 @@ export function sheetLine(t: LabelTemplate, perSheet: number, images: boolean): 
   if (images) return `Jeder Sticker ein eigenes Bild · ${size}`;
   return perSheet > 1 ? `${perSheet} pro Blatt` : size;
 }
+
+/** „Bis hier abgezogen“: every label up to `slot` (from 0) is gone, the ones further on stay as they are. */
+export function usedUpTo(used: readonly number[], slot: number): number[] {
+  const next = new Set(used);
+  for (let i = 0; i <= slot; i++) next.add(i);
+  return [...next].sort((a, b) => a - b);
+}
+
+const plain = (t: string) => t.toLocaleLowerCase('de').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss');
+const spelled = (t: string) => plain(t.toLocaleLowerCase('de').normalize('NFC').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue'));
+
+/**
+ * The search over the stickers (number, title, series, artist …): every word somewhere, in any order, „Bär“ also as
+ * „bar“ and „Baer“. An empty search finds everything.
+ */
+export function matchesSearch(search: string, ...texts: (string | undefined)[]): boolean {
+  const words = search.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const all = texts.filter(Boolean).join(' ');
+  const a = plain(all), b = spelled(all);
+  return words.every((w) => a.includes(plain(w)) || b.includes(spelled(w)));
+}

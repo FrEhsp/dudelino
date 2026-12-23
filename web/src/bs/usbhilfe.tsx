@@ -5,11 +5,12 @@ import { useState } from 'preact/hooks';
 import { plat } from '../app/state';
 import { needsChooser, noChooserHint, portDetail, rankPorts } from '../features/workshop/ports';
 import { usbHelp, type HelpSection } from '../features/workshop/usbhelp';
-import { fehlerText, push, schmal, meldeFehler } from './fenster';
+import { fehlerText, push, schmal, meldeFehler, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import './karte.css';
-import { Callout, ExpanderRow, Group, Knopf, Page, Row, Spinner } from './ui';
+import { Callout, ExpanderRow, Group, Knopf, Page, Row, SchrittNr, Spinner } from './ui';
 import { useAnschluesse } from './leser';
+import { kopiereText } from './zwischenablage';
 
 export const USB_HELP_TITLE = 'Computer findet die Box am USB-Kabel nicht';
 const SYSTEM = { linux: 'Linux', windows: 'Windows', macos: 'macOS', other: 'dieses System' } as const;
@@ -17,7 +18,7 @@ const SYSTEM = { linux: 'Linux', windows: 'Windows', macos: 'macOS', other: 'die
 /** Ein Befehl fürs Terminal, mit Kopieren-Knopf. */
 function Befehl({ cmd }: { cmd: string }) {
   const [ok, setOk] = useState(false);
-  const kopieren = () => navigator.clipboard.writeText(cmd).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`));
+  const kopieren = () => kopiereText(cmd).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`));
   return <Row title={<code class="text-break">{cmd}</code>} suffix={<Knopf art="flat" icon={ok ? 'check-lg' : 'copy'} label="Kopieren" onClick={kopieren} />} />;
 }
 
@@ -27,10 +28,10 @@ function Abschnitt({ s }: { s: HelpSection }) {
     <Group title={s.title} desc={s.intro} ohneListe>
       <div class="list-group boxed">
         {s.steps.map((st, i) => st.command ? (
-          <ExpanderRow key={i} title={`${i + 1}. ${st.text}`} subtitle="Befehl fürs Terminal"><Befehl cmd={st.command} /></ExpanderRow>
-        ) : <Row key={i} title={`${i + 1}. ${st.text}`} />)}
+          <ExpanderRow key={i} prefix={<SchrittNr n={i + 1} />} title={st.text} subtitle="Befehl fürs Terminal"><Befehl cmd={st.command} /></ExpanderRow>
+        ) : <Row key={i} prefix={<SchrittNr n={i + 1} />} title={st.text} />)}
       </div>
-      {a?.kind === 'link' ? <div class="mt-3"><Knopf pill icon="box-arrow-up-right" onClick={() => void plat().openExternal(a.url)}>{a.label}</Knopf></div> : null}
+      {a?.kind === 'link' ? <div class="mt-3"><Knopf pill icon="box-arrow-up-right" onClick={() => linkOeffnen(a.url)}>{a.label}</Knopf></div> : null}
     </Group>
   );
 }

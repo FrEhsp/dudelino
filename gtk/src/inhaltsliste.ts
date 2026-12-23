@@ -1,5 +1,5 @@
 // „Inhaltsliste drucken“ (ContentListDialog aus 0.7.4): alle Ordner auf einem Blatt, für den Deckel der Box.
-// @ts-nocheck
+import type { Fenster } from './main';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import { buildShelf } from '../../src/core/tonuino/catalog';
@@ -13,7 +13,7 @@ import { beimWeg } from './weg';
 const fehlerText = (e: any) => (e?.message ?? String(e));
 const dateiName = (name: string) => `Inhaltsliste ${name.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`;
 
-export function inhaltsliste(f) {
+export function inhaltsliste(f: Fenster) {
   const s = card.peek();
   const name = s?.catalog?.name ?? s?.volume.label ?? 'TonUINO';
   const rows = s?.scan ? contentRows(buildShelf(s.scan, s.catalog ?? null)) : [];

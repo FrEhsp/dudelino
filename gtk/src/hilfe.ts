@@ -1,7 +1,8 @@
 // Die Hilfe wie HelpPage.tsx in 0.7.4: dieselben Texte (features/help/topics.ts, auf die Linux-App angepasst), Suche,
 // Themen mit Symbol, Seiten mit „Mehr“, Wörterbuch. Gezeichnete Bilder und Fotos der alten Oberfläche fallen weg
 // (nur Baukasten-Teile); die Lötpläne aus bilder/loetplan stehen als Bild in den Lötplan-Seiten.
-// @ts-nocheck
+import type { Fenster } from './main';
+import { linkOeffnen } from './links';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';
@@ -17,7 +18,6 @@ import { GLOSSARY, glossaryEntry } from '../../src/features/help/glossary';
 import { CRATE_NOTICES, FONT_NOTICES, PACKAGE_NOTICES } from '../../src/features/help/notices';
 import { resultStatus, searchHelp } from '../../src/features/help/search';
 import { HELP_TOPICS, isExternal, parseInline, plainText, resolveHelp, sectionParts, termText } from '../../src/features/help/topics';
-import { fehlerMeldung } from '../../src/core/fehlertext';
 import { seiteAbbauen } from './bastler';
 
 const OFTEN = ['geschenkt', 'box-bleibt-stumm', 'aussetzer', 'box-geht-aus', 'karte-geht-nicht', 'album-hinzufuegen'];
@@ -25,7 +25,7 @@ const QUESTIONS = [
   // Ohne „Sie“ am Anfang: das las sich wie eine Anrede.
   ['Box reagiert nicht auf eine Karte', 'karte-geht-nicht'], ['Box spielt nur den ersten Titel', 'box-spielt-nicht-richtig'], ['Box spielt das Falsche', 'falsche-titel'],
   // Zwei Fälle, zwei Seiten: die ganze Box (Box einstellen) oder einzelne Alben (Gleiche Lautstärke) (Audit 0.5.5 R2).
-  ['Box ist zu laut oder zu leise', [['Die ganze Box', 'box-einstellen'], ['Einzelne Alben lauter oder leiser als andere', 'lautstaerke']]], ['Karte kaputt oder weg', 'anlernen-klappt-nicht'], ['Box sagt nichts', 'box-bleibt-stumm'],
+  ['Box ist zu laut oder zu leise', 'box-einstellen'], ['Einzelne Titel sind zu laut oder zu leise', 'lautstaerke'], ['Karte kaputt oder weg', 'anlernen-klappt-nicht'], ['Box sagt nichts', 'box-bleibt-stumm'],
   ['Box leiert, stockt oder hängt', 'aussetzer'], ['Sticker sitzen schief', 'verrutscht'],
 ];
 const ohneDoppel = (t) => String(t).replace(/^(.+) \(\1\)$/, '$1');
@@ -36,11 +36,11 @@ const esc = (t) => GLib.markup_escape_text(String(t ?? ''), -1);
 export const hilfeLink = (f, href) => folge(f, href);
 
 /** Ein Link der Hilfe in der App: #/werkstatt/logbuch usw. auf die GTK-Seiten (Zuordnung in hilfeziele.ts). */
-function folge(f, href, hier?) {
+function folge(f: Fenster, href, hier?) {
   const z = hilfeZiel(href);
-  const tu = (a) => { if (!f.win.lookup_action(a)) return false; f.win.activate_action(a, null); return true; };
+  const tu = (a) => { const w = f.win.lookup_action(a); if (!w) return false; if (w.enabled) f.win.activate_action(a, null); else f.meldung('Braucht eine SD-Karte', { fehler: false }); return true; };
   switch (z.art) {
-    case 'extern': void plat().openExternal(z.url).catch((e) => f.meldung(`Link ließ sich nicht öffnen: ${fehlerMeldung(e)}`, { fehler: true })); return;
+    case 'extern': linkOeffnen(f, z.url); return;
     case 'wort': wort(f, z.id, hier); return;
     case 'hilfe': hilfeSeite(f, z.id); return;
     case 'aktion': if (tu(z.aktion) || (z.ersatz && tu(z.ersatz))) return; break;
@@ -60,13 +60,13 @@ function markup(text, woerter = true) {
   }).join('');
 }
 
-function text(f, t, klassen = [], hier?) {
+function text(f: Fenster, t, klassen = [], hier?) {
   const l = new Gtk.Label({ label: markup(t), use_markup: true, wrap: true, xalign: 0, css_classes: klassen, selectable: false });
   l.connect('activate-link', (_l, uri) => { folge(f, uri, hier); return true; });
   return l;
 }
 
-function wort(f, id, hier) {
+function wort(f: Fenster, id, hier) {
   const e = GLOSSARY.find((x) => x.id === id) ?? glossaryEntry(id);
   if (!e) return;
   const d = new Adw.AlertDialog({ heading: ohneDoppel(e.term), body: plainText(termText(e, hier)) });
@@ -100,7 +100,7 @@ function defs(eintraege) {
 }
 
 /** Ein Block der Hilfe als GTK-Teil. */
-function block(f, b, hier) {
+function block(f: Fenster, b, hier) {
   switch (b.kind) {
     case 'p': return text(f, b.text, [], hier);
     case 'h3': return new Gtk.Label({ label: plainText(b.text), xalign: 0, wrap: true, css_classes: ['heading'], margin_top: 6 });
@@ -192,14 +192,14 @@ const themaTitel = (t) => t.title;
 
 /** Eine Seite der Hilfe aufmachen: Start, Thema oder Seite. */
 
-export function hilfeSeite(f, id?) {
+export function hilfeSeite(f: Fenster, id?) {
   const ziel = resolveHelp(id);
   if (ziel.kind === 'topic' && ziel.section) return seite(f, ziel.topic, ziel.section, ziel.part);
   if (ziel.kind === 'topic') return thema(f, ziel.topic);
   return start(f, ziel.kind === 'missing' ? ziel.id : undefined);
 }
 
-function push(f, titel, inhalt, tag?) {
+function push(f: Fenster, titel, inhalt, tag?) {
   const tv = new Adw.ToolbarView(); tv.add_top_bar(new Adw.HeaderBar()); tv.set_content(inhalt);
   const p = new Adw.NavigationPage({ title: titel, child: tv, ...(tag ? { tag } : {}) });
   seiteAbbauen(p); // Audit 0.4.8, T1/F2
@@ -207,26 +207,23 @@ function push(f, titel, inhalt, tag?) {
   return p;
 }
 
-function start(f, missing?) {
+function start(f: Fenster, missing?) {
   const alt = f.nav.find_page('hilfe');
   if (alt && !missing) { f.nav.pop_to_page(alt); return alt; }
   const seite = new Adw.PreferencesPage();
   const kopf = new Adw.PreferencesGroup();
   if (missing) kopf.add(new Gtk.Label({ label: `Hilfeseite „${missing}“ nicht gefunden.`, wrap: true, xalign: 0, css_classes: ['warning'] }));
   const suche = new Gtk.SearchEntry({ placeholder_text: 'Hilfe durchsuchen', margin_top: 6 });
+  // Esc leert die Suche, noch einmal Esc geht zurück (wie in den Dialogen mit Suche).
+  suche.connect('stop-search', () => { GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { if (suche.text) suche.text = ''; else f.nav.pop(); return false; }); });
   kopf.add(suche);
   seite.add(kopf);
   const treffer = new Adw.PreferencesGroup({ visible: false });
   seite.add(treffer);
   let trefferZeilen = [];
   const fragen = new Adw.PreferencesGroup({ title: 'Klappt was nicht?' });
-  for (const [t, ziel] of QUESTIONS) {
-    if (typeof ziel === 'string') { fragen.add(zeile(f, t, undefined, () => hilfeSeite(f, ziel))); continue; }
-    const aus = new Adw.ExpanderRow({ title: t, title_lines: 0 });
-    for (const [ut, uz] of ziel) aus.add_row(zeile(f, ut, undefined, () => hilfeSeite(f, uz)));
-    fragen.add(aus);
-  }
-  fragen.add(zeile(f, 'Etwas anderes (TonUINO-Forum)', undefined, () => plat().openExternal(FORUM_URL), true));
+  for (const [t, ziel] of QUESTIONS) fragen.add(zeile(f, t, undefined, () => hilfeSeite(f, ziel)));
+  fragen.add(zeile(f, 'Etwas anderes (TonUINO-Forum)', undefined, () => linkOeffnen(f, FORUM_URL), true));
   const themen = new Adw.PreferencesGroup({ title: 'Themen' });
   for (const t of HELP_TOPICS) themen.add(zeile(f, themaTitel(t), t.summary, () => thema(f, t), false, THEMA_SYMBOL[t.id]));
   const oft = new Adw.PreferencesGroup({ title: 'Oft gesucht' });
@@ -253,10 +250,13 @@ function start(f, missing?) {
     }
   });
   suche.connect('activate', () => { const r = searchHelp(suche.text); if (r.hits[0]) hilfeSeite(f, r.hits[0].id); });
-  return push(f, 'Hilfe', seite, 'hilfe');
+  const p = push(f, 'Hilfe', seite, 'hilfe');
+  // Beim ersten Zeigen ins Suchfeld; ohne Fokus vorher (F1 gleich nach „Zurück“) setzte GTK keinen.
+  const id = p.connect('shown', () => { p.disconnect(id); suche.grab_focus(); });
+  return p;
 }
 
-function zeile(f, titel, unter, tun, extern = false, symbol?) {
+function zeile(f: Fenster, titel, unter, tun, extern = false, symbol?) {
   const r = new Adw.ActionRow({ title: titel, subtitle: unter ?? '', activatable: true, title_lines: 0, subtitle_lines: 3, use_markup: false });
   if (symbol) r.add_prefix(new Gtk.Image({ icon_name: symbol, pixel_size: 24, css_classes: ['accent'] }));
   r.add_suffix(new Gtk.Image({ icon_name: extern ? 'adw-external-link-symbolic' : 'go-next-symbolic' }));
@@ -264,7 +264,7 @@ function zeile(f, titel, unter, tun, extern = false, symbol?) {
   return r;
 }
 
-function thema(f, topic) {
+function thema(f: Fenster, topic) {
   const seite = new Adw.PreferencesPage();
   const g = new Adw.PreferencesGroup({ title: themaTitel(topic), description: topic.summary });
   for (const s of topic.sections) g.add(zeile(f, s.title, s.summary && ohneBastler(s.summary), () => seiteZeigen(f, topic, s)));
@@ -274,7 +274,7 @@ function thema(f, topic) {
 }
 const seiteZeigen = (f, topic, s) => seite(f, topic, s);
 
-function seite(f, topic, section, part?) {
+function seite(f: Fenster, topic, section, part?) {
   const { main, parts } = sectionParts(section);
   const sw = new Gtk.ScrolledWindow({ hscrollbar_policy: Gtk.PolicyType.NEVER, vexpand: true });
   const clamp = new Adw.Clamp({ maximum_size: 720 });

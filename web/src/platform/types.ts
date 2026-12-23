@@ -111,6 +111,12 @@ export interface Volume {
   access?: 'direct' | 'snapshot';
   /** When the snapshot was read (ms since epoch). */
   snapshotAt?: number;
+  /** The made-up box of „Beispiel ansehen“ (src/bs/beispiel.ts): only in memory, never in the list of cards. */
+  example?: boolean;
+  /** Its covers, by file name as in the covers file: taken as they are until that file exists, so opening needs no zip. */
+  exampleCovers?: ReadonlyMap<string, Uint8Array>;
+  /** Browser: takes the card for changes, so no other tab changes it meanwhile. Throws, in German, when one does. */
+  claim?(): Promise<void>;
 }
 
 export interface VolumeWatcher {
@@ -130,6 +136,12 @@ export interface VolumeWatcher {
   eject(volume: Volume): Promise<void>;
   /** Re-reads free space and filesystem details. */
   info(volume: Volume): Promise<VolumeInfo>;
+  /** Browser: `busy` says whether a job on the card runs; between its steps no other tab may change the card. */
+  holdWhile?(busy: () => boolean): void;
+  /** Browser: the list on this card (tonuino-studio.json) was written by another tab or program. */
+  onChanged?(cb: (volumeId: string) => void): () => void;
+  /** Browser: the app found another card where `volume` was. The watcher takes it off the list and puts the new one on. */
+  exchanged?(volume: Volume): void;
   /**
    * Desktop (Linux): mounts the card again so this user may write to it
    * ("Schreibrechte holen"). The system may ask for a password in its own
@@ -145,6 +157,17 @@ export interface VolumeWatcher {
   readonly needsPermission?: boolean;
   requestPermission?(): Promise<boolean>;
   forget?(volume: Volume): Promise<void>;
+  /** Desktop: the folder that holds the working copies of the cards ("Musik/Dudelino"). */
+  readonly workcopy?: {
+    /** Its path, for the settings. */
+    home(): Promise<string>;
+    /** The folder `name` in it, readable and writable; null when it is not there and `create` is not set. */
+    folder(name: string, opts?: { create?: boolean }): Promise<Dir | null>;
+    /** The same folder as a volume in the list, to open it like a card. */
+    open(name: string): Promise<Volume | null>;
+  };
+  /** Desktop: the folder on this computer that keeps what was deleted from a card; made when missing. */
+  trash?(): Promise<Dir>;
 }
 
 export interface SerialPortInfo {
@@ -231,9 +254,8 @@ export interface NfcAccess {
   waitForCard(reader: string, timeoutMs: number): Promise<NfcCardInfo | null>;
   read(reader: string): Promise<NfcReadResult>;
   /**
-   * `uid`: the card the caller read and means. The phone (Android) refuses
-   * with code 'wrong-card' when another card came meanwhile; a reader on
-   * the desktop holds one card and ignores it.
+   * `uid`: the card the caller read and means. Refused with code
+   * 'wrong-card', and nothing written, when another card came meanwhile.
    */
   write(reader: string, data: Uint8Array, uid?: string): Promise<void>;
   /**
@@ -312,6 +334,12 @@ export interface PickFilesOptions {
   directory?: boolean;
 }
 
+/** A place in the window, in CSS pixels like MouseEvent.clientX and clientY. */
+export interface DropPoint {
+  x: number;
+  y: number;
+}
+
 /** An audio file that arrived in the user's download folder. */
 export interface RecentDownload {
   source: ByteSource;
@@ -364,9 +392,11 @@ export interface Platform {
   isWithin(inner: Dir, outer: Dir): Promise<boolean | null>;
   /**
    * Desktop only: files dropped onto the window arrive as paths. The browser
-   * build handles drops with DOM events in the UI instead.
+   * build handles drops with DOM events in the UI instead. `at` is where
+   * they were let go, `hover` hears when files come over the window and
+   * when they leave it (or were dropped).
    */
-  onFileDrop?(cb: (sources: ByteSource[]) => void): () => void;
+  onFileDrop?(cb: (sources: ByteSource[], at?: DropPoint) => void, hover?: (over: boolean) => void): () => void;
   /**
    * Desktop app only: what the app needs to build the list of "Entdecken"
    * itself (src/core/sources/local.ts). Missing in the browser build and in
@@ -378,6 +408,11 @@ export interface Platform {
    * own User-Agent and without CORS limits (src/core/covers/route.ts).
    */
   readonly coverNet?: CoverNetAccess;
+  /**
+   * Web app only: how a JSONP answer of the cover search is loaded without running the service's script in the page
+   * (src/bs/coverdienst.ts). Missing: a script tag in the page.
+   */
+  readonly coverJsonp?: (url: string, signal?: AbortSignal) => Promise<unknown>;
   /** Desktop only: new files in the download folder (see DownloadsAccess). */
   readonly downloads?: DownloadsAccess;
   /** Desktop only: the computer's own voice, for spoken track titles (see SpeechAccess). */
@@ -434,6 +469,11 @@ export interface Platform {
    * asks by itself (beforeunload) and has no such method.
    */
   holdWindowOpen?(onRequest: () => void): () => void;
+  /**
+   * Windows and Mac only: while `on`, quitting past the window (Dock, logging out, shutting down) is held up and asks
+   * like its close button.
+   */
+  holdQuit?(on: boolean): void;
   /** Desktop only: closes the window right away, without asking. */
   closeWindow?(): Promise<void>;
   /**

@@ -8,7 +8,7 @@
 //!     cargo test --lib mac_card_ -- --ignored --test-threads 1
 //! `mac_card_check` reads and writes, `mac_card_eject` ejects them all.
 
-use crate::fsops::{list_dir, read_range, rename_no_clobber, write_whole, DirEntryDto, OPEN_SUFFIX, PARTIAL_SUFFIX};
+use crate::fsops::{clear_read_only, list_dir, read_range, rename_no_clobber, write_whole, DirEntryDto, OPEN_SUFFIX, PARTIAL_SUFFIX};
 use crate::volumes::platform;
 use crate::volumes::VolumeDto;
 use std::path::{Path, PathBuf};
@@ -139,6 +139,18 @@ fn mac_card_check() {
         eprintln!("{mount}: 01 order before replacing 001 {order_before:?}, after {order_after:?}");
         assert!(!names(&replaced).iter().any(|x| x.ends_with(PARTIAL_SUFFIX)), "{mount}: partial file left");
         assert_eq!(order_after, order_before, "{mount}: replacing 001.mp3 changed the order in the folder");
+
+        // The FAT read-only attribute is the "locked" flag to macOS.
+        let locked = root.join("01/002.mp3");
+        if Command::new("chflags").arg("uchg").arg(&locked).status().is_ok_and(|s| s.success()) {
+            let seen = list_dir(&root.join("01")).unwrap().iter().any(|e| e.name == "002.mp3" && e.read_only == Some(true));
+            eprintln!("{mount}: locked file seen as write-protected: {seen}");
+            if seen {
+                assert!(clear_read_only(&locked).expect("unlock 01/002.mp3"));
+                write_whole(&locked, &a).expect("write after unlocking");
+            }
+            let _ = Command::new("chflags").arg("nouchg").arg(&locked).status();
+        }
 
         // Folders and renames as the app makes them (fs_mkdir, fs_rename).
         std::fs::create_dir_all(root.join("03")).expect("mkdir 03");

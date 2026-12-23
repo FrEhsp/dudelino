@@ -23,9 +23,9 @@ import { RELEASES_URL, releasesHost, updateCheckOffered } from '../../app/update
 import { MODIFIER_HOWTO } from '../../core/tonuino/modes';
 import { CLASSIC21_SOUNDS_URL } from '../../core/tonuino/systemsounds';
 import { isContactAddress } from '../sources/release';
-import { DESKTOP_DOWNLOAD_URL } from './desktopapp';
 import { forumLink } from './forum';
 import { filterHostLines } from './netHosts';
+import { ACOUSTID_APP_KEY } from '../../core/library/soundlookup';
 import { glossaryEntry, type GlossaryEntry } from './glossary';
 import type { HelpArtId } from './HelpArt';
 
@@ -174,6 +174,9 @@ export type InlinePart =
   | { kind: 'term'; text: string; entry: GlossaryEntry }
   /** Kept on one line: an address such as is1-ssl.mzstatic.com, which must not break at its hyphen. Written `so`. */
   | { kind: 'nowrap'; text: string };
+
+/** Titles by their sound: only in the program for the computer, and only with a key (soundlookup.ts). */
+const SOUND_LOOKUP = __DESKTOP_BUILD__ && ACOUSTID_APP_KEY !== '';
 
 const INLINE = /\*\*(.+?)\*\*|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`/g;
 
@@ -426,7 +429,10 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           'ton ist weg',
           'kein sound',
           'box spielt nicht',
+          'spielt nicht',
           'spielt nichts',
+          'musik spielt nicht',
+          'es kommt nichts',
           'sagt nichts',
           'spricht nicht',
           'box geht nicht an',
@@ -460,7 +466,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'list',
             items: [
               '**Format:** Der MP3-Player liest nur [[FAT32]], am besten mit höchstens 32\u00a0GB: [Die SD-Karte wird nicht erkannt](#/hilfe/sd-karte-geht-nicht).',
-              '**Einzeln nachkopiert:** Liegen Dateien in der falschen Reihenfolge auf der Karte, findet der MP3-Player manchmal keine Titel. Das zeigt [SD-Karte prüfen](#/werkstatt/pruefen), mit „Ordner neu ordnen“. Versteckte Dateien entfernt „Aufräumen“.',
+              '**Einzeln nachkopiert:** Liegen Dateien in der falschen Reihenfolge auf der SD-Karte, findet der MP3-Player manchmal keine Titel. Das zeigt [SD-Karte prüfen](#/werkstatt/pruefen), mit „Ordner neu ordnen“. Versteckte Dateien entfernt „Aufräumen“.',
               '**Hilft das nicht:** [Karte neu aufbauen](#/hilfe/karte-neu-aufbauen). Alles, was die Box abspielt, wird gesichert, die Karte formatiert und alles zurückgespielt. Alle Ordner behalten ihre Nummer.',
             ],
           },
@@ -496,6 +502,8 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           'überspringt',
           'springt',
           'spielt nicht richtig',
+          'titel spielt nicht',
+          'lied spielt nicht',
         ],
         blocks: [
           {
@@ -871,7 +879,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'checks',
             items: [
               '**SD-Karte prüfen:** [SD-Karte prüfen](#/werkstatt/pruefen) findet versteckte Dateien (etwa ._001.mp3 vom Mac), Lücken, doppelte Nummern und falsche Namen. Titel löscht es dabei nicht.',
-              '**Reihenfolge auf der Karte:** Manche MP3-Player spielen in der Reihenfolge, in der die Dateien auf die Karte kamen. Die App prüft das nach dem Übertragen und bringt es in Ordnung. Sonst hilft [Karte neu aufbauen](#/hilfe/karte-neu-aufbauen).',
+              '**Reihenfolge auf der SD-Karte:** Manche MP3-Player spielen in der Reihenfolge, in der die Dateien auf die SD-Karte kamen. Die App prüft das nach dem Übertragen und bringt es in Ordnung. Sonst hilft [Karte neu aufbauen](#/hilfe/karte-neu-aufbauen).',
               '**Schon in der App falsch sortiert:** Auf der Seite des Ordners die Titel mit „Nach oben“ und „Nach unten“ an die richtige Stelle bringen: [Reihenfolge](#/hilfe/reihenfolge).',
               '**Ein ganz anderer Ordner:** Die Karte zeigt auf eine andere Nummer, etwa weil ein neues Album die Nummer eines gelöschten bekam. Die Karte braucht neue Daten.',
             ],
@@ -941,7 +949,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         title: 'Eine Karte wird nicht erkannt',
         summary: 'Karte aufgelegt, und nichts passiert, oder manche Karten gehen und andere nicht.',
         forum: 14810,
-        keywords: ['karte reagiert nicht', 'nichts passiert', 'keine reaktion', 'karte kaputt', 'leer', 'formatiert', 'lampe', 'led', 'auflegen', 'neustart', 'schnell wechseln', 'hängt', 'wackler', 'geht erst nach neustart', 'nur manchmal', 'manchmal erkannt', 'empfindlich', 'lage', 'falsches hörspiel', 'alte karte', 'karte gewechselt'],
+        keywords: ['karte reagiert nicht', 'karte spielt nicht', 'karte spielt nicht ab', 'karte spielt nichts', 'karten spielen nicht', 'karte startet nicht', 'karte tut nichts', 'karte macht nichts', 'karte wird nicht gelesen', 'nfc-karte geht nicht', 'box reagiert nicht auf karte', 'nichts passiert', 'keine reaktion', 'karte kaputt', 'leer', 'formatiert', 'lampe', 'led', 'auflegen', 'neustart', 'schnell wechseln', 'hängt', 'wackler', 'geht erst nach neustart', 'nur manchmal', 'manchmal erkannt', 'empfindlich', 'lage', 'falsches hörspiel', 'alte karte', 'karte gewechselt'],
         blocks: [
           {
             kind: 'checks',
@@ -1055,7 +1063,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'musik',
     title: 'SD-Karte und Titel',
     art: 'kat-musik',
-    summary: 'Titel auf die Karte bringen, Formate, Lautstärke, Cover und alles rund um die SD-Karte.',
+    summary: 'Titel auf die SD-Karte bringen, Formate, Lautstärke, Cover und alles rund um die SD-Karte.',
     keywords: ['hinzufügen', 'übertragen', 'kopieren', 'hörbuch', 'hörspiel', 'album', 'microsd'],
     sections: [
       {
@@ -1125,6 +1133,12 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'p',
             text: 'Ein Ordner rückt dabei nie zwischen andere, sonst bräuchten viele Karten eine neue Nummer. Wird der Tausch unterbrochen, etwa weil die Karte herausgezogen wurde, geht nichts verloren. Die Ordner kommen gleich wieder an ihren Platz, sonst mit [SD-Karte prüfen](#/werkstatt/pruefen) und „Dateien zurücklegen“.',
           },
+          // features/box/trashRun.ts, core/tonuino/trash.ts (TRASH_DAYS, TRASH_MAX_BYTES).
+          { kind: 'mehr', title: 'Gelöschtes zurückholen', id: 'geloeschtes-zurueckholen', keywords: ['gelöscht', 'gelöschter ordner', 'gelöschter titel', 'aus versehen gelöscht', 'zurückholen', 'rückgängig', 'papierkorb'] },
+          {
+            kind: 'p',
+            text: 'Nach dem Löschen steht in der Meldung „Rückgängig“, später im Menü der Box „Gelöschtes zurückholen …“. Ordner und Titel bleiben dafür 30 Tage auf dem Computer, zusammen höchstens 2\u00a0GB. Ist die Nummer des Ordners inzwischen belegt, kommt er in einen freien Ordner. Seine Karten brauchen dann neue Daten.',
+          },
         ],
       },
       {
@@ -1179,11 +1193,11 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         id: 'dateiformate',
         title: 'Welche Dateien gehen?',
         summary: 'Fast alle. Die App wandelt um, nummeriert und prüft.',
-        keywords: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'ogg', 'opus', 'wav', 'umwandeln', 'konvertieren', 'bitrate', 'kbit', 'qualität', 'audible', 'kopierschutz', 'drm', 'beschädigt', 'kaputt', 'zusammengesetzt', 'zusammengefügt'],
+        keywords: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'ogg', 'opus', 'sprachnachricht', 'whatsapp', 'wma', 'wav', 'umwandeln', 'konvertieren', 'bitrate', 'kbit', 'qualität', 'audible', 'kopierschutz', 'drm', 'beschädigt', 'kaputt', 'zusammengesetzt', 'zusammengefügt'],
         blocks: [
           {
             kind: 'p',
-            text: 'MP3 bleibt, wie es ist. M4A, M4B, AAC, FLAC, OGG, WAV und andere werden zu MP3. Kopiergeschützte Dateien, etwa von Audible, lassen sich nicht öffnen. Was nicht geht, steht vor dem Übertragen da.',
+            text: 'MP3 bleibt, wie es ist. M4A, M4B, AAC, FLAC, OGG, WAV, Sprachnachrichten (OPUS) und andere werden zu MP3. WMA und kopiergeschützte Dateien, etwa von Audible, lassen sich nicht öffnen. Was nicht geht, steht vor dem Übertragen da.',
           },
           {
             kind: 'p',
@@ -1194,7 +1208,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             art: 'sd-ordner',
             caption: 'So sieht die Karte aus: Ordner 01 bis 99 mit 001.mp3, 002.mp3 …, dazu mp3 und advert für die Ansagen. Namen wie „02 Bibi“ findet die Box nicht.',
           },
-          { kind: 'p', text: 'Nummern und Ordner verwaltet die App. Auf der Karte besser nichts von Hand ändern.' },
+          { kind: 'p', text: 'Nummern und Ordner verwaltet die App. Auf der SD-Karte besser nichts von Hand ändern.' },
           { kind: 'mehr', title: 'Die Reihenfolge der Titel', id: 'reihenfolge', keywords: ['sortieren', 'reihenfolge', 'tracknummer', 'umsortieren', 'nummer'] },
           {
             kind: 'p',
@@ -1245,7 +1259,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Im Internet suchen“ unter „Titel-Infos bearbeiten …“ holt sie bei iTunes und MusicBrainz. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.',
+            text: `Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Im Internet suchen“ unter „Titel-Infos bearbeiten …“ holt sie bei iTunes und MusicBrainz${SOUND_LOOKUP ? ' und erkennt die Titel am Klang, wenn dort kein passendes Album steht' : ''}. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.`,
           },
           {
             kind: 'p',
@@ -1280,15 +1294,19 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         id: 'lautstaerke',
         title: 'Gleiche Lautstärke für alle Alben',
         summary: 'Damit nach einem leisen Hörspiel das nächste Lied nicht alle erschreckt.',
-        keywords: ['leise', 'laut', 'normalisieren', 'mp3gain', 'pegel', 'lautheit', 'übersteuern', 'leiser geblieben', 'alles gleich laut', 'lautstärke angleichen', 'schon auf der karte', 'kleiner machen', 'platz sparen', 'mono', 'einschlafen', 'schlafmusik', 'abends', 'ordner leiser', 'ordner lauter', 'zu laut zum einschlafen'],
+        keywords: ['leise', 'laut', 'normalisieren', 'mp3gain', 'pegel', 'lautheit', 'übersteuern', 'leiser geblieben', 'alles gleich laut', 'lautstärke angleichen', 'schon auf der karte', 'kleiner machen', 'platz sparen', 'mono', 'einschlafen', 'schlafmusik', 'abends', 'ordner leiser', 'ordner lauter', 'zu laut zum einschlafen', 'mehrere ordner', 'alle ordner', 'viele ordner'],
         blocks: [
           {
             kind: 'p',
-            text: 'Mit „Gleiche Lautstärke“ wird beim Hinzufügen gemessen, wie laut ein Album ist, und alle Alben kommen auf einen Wert. Leise Stellen im Album bleiben leise. Nichts wird so laut, dass es übersteuert.',
+            text: 'Mit „Gleiche Lautstärke“ wird beim Hinzufügen gemessen, wie laut ein Album ist, und alle Alben kommen auf einen Wert. Leise Stellen im Album bleiben leise. Liegen Lieder aus verschiedenen Alben in einem Ordner, kommt jedes für sich auf den Wert. Nichts wird so laut, dass es übersteuert.',
           },
           {
             kind: 'p',
-            text: 'Titel, die schon auf der Karte sind: auf der Seite des Ordners im Menü „Lautstärke anpassen …“. MP3-Dateien ändern sich dabei ohne Qualitätsverlust, wie mit MP3Gain. Dort steht auch „Kleiner machen …“: Die Titel werden in Mono oder mit weniger Qualität neu umgewandelt, damit mehr auf die Karte passt.',
+            text: 'Titel, die schon auf der SD-Karte sind: auf der Seite des Ordners im Menü „Lautstärke anpassen …“. MP3-Dateien ändern sich dabei ohne Qualitätsverlust, wie mit MP3Gain. Dort steht auch „Kleiner machen …“: Die Titel werden in Mono oder mit weniger Qualität neu umgewandelt, damit mehr auf die SD-Karte passt.',
+          },
+          {
+            kind: 'p',
+            text: '**Mehrere Ordner auf einmal:** in „Meine Box“ mit gedrückter Strg-Taste anklicken, dann „Lautstärke anpassen“. Das läuft im Hintergrund und lässt sich oben im Fenster anhalten.',
           },
           {
             kind: 'p',
@@ -1354,7 +1372,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             items: [
               '[Fehlende Cover suchen](#/werkstatt/cover) öffnen. Die Suche startet von selbst.',
               'Gute Treffer sind schon angehakt. Bei unsicheren selbst entscheiden.',
-              '„Übernehmen“. Erst dann kommen die Bilder auf die Karte.',
+              '„Übernehmen“. Erst dann kommen die Bilder auf die SD-Karte.',
             ],
           },
           {
@@ -1410,7 +1428,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'checks',
             items: [
               '**Laufwerke:** Im Programm „Laufwerke“ die Karte anklicken. Dort steht es bei „Inhalt“.',
-              '**Dateimanager:** Rechtsklick auf die Karte und „Eigenschaften“.',
+              '**Dateimanager:** Rechtsklick auf die SD-Karte und „Eigenschaften“.',
             ],
           },
           { kind: 'mehr', title: 'Eine neue SD-Karte einrichten', id: 'neue-sd-karte', keywords: ['leere karte', 'einrichten', 'erste mal', 'name der box', 'neue sd-karte', 'welche karte'] },
@@ -1439,7 +1457,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Manche MP3-Player spielen Dateien in der Reihenfolge, in der sie auf die Karte kamen. Wurde früher einzeln kopiert, findet die Box dann Titel nicht oder springt. Hilfe: sichern, formatieren, in der richtigen Reihenfolge zurückspielen. Alle Ordner behalten ihre Nummer.',
+            text: 'Manche MP3-Player spielen Dateien in der Reihenfolge, in der sie auf die SD-Karte kamen. Wurde früher einzeln kopiert, findet die Box dann Titel nicht oder springt. Hilfe: sichern, formatieren, in der richtigen Reihenfolge zurückspielen. Alle Ordner behalten ihre Nummer.',
           },
           {
             kind: 'steps',
@@ -1455,11 +1473,17 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             tone: 'warning',
             text: 'Die Sicherung bleibt auf dem Computer, bis die Box wieder spielt. Zu früh geschlossen? Leere Karte einstecken, dann [Sicherung zurückspielen](#/werkstatt/zurueckspielen). Für eine neue Karte: [Auf eine neue SD-Karte umziehen](#/werkstatt/umziehen).',
           },
+          // core/tonuino/rebuild.ts (skipUnreadable), rebuildFlow.ts (unreadList).
+          { kind: 'mehr', title: 'Titel, die sich nicht lesen lassen', id: 'sicherung-nicht-lesbar', keywords: ['nicht lesbar', 'unlesbar', 'lesefehler', 'unvollständig', 'titel fehlen', 'noch einmal lesen'] },
+          {
+            kind: 'p',
+            text: 'Das Sichern läuft weiter, auch wenn sich einzelne Dateien nicht lesen lassen. Am Ende stehen sie mit Namen da, mit „Noch einmal lesen“. Manchmal liest ein anderer Kartenleser sie noch. Was in der Sicherung fehlt, ist nach dem Formatieren weg und muss aus der Originaldatei neu dazu. Die SD-Karte geht dann vermutlich kaputt: besser [auf eine neue umziehen](#/werkstatt/umziehen).',
+          },
           // Forum 5972 (#32, #33): FAT Sorter and fatsort sort the entries in place; fatsort refuses a mounted card unless forced (man page, -f).
           { kind: 'mehr', title: 'Nur die Reihenfolge ordnen', id: 'ohne-formatieren', keywords: ['fat sorter', 'fatsort', 'fat sortieren', 'drivesort', 'yafs'] },
           {
             kind: 'p',
-            text: 'Es gibt Programme, die die Reihenfolge auf der Karte ordnen, ohne sie zu formatieren: FAT Sorter für Windows und [fatsort](https://fatsort.sourceforge.io/) für Linux und Mac. fatsort ist ein Befehl, die Karte darf dabei nicht geöffnet sein. Sie ändern direkt das Inhaltsverzeichnis der Karte. Geht dabei etwas schief, sind Dateien weg, also vorher sichern. Der Weg oben mit Sichern und Formatieren ist sicherer.',
+            text: 'Es gibt Programme, die die Reihenfolge auf der SD-Karte ordnen, ohne sie zu formatieren: FAT Sorter für Windows und [fatsort](https://fatsort.sourceforge.io/) für Linux und Mac. fatsort ist ein Befehl, die Karte darf dabei nicht geöffnet sein. Sie ändern direkt das Inhaltsverzeichnis der Karte. Geht dabei etwas schief, sind Dateien weg, also vorher sichern. Der Weg oben mit Sichern und Formatieren ist sicherer.',
           },
         ],
       },
@@ -1503,7 +1527,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Ein Mac legt versteckte Ordner auf die Karte (.fseventsd, .Spotlight-V100, .Trashes) und neben jede kopierte Datei eine „._“-Datei. Die Box zählt die „._“-Dateien in ihren Ordnern als Titel mit. Die App räumt das alles direkt vor dem Auswerfen weg und schaut danach nach, ob es wirklich weg ist. Beim nächsten Einstecken legt der Mac die Ordner wieder an, das stört die Box nicht.',
+            text: 'Ein Mac legt versteckte Ordner auf die SD-Karte (.fseventsd, .Spotlight-V100, .Trashes) und neben jede kopierte Datei eine „._“-Datei. Die Box zählt die „._“-Dateien in ihren Ordnern als Titel mit. Die App räumt das alles direkt vor dem Auswerfen weg und schaut danach nach, ob es wirklich weg ist. Beim nächsten Einstecken legt der Mac die Ordner wieder an, das stört die Box nicht.',
           },
         ],
       },
@@ -1516,15 +1540,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Fällt der Kartenleser beim Schreiben ab, kann auf der Karte etwas durcheinandergeraten. Linux merkt das und gibt die Karte zur Sicherheit nur noch zum Lesen frei. Am Schalter liegt es dann nicht, und neu einstecken hilft nicht. Die Musik ist meist heil. Bis die Karte geprüft ist, speichert die App nichts auf ihr.',
+            text: 'Fällt der Kartenleser beim Schreiben ab, kann auf der SD-Karte etwas durcheinandergeraten. Linux merkt das und gibt die Karte zur Sicherheit nur noch zum Lesen frei. Am Schalter liegt es dann nicht, und neu einstecken hilft nicht. Die Musik ist meist heil. Bis die Karte geprüft ist, speichert die App nichts auf ihr.',
           },
           {
             kind: 'steps',
             items: [
               'Karte auswerfen und herausziehen.',
               'Im Programm „Laufwerke“ die Karte wählen, die Partition anklicken, im Zahnrad-Menü „Dateisystem überprüfen“, danach „Dateisystem reparieren“.',
-              'Nichts löschen, was die Prüfung auf der Karte ablegt: Dateien wie FSCK0000.REC (Linux) oder einen Ordner FOUND.000 (Windows). Darin stecken oft die alten Cover.',
-              'Karte wieder einstecken. Fehlen danach Cover oder Namen: aus der letzten „TonUINO-Sicherung“ tonuino-studio.json und tonuino-studio-covers.zip zurück auf die Karte kopieren. Ohne Sicherung hilft das Forum: Aus den Fundstücken lassen sich die Cover meist zurückholen.',
+              'Nichts löschen, was die Prüfung auf der SD-Karte ablegt: Dateien wie FSCK0000.REC (Linux) oder einen Ordner FOUND.000 (Windows). Darin stecken oft die alten Cover.',
+              'Karte wieder einstecken. Fehlen danach Cover oder Namen: aus der letzten „TonUINO-Sicherung“ tonuino-studio.json und tonuino-studio-covers.zip zurück auf die SD-Karte kopieren. Ohne Sicherung hilft das Forum: Aus den Fundstücken lassen sich die Cover meist zurückholen.',
             ],
           },
           { kind: 'p', text: 'Damit es nicht wieder passiert: Kartenleser direkt am Computer, nicht an einem Verteiler, und in Ruhe lassen, solange geschrieben wird.' },
@@ -2422,7 +2446,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'list',
             items: [
               '**Meine Box** zeigt die SD-Karte mit Namen und Bildern und repariert Fehler.',
-              '**Titel hinzufügen** bringt Titel auf die Karte, nummeriert, wandelt um und teilt lange Dateien.',
+              '**Titel hinzufügen** bringt Titel auf die SD-Karte, nummeriert, wandelt um und teilt lange Dateien.',
               ...(__SOURCES_ENABLED__
                 ? ['**Entdecken** zeigt freie Hörspiele und Lieder: [Freie Inhalte entdecken](#/hilfe/entdecken).']
                 : []),
@@ -2444,7 +2468,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Unter [Einstellungen](#/einstellungen): Hell, Dunkel oder Automatisch, wie Titel auf die Karte kommen und unter „Werkstatt“ die Qualität beim Umwandeln.',
+            text: 'Unter [Einstellungen](#/einstellungen): Hell, Dunkel oder Automatisch, wie Titel auf die SD-Karte kommen und unter „Werkstatt“ die Qualität beim Umwandeln.',
           },
         ],
       },
@@ -2466,7 +2490,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'MP3-Dateien im gleichen Format kommen ohne Umwandeln aneinander, ohne hörbare Naht. Sonst werden sie zusammen neu umgewandelt. Die alten Titel verschwinden erst, wenn der neue fertig auf der Karte ist.',
+            text: 'MP3-Dateien im gleichen Format kommen ohne Umwandeln aneinander, ohne hörbare Naht. Sonst werden sie zusammen neu umgewandelt. Die alten Titel verschwinden erst, wenn der neue fertig auf der SD-Karte ist.',
           },
           { kind: 'mehr', title: 'Hörspiele in Mono speichern', id: 'mono-speichern', keywords: ['mono', 'stereo', 'platz sparen', 'kleiner', 'halb so groß', 'speicherplatz', 'dateigröße'] },
           {
@@ -2560,7 +2584,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
               'die Einstellungen, wie die Sticker aussehen sollen, ein eigenes Sticker-Logo und die Korrektur für den Drucker,',
               ...(__SOURCES_ENABLED__ ? [PRIVACY_LOCAL] : []),
               // A list of half sentences: the last one ends it.
-              'eine Kopie der Namen und Titel jeder SD-Karte. Damit stellt die App sie wieder her, falls die Datei auf der Karte verloren geht.',
+              'eine Kopie der Namen und Titel jeder SD-Karte. Damit stellt die App sie wieder her, falls die Datei auf der SD-Karte verloren geht.',
             ],
           },
           { kind: 'p', text: 'Beim Einlesen und Übertragen bleibt alles auf dem Computer.' },
@@ -2571,6 +2595,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             items: [
               '**Cover-Suche:** Beim Öffnen von „Cover ändern …“ sucht die App gleich bei iTunes (Apple), Deezer und MusicBrainz, mit dem Namen des Hörspiels und, wenn bekannt, dem Interpreten. Die Bilder kommen von dort und vom Cover Art Archive. Diese Dienste sehen dabei den Suchbegriff und die IP-Adresse. Die App nennt ihnen ihren Namen und ihre Versionsnummer, wie MusicBrainz es verlangt.',
               '**Titelnamen:** Erst mit „Im Internet suchen“ bei „Titel-Infos bearbeiten …“ schickt die App den Namen des Ordners und, wenn bekannt, den Interpreten an iTunes (Apple) und MusicBrainz und lädt von dort die Titelliste des Albums. Diese Dienste sehen dabei den Namen und die IP-Adresse.',
+              ...(SOUND_LOOKUP
+                ? ['**Titel am Klang erkennen:** Findet „Im Internet suchen“ kein Album oder ist „Am Klang erkennen“ gewählt, schickt die App von jedem Titel einen Fingerabdruck des Klangs und seine Länge an AcoustID. Zurückrechnen lässt sich der Klang daraus nicht. Der Dienst sieht dabei auch die IP-Adresse und ab 2027 das Konto der Anmeldung.']
+                : []),
               `**Fehlende Cover:** Fehlt einem Ordner das Cover, schaut die App zuerst in seine Dateien. Steckt dort kein Bild und nennt sein Name ein Hörspiel oder Album genau, sucht sie nach dem Einlesen und nach dem Hinzufügen von selbst danach, bei iTunes (Apple) und Deezer, wenn nötig auch bei MusicBrainz. Das Bild lädt sie von dort oder vom Cover Art Archive. Ist sie sich sicher, legt sie es gleich auf die SD-Karte. Diese Dienste sehen dabei den Namen und die IP-Adresse. Ganz aus geht das unter ${SETTINGS} mit „Fehlende Cover selbst suchen“.`,
               '**Cover für viele Ordner:** Erst mit „Fehlende Cover suchen“ schickt die App die Namen der Ordner in der Liste an iTunes (Apple) und Deezer, wenn nötig auch an MusicBrainz, mehrere zugleich. Die Vorschaubilder und die gewählten Bilder lädt sie von dort und vom Cover Art Archive. Diese Dienste sehen dabei die Namen und die IP-Adresse.',
               '**Piktogramme:** Erst mit „Suchen“ unter „Wort + Piktogramm …“ schickt die App das Suchwort an ARASAAC (api.arasaac.org, Regierung von Aragón, Spanien) und zeigt die Vorschaubilder von dort. Ein gewähltes Bild lädt sie einmal und behält es auf diesem Gerät; zum Drucken geht sie nicht wieder ins Internet. ARASAAC sieht dabei das Suchwort und die IP-Adresse.',
@@ -2592,7 +2619,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           { kind: 'h3', text: 'Was die App nicht verschickt' },
           {
             kind: 'p',
-            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Hörspiele, keine Lieder, keine Liste der Ordner und Titel, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name des Hörspiels oder ein Wort.',
+            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Hörspiele, keine Lieder, keine Liste der Ordner und Titel, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name des Hörspiels oder ein Wort.' + (SOUND_LOOKUP ? ' Beim Erkennen am Klang ist es ein Fingerabdruck des Titels.' : ''),
           },
           {
             kind: 'p',
@@ -2613,7 +2640,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'p',
             text: 'Bei einem Filter, zum Beispiel einem Jugendschutzfilter, einem Pi-hole oder der Firewall in Schule oder Büro, müssen diese Adressen frei sein. Sonst findet die App keine Cover und keine Piktogramme. Alles andere geht auch ohne Internet.',
           },
-          { kind: 'list', items: filterHostLines({ sources: __SOURCES_ENABLED__, updates: UPDATE_CHECK ? releasesHost(RELEASES_URL) : undefined }) },
+          { kind: 'list', items: filterHostLines({ sources: __SOURCES_ENABLED__, sound: SOUND_LOOKUP, updates: UPDATE_CHECK ? releasesHost(RELEASES_URL) : undefined }) },
           ...(__SOURCES_ENABLED__ ? [{ kind: 'p' as const, text: 'Bei Entdecken kommen die Server der Radiosender dazu, von denen eine Folge ist. Welche das sind, steht bei jeder Reihe unter „Herkunft und Lizenz“.' }] : []),
           {
             kind: 'p',

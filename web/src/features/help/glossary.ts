@@ -75,7 +75,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     id: 'nfc-leser',
     term: 'NFC-Leser (z. B. ACR122U)',
     aka: ['NFC-Leser', 'ACR122U'],
-    text: 'Ein kleines Gerät am USB des Computers zum Beschreiben von Karten, meist ein ACR122U. Das geht in der Desktop-App für Windows und Linux. Mit der SD-Karte hat er nichts zu tun.',
+    text: `Ein kleines Gerät am USB des Computers zum Beschreiben von Karten, meist ein ACR122U. ${__DESK__ ? '' : 'Das geht in der Desktop-App für Windows, Mac und Linux. '}Mit der SD-Karte hat er nichts zu tun.`,
   },
   {
     id: 'sd-kartenleser',

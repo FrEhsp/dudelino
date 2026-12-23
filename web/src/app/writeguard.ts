@@ -11,7 +11,7 @@ import { effect, signal } from '@preact/signals';
 import type { Platform } from '../platform/types';
 
 /** Writes that leave something broken when they stop half-way, and downloads that would be lost. */
-export type WriteKind = 'firmware' | 'sounds' | 'repair' | 'order' | 'tracks' | 'tags' | 'downloads' | 'covers' | 'selection';
+export type WriteKind = 'firmware' | 'sounds' | 'repair' | 'order' | 'tracks' | 'delete' | 'tags' | 'downloads' | 'covers' | 'workcopy' | 'selection';
 
 /** What closing in the middle of a write would do, most serious first. */
 export const CLOSE_RISKS: Readonly<Record<WriteKind, string>> = {
@@ -20,9 +20,11 @@ export const CLOSE_RISKS: Readonly<Record<WriteKind, string>> = {
   repair: 'SD-Karte wird repariert. Beim Schließen bleibt die Reparatur halb fertig, und die Box findet manche Titel nicht.',
   order: 'Titel werden neu sortiert. Beim Schließen fehlen danach Titel auf der SD-Karte.',
   tracks: 'Titel werden auf die SD-Karte geschrieben. Beim Schließen ist danach nur ein Teil davon auf der SD-Karte.',
+  delete: 'Titel werden von der SD-Karte gelöscht. Beim Schließen bleibt ein Teil davon liegen.',
   tags: 'Titel-Infos werden auf die SD-Karte geschrieben. Beim Schließen haben nur manche Titel die neuen Infos.',
   downloads: 'Titel aus „Entdecken“ werden geladen oder warten noch auf die SD-Karte. Beim Schließen sind sie weg.',
   covers: 'Cover werden auf die SD-Karte geschrieben. Beim Schließen fehlen danach die neuen Cover.',
+  workcopy: 'Die Arbeitskopie auf dem Computer wird geschrieben. Beim Schließen bleibt sie unvollständig und geht beim nächsten Mal weiter.',
   // Nothing is written yet: the files picked under „Hinzufügen“ live only in the app.
   selection: 'Die Auswahl unter „Titel hinzufügen“ ist noch nicht auf der SD-Karte. Beim Schließen ist sie weg.',
 };

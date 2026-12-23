@@ -1,5 +1,5 @@
-// Die Einstellungen wie SettingsPage.tsx in 0.7.4 und einstellungen.ts der GTK-App: alle Einstellungen in Gruppen,
-// jede mit einem Satz darunter. Ein Knopf „Mehr erfahren“ nur dort, wo der Satz allein nicht reicht (wie GTK).
+// Die Einstellungen wie SettingsPage.tsx in 0.7.4 und einstellungen.ts der GTK-App: alle Einstellungen in Gruppen.
+// Ein Knopf „Mehr erfahren“ nur dort, wo der Satz allein nicht reicht (wie GTK).
 // Was es gibt und was jede Wahl bedeutet, steht in features/settings/options.ts.
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, card, chooseCardMethod, platform, profile, resetSettings, setProfile, settings, updateSettings, type CardMethod, type Settings } from '../app/state';
@@ -17,10 +17,12 @@ import {
   ADMIN_ACCESS, BITRATES, DESKTOP_ONLY, PROFILES, SETTING_TEXTS, SETTINGS_SECTIONS, SPLIT_MINUTES, THEMES, TNG_RELEASES,
   cardMethodsFor, changedSettings, checkBoxAddress, formatSettingValue, type SettingKey,
 } from '../features/settings/options';
-import { dialog, fehlerText, frage, meldeFehler, meldung, popZu, push, seiten, zeigeHilfe } from './fenster';
+import { dialog, fehlerText, frage, meldeFehler, meldung, popZu, push, seiten, zeigeHilfe, linkOeffnen } from './fenster';
+import { ueber } from './app';
 import { fotoModus } from './foto';
+import { arbeitskopie } from './kopiezustand';
 import './entdecken.css';
-import { Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Page, Row, SwitchRow } from './ui';
+import { Dialog, ExpanderRow, Group, Icon, Knopf, Page, Row, SwitchRow } from './ui';
 
 /** Nicht jeder Inhalt ist Musik (Frank 05.11.): neutrale Wörter in den Überschriften. */
 const ABSCHNITT_TITEL: Record<string, string> = { hinzufuegen: 'Titel hinzufügen' };
@@ -46,22 +48,30 @@ const Mehr = ({ k }: { k: SettingKey }) => (MIT_INFO.has(k) && SETTING_TEXTS[k].
   ? <Knopf art="flat" circular icon="question-circle" label={`Mehr zu „${SETTING_TEXTS[k].name ?? SETTING_TEXTS[k].label}“`} onClick={() => mehrErfahren(k)} />
   : null);
 
+let auswahlNr = 0;
 /** Eine Einstellung mit Schalter: Titel, Satz darunter, „?“ und Schalter. */
 function Schalter({ k, checked, onChange, disabled, note }: { k: SettingKey; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; note?: string }) {
   const t = SETTING_TEXTS[k];
+  const unter = [t.hint, note].filter(Boolean).join(' ');
+  const [id] = useState(() => `einst-${k}-${++auswahlNr}`);
+  // Die ganze Zeile schaltet, wie SwitchRow in ui.tsx; ein Klick auf „?“ schaltet nicht. Ohne `for` gälte die Zeile dem „?“, weil es zuerst kommt.
   return (
-    <Row title={t.label} subtitle={[t.hint, note].filter(Boolean).join(' ') || undefined}
-      suffix={<>
+    <label class={`list-group-item row-item${disabled ? '' : ' list-group-item-action'}`} for={id} style={disabled ? undefined : { cursor: 'pointer' }}>
+      <span class="row-text">
+        <span class="row-title">{t.label}</span>
+        {unter ? <span class="row-sub">{unter}</span> : null}
+      </span>
+      <span class="row-suffix">
         <Mehr k={k} />
         <span class="form-check form-switch m-0 p-0">
-          <input class="form-check-input ms-0" type="checkbox" role="switch" checked={checked} disabled={disabled} aria-label={t.label} onChange={(e) => onChange(e.currentTarget.checked)} />
+          <input class="form-check-input ms-0" type="checkbox" role="switch" id={id} checked={checked} disabled={disabled} aria-label={t.label} onChange={(e) => onChange(e.currentTarget.checked)} />
         </span>
-      </>} />
+      </span>
+    </label>
   );
 }
 
 /** Eine Einstellung mit Auswahl (Adw.ComboRow wie in ui.tsx), dazu „?“. */
-let auswahlNr = 0;
 function Auswahl<T extends string | number>({ k, value, options, onChange }: { k: SettingKey; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   const t = SETTING_TEXTS[k];
   const [id] = useState(() => `einst-${k}-${++auswahlNr}`);
@@ -87,22 +97,31 @@ function Adresse() {
   const [text, setText] = useState(settings.value.boxAddress);
   const [geprueft, setGeprueft] = useState(() => !checkBoxAddress(settings.value.boxAddress).ok);
   const t = SETTING_TEXTS.boxAddress;
+  const [id] = useState(() => `einst-boxAddress-${++auswahlNr}`);
   // Der Browser erreicht die Box im Heimnetz nicht: ein Satz statt eines Feldes, das nichts tut.
-  if (!caps?.wifiBox) return <Row title={t.label} subtitle={`${DESKTOP_ONLY}.`} suffix={<Mehr k="boxAddress" />} />;
+  if (!caps?.wifiBox && !__DESK__) return <Row title={t.label} subtitle={`${DESKTOP_ONLY}.`} suffix={<Mehr k="boxAddress" />} />;
   const c = checkBoxAddress(text);
   const fehler = geprueft && !c.ok ? c.message : null;
   return (
     <>
-      <div onBlur={() => setGeprueft(true)}>
-        <EntryRow title={t.label} value={text} placeholder="z. B. 192.168.178.40" suffix={<Mehr k="boxAddress" />}
-          onInput={(v) => { setText(v); const x = checkBoxAddress(v); if (x.ok) updateSettings({ boxAddress: x.value }); }} />
+      {/* Wie die Zeilen mit Auswahl: links Name und Satz, rechts das Feld. */}
+      <div class="list-group-item row-item einst-auswahl einst-feld">
+        <label class="row-text" for={id}>
+          <span class="row-title">{t.label}</span>
+          {t.hint && <span class="row-sub">{t.hint}</span>}
+        </label>
+        <span class="row-suffix">
+          <Mehr k="boxAddress" />
+          <input id={id} class="form-control" style={{ minWidth: '13.5em' }} type="text" value={text} placeholder="z. B. 192.168.178.40" onBlur={() => setGeprueft(true)}
+            onInput={(e) => { const v = e.currentTarget.value; setText(v); const x = checkBoxAddress(v); if (x.ok) updateSettings({ boxAddress: x.value }); }} />
+        </span>
       </div>
       {fehler ? <Row icon="exclamation-triangle" iconTone="warning" title={fehler} /> : null}
     </>
   );
 }
 
-/** Die Wege mit denselben Namen wie „Womit“ in Karte einrichten (wege() in karte.tsx); am Handy bleibt „Mit diesem Handy“. */
+/** Die Wege mit denselben Namen wie „Karte einrichten mit“ in Karte einrichten (wege() in karte.tsx); am Handy bleibt „Mit diesem Handy“. */
 const WEG_NAME: Partial<Record<CardMethod, string>> = { box: 'An der Box', reader: 'NFC-Leser am Computer', qr: 'QR-Code fürs Handy', wifi: 'WLAN an die Box (ESP32)' };
 const wegName = (m: { value: CardMethod; label: string }, mobile: boolean) => (mobile && m.value === 'reader' ? m.label : WEG_NAME[m.value] ?? m.label);
 
@@ -164,7 +183,7 @@ function Einstellung({ k }: { k: SettingKey }) {
     case 'announceTitles': {
       // Im Browser gibt es keine Sprachausgabe: ausgegraut, außer der Schalter ist (von früher) an und soll aus.
       const geht = !!platform.value?.speech;
-      return <Schalter k={k} checked={s.announceTitles} disabled={!geht && !s.announceTitles} onChange={(v) => updateSettings({ announceTitles: v })} note={geht ? undefined : 'Nur in der Desktop-App.'} />;
+      return <Schalter k={k} checked={s.announceTitles} disabled={!geht && !s.announceTitles} onChange={(v) => updateSettings({ announceTitles: v })} note={geht || __DESK__ ? undefined : 'Nur in der Desktop-App.'} />;
     }
     case 'boostQuietMp3': {
       const aus = !s.normalizeLoudness;
@@ -223,6 +242,13 @@ function Browser() {
   );
 }
 
+/** Die ganze SD-Karte auf dem Computer; ohne Karte wird damit gearbeitet (nur Desktop-App). */
+function Kopie() {
+  const k = arbeitskopie.value;
+  if (!k) return null;
+  return <Group title="Arbeitskopie"><SwitchRow title="Arbeitskopie auf dem Computer" subtitle={k.ordner} checked={k.an} onChange={k.setzen} /></Group>;
+}
+
 function Neues() {
   const p = platform.value;
   if (!updateCheckOffered(p?.kind)) return null;
@@ -231,7 +257,7 @@ function Neues() {
   return (
     <Group title="Neue Versionen">
       <SwitchRow title="Auf neue Versionen hinweisen" subtitle={`Höchstens einmal am Tag bei ${releasesHost()}. Der Server sieht dabei nur die IP-Adresse.`} checked={s.on} onChange={setUpdateCheck} />
-      {s.on && naechste ? <Row icon="arrow-up-circle" iconTone="accent" title={`Version ${naechste.version} ist da`} extern onClick={() => void p?.openExternal(naechste.url)} /> : null}
+      {s.on && naechste ? <Row icon="arrow-up-circle" iconTone="accent" title={`Version ${naechste.version} ist da`} extern onClick={() => linkOeffnen(naechste.url)} /> : null}
     </Group>
   );
 }
@@ -252,22 +278,26 @@ function EinstellungenSeite() {
   const wegeFehlen = (() => {
     const wege = cardMethodsFor(!!p?.mobile, handheldWord());
     const fehlen = wege.filter((m) => (m.value === 'reader' && !caps?.nfcReader) || (m.value === 'wifi' && !caps?.wifiBox));
-    if (!fehlen.length) return undefined;
+    // Am Desktop gehen alle; fehlt etwas, dann nur in der Vorschau im Browser.
+    if (!fehlen.length || __DESK__) return undefined;
     return p?.kind === 'web' ? cardWaysElsewhere(abilitiesOf(p)) : `${DESKTOP_ONLY}: ${fehlen.map((m) => wegName(m, !!p?.mobile)).join(', ')}.`;
   })();
+  const gruppe = (sec: ReturnType<typeof abschnitte>[number]) => {
+    const titel = ABSCHNITT_TITEL[sec.id] ?? sec.title;
+    const zeilen = sec.keys.map((k) => <Einstellung key={k} k={k} />);
+    // „Für Bastler“ bleibt zugeklappt: Eltern brauchen nichts davon (Audit 0.4 #22).
+    if (sec.id === 'bastler') return <Group key={sec.id} title={titel}><ExpanderRow title="Zeigen" subtitle={sec.intro} icon="wrench">{zeilen}</ExpanderRow></Group>;
+    return <Group key={sec.id} title={titel} desc={sec.id === 'karten' ? wegeFehlen : undefined}>{zeilen}</Group>;
+  };
   return (
-    <Page titel="Einstellungen">
-      {abschnitte().map((sec) => {
-        const titel = ABSCHNITT_TITEL[sec.id] ?? sec.title;
-        const zeilen = sec.keys.map((k) => <Einstellung key={k} k={k} />);
-        // „Für Bastler“ bleibt zugeklappt: Eltern brauchen nichts davon (Audit 0.4 #22).
-        if (sec.id === 'bastler') return <Group key={sec.id} title={titel}><ExpanderRow title="Zeigen" subtitle={sec.intro} icon="wrench">{zeilen}</ExpanderRow></Group>;
-        return <Group key={sec.id} title={titel} desc={sec.id === 'karten' ? wegeFehlen : sec.intro}>{zeilen}</Group>;
-      })}
-      <Neues />
-      <Browser />
+    <Page titel="Einstellungen" zweispaltig>
+      <div class="zwei-spalten">
+        <div>{abschnitte().slice(0, 4).map(gruppe)}</div>
+        <div>{abschnitte().slice(4).map(gruppe)}<Kopie /><Neues /><Browser /></div>
+      </div>
       <Group>
         <Row icon="arrow-counterclockwise" title="Einstellungen zurücksetzen …" subtitle={aenderungen.length ? undefined : 'Schon auf Grundeinstellungen.'} disabled={!aenderungen.length} onClick={() => void zuruecksetzen()} />
+        {__DESK__ === 'win' ? <Row icon="info-circle" title="Über Dudelino" chevron onClick={ueber} /> : null}
       </Group>
     </Page>
   );

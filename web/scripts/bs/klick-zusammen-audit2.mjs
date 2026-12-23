@@ -24,9 +24,10 @@ async function neu(o = {}) {
     window.__gespeichert = [];
     window.showSaveFilePicker = async (a) => { window.__gespeichert.push(a?.suggestedName ?? '?'); return { createWritable: async () => ({ write: async () => {}, close: async () => {} }) }; };
   });
-  if (o.ohneSchrift) await ctx.route(/\.(ttf|otf)(\?|$)/, (r) => r.abort());
+  if (o.ohneSchrift) await ctx.route(/\.(ttf|otf|woff2)(\?|$)/, (r) => r.abort());
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+  // Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+  p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
   await p.goto(`${server.url}__bench/blank.html`);
   await p.evaluate(() => window.__bench.setupInto());
   await p.waitForFunction(() => window.__benchResult, null, { timeout: 120000 });
@@ -75,8 +76,8 @@ if (teil('9')) {
   await zeige(p, 'karte'); await w(p, 1500);
   const kopf = p.locator('.modal.d-block .modal-header').first();
   ok(await kopf.isVisible(), 'Nr. 9: Karte einrichten offen');
-  ok((await kopf.locator('[aria-label="Schließen"]').count()) === 0, 'Nr. 9: kein X neben „Fertig“');
-  ok((await kopf.getByRole('button', { name: 'Fertig' }).count()) === 1, 'Nr. 9: „Fertig“ da');
+  ok((await kopf.locator('.btn-close, [aria-label="Schließen"]').count()) === 0, 'Nr. 9: kein X neben „Schließen“');
+  ok((await kopf.getByRole('button', { name: 'Schließen' }).count()) === 1, 'Nr. 9: „Schließen“ da');
   await p.keyboard.press('Escape'); await w(p);
   ok((await dialoge(p)) === 0, 'Nr. 9: Escape schließt');
   // Ein anderer Dialog behält sein X („Box umbenennen“ ist eine Frage, die hat nie eins: „Tastenkürzel“).

@@ -82,7 +82,7 @@ const PHONE_MESSAGES: Record<string, string> = {
   'write-failed': 'Die Karte konnte nicht beschrieben werden. Halte sie ruhig an die Rückseite und versuche es noch einmal.',
   'write-refused': 'Die Karte hat das Schreiben abgelehnt. Ist sie schreibgeschützt, nimm eine andere Karte. Sonst versuche es noch einmal.',
   'verify-failed': 'Beim Prüfen stand etwas anderes auf der Karte. Halte sie ruhig an die Rückseite und schreibe sie noch einmal.',
-  'wrong-card': 'Am Handy ist jetzt eine andere Karte. Halte die Karte, die du beschreiben willst, an die Rückseite und versuche es noch einmal.',
+  'wrong-card': 'Am Handy ist jetzt eine andere Karte. Die Karte zum Beschreiben an die Rückseite halten und noch einmal versuchen.',
   timeout: 'Das Handy hat nicht geantwortet. Versuche es noch einmal.',
 };
 

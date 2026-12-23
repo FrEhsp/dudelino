@@ -1,0 +1,33 @@
+{
+  // Typprüfung der GTK-Oberfläche (check.sh). esbuild baut ohne sie. Die GTK-Typen (@girs) passen zu
+  // GTK 4.14 und libadwaita 1.5 (Ubuntu 24.04): was erst später dazukam, wird hier gemeldet.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "strict": true,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "useUnknownInCatchVariables": false,
+    "strictFunctionTypes": false,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "react": ["../node_modules/preact/compat/"],
+      "react-dom": ["../node_modules/preact/compat/"],
+      "@girs/*": ["./node_modules/@girs/*"],
+      "*": ["../node_modules/*"]
+    }
+  },
+  // Kleine Werkzeuge zum Ausprobieren, nicht Teil des Programms (main.ts holt keins davon).
+  "exclude": ["src/probe*.ts", "src/vergleich*.ts"],
+  "include": ["src", "typen", "../src/*.d.ts", "../src/*/*.d.ts", "../src/*/*/*.d.ts"]
+}

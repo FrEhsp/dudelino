@@ -257,7 +257,7 @@ export function coverFetch(url: string, init?: RequestInit): Promise<Response> {
     routed = routedFetch({
       native: p.coverNet ? (u, i) => p.coverNet!.fetch(u, i) : undefined,
       web: (u, i) => p.fetch(u, i),
-      jsonp: typeof document === 'undefined' ? undefined : (u, signal) => jsonp(u, signal),
+      jsonp: typeof document === 'undefined' ? undefined : (u, signal) => (p.coverJsonp ?? jsonp)(u, signal),
     });
   }
   return routed(url, init);

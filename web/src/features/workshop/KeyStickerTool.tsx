@@ -101,7 +101,7 @@ export function KeyStickerTool() {
                 { value: 3, label: '3 Tasten' },
                 { value: 5, label: '5 Tasten' },
               ]}
-              onChange={(b) => setChoice({ ...choice, buttons: b })}
+              onChange={(b) => setChoice({ ...choice, buttons: b, shortPressVolume: undefined })}
             />
           </Field>
           <Field label="Größe" hint="Miss die Fläche oben auf deinen Tasten. Der Sticker sollte etwas kleiner sein.">

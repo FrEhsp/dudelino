@@ -89,6 +89,8 @@ export interface ExtraPlan {
   firmware: string;
   /** Something in the picture is not proven yet (drawn in pencil with "?"): what, and what would prove it. */
   fehlt?: { warum: string; beweis: string };
+  /** Works only under a condition that has to be in the plan (Lötplan thread 17.11.2026, hinweise-1711.json). */
+  hinweis?: string;
   /** Cannot be chosen with this choice (5 buttons, a board without it): why. */
   gesperrt?: string;
   /** A page of the help that says more. */
@@ -964,6 +966,8 @@ function poti(w: LoetplanWahl): ExtraPlan {
       // TNG constants.hpp:232, 560.
       gesperrt: 'Geht nur mit 3 Tasten: Bei 5 Tasten hängt „Vor“ an A3.',
     };
+  // Classic board with Nano Every: the end of the poti at 5V is right only for the Nano (Lötplan thread 17.11.2026).
+  if (w.platine === 'classic' && w.nano === 'every') return { ...base, text: [], plan: null, gesperrt: 'Nicht mit dem Nano Every auf der Classic-Platine.' };
   if (w.nano === 'every')
     return {
       ...base,
@@ -1173,7 +1177,7 @@ function pololu(w: LoetplanWahl): ExtraPlan {
     ],
     warnung: 'Beim Löten und Testen kein USB-Kabel im Nano: Sonst bekommt die Box weiter Strom, und das Ausschalten lässt sich nicht prüfen.',
     teile: ['Pololu Mini Pushbutton Power Switch LV (Nr. 2808)', 'Powerbank ohne automatisches Abschalten', 'USB-Kabel zum Aufschneiden', 'Feinsicherung 1 A mit Halter (empfohlen)'],
-    firmware: 'Keine eigene Firmware nötig: Die fertige Firmware für Classic und Nano Every schaltet D7 beim Ausschalten.',  // Quelle: TNG constants.hpp:602
+    firmware: 'Ab Firmware 3.3.3 ohne Änderung. Bei älterer Firmware USE_POLOLU_SHUTDOWN einschalten.',  // Quelle: TNG constants.hpp:602; Lötplan-Thread 17.11.2026
     plan: { id: 'pololu', breite: 1000, hoehe: hoeheVon(teile), teile, kabel },
   };
 }
@@ -1236,10 +1240,11 @@ function lsaus(w: LoetplanWahl): ExtraPlan {
     titel: 'Kein Knacken beim Ein- und Ausschalten',
     kurz: 'Lautsprecher erst nach dem Start einschalten',
     warnung: '',
+    hinweis: 'Braucht eine selbst gebaute Firmware mit SPKONOFF, ohne HPJACKDETECT. Nicht zusammen mit Tasten mit LED (beide an D6).',
     teile: ['2 MOSFETs IRLML2502 (sehr klein, am besten auf einer SOT-23-Adapterplatine)', 'Widerstand 330 Ω', '6 Kabel'],
     firmware:
       w.nano === 'every'
-        ? 'TonUINO_Every_5f hat es schon eingeschaltet, sonst eine eigene Fassung mit SPKONOFF. Nicht zusammen mit LED-Tasten (beide D6).'
+        ? 'Eine eigene Fassung mit SPKONOFF, ohne HPJACKDETECT: TonUINO_Every_5f schaltet die Kopfhörer-Erkennung ein, ohne Buchse an D8 bliebe der Lautsprecher stumm.'  // Lötplan-Thread 17.11.2026, nachrecherche.md
         : BAUKASTEN('Lautsprecher stumm', 'Nicht zusammen mit „Leuchtende Tasten“: Beide brauchen D6.'),
   };
   if (w.kh !== 'keine')
@@ -1600,6 +1605,7 @@ function usbc(w: LoetplanWahl): ExtraPlan {
     plan: usbcPlan(w),
     teile: ['USB-C-Buchse auf kleiner Platine (mit 5,1 kΩ an CC1 und CC2)', 'USB-C-Netzteil 5 V', '2 Kabel'],
     firmware: 'Keine Firmware nötig.',
+    ...(w.nano === 'every' ? { hinweis: 'Die 5 V gehen in den 5V-Pin des Nano Every. Arduino nennt diesen Pin „Power Out“; eine fertige Trägerplatine speist den Every genauso.' } : {}),
   };
 }
 
@@ -1842,6 +1848,7 @@ function knopfAio(w: LoetplanWahl, id: 'drehgeber' | 'poti'): ExtraPlan {
         ? ['CLK kommt an PF2, DT an PF3 der Stiftleiste rechts (OPT): PF3 links in der 4. Reihe, PF2 rechts in der 5. Reihe.', '+ an 3V3 (rechts, 2. Reihe) und GND an GND (links, oben) derselben Leiste, nicht an 5 V: TNG schaltet keine eigenen Widerstände ein, das Modul braucht +.']  // Quelle: TNG constants.hpp:201–202; constants.hpp:214
         : ['Die Mitte des Potis kommt an PF4 der Stiftleiste rechts (OPT, rechts in der 4. Reihe).', 'Die äußeren Beine an 3V3 und GND derselben Leiste. Die AiO+ misst mit 2,5 V: An 3,3 V ist ab etwa drei Vierteln des Drehwegs schon „ganz laut“. Das schadet nicht.'],  // Quelle: TNG constants.hpp:226
       plan: knopfAioPlan(id, true),
+      ...(dreh ? { hinweis: 'Braucht eine selbst gebaute Firmware mit ROTARY_ENCODER. Plus des Drehknopfs nur an 3V3.' } : {}),
     };
   return {
     ...base,

@@ -12,15 +12,17 @@ let fehler = 0;
 const ok = (wahr, was) => { console.log(`${wahr ? 'ok  ' : 'FEHL'} ${was}`); if (!wahr) fehler++; return !!wahr; };
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
 const p = await ctx.newPage();
-p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+// Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
 await p.goto(`${server.url}bootstrap.html`);
 await p.waitForFunction(() => window.__bsFoto, null, { timeout: 20000 });
 // Eine alte Wahl „Comic“ im gespeicherten Aussehen.
 await p.evaluate(() => { for (const k of Object.keys(localStorage)) { const v = localStorage.getItem(k); if (v && v.includes('"font"')) localStorage.setItem(k, v.replace(/"font":"[a-z]+"/, '"font":"comic"')); } });
 await p.reload();
 await p.waitForFunction(() => window.__bsFoto, null, { timeout: 20000 });
-await p.getByRole('button', { name: 'Ohne SD-Karte Sticker drucken' }).click();
+await p.locator('.start-gross, .start-knoepfe .btn:has(.bi-printer)').first().click();
 await p.waitForSelector('.sticker-fuss');
+await p.locator('#sticker-teil-aussehen').click();
 await p.waitForTimeout(800);
 const zeile = p.locator('.row-item, .list-group-item', { hasText: 'Schrift' }).locator('select').first();
 const optionen = await zeile.evaluate((s) => [...s.options].map((o) => o.textContent.trim()));

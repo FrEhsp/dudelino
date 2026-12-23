@@ -1,6 +1,5 @@
 // Ersatz für platform/web/idb.ts: GJS hat kein IndexedDB. Jeder Eintrag ist eine Datei im Datenordner
 // (Logo, eigene Bilder, Wortkarten, gemerkte Boxen, Cover-Zwischenspeicher). Blobs und Bytes bleiben Blobs und Bytes.
-// @ts-nocheck
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
@@ -10,7 +9,7 @@ const b64 = (u8: Uint8Array) => GLib.base64_encode(u8);
 const ausB64 = (s: string) => GLib.base64_decode(s);
 
 async function packen(v: any): Promise<any> {
-  if (v instanceof Blob) return { __blob: b64(new Uint8Array(await v.arrayBuffer())), type: v.type, ...(v.name ? { name: v.name } : {}) };
+  if (v instanceof Blob) return { __blob: b64(new Uint8Array(await v.arrayBuffer())), type: v.type, ...((v as File).name ? { name: (v as File).name } : {}) };
   if (v instanceof Uint8Array) return { __u8: b64(v) };
   if (v instanceof ArrayBuffer) return { __ab: b64(new Uint8Array(v)) };
   if (ArrayBuffer.isView(v)) return { __u8: b64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
@@ -23,7 +22,7 @@ async function packen(v: any): Promise<any> {
 function auspacken(v: any): any {
   if (Array.isArray(v)) return v.map(auspacken);
   if (v && typeof v === 'object') {
-    if ('__blob' in v) { const bytes = ausB64(v.__blob); return v.name && typeof File !== 'undefined' ? new File([bytes], v.name, { type: v.type }) : new Blob([bytes], { type: v.type }); }
+    if ('__blob' in v) { const bytes = ausB64(v.__blob); return v.name && typeof File !== 'undefined' ? new File([bytes as BlobPart], v.name, { type: v.type }) : new Blob([bytes as BlobPart], { type: v.type }); }
     if ('__u8' in v) return ausB64(v.__u8);
     if ('__ab' in v) { const u = ausB64(v.__ab); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
     if ('__map' in v) return new Map(auspacken(v.__map));

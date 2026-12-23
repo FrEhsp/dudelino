@@ -31,7 +31,7 @@ const meldungen = (p) => p.locator('.toast, [role=status].toast-adw, .toasts .to
 const text = (p) => p.evaluate(() => document.body.innerText);
 
 // SD-Karte weg bei offenem Dialog: Dialog zu, Meldung, keine Fehlergrenze.
-for (const dlg of ['nummer', 'infos', 'packen', 'lautstaerke', 'schnitt', 'name', 'loeschen', 'cover']) {
+for (const dlg of ['nummer', 'packen', 'lautstaerke', 'name', 'cover']) {
   const { p, ctx } = await neu();
   await zeige(p, 'dlg', dlg); await warte(p, 900);
   const vorher = await p.locator('.modal').count();
@@ -40,7 +40,25 @@ for (const dlg of ['nummer', 'infos', 'packen', 'lautstaerke', 'schnitt', 'name'
   ok(vorher >= 1 && await p.locator('.modal').count() === 0 && t.includes('SD-Karte nicht mehr da') && !t.includes('Hat nicht geklappt'), `dlg:${dlg}: SD-Karte weg schließt den Dialog mit Meldung`);
   await ctx.close();
 }
-for (const [modus, arg] of [['kopieren', ''], ['pruefen', ''], ['inhaltsliste', ''], ['titelhinzu', ''], ['umbenennen', '']]) {
+// Titel-Infos und Zuschneiden bleiben offen, damit nichts verloren geht; nur „Speichern“ ist zu, mit dem Grund.
+for (const dlg of ['infos', 'schnitt']) {
+  const { p, ctx } = await neu();
+  await zeige(p, 'dlg', dlg); await warte(p, 900);
+  await p.evaluate(() => window.__bsFoto.karteWeg()); await warte(p, 600);
+  const m = p.locator('.modal').last(), t = (await p.locator('.modal').count()) ? await m.innerText() : 'zu';
+  ok(/SD-Karte/.test(t) && await m.getByRole('button', { name: 'Speichern' }).isDisabled(), `dlg:${dlg}: SD-Karte weg sperrt „Speichern“ mit dem Grund (${t.replace(/\s+/g, ' ').slice(0, 120)})`);
+  await ctx.close();
+}
+// „Titel hinzufügen“ bleibt offen wie in GTK und sagt, warum es nicht weitergeht (Schlussprüfung 23.12.2026, Nr. 2).
+{
+  const { p, ctx } = await neu();
+  await zeige(p, 'titelhinzu', ''); await warte(p, 1200);
+  await p.evaluate(() => window.__bsFoto.karteWeg()); await warte(p, 600);
+  const m = p.locator('.modal'), t = (await m.count()) === 1 ? (await m.innerText()).replace(/\s+/g, ' ') : 'zu';
+  ok(/SD-Karte nicht mehr da/.test(t) && await m.getByRole('button', { name: /übertragen|Dateien auswählen/ }).count() === 0, `titelhinzu: SD-Karte weg, der Dialog bleibt und sagt es (${t.slice(0, 160)})`);
+  await ctx.close();
+}
+for (const [modus, arg] of [['kopieren', ''], ['pruefen', ''], ['inhaltsliste', ''], ['umbenennen', '']]) {
   const { p, ctx } = await neu();
   await zeige(p, modus, arg); await warte(p, 1200);
   const vorher = await p.locator('.modal').count();
@@ -106,7 +124,7 @@ for (const [modus, arg] of [['kopieren', ''], ['pruefen', ''], ['inhaltsliste', 
   // Cover-Treffer: Meldung mit „Ansehen“ öffnet „Fehlende Cover suchen“
   await zeige(p, 'covertreffer'); await warte(p, 400);
   const t = await text(p);
-  ok(/\d+ Cover gefunden|Ein Cover gefunden/.test(t), 'Meldung „N Cover gefunden“');
+  ok(/Cover-Vorschläge für \d+ Ordner gefunden|Cover-Vorschlag gefunden/.test(t), 'Meldung „Cover-Vorschläge für N Ordner gefunden“');
   await p.locator('button', { hasText: 'Ansehen' }).first().click(); await warte(p, 1500);
   ok(await p.locator('.modal').count() === 1, 'Ansehen öffnet den Cover-Dialog');
   await ctx.close();

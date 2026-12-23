@@ -1,7 +1,7 @@
 // Lötplan (loetplan.ts der GTK-App 0.4.9): fertige Fritzing-Bilder (Steckplatinen-Ansicht), Grundplan plus Extras, ganz
 // oder Schritt für Schritt. Keine eigenen Zeichnungen (Frank). Zweigeteilt: links die Wahl, was vor dem Löten
-// nachzusehen ist, die Teile und die Drähte; rechts der Plan, so groß wie Platz ist, mit Zoom. Unter 820 px zuerst der
-// Plan, die Auswahl hinter „Auswahl zeigen“.
+// nachzusehen ist, die Teile und die Drähte; rechts der Plan, so groß wie Platz ist, mit Zoom. Hochkant am
+// Handy und Tablet oben der Plan, darunter die Wahl; „Schritt für Schritt“ hat dort die ganze Höhe.
 // Die Grundpläne liegen unter public-bs/bs-loetplan/, die Gesamtpläne (Grundplan plus Extras) kopiert erst der Build
 // der Web-Version nach bs-loetplan/gesamt/ (vite.bs.config.ts): je Plan eine Schichten-Datei mit allen Schritten
 // (schichten/*.svgz, loetplanBlatt.ts) und das Haupt-PNG als Rückfall. Ohne sie gibt es nur die Grundpläne.
@@ -18,16 +18,16 @@ import { BELEGE, quelleKurz, quelleVon, stufeVon, STUFE_TEXT, type BelegId } fro
 import { bild as bildVon, listeVon, CHIP_NAMEN, type Bild } from '../features/workshop/loetplanBild';
 import { ersetztDurch, grundZeileErsetzt, zeilenVonExtra, type Zeile } from '../features/workshop/loetplanErsetzt';
 import { ALARM_TEXT } from '../core/firmware/baukasten';
-import { beiDrucken, fehlerText, meldeFehler, meldung, push, schmal, seiten, useSchliesser } from './fenster';
+import { beiDrucken, fehlerText, meldeFehler, flach, meldung, hochkant, push, schmal, seiten } from './fenster';
 import { fotoModus } from './foto';
-import { Banner, ComboRow, ExpanderRow, Group, HeaderBar, Icon, Knopf, Menu, Page, Row, Spinner, SwitchRow, ZoomBild } from './ui';
+import { Banner, ComboRow, ExpanderRow, Group, Icon, Knopf, Menu, Page, Row, Spinner, SwitchRow, ZoomBild } from './ui';
 import { Umschalter, druckDialog } from './druck';
 import { bastler } from './bastler';
 import { boxTesten } from './boxpruefen';
-import { blaetter, blaetterPdf, planPng, useLautsprecherDraehte, useSchichtBild, type Blatt, type BildQuelle, type BlattZeile } from './loetplanBlatt';
+import { blaetter, blaetterPdf, planPng, useHochkantBild, useLautsprecherDraehte, useSchichtBild, type Blatt, type BildQuelle, type BlattZeile } from './loetplanBlatt';
 import './bastler.css';
 
-const BASIS = `${import.meta.env.BASE_URL}bs-loetplan/`;
+const BASIS = __LOETPLAN__ || `${import.meta.env.BASE_URL}bs-loetplan/`;
 
 type PlatineId = 'frei-nano' | 'frei-every' | 'classic' | 'aio' | 'aioplus';
 const PLATINEN: [PlatineId, string][] = [
@@ -100,19 +100,6 @@ function wahlVon(p: PlatineId, t: '3' | '5', ton: TonId, extras: ExtraId[], scha
   return { platine: p === 'frei-nano' || p === 'frei-every' ? 'frei' : p, tasten: t === '5' ? 5 : 3, kh: KH[ton], ansicht: 'oben', nano: p === 'frei-every' ? 'every' : 'nano', extras, ...(schalter ? { schalter } : {}) };
 }
 
-/** Unter 820 px klappt die Auswahl ein (wie der Breakpoint der GTK-Seite). */
-function useEingeklappt() {
-  const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 820px)') : null;
-  const [eng, setEng] = useState(!!mq?.matches);
-  useEffect(() => {
-    if (!mq) return;
-    const f = () => setEng(mq.matches);
-    mq.addEventListener('change', f);
-    return () => mq.removeEventListener('change', f);
-  }, []);
-  return eng;
-}
-
 /** A4, quer bei breitem Bild, 10 mm Rand, das Bild so groß wie es passt (wie die GTK-App). */
 export function seiteFuer(w: number, h: number) {
   const quer = h < w;
@@ -175,13 +162,6 @@ function useDruckOben(tag: string, druck: () => void) {
   const f = useRef(druck);
   f.current = druck;
   useEffect(() => (oben ? beiDrucken(() => f.current()) : undefined), [oben]);
-}
-
-/** Solange die Auswahl über dem Plan liegt (unter 820 px): Escape und Zurück schließen erst sie, nicht den ganzen
- *  Lötplan (Audit 2, Nr. 35). Als eigene Komponente, damit sie nur dann oben auf der Ebene steht. */
-function AuswahlSchliesser({ zu }: { zu: () => void }) {
-  useSchliesser(zu);
-  return null;
 }
 
 /** Farbe eines Drahts als Punkt vor der Zeile (wie ● in der GTK-App), mit Rand: Schwarz im Dunklen, Weiß im Hellen (L13). */
@@ -276,9 +256,10 @@ function LoetplanSeite({ start }: { start: Start }) {
   const [ganz, setGanz] = useState(!erster);
   const [schritt, setSchritt] = useState(Math.max(0, (erster ?? 1) - 1));
   useEffect(() => merkeAnsicht(ganz ? undefined : schritt + 1), [ganz, schritt, lw]);
-  const eingeklappt = useEingeklappt();
-  const eng = schmal.value;
-  const [auswahlOffen, setAuswahlOffen] = useState(false);
+  // Hochkant am Handy und Tablet: oben der Plan, darunter die Auswahl; „Schritt für Schritt“ hat die ganze Höhe.
+  const unter = hochkant.value;
+  // … ebenso am Handy quer: dort nähme die Auswahl daneben dem Bild die halbe Breite.
+  const allein = unter || flach.value;
 
   const setze = (patch: { p?: PlatineId; t?: '3' | '5'; ton?: TonId; extras?: ExtraId[]; schalter?: SchalterPins | null }) => {
     const np = patch.p ?? p, nt = patch.t ?? t, nton = patch.ton ?? ton;
@@ -413,6 +394,13 @@ function LoetplanSeite({ start }: { start: Start }) {
 
   // What print, PDF and "Bild speichern" take: the picture on screen, the lines of the step, the plans of the extras.
   const bildQuelle: BildQuelle = { ...(lage && schichtUrl && !schrittOhneBild ? { schichten: { url: schichtUrl, ...lage } } : vektorUrl ? { vektor: vektorUrl } : {}), png: pngUrl, ...(ohne ? { ohne } : {}) };
+  // Before the lists are there, the base plan can already show (Audit P6).
+  const bereit = !!d || (!s && !lw.extras.some((k) => MIT_PLAN.includes(k)));
+  // Every step cut to its parts, so it fills the sheet (Bewertung Web 3, Rest 1); on a phone held upright a wide plan
+  // also stands on its side (Bewertung Web 2, Rest 13).
+  const handy = schmal.value && !flach.value;
+  const zuschnitt = (handy || !!s) && !(sx && !sx.name);
+  const hoch = useHochkantBild(zuschnitt && bereit ? bildQuelle : null, !!s, handy && !istAio(p));
   // The step that shows an extra the picture lacks (1-based; 0: none).
   const schrittVon = (x: ExtraPlan) => plan.schritte.findIndex((st) => (st.art === 'einzel' && st.x.id === x.id) || st.titel === x.titel) + 1;
   const siehe = (x: ExtraPlan, wo: string) => (x === lsX ? `Der Lautsprecher hängt ${lsAn(x.id)}, siehe ${wo}.` : `${x.titel}: siehe ${wo}.`);
@@ -444,7 +432,7 @@ function LoetplanSeite({ start }: { start: Start }) {
   });
   useDruckOben('loetplan', () => void auftrag.druck());
 
-  const zeigeAuswahl = () => { setAuswahlOffen(true); setTimeout(() => document.getElementById('lp-nachsehen')?.scrollIntoView({ block: 'start' }), 0); };
+  const zeigeAuswahl = () => { if (unter) setGanz(true); setTimeout(() => document.getElementById('lp-nachsehen')?.scrollIntoView({ block: 'start' }), 0); };
 
   const auswahl = (
     <>
@@ -529,8 +517,6 @@ function LoetplanSeite({ start }: { start: Start }) {
     else if (e.key === 'ArrowRight' && nr < n - 1) { e.preventDefault(); vor(); }
   };
 
-  // Before the lists are there, the base plan can already show (Audit P6).
-  const bereit = !!d || (!s && !lw.extras.some((k) => MIT_PLAN.includes(k)));
   // Whole plan: every extra the picture lacks; a step of the base plan: where the speaker hangs (its wires are left out).
   const bandFehlt = !s ? imBildFehlt : lsX && ohne && s.art !== 'einzel' ? [lsX] : [];
   const mitEinzel = bandFehlt.filter((x) => plan.einzeln[x.id]);
@@ -553,7 +539,7 @@ function LoetplanSeite({ start }: { start: Start }) {
       {schrittOhneBild ? <Banner>{`Bild dieses Schritts nicht geladen. Zu sehen: der ganze Plan.`}</Banner> : null}
       {n ? (
         <div class="lp-kopf">
-          <Umschalter label="Ansicht" wert={ganz ? 'ganz' : 'schritte'} optionen={[{ value: 'ganz', label: 'Ganzer Plan' }, { value: 'schritte', label: 'Schritt für Schritt' }]} onWahl={(v) => { setGanz(v === 'ganz'); setSchritt(0); }} />
+          <Umschalter label="Ansicht" wert={ganz ? 'ganz' : 'schritte'} optionen={[{ value: 'ganz', label: 'Ganzer Plan' }, { value: 'schritte', label: handy ? 'Schritte' : 'Schritt für Schritt' }]} onWahl={(v) => { setGanz(v === 'ganz'); setSchritt(0); }} />
           {zeigtSchritte ? (
             <div class="lp-schritt">
               <Knopf art="flat" circular icon="chevron-left" label="Schritt zurück" disabled={nr <= 0} onClick={zurueck} />
@@ -566,30 +552,23 @@ function LoetplanSeite({ start }: { start: Start }) {
       {s?.art === 'text' || (s?.art === 'schicht' && s.zeilen) ? <Kasten kopf={s.kopf ?? ''} zeilen={s.zeilen ?? []} achtung={s.achtung} /> : null}
       {s?.art === 'einzel' ? <Kasten kopf={s.x.kurz} zeilen={s.zeilen} /> : null}
       <div class="lp-plan" data-bild={lage ? `${plan.vektor}#${lage.k}${lage.grund ? `:${lage.grund}` : ''}` : sx ? (sx.name ? `extras/${sx.name}` : plan.datei) : plan.datei}>
-        {!bereit ? <div class="d-flex h-100 align-items-center justify-content-center"><Spinner /></div>
+        {!bereit || (zuschnitt && !hoch.src && !hoch.fehler) ? <div class="d-flex h-100 align-items-center justify-content-center"><Spinner /></div>
+          : zuschnitt && hoch.src ? <ZoomBild blatt behalten={!handy} netzGesagt={d?.fehler === 'ohne Netz'} src={hoch.src} alt={`Lötplan ${platinenName}${titelSchritt ? `, ${titelSchritt}` : ''}`} />
           : lage && !schrittOhneBild ? (schicht.src ? <ZoomBild blatt behalten netzGesagt={d?.fehler === 'ohne Netz'} src={schicht.src} alt={`Lötplan ${platinenName}, ${titelSchritt}`} /> : <div class="d-flex h-100 align-items-center justify-content-center"><Spinner /></div>)
           : <ZoomBild blatt behalten netzGesagt={d?.fehler === 'ohne Netz'} src={pngUrl} vektor={vektorUrl} ohne={ohne} alt={`Lötplan ${platinenName}${titelSchritt ? `, ${titelSchritt}` : ''}`} />}
       </div>
     </div>
   );
 
-  const offen = eingeklappt && auswahlOffen;
   return (
-    <Page titel="Lötplan" ohneScroll end={
-      <>
-        {eingeklappt ? <Knopf art="flat" icon="layout-sidebar" label="Auswahl zeigen" aria-pressed={auswahlOffen} onClick={() => setAuswahlOffen(!auswahlOffen)} /> : null}
-        <Menu icon="three-dots-vertical" label="Mehr" items={auftrag.items(bereit)} />
-      </>
-    }>
-      <div class={`split side-start lp-split${eingeklappt ? ' collapsed' : ''}${eng ? ' full-sidebar' : ''}`}>
-        {offen ? <><div class="split-dim" onClick={() => setAuswahlOffen(false)} /><AuswahlSchliesser zu={() => setAuswahlOffen(false)} /></> : null}
-        {!eingeklappt || offen ? (
+    <Page titel="Lötplan" ohneScroll end={<Menu icon="three-dots-vertical" label="Mehr" items={auftrag.items(bereit)} />}>
+      <div class={`split side-start lp-split${unter ? ' lp-unter' : ''}`}>
+        {allein && zeigtSchritte ? null : (
           <aside class="split-sidebar lp-links" aria-label="Auswahl">
-            {eingeklappt ? <HeaderBar flat title="Auswahl" end={<Knopf art="flat" icon="x-lg" label="Schließen" onClick={() => setAuswahlOffen(false)} />} /> : null}
             <div class="scroller"><div class="lp-links-innen">{auswahl}</div></div>
           </aside>
-        ) : null}
-        <div class="d-contents" inert={offen || undefined}>{rechts}</div>
+        )}
+        {rechts}
       </div>
     </Page>
   );

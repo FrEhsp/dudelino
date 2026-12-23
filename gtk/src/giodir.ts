@@ -1,5 +1,4 @@
 // Dir/ByteSource aus src/platform/types.ts, gebaut auf Gio (GJS).
-// @ts-nocheck
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { Dir, DirEntry, ByteSource, WriteOptions } from '../../src/platform/types';

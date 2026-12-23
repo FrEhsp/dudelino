@@ -304,15 +304,29 @@ pub(crate) fn resolve(host: &str, port: u16) -> CmdResult<Vec<SocketAddr>> {
     Ok(addrs)
 }
 
+/// Longest wait for one address while there are others to try: with a broken IPv6
+/// network the first address says nothing at all, and the second one is fine.
+const ONE_ADDRESS: Duration = Duration::from_secs(3);
+
+/// The wait for the next address when `others` more follow: at most ONE_ADDRESS, and in a
+/// short time limit not more than an equal share. The last address gets all that is left.
+fn address_wait(left: Duration, others: usize) -> Duration {
+    if others == 0 { left } else { ONE_ADDRESS.min(left / (others as u32 + 1)).max(Duration::from_millis(1)) }
+}
+
 /// Connects to the first address that answers before `deadline`.
 pub(crate) fn connect(addrs: &[SocketAddr], deadline: Instant) -> CmdResult<TcpStream> {
+    connect_with(addrs, deadline, TcpStream::connect_timeout)
+}
+
+fn connect_with<T>(addrs: &[SocketAddr], deadline: Instant, mut open: impl FnMut(&SocketAddr, Duration) -> std::io::Result<T>) -> CmdResult<T> {
     let mut last_err = None;
-    for addr in addrs {
+    for (i, addr) in addrs.iter().enumerate() {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
-        match TcpStream::connect_timeout(addr, left) {
+        match open(addr, address_wait(left, addrs.len() - i - 1)) {
             Ok(s) => return Ok(s),
             Err(e) => last_err = Some(e),
         }
@@ -443,6 +457,25 @@ mod tests {
             assert!(!is_local_address(&ip.parse::<Ipv6Addr>().unwrap().into()), "{ip}");
         }
         assert_eq!(request("GET", "http://8.8.8.8/", &[], &[], Duration::from_secs(1)).unwrap_err().code, "not-allowed");
+    }
+
+    #[test]
+    fn a_silent_first_address_leaves_time_for_the_second() {
+        let addrs: Vec<SocketAddr> = ["[2001:db8::1]:443".parse().unwrap(), "192.0.2.1:443".parse().unwrap()].into();
+        let mut waits = Vec::new();
+        let got = connect_with(&addrs, Instant::now() + Duration::from_millis(400), |a, wait| {
+            waits.push(wait);
+            if a.is_ipv6() {
+                std::thread::sleep(wait);
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            Ok(a.port())
+        });
+        assert_eq!(got.unwrap(), 443);
+        assert!(waits[0] <= Duration::from_millis(200) && waits[1] >= Duration::from_millis(100), "{waits:?}");
+        // With a long time limit one address gets a few seconds, the last one all that is left.
+        assert_eq!(address_wait(Duration::from_secs(60), 2), ONE_ADDRESS);
+        assert_eq!(address_wait(Duration::from_secs(60), 0), Duration::from_secs(60));
     }
 
     #[test]

@@ -91,8 +91,11 @@ pub fn label_for(path: &str, vid: Option<u16>, pid: Option<u16>, product: Option
         (Some(v), Some(p)) => chip_name(v, p).map(str::to_string),
         _ => None,
     };
+    // Windows writes the port into the name already: "USB Serial Device (COM5)".
+    let twice = format!("({})", base_name(path));
+    let product = product.map(|s| s.trim().trim_end_matches(twice.as_str()).trim());
     let name = chip
-        .or_else(|| product.filter(|s| !s.trim().is_empty()).map(str::to_string))
+        .or_else(|| product.filter(|s| !s.is_empty()).map(str::to_string))
         .or_else(|| manufacturer.filter(|s| !s.trim().is_empty()).map(str::to_string))
         .unwrap_or_else(|| "Serieller Anschluss".to_string());
     if vid.is_some() {
@@ -102,20 +105,32 @@ pub fn label_for(path: &str, vid: Option<u16>, pid: Option<u16>, product: Option
     }
 }
 
-/// Keep USB ports; drop the dozens of legacy ttyS* ports on Linux and the
-/// tty.* twins of cu.* devices on macOS.
-fn keep_port(path: &str, usb: bool) -> bool {
-    if cfg!(target_os = "macos") {
-        return path.starts_with("/dev/cu.") && (usb || !path.contains("Bluetooth"));
+/// Which ports the app offers. Linux: only USB, not the dozens of ttyS*.
+/// macOS: the cu.* side of each device, and without USB ids only what is
+/// named like an adapter: every Mac also lists cu.Bluetooth-Incoming-Port,
+/// cu.debug-console, cu.wlan-debug and one port per paired speaker.
+/// Windows: all, sorted behind the USB ones by the app.
+fn keep_port_on(os: &str, path: &str, usb: bool) -> bool {
+    match os {
+        "macos" => {
+            let Some(name) = path.strip_prefix("/dev/cu.") else { return false };
+            let name = name.to_ascii_lowercase();
+            usb || ["usb", "wch", "slab"].iter().any(|n| name.contains(n))
+        }
+        "windows" => true,
+        _ => usb,
     }
-    if cfg!(windows) {
-        return true;
-    }
-    usb
+}
+
+/// macOS shows a CH340 twice when the maker's old driver is installed next
+/// to Apple's: cu.usbserial-1410 and cu.wchusbserial1410. Apple's stays.
+fn is_twin(path: &str, all: &[String]) -> bool {
+    path.strip_prefix("/dev/cu.wchusbserial").is_some_and(|place| all.iter().any(|p| p.strip_prefix("/dev/cu.usbserial-") == Some(place)))
 }
 
 pub fn list_ports() -> CmdResult<Vec<PortDto>> {
     let ports = serialport::available_ports().map_err(|e| CmdError::other(format!("listing serial ports: {e}")))?;
+    let names: Vec<String> = ports.iter().map(|p| p.port_name.clone()).collect();
     let mut out: Vec<PortDto> = ports
         .into_iter()
         .filter_map(|p| {
@@ -123,7 +138,7 @@ pub fn list_ports() -> CmdResult<Vec<PortDto>> {
                 SerialPortType::UsbPort(u) => (true, Some(u.vid), Some(u.pid), u.manufacturer.clone(), u.product.clone(), u.serial_number.clone()),
                 _ => (false, None, None, None, None, None),
             };
-            if !keep_port(&p.port_name, usb) {
+            if !keep_port_on(std::env::consts::OS, &p.port_name, usb) || is_twin(&p.port_name, &names) {
                 return None;
             }
             Some(PortDto {
@@ -157,15 +172,20 @@ fn map_serial_error(e: &serialport::Error, path: &str) -> CmdError {
     CmdError::new(code, format!("{path}: {e}"))
 }
 
+/// Errors of an open port. The port was opened, so "access denied" is no
+/// matter of rights: Windows says so (5), or that the device does not work
+/// (22, 31, 433, 995, 1167, 1617), once the cable is out.
 fn map_io_error(e: &io::Error, path: &str) -> CmdError {
     let code = match e.kind() {
+        io::ErrorKind::PermissionDenied if cfg!(windows) => "disconnected",
         io::ErrorKind::PermissionDenied => "permission",
         io::ErrorKind::NotFound | io::ErrorKind::BrokenPipe | io::ErrorKind::NotConnected => "disconnected",
         _ => match e.raw_os_error() {
             #[cfg(unix)]
             Some(libc::EIO) | Some(libc::ENXIO) | Some(libc::ENODEV) => "disconnected",
             #[cfg(windows)]
-            Some(22) | Some(1167) | Some(995) => "disconnected", // BAD_COMMAND, DEVICE_NOT_CONNECTED, OPERATION_ABORTED
+            // BAD_COMMAND, GEN_FAILURE, NO_SUCH_DEVICE, OPERATION_ABORTED, DEVICE_NOT_CONNECTED, DEVICE_REMOVED
+            Some(22 | 31 | 433 | 995 | 1167 | 1617) => "disconnected",
             _ => "other",
         },
     };
@@ -244,7 +264,7 @@ pub async fn serial_open(state: State<'_, SharedState>, path: String, baud: u32)
             .timeout(Duration::from_millis(100))
             .open()
             .map_err(|e| map_serial_error(&e, &path))?;
-        let handle = st.serial.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let handle = crate::util::first_handle() + st.serial.next.fetch_add(1, Ordering::Relaxed);
         st.serial
             .open
             .lock()
@@ -587,6 +607,8 @@ mod tests {
         assert_eq!(label_for("COM3", Some(0x04d9), Some(0xb534), None, None), "USB-Serial HT42B534 (LKP AiO) (COM3)");
         assert_eq!(label_for("/dev/ttyACM0", Some(0x1234), Some(0x1), Some("Gadget"), None), "USB-Serial Gadget (ttyACM0)");
         assert_eq!(label_for("COM1", None, None, None, None), "Serieller Anschluss (COM1)");
+        // Windows' friendly name has the port already.
+        assert_eq!(label_for("COM5", Some(0x239a), Some(0x1), Some("USB Serial Device (COM5)"), None), "USB-Serial USB Serial Device (COM5)");
     }
 
     #[test]
@@ -732,5 +754,29 @@ mod tests {
         assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o644);
         assert!(!dir.0.join(format!("{RULES_NAME}.new")).exists(), "no half-written copy stays behind");
         assert_eq!(std::fs::read_to_string(&log).unwrap().lines().collect::<Vec<_>>(), ["control --reload-rules", "trigger --action=add --subsystem-match=tty", "trigger --action=add --subsystem-match=usb"]);
+    }
+
+    #[test]
+    fn offers_the_ports_of_each_system() {
+        for (path, usb, keep) in [
+            ("/dev/cu.usbserial-1410", true, true),
+            ("/dev/tty.usbserial-1410", true, false),
+            ("/dev/cu.wchusbserial1410", false, true),
+            ("/dev/cu.SLAB_USBtoUART", false, true),
+            ("/dev/cu.Bluetooth-Incoming-Port", false, false),
+            ("/dev/cu.debug-console", false, false),
+            ("/dev/cu.wlan-debug", false, false),
+            ("/dev/cu.JBLFlip5", false, false),
+        ] {
+            assert_eq!(keep_port_on("macos", path, usb), keep, "{path}");
+        }
+        assert!(keep_port_on("windows", "COM1", false));
+        assert!(keep_port_on("linux", "/dev/ttyUSB0", true));
+        assert!(!keep_port_on("linux", "/dev/ttyS0", false));
+        let both = ["/dev/cu.usbserial-1410".to_string(), "/dev/cu.wchusbserial1410".to_string()];
+        assert!(is_twin(&both[1], &both));
+        assert!(!is_twin(&both[0], &both));
+        assert!(!is_twin(&both[1], &both[1..]));
+        assert!(!is_twin("/dev/cu.wchusbserial1420", &both));
     }
 }

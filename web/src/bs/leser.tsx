@@ -18,7 +18,8 @@ import type { SerialPortInfo } from '../platform/types';
 import { alleDialogeZu, fehlerText, meldeFehler, meldung, push, seiten, zeigeWerkzeug } from './fenster';
 import { fotoModus } from './foto';
 import './karte.css';
-import { Callout, CheckRow, EntryRow, ExpanderRow, Group, Icon, Knopf, Page, Progress, Row, Spinner } from './ui';
+import { Callout, CheckRow, EntryRow, ExpanderRow, Group, Icon, Knopf, Page, Progress, Row, Spinner, SchrittNr } from './ui';
+import { kopiereText } from './zwischenablage';
 
 /** Die USB-Hilfe ist eine Unterseite: aus „Karte einrichten“ (USB an die Box) erst die Dialoge schließen, sonst läge sie
  *  gesperrt dahinter (Audit 2, Nr. 10). Auf einer Seite (Box testen, Firmware) ist kein Dialog offen. */
@@ -142,7 +143,7 @@ export function BoxVerbinden({ text, fuss, ohneTitel, ohneHilfe }: { text?: stri
       {problem ? (
         <div class="list-group boxed mb-3">
           <ExpanderRow icon="exclamation-triangle" title={problem.title} subtitle={problem.explanation} offen>
-            {problem.steps.map((s, i) => <Row key={i} title={`${i + 1}. ${s}`} />)}
+            {problem.steps.map((s, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={s} />)}
             {problem.technical ? <Row title="Technische Details" subtitle={<span class="font-monospace">{problem.technical}</span>} /> : null}
           </ExpanderRow>
         </div>
@@ -195,7 +196,7 @@ function Ratschlag({ a, ueber }: { a: Advice; ueber?: string }) {
   return (
     <>
       <Kopf titel={a.title} text={a.text} ton={a.tone} ueber={ueber} />
-      {a.steps.length ? <Group title="Was hilft">{a.steps.map((s, i) => <Row key={i} title={`${i + 1}. ${s}`} />)}</Group> : null}
+      {a.steps.length ? <Group title="Was hilft">{a.steps.map((s, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={s} />)}</Group> : null}
       {a.notes.map((n) => <Group key={n}><Row icon="exclamation-triangle" iconTone="warning" title={n} /></Group>)}
     </>
   );
@@ -275,7 +276,7 @@ function LeserSeite() {
       <>
         <Ratschlag a={overallVerdict(r)} ueber={`Kartenleser: ${readerText(r)}`} />
         <Knoepfe>
-          <Knopf art="suggested" pill icon="clipboard" onClick={() => navigator.clipboard.writeText(resultText(r, t.rounds, Date.now())).then(() => meldung('Ergebnis kopiert'), (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`))}>Ergebnis kopieren</Knopf>
+          <Knopf art="suggested" pill icon="clipboard" onClick={() => kopiereText(resultText(r, t.rounds, Date.now())).then(() => meldung('Ergebnis kopiert'), (e) => meldeFehler(`Kopieren ging nicht: ${fehlerText(e)}`))}>Ergebnis kopieren</Knopf>
           <Knopf pill onClick={neuerTest}>Noch einmal testen</Knopf>
         </Knoepfe>
         {t.cards.length ? <KartenListe t={t} titel="Getestete Karten" /> : null}
@@ -287,7 +288,7 @@ function LeserSeite() {
       <>
         {p.kind === 'connect' && !t.cards.length ? (
           <Group title="So geht der Test" desc={`Karten und SD-Karte bleiben unverändert. 2 bis ${t.maxCards} Karten bereitlegen, am besten verschiedene.`}>
-            {['Box per USB verbinden. Beim Start meldet sie, ob der Kartenleser antwortet.', `Jede Karte ${t.rounds}-mal auflegen und wegnehmen.`, 'Ergebnis: wie oft jede Karte gelesen wurde, und was hilft.'].map((s, i) => <Row key={i} prefix={<span class="title-3 text-accent numeric" style={{ width: '1.5em', textAlign: 'center' }}>{i + 1}</span>} title={s} />)}
+            {['Box per USB verbinden. Beim Start meldet sie, ob der Kartenleser antwortet.', `Jede Karte ${t.rounds}-mal auflegen und wegnehmen.`, 'Ergebnis: wie oft jede Karte gelesen wurde, und was hilft.'].map((s, i) => <Row key={i} prefix={<SchrittNr n={i + 1} />} title={s} />)}
           </Group>
         ) : null}
         {t.interrupted ? <Kopf titel="Verbindung zur Box war getrennt" text="Die Karte danach noch einmal von vorn testen." ton="warn" /> : null}

@@ -58,7 +58,7 @@ if (teil('1')) {
   await kachel(p, '09').click(); await warte(p, 900);
   await ersterNachUnten(p);
   ok((await fach(p).innerText()).includes('Neue Reihenfolge noch nicht gespeichert'), 'Nr. 1: Reihenfolge geändert, Banner steht');
-  await fach(p).getByRole('button', { name: 'Titel dazu' }).click(); await warte(p, 500);
+  await fach(p).getByRole('button', { name: 'Titel hinzufügen' }).click(); await warte(p, 500);
   const t = (await dialogTitel(p)).join('|');
   ok(t.includes('Nicht gespeichert') && !t.includes('Neue Titel für'), `Nr. 1: „Titel hinzufügen“ fragt erst (${t.replace(/\s+/g, ' ').slice(0, 60)})`);
   const verwerfen = p.locator('.modal').getByRole('button', { name: 'Verwerfen' });
@@ -69,7 +69,7 @@ if (teil('1')) {
 }
 if (teil('1')) {
   // Nr. 1b: Ungespeicherte Reihenfolge, dann kommen Titel in den Ordner (hier über den Foto-Modus, wie von außen):
-  // die Reihe wird verworfen, es steht nie „… werden beim Speichern gelöscht“.
+  // die Reihe wird verworfen, es steht nie „… Titel löschen?“.
   const { p, ctx } = await neu();
   await kachel(p, '09').click(); await warte(p, 900);
   await ersterNachUnten(p);
@@ -82,23 +82,28 @@ if (teil('1')) {
   await warte(p, 1200);
   const f = await fach(p).innerText().catch(() => '');
   const t = await text(p);
-  ok(!/beim Speichern gelöscht/.test(f) && !/Neue Reihenfolge noch nicht gespeichert/.test(f), 'Nr. 1: nach neuen Titeln will das Fach nichts löschen');
-  ok(t.includes('Nr. 09 hat sich geändert. Ungespeicherte Änderungen verworfen.'), 'Nr. 1: Meldung „Nr. 09 hat sich geändert …“');
+  ok(!/Titel löschen\?/.test(f) && !/Neue Reihenfolge noch nicht gespeichert/.test(f), 'Nr. 1: nach neuen Titeln will das Fach nichts löschen');
+  ok(t.includes('Ordner 09 hat sich geändert. Ungespeicherte Änderungen verworfen.'), 'Nr. 1: Meldung „Ordner 09 hat sich geändert …“');
   await ctx.close();
 }
 
 if (teil('6')) {
-  // Nr. 6: Name tippen, dann Zurück oder Escape (bis 1100 px liegt das Regal gesperrt darunter): gespeichert.
+  // Nr. 6: Name tippen, dann Zurück (bis 1100 px liegt das Regal gesperrt darunter): gespeichert. Escape beendet nur
+  // die Eingabe, wie in der GTK-App.
   for (const [g, wie] of [[[390, 844], 'zurueck'], [[768, 1024], 'escape'], [[1100, 800], 'zurueck'], [[1366, 768], 'escape']]) {
     const { p, ctx } = await neu(g);
     await kachel(p, '09').click(); await warte(p, 900);
+    // Am Handy hochkant stecken Name, Interpret und Art unter „Angaben“.
+    const angaben = fach(p).getByRole('button', { name: /^Angaben/ });
+    if (await angaben.count()) { await angaben.first().click(); await warte(p, 500); }
     const feld = fach(p).getByLabel('Name', { exact: true });
     await feld.fill('Oma Lieder 1'); await warte(p, 150);
     if (wie === 'zurueck') await p.goBack(); else await p.keyboard.press('Escape');
     await warte(p, 900);
     const zu = await fach(p).count() === 0;
     const k = await kachel(p, '09').innerText().catch(() => '');
-    ok(zu && k.includes('Oma Lieder 1'), `Nr. 6: ${g.join('x')} ${wie}: Fach zu, Name gespeichert (${k.replace(/\s+/g, ' ').slice(0, 40)})`);
+    if (wie === 'zurueck') ok(zu && k.includes('Oma Lieder 1'), `Nr. 6: ${g.join('x')} ${wie}: Fach zu, Name gespeichert (${k.replace(/\s+/g, ' ').slice(0, 40)})`);
+    else ok(!zu && await feld.inputValue() !== 'Oma Lieder 1' && !k.includes('Oma Lieder 1'), `Nr. 6: ${g.join('x')} ${wie}: beendet nur die Eingabe, alter Name, Fach bleibt offen`);
     await ctx.close();
   }
 }
@@ -193,6 +198,7 @@ if (teil('27')) {
   const { p, ctx } = await neu([390, 844]);
   await zeige(p, 'swneu'); await warte(p, 300);
   await kachel(p, '09').click(); await warte(p, 900);
+  await fach(p).getByRole('button', { name: /^Angaben/ }).click(); await warte(p, 600); // am Handy zugeklappt
   await fach(p).getByLabel('Name', { exact: true }).fill('Halb getippt'); await warte(p, 150);
   // Am Handy liegt das Fach über allem; der Hinweis steht über dem Regal. Den Knopf direkt auslösen wie ein Klick.
   // Die erfundene SD-Karte kommt nach dem Neuladen frisch vom Testserver: was im Katalog stand, wird kurz vorher gemerkt.

@@ -28,14 +28,13 @@ function storage(): Storage {
 describe('the Android app writes cards with the phone', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // Android und Tablet sind gestrichen (GTK-Kern).
-  it.skip('offers the phone first and no QR code for another phone', () => {
+  it('offers the phone first and no QR code for another phone', () => {
     expect(cardMethodsFor(false)).toBe(CARD_METHODS);
     const methods = cardMethodsFor(true);
     expect(methods.map((m) => m.value)).toEqual(['reader', 'box', 'wifi']);
     expect(methods[0].label).toBe('Mit diesem Handy');
     // A tablet is no „Handy“ (audit 0.4 #29).
-    expect(cardMethodsFor(true, 'Tablet')[0]).toMatchObject({ label: 'Mit diesem Tablet', text: 'Halte die Karte an die Rückseite. Das Tablet schreibt sie selbst.' });
+    expect(cardMethodsFor(true, 'Tablet')[0]).toMatchObject({ label: 'Mit diesem Tablet', text: 'Das Tablet schreibt die Karte selbst.' });
   });
 
   it('calls a device with a short side of 600 px or more a tablet, as Android does', async () => {

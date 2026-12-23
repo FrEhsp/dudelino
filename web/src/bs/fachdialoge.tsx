@@ -8,14 +8,15 @@ import './fach.css';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { card, plat, platform, profile, rescan, runRepair, settings, updateCatalog, renumberCover, swapCover, selection, coverUrlFor } from '../app/state';
+import { card, plat, platform, profile, rescan, runRepair, settings, updateCatalog, renumberCover, swapCover, selection, coverUrlFor, workOnCard } from '../app/state';
+import { isCard, isCardGone } from '../app/cardkey';
 import { setCoversAnywhere } from '../app/waiting';
 import { speichereCover } from './coverspeichern';
 import { writeGuard } from '../app/writeguard';
 import { canChangeCard } from '../app/pending';
 import { formatBytes, formatDuration, plural } from '../app/format';
 import { normalizeCover } from '../ui/image';
-import { mimeTypeOf, readTrackInfo } from '../core/library/tags';
+import { extensionOf, mimeTypeOf, readTrackInfo } from '../core/library/tags';
 import { LinkError, linkIn, pictureFromLink, type LinkFetch } from '../core/covers/fromLink';
 import { searchCovers, downloadCoverImage, keepShownOrder, type CoverCandidate } from '../core/stickers/coversearch';
 import { isAbortError } from '../core/stickers/image';
@@ -23,6 +24,9 @@ import { cleanLevelOffset, folderFingerprint, moveExtraCards, rangeCardsTouching
 import type { Issue } from '../core/tonuino/health';
 import { checkRenumbered, checkSwapped, planFix, planRenumberFolder, planSwapFolders, renumberTargets, swapTargets, planReorder } from '../core/tonuino/repair';
 import { folderName, isOutOfOrder, MAX_TRACKS } from '../core/tonuino/sd';
+import { moveTargets, newMoveTarget, planMove } from '../core/tonuino/movetracks';
+import type { CleanTitle } from '../core/library/cleantitles';
+import { moveOnCard } from '../features/box/moveRun';
 import { planPack, type PackPlan, type PackProgress } from '../core/tonuino/pack';
 import { episodeOrder, findSeries, seriesOfTitle, type FoundSeries } from '../core/tonuino/series';
 import { modeByCode } from '../core/tonuino/modes';
@@ -41,7 +45,8 @@ import { cardItems, extraSelection } from '../features/cards/items';
 import { noteWrittenTags, type TrackRow } from '../features/cards/trackTitles';
 import { changedFiles, draftProblem, folderNamesAfter, noteRetagged, setFolderField, setTrackField, settled, suggestTags, withLookup } from '../core/library/tagedit';
 import { lookupAlbumTracks } from '../core/library/tracklookup';
-import { isPlaceholderTitle, lookupFailureMessage } from '../core/stickers/bulkcover';
+import { isPlaceholderTitle, isUnreachable, lookupFailureMessage } from '../core/stickers/bulkcover';
+import { resetServiceHealth } from '../core/covers/net';
 import { ARASAAC_LICENSE_URL, PICTOGRAM_CREDIT, PictogramError, type PictogramHit } from '../core/stickers/arasaac';
 import { findPictograms } from '../features/stickers/pictograms';
 import { pictogramCover } from '../features/stickers/pictogramCover';
@@ -52,10 +57,14 @@ import { addCut, clockTime, commit, gripTime, moveGrip, panView, playableFrom, r
 import { PeakPyramid } from '../features/trim/peaks';
 import { vorherAblegen, vorherFinden, vorherLesen, vorherWeg, type Vorher } from './vorher';
 import type { ByteSource } from '../platform/types';
-import { alleDialogeZu, brauchtKarte, dialog, fehlerText, meldeFehler, meldung, nachladen, schmal, popZu, tab, zeigeFach, zeigeHilfe, zeigeWerkzeug, zeit } from './fenster';
+import { NativeAudio, nativePlayer } from '../ui/nativeAudio';
+import { ablegen } from './ablegen';
+import { alleDialogeZu, brauchtKarte, dialog, fehlerText, meldeFehler, meldung, nachladen, schmal, popZu, setzeSpieler, tab, verwerfenFrage, zeigeFach, zeigeHilfe, zeigeWerkzeug, zeit, beispielOffen, flach, frage, useNeuladenFrage } from './fenster';
 import type { CardState } from '../app/state';
 import { Callout, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Progress, Row, SpinRow, Spinner, SwitchRow, CheckRow } from './ui';
 import { hinzufuegen } from './hinzufuegen';
+import { useGrund, useKey } from './kartenwechsel';
+import tapAdresse from './aufnahmetap.js?url&no-inline';
 
 const AUTO = 'automatisch erkannt';
 const SCHREIBT = 'SD-Karte nicht herausziehen, Dudelino nicht schließen.';
@@ -64,7 +73,7 @@ const db = (x: number) => `${Math.abs(x).toLocaleString('de-DE', { maximumFracti
 const kurz = (t: string) => (t.length > 36 ? `${t.slice(0, 34).trimEnd()} …` : t);
 const namen = (rows: TrackRow[], files: string[]) => { const t = files.map((f) => `„${rows.find((r) => r.file === f)?.title ?? f}“`); return `${t.slice(0, 3).join(', ')}${t.length > 3 ? ' und weitere' : ''}`; };
 export const verpackt = () => card.value?.volume.access === 'snapshot';
-const bleibDran = () => (verpackt() ? PAKET : SCHREIBT);
+export const bleibDran = () => (verpackt() ? PAKET : SCHREIBT);
 
 /**
  * Die SD-Karte für einen Dialog, der sie braucht (am Anfang der Komponente, ein Hook): solange sie da ist die jetzige,
@@ -99,7 +108,8 @@ export interface SpielOpts {
   /** Wohin es von `t` aus weitergeht (über herausgeschnittene Stücke springen); null: Schluss. */
   sprung?: (t: number) => number | null;
 }
-let el: HTMLAudioElement | null = null;
+/** <audio> im Browser, der Spieler des Computers in der Desktop-App (ui/nativeAudio.ts). */
+let el: HTMLAudioElement | NativeAudio | null = null;
 let url = '';
 let lauf = 0;
 
@@ -127,13 +137,21 @@ export const nichtAufKarte = (key: string) => !key.startsWith('fach|');
 export function stoppe() {
   lauf++;
   cancelAnimationFrame(rahmen);
-  if (el) { el.pause(); el.removeAttribute('src'); el.load(); }
+  if (el) { el.pause(); el.removeAttribute('src'); void el.load(); }
   if (url) URL.revokeObjectURL(url);
   el = null; url = '';
   hoeren.value = null;
 }
 let rahmen = 0;
+setzeSpieler((freigeben) => { if (freigeben) stoppe(); else if (el && !el.paused) el.pause(); });
 
+/** Am Handy sagt die Zeile über dem Beispiel nichts von stillen Titeln: einmal beim ersten Abspielen. */
+let stilleGesagt = false;
+function stilleSagen() {
+  if (stilleGesagt || !beispielOffen.peek() || !(schmal.peek() || flach.peek())) return;
+  stilleGesagt = true;
+  meldung('Titel im Beispiel sind still.');
+}
 /** Spielen und Anhalten mit einem Knopf: derselbe Titel hält an oder spielt weiter, ein anderer fängt neu an. */
 export async function spiele(key: string, laden: () => Promise<Blob | ByteSource>, opts: SpielOpts = {}) {
   const h = hoeren.value;
@@ -145,10 +163,25 @@ export async function spiele(key: string, laden: () => Promise<Blob | ByteSource
   const mein = lauf;
   hoeren.value = { key, laeuft: true, at: opts.ab ?? 0, dauer: opts.dauer };
   try {
-    const blob = await alsBlob(await laden(), opts.name);
+    const quelle = await laden();
+    const rust = nativePlayer();
+    const blob = rust ? null : await alsBlob(quelle, opts.name);
     if (mein !== lauf) return;
-    url = URL.createObjectURL(blob);
-    const a = new Audio();
+    let a: HTMLAudioElement | NativeAudio;
+    if (rust) {
+      // Eine Datei auf der Platte öffnet der Spieler selbst, sie geht nicht erst durch das Fenster.
+      a = new NativeAudio(rust);
+      a.setSource(quelle, opts.name);
+      a.addEventListener('error', () => {
+        if (el !== a) return;
+        const text = a.error?.message;
+        stoppe();
+        meldeFehler(`Anhören geht gerade nicht${text ? `: ${text}` : '.'}`);
+      });
+    } else {
+      url = URL.createObjectURL(blob!);
+      a = new Audio();
+    }
     el = a;
     const zeige = () => { if (el === a) hoeren.value = { key, laeuft: !a.paused, at: a.currentTime, dauer: Number.isFinite(a.duration) ? a.duration : opts.dauer }; };
     a.addEventListener('timeupdate', zeige);
@@ -161,7 +194,7 @@ export async function spiele(key: string, laden: () => Promise<Blob | ByteSource
       stoppe();
       if (n) void spiele(n.key, n.laden, n.opts);
     });
-    a.src = url;
+    if (a instanceof HTMLMediaElement) a.src = url;
     if (opts.ab) a.currentTime = opts.ab;
     if (opts.sprung) {
       const f = opts.sprung;
@@ -177,6 +210,7 @@ export async function spiele(key: string, laden: () => Promise<Blob | ByteSource
       rahmen = requestAnimationFrame(schau);
     }
     await a.play();
+    if (key.startsWith('fach|')) stilleSagen();
   } catch (e) {
     if (mein !== lauf) return;
     stoppe();
@@ -242,6 +276,8 @@ export function darfAendern(): boolean {
 
 // ====================================================================== Cover
 
+/** Bilder, die als Cover taugen (Endungen). */
+const BILDER = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
 const QUELLE: Record<string, string> = { itunes: 'iTunes', deezer: 'Deezer', musicbrainz: 'MusicBrainz' };
 export interface CoverWahl { data: Uint8Array; mimeType: string; source: string; kind: 'cd' | 'cassette'; hit?: CoverCandidate; orientation?: 'portrait' }
 const piktoHolen = (url: string, init?: RequestInit) => plat().fetch(url, init);
@@ -250,7 +286,7 @@ const piktoWort = (title: string) => title.replace(/\b(?:Folge|Teil|Nr\.?)\s*\d+
 /** A hit's name without " - Single" or " - EP" (GTK: sauber). */
 export const trefferName = (t: string | undefined) => String(t ?? '').replace(/\s+/g, ' ').replace(/\s+-\s+(Single|EP)$/i, '').trim();
 /** The cover search failed altogether: shown with a "Hilfe" button (web filter), as in „Cover suchen“. */
-const SUCHE_KAPUTT = 'Cover-Suche hat nicht geklappt.';
+const SUCHE_KAPUTT = 'Kein Cover-Dienst hat geantwortet.';
 const ohneNetz = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 /**
@@ -269,6 +305,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
   // Das jetzige Cover immer frisch: die Suche im Hintergrund kann inzwischen eins gespeichert haben (Audit 1, Nr. 39).
   const jetzt = nr ? coverUrlFor(nr) : undefined;
   const [weg, setWeg] = useState<'suche' | 'datei' | 'tags'>('suche');
+  const key = useKey();
   const [kandidat, setKandidat] = useState<CoverWahl | null>(null);
   // Vorschau des gewählten Bilds; eine ältere wird beim Wechsel freigegeben, die letzte beim Schließen (Nr. 40).
   const [vorschau, setVorschau] = useState<string | undefined>(undefined);
@@ -288,7 +325,12 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
   const [busy, setBusy] = useState(false);
   // „Name und Interpret übernehmen“ (GTK 0.4.16): on when the folder lacks a name or an artist. „Ordner 05“ is no name.
   const eintrag = nr ? c?.catalog?.folders[folderName(nr)] : undefined;
-  const [namen, setNamen] = useState(isPlaceholderTitle(eintrag?.title) || !eintrag?.artist?.trim());
+  // Jeder Treffer gibt seine Vorgabe, wie in der GTK-App (N14): an, wenn der Ordner noch keinen Namen hat, oder nur der
+  // Interpret fehlt und der Name gleich bleibt. Von Hand umgelegt gilt es für alle weiteren.
+  const [vonHand, setVonHand] = useState<boolean | null>(null);
+  const namenlos = isPlaceholderTitle(eintrag?.title);
+  const vorgabe = (h: CoverCandidate) => namenlos || (!eintrag?.artist?.trim() && !!h.artist?.trim() && trefferName(h.title).toLowerCase() === (eintrag?.title ?? '').trim().toLowerCase());
+  const namen = vonHand ?? (!!kandidat?.hit && vorgabe(kandidat.hit));
   const wie = useRef(0);
   const suche = useRef<AbortController | null>(null);
   const laden = useRef<AbortController | null>(null);
@@ -356,6 +398,8 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
       }
       return;
     }
+    // Bewusst gesucht: auch Dienste fragen, die eben nicht antworteten (sonst 10 Minuten Pause, N4).
+    resetServiceHealth();
     let frueh: any;
     let gezeigt: CoverCandidate[] = [];
     try {
@@ -368,8 +412,9 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
       if (ctl.signal.aborted) return;
       gezeigt = keepShownOrder(gezeigt, r.candidates);
       setTreffer(gezeigt);
-      // No service answered: one line with „Hilfe“ instead of the addresses for a web filter (Audit 1b C13).
-      if (r.warnings.length) setStatus(ohneNetz() ? { text: 'Keine Verbindung zum Internet.' } : { text: SUCHE_KAPUTT, hilfe: true });
+      // No service answered: one line with „Hilfe“ instead of the addresses for a web filter (Audit 1b C13). One of them
+      // did: say only that not all did, next to what was found (N4).
+      if (r.warnings.length) setStatus(ohneNetz() ? { text: 'Keine Verbindung zum Internet.' } : isUnreachable(r) ? { text: SUCHE_KAPUTT, hilfe: true } : { text: `${gezeigt.length ? '' : 'Nichts gefunden. '}Nicht alle Cover-Dienste haben geantwortet.`, hilfe: true });
       else if (r.notes?.length) setStatus({ text: r.notes.join('\n') });
       else setStatus(gezeigt.length ? null : { text: k === 'cassette' ? 'Keine Kassette mit Bild gefunden.' : 'Nichts gefunden.' });
     } catch (e) {
@@ -479,10 +524,19 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
     return () => document.removeEventListener('paste', f);
   }, [weg]);
   const [drueber, setDrueber] = useState(false);
+  // Desktop-App: ein hineingezogenes Bild kommt über die Plattform, im Dialog egal wohin.
+  useEffect(() => ablegen({
+    nimmt: () => true,
+    dateien: (q) => { const f = q.find((x) => BILDER.includes(extensionOf(x.name))); setWeg('datei'); if (f) void ausQuelle(f); else setLinkFehler('Das ist kein Bild.'); },
+    drueber: setDrueber,
+  }), []);
 
   const datei = async () => {
-    const [f] = await plat().pickFiles({ multiple: false, extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }).catch(() => []);
-    if (!f) return;
+    const [f] = await plat().pickFiles({ multiple: false, extensions: BILDER }).catch(() => []);
+    if (f) await ausQuelle(f);
+  };
+  const ausQuelle = async (f: ByteSource) => {
+    setLinkFehler(null);
     const meins = neueWahl(null);
     try { await nimm(meins, f.blob ?? (await f.read(0, f.size)), mimeTypeOf(f.name) ?? 'image/jpeg', 'Datei'); }
     catch (e) { fehlschlag(meins, messageOf(e)); }
@@ -510,7 +564,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
     if (!nr) { zu(kandidat); return; }
     setBusy(true);
     try {
-      await speichereCover({ folder: nr, data: kandidat.data, mimeType: kandidat.mimeType, source: kandidat.source, orientation: kandidat.orientation });
+      await speichereCover({ folder: nr, data: kandidat.data, mimeType: kandidat.mimeType, source: kandidat.source, orientation: kandidat.orientation }, key);
       const h = kandidat.hit;
       if (mitNamen && h) {
         const name = folderName(nr);
@@ -522,7 +576,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
           if (t) e.title = t;
           if (a) e.artist = a;
           e.updatedAt = Date.now();
-        }, { touchFolders: eintrag ? [] : [nr] });
+        }, { touchFolders: eintrag ? [] : [nr], key });
       }
       meldung(mitNamen ? 'Cover, Name und Interpret gespeichert' : 'Cover gespeichert');
       zu(kandidat);
@@ -531,7 +585,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
   const entfernen = async () => {
     if (!nr) return;
     zu();
-    await setCoversAnywhere([{ folder: nr, data: null }]).catch((e) => meldung(`Entfernen hat nicht geklappt: ${messageOf(e)}`));
+    await setCoversAnywhere([{ folder: nr, data: null }], { key }).catch((e) => meldung(`Entfernen hat nicht geklappt: ${messageOf(e)}`));
   };
 
   const sichtbar = treffer.filter((h) => !kaputt.has(h.thumbUrl));
@@ -561,7 +615,7 @@ function CoverDialog({ nr, query, titel, zu }: { nr?: number; query: string; tit
             {quelle ? <div class="dim-label text-pre">{quelle}</div> : null}
             {nr && kandidat?.hit ? (
               <div class="list-group boxed">
-                <SwitchRow title="Name und Interpret übernehmen" subtitle={[trefferName(kandidat.hit.title), kandidat.hit.artist].filter(Boolean).join(' – ')} checked={namen} onChange={setNamen} />
+                <SwitchRow title="Name und Interpret übernehmen" subtitle={[trefferName(kandidat.hit.title), kandidat.hit.artist].filter(Boolean).join(' – ')} checked={namen} onChange={setVonHand} />
               </div>
             ) : null}
           </div>
@@ -666,6 +720,7 @@ export function nummerDialog(nr: number) {
 
 function NummerDialog({ nr, zu }: { nr: number; zu: () => void }) {
   const s = useKarte();
+  const key = useKey();
   const titleOf = (n: number) => s.catalog?.folders[folderName(n)]?.title ?? `Ordner ${folderName(n)}`;
   const title = titleOf(nr);
   const frei = useMemo(() => renumberTargets(s.scan!, s.catalog), []);
@@ -706,9 +761,10 @@ function NummerDialog({ nr, zu }: { nr: number; zu: () => void }) {
     const ids = [...extrasOf(nr), ...(swap ? extrasOf(to) : [])].map((x) => x.id);
     let moved: string[] = [];
     try {
-      if (swap && s.catalog?.swap) await updateCatalog((cc) => { delete cc.swap; });
+      if (swap && s.catalog?.swap) await updateCatalog((cc) => { delete cc.swap; }, { key });
       const run = await runRepair(plan, {
         kind: 'repair',
+        key,
         onProgress: (p) => setLauf({ text: `${was} ${bleibDran()}`, wert: p.total ? p.done / p.total : 0 }),
         ...(swap ? {} : { prepare: (cc: any, done: any[]) => { if (done.length) moved = moveExtraCards(cc, nr, to); } }),
         folders: (done) => (done.length ? (swap ? [nr, to] : [to]) : []),
@@ -717,7 +773,7 @@ function NummerDialog({ nr, zu }: { nr: number; zu: () => void }) {
       if (run.result.error) {
         if (swap && scan?.tempDirs.some((t: any) => t.swap)) {
           const fix = planFix(scan, { kind: 'recover-temp' } as any, { pureNumbers: settings.value.pureNumbers, catalog: card.value?.catalog } as any);
-          if (fix.steps.length) scan = (await runRepair(fix, { kind: 'repair' }).catch(() => undefined))?.scan;
+          if (fix.steps.length) scan = (await runRepair(fix, { kind: 'repair', key }).catch(() => undefined))?.scan;
         }
         if (!swap || !scan || scan.tempDirs.length || checkSwapped(vorher, vorherB!, scan)) {
           setProblem(swap ? (!scan || scan.tempDirs.length ? `Der Tausch wurde unterbrochen: ${run.result.error.message}` : `Ordner ${name} und ${target} haben noch ihre alten Nummern: ${run.result.error.message}`) : `Ordner ${name} hat noch seine alte Nummer: ${run.result.error.message}`);
@@ -725,13 +781,15 @@ function NummerDialog({ nr, zu }: { nr: number; zu: () => void }) {
           return;
         }
       }
-      if (swap) await swapCover(nr, to).catch(() => undefined); else await renumberCover(nr, to).catch(() => undefined);
+      let cover = '';
+      try { if (swap) await swapCover(nr, to, key); else await renumberCover(nr, to, key); } catch (e) { cover = messageOf(e); }
       selection.value = new Set(swap ? [nr, to] : [to]);
       extraSelection.value = new Set(swap ? ids : moved);
       zu();
       zeigeFach(to);
       const p = scan ? (swap ? checkSwapped(vorher, vorherB!, scan) : checkRenumbered(vorher, scan, to)) : 'SD-Karte ließ sich danach nicht neu einlesen.';
       meldung(p ? `Ordner ${target} prüfen: ${p}` : swap ? `„${title}“ ist jetzt Ordner ${target}, „${other}“ Ordner ${name}. Karten neu einrichten.` : `„${title}“ ist jetzt Ordner ${target}. Karte neu einrichten.`);
+      if (cover) meldeFehler(`${swap ? 'Die Cover ließen' : 'Das Cover ließ'} sich nicht neu ablegen: ${cover}`);
     } catch (e) { setProblem(`Das hat nicht geklappt: ${messageOf(e)}`); setLauf(null); }
   };
   return (
@@ -753,6 +811,149 @@ function NummerDialog({ nr, zu }: { nr: number; zu: () => void }) {
   );
 }
 
+// ====================================================================== Titel in einen anderen Ordner, Namen aufräumen
+
+/** „In anderen Ordner …“: Titel hinter die eines anderen Ordners legen, oder in einen neuen (verschiebeDialog in fachdialoge.ts der GTK-App). */
+export function verschiebeDialog(nr: number, files: string[], rows: TrackRow[]) {
+  if (!card.value?.scan || !files.length || !darfAendern()) return;
+  void dialog((zu) => <VerschiebeDialog nr={nr} files={files} rows={rows} zu={zu} />, { karte: true });
+}
+
+function VerschiebeDialog({ nr, files, rows, zu }: { nr: number; files: string[]; rows: TrackRow[]; zu: () => void }) {
+  const s = useKarte();
+  const key = useKey();
+  // Ziele vom Öffnen: beim Verschieben ändert sich die SD-Karte unter dem Dialog.
+  const { ziele, frei } = useMemo(() => ({ ziele: moveTargets(s.scan!, s.catalog ?? null, nr), frei: newMoveTarget(s.scan!, s.catalog ?? null) }), []);
+  const [to, setTo] = useState<number | null>(null);
+  const [name, setName] = useState('');
+  const [suche, setSuche] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [lauf, setLauf] = useState<{ text: string; wert: number; ordnet?: boolean } | null>(null);
+  const ctrl = useRef<AbortController | null>(null);
+  const planFuer = (n: number) => planMove({ scan: s.scan!, catalog: s.catalog ?? null, from: nr, files, to: n, pureNumbers: settings.value.pureNumbers, freeBytes: verpackt() ? undefined : s.info?.freeBytes, clusterSize: s.info?.clusterSize });
+  const plan = to !== null && !lauf ? planFuer(to) : null;
+  const geht = !!plan && !plan.problem;
+  const liste = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (to !== null && to === frei) liste.current?.querySelector<HTMLInputElement>('.entry-row input')?.focus(); }, [to]);
+  const woerter = suche.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean);
+  const passt = (titel: string, n: number) => n === to || woerter.every((w) => `${titel} ${folderName(n)}`.toLocaleLowerCase('de').includes(w));
+  const zeigeZiele = ziele.filter((z) => passt(z.title, z.number));
+  const zeigeNeu = frei !== undefined && passt('Neuer Ordner', frei);
+  const los = async () => {
+    if (to === null || lauf) return;
+    const p = planFuer(to);
+    if (p.problem) { setProblem(p.problem); return; }
+    const titel = p.created ? name.trim() || `Ordner ${folderName(to)}` : ziele.find((z) => z.number === to)!.title;
+    stoppeWenn(imOrdner(nr));
+    const c = (ctrl.current = new AbortController());
+    setProblem(null);
+    setLauf({ text: `Titel werden kopiert … ${bleibDran()}`, wert: 0 });
+    try {
+      const aus = await moveOnCard(p, {
+        rows, title: titel, signal: c.signal, key,
+        onProgress: (d, t) => setLauf({ text: `Titel werden kopiert … ${formatBytes(d)} von ${formatBytes(t)}. ${bleibDran()}`, wert: t ? d / t : 0 }),
+        // Ab hier sind sie im neuen Ordner: Abbrechen ließe sie doppelt liegen.
+        onTidy: () => setLauf({ text: `Der alte Ordner wird neu nummeriert … ${bleibDran()}`, wert: 1, ordnet: true }),
+      });
+      zu();
+      const karten = aus.cards ? ` ${aus.cards === 1 ? 'Eine Karte spielt' : `${aus.cards} Karten spielen`} einzelne Titel daraus: neu beschreiben.` : '';
+      if (aus.error) meldeFehler(aus.error);
+      else meldung(`${plural(files.length, 'Titel', 'Titel')} nach „${kurz(titel)}“ verschoben.${karten}`, { label: 'Ordner öffnen', tun: () => { popZu(); tab.value = 'box'; zeigeFach(to); } }, 8);
+    } catch (e) {
+      setLauf(null);
+      if (c.signal.aborted) meldung('Abgebrochen. Alle Titel liegen noch im alten Ordner.');
+      else setProblem(`Nichts verschoben: ${messageOf(e)}`);
+    }
+  };
+  const zeile = (n: number, titel: string, unter: string | undefined, an: boolean) => (
+    <CheckRow key={n} radio name="verschiebe-ziel" title={titel} subtitle={unter} checked={to === n} disabled={!an || !!lauf} onChange={() => { setTo(n); setProblem(null); }} suffix={<span class="dim-label numeric">{folderName(n)}</span>} />
+  );
+  return (
+    <Dialog
+      titel={files.length === 1 ? 'Titel verschieben' : `${files.length} Titel verschieben`}
+      zu={zu}
+      fest={!!lauf}
+      enter={geht ? () => void los() : undefined}
+      footer={
+        <>
+          {lauf ? <div class="w-100"><Fortschritt text={lauf.text} wert={lauf.wert} /></div> : null}
+          <Knopf disabled={!!lauf?.ordnet} onClick={() => (lauf ? ctrl.current?.abort() : zu())}>Abbrechen</Knopf>
+          <Knopf art="suggested" busy={!!lauf} disabled={!geht} onClick={() => void los()}>Verschieben</Knopf>
+        </>
+      }
+    >
+      <Problem text={problem ?? plan?.problem ?? null} />
+      {ziele.length > 6 ? (
+        <div class="search-entry mb-3">
+          <Icon name="search" />
+          <input class="form-control" type="search" placeholder="Ordner suchen" aria-label="Ordner suchen" value={suche} disabled={!!lauf} onInput={(e) => setSuche(e.currentTarget.value)}
+            // Enter wählt den einzigen Treffer.
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              const da = [...(zeigeNeu ? [frei!] : []), ...zeigeZiele.filter((z) => z.room >= files.length).map((z) => z.number)];
+              if (da.length === 1) setTo(da[0]);
+            }} />
+        </div>
+      ) : null}
+      {zeigeNeu || zeigeZiele.length ? (
+        <div class="list-group boxed mb-3" role="radiogroup" aria-label="Ordner" ref={liste}>
+          {zeigeNeu ? zeile(frei!, 'Neuer Ordner', undefined, true) : null}
+          {zeigeNeu && to === frei ? <EntryRow title="Name des neuen Ordners" value={name} disabled={!!lauf} onInput={setName} /> : null}
+          {zeigeZiele.map((z) => zeile(z.number, z.title, z.room >= files.length ? plural(z.tracks, 'Titel', 'Titel') : z.room ? `Nur noch Platz für ${plural(z.room, 'Titel', 'Titel')}` : 'Voll', z.room >= files.length))}
+        </div>
+      ) : <Satz dim>Kein Ordner gefunden</Satz>}
+    </Dialog>
+  );
+}
+
+/** „Namen aufräumen …“: jetzt und danach je Titel, mit Haken (namenDialog in fachdialoge.ts der GTK-App). */
+/** „Namen aufräumen …“. `wer`: Interpret, der vor den Titeln steht und im Ordner noch fehlt. */
+export function namenDialog(nr: number, vorschlaege: CleanTitle[], wer?: string) {
+  if (!vorschlaege.length || !darfAendern()) return;
+  void dialog((zu) => <NamenDialog nr={nr} vorschlaege={vorschlaege} wer={wer} zu={zu} />, { karte: true });
+}
+
+function NamenDialog({ nr, vorschlaege, wer, zu }: { nr: number; vorschlaege: CleanTitle[]; wer?: string; zu: () => void }) {
+  const key = useKey();
+  const [mitWer, setMitWer] = useState(true);
+  const [an, setAn] = useState<ReadonlySet<string>>(() => new Set(vorschlaege.map((v) => v.file)));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const los = async () => {
+    const l = vorschlaege.filter((v) => an.has(v.file));
+    if (!l.length || busy) return;
+    setBusy(true);
+    const ordner = folderName(nr);
+    try {
+      await updateCatalog((cat) => {
+        const e = cat.folders[ordner] ?? (cat.folders[ordner] = emptyEntry(nr));
+        for (const v of l) {
+          const t = e.tracks.find((x) => x.file.toLowerCase() === v.file.toLowerCase());
+          if (t) { t.title = v.title; delete t.titleAuto; } else e.tracks.push({ file: v.file, title: v.title });
+        }
+        if (wer && mitWer && !e.artist) e.artist = wer;
+        e.updatedAt = Date.now();
+      }, { touchFolders: [nr], key });
+      zu();
+      meldung(`${plural(l.length, 'Name', 'Namen')} aufgeräumt`);
+    } catch (e) { setBusy(false); setProblem(`Speichern hat nicht geklappt: ${messageOf(e)}`); }
+  };
+  const alle = an.size === vorschlaege.length;
+  return (
+    <Dialog titel="Namen aufräumen" zu={zu} footer={<><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" busy={busy} disabled={!an.size} onClick={() => void los()}>{an.size ? `Übernehmen (${an.size})` : 'Übernehmen'}</Knopf></>}>
+      <Problem text={problem} />
+      {wer ? <Group><CheckRow title={wer} subtitle="Interpret für den Ordner" checked={mitWer} onChange={setMitWer} /></Group> : null}
+      <Group title={plural(vorschlaege.length, 'Vorschlag', 'Vorschläge')} suffix={vorschlaege.length > 2 ? <Knopf art="flat" onClick={() => setAn(new Set(alle ? [] : vorschlaege.map((v) => v.file)))}>{alle ? 'Keine auswählen' : 'Alle auswählen'}</Knopf> : undefined}>
+        {vorschlaege.map((v) => (
+          <CheckRow key={v.file} title={v.title} subtitle={`Jetzt: ${v.was}`} checked={an.has(v.file)} suffix={<span class="dim-label numeric">{String(v.number).padStart(3, '0')}</span>}
+            onChange={(ja) => { const n = new Set(an); if (ja) n.add(v.file); else n.delete(v.file); setAn(n); }} />
+        ))}
+      </Group>
+    </Dialog>
+  );
+}
+
 // ====================================================================== Lautstärke anpassen, Kleiner machen
 
 export function tonDialog(nr: number, job: 'level' | 'shrink', rows: TrackRow[]) {
@@ -762,6 +963,7 @@ export function tonDialog(nr: number, job: 'level' | 'shrink', rows: TrackRow[])
 
 function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink'; rows: TrackRow[]; zu: () => void }) {
   useKarte();
+  const key = useKey();
   const name = folderName(nr);
   const entry = card.value?.catalog?.folders[name];
   const mp3s = rows.filter((r) => isMp3(r.file));
@@ -779,15 +981,15 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
   useEffect(() => () => ctrl.current?.abort(), []);
 
   const messen = async (mod: NonNullable<typeof h>, analyze: boolean) => {
-    const s = card.value;
-    if (!s) return null;
     const c = (ctrl.current = new AbortController());
     setProblem(null);
     setLauf({ text: 'Titel werden gemessen …', wert: 0 });
     try {
-      const dir = await s.volume.root.dir(name);
-      const files = await Promise.all(mp3s.map(async (r) => ({ file: r.file, source: await dir.source(r.file) })));
-      return await mod.measureFolder(files, plat().audio, { analyze, signal: c.signal, onProgress: (f: number) => setLauf({ text: 'Titel werden gemessen …', wert: f }) });
+      return await workOnCard(key, async (root) => {
+        const dir = await root.dir(name);
+        const files = await Promise.all(mp3s.map(async (r) => ({ file: r.file, source: await dir.source(r.file) })));
+        return mod.measureFolder(files, plat().audio, { analyze, signal: c.signal, onProgress: (f: number) => setLauf({ text: 'Titel werden gemessen …', wert: f }) });
+      });
     } catch (e) { if (!c.signal.aborted) setProblem(`Die Titel ließen sich nicht lesen. ${messageOf(e)}`); return null; }
     finally { setLauf(null); }
   };
@@ -803,7 +1005,7 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
   const merke = async (wert: number) => {
     if (levelOffsetOf(card.value?.catalog?.folders[name]) === wert) return true;
     const known = !!card.value?.catalog?.folders[name];
-    try { await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); e.levelOffsetDb = cleanLevelOffset(wert); e.updatedAt = Date.now(); }, { touchFolders: known ? [] : [nr] }); return true; }
+    try { await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); e.levelOffsetDb = cleanLevelOffset(wert); e.updatedAt = Date.now(); }, { touchFolders: known ? [] : [nr], key }); return true; }
     catch (e) { setProblem(`Speichern hat nicht geklappt: ${messageOf(e)}`); return false; }
   };
   const ausfuehren = async (m: any[], p: any) => {
@@ -817,11 +1019,11 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
     const tun = job === 'level' ? 'Lautstärke wird angepasst' : 'Titel werden kleiner gemacht';
     setLauf({ text: `${tun} …`, wert: 0 });
     try {
-      const dir = await s.volume.root.dir(name);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+        const dir = await root.dir(name);
         try { await h.runFolderPlan(dir, m, p, { audio: plat().audio, signal: c.signal, into: result, onFile: (done: number, total: number, fraction: number) => setLauf({ text: `${tun} … ${Math.min(done + 1, total)} von ${total}. ${bleibDran()}`, wert: (done + fraction) / Math.max(1, total) }) } as any); }
-        finally { await afterRewrite(dir, nr, before, result.written); }
-      });
+        finally { await afterRewrite(dir, nr, before, result.written, key); }
+      }));
     } catch (e) { failure = e; }
     setLauf(null);
     const titleOf = (f: string) => `„${rows.find((r) => r.file === f)?.title ?? f}“`;
@@ -833,6 +1035,7 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
     const n = result.written.length, later = verpackt() ? ' Kommt mit dem nächsten Paket auf die SD-Karte.' : '';
     if (job === 'level' && (n || !c.signal.aborted)) await merke(p.offsetDb);
     if (!n) meldung(`Nichts geändert. ${c.signal.aborted ? 'Angehalten, bevor ein Titel fertig war.' : 'Kein Titel ließ sich ändern.'}${left}`);
+    else if (p.each) meldung(`Lautstärke angeglichen: ${plural(n, 'Titel', 'Titel')} geändert.${later}${left}`);
     else if (job === 'level') { const ch = p.gain?.convertDb ?? 0; meldung(`${p.offsetDb === 0 ? 'Lautstärke angeglichen' : p.offsetDb < 0 ? 'Ordner ist leiser gestellt' : 'Ordner ist lauter gestellt'}: ${plural(n, 'Titel ist', 'Titel sind')} jetzt ${db(ch)} ${ch > 0 ? 'lauter' : 'leiser'}.${later}${left}`); }
     else { const v = result.written.reduce((a, w) => a + w.oldSize, 0), d = result.written.reduce((a, w) => a + w.size, 0); meldung(`${d < v ? `Ordner ist kleiner: vorher ${formatBytes(v)}, jetzt ${formatBytes(d)}` : `Kein Platz gespart: ${formatBytes(d)}`}.${later}${left}`); }
     zu();
@@ -848,12 +1051,12 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
     // Beim Messen sagt es die Fortschrittszeile darunter; hier nichts doppelt (Audit 1, Nr. 65).
     if (!measured || !h) satz = lauf || problem ? rest.trim() : `${plural(mp3s.length, 'Titel wird', 'Titel werden')} gemessen …${rest}`;
     else {
-      const plan = h.planLevel(measured, { boostQuietMp3: settings.value.boostQuietMp3, bitrateKbps: settings.value.bitrateKbps, offsetDb: offset });
+      const plan = h.planLevel(measured, { boostQuietMp3: settings.value.boostQuietMp3, bitrateKbps: settings.value.bitrateKbps, offsetDb: offset, groups: h.cardLoudnessGroups(measured, entry) });
       const changes = plan.actions.some((a: any) => a.kind !== 'keep');
       const keepOnly = !!plan.already && offset !== saved;
       const kept = offset ? 'Gilt auch für Titel, die später dazukommen.' : '';
       kann = changes || keepOnly;
-      knopf = keepOnly && !changes ? 'Übernehmen' : plan.offsetDb === 0 ? 'Angleichen' : (plan.gain?.convertDb ?? 0) > 0 ? 'Lauter machen' : 'Leiser machen';
+      knopf = keepOnly && !changes ? 'Übernehmen' : plan.offsetDb === 0 || plan.each ? 'Angleichen' : (plan.gain?.convertDb ?? 0) > 0 ? 'Lauter machen' : 'Leiser machen';
       los = async () => {
         if (!changes) { if (await merke(offset)) { const note = levelNote(offset); meldung(note ? `Ordner ist ${note}. Neue Titel bekommen das auch.` : 'So laut wie die anderen. Neue Titel bekommen das auch.'); zu(); } return; }
         await ausfuehren(measured, plan);
@@ -863,9 +1066,15 @@ function TonDialog({ nr, job, rows, zu }: { nr: number; job: 'level' | 'shrink';
         satz = !offset ? `Ordner hat schon die richtige Lautstärke.${saved ? ' Leiser- oder Lauterstellen wird aufgehoben.' : ''}${rest}` : `Ordner hat schon diese Lautstärke.${rest}`;
         if (offset && offset !== saved) klein = kept;
       } else {
-        const gn = plan.gain!, louder = gn.convertDb > 0, n = plan.actions.filter((a: any) => a.kind !== 'keep').length;
+        const n = plan.actions.filter((a: any) => a.kind !== 'keep').length;
         if (!n) satz = `${offset ? 'So laut' : 'So laut wie die anderen Titel'} geht nur mit „Leise MP3s lauter machen“ in den Einstellungen.${rest}`;
-        else {
+        else if (plan.each) {
+          // Lieder aus verschiedenen Alben: jedes für sich, wie beim Hinzufügen.
+          const lauter = plan.each.filter((e) => (e.gain?.convertDb ?? 0) > 0).reduce((x, e) => x + e.files.length, 0), um = plan.actions.filter((a: any) => a.kind === 'convert').length, fest = mp3s.length - n;
+          satz = `Lieder aus verschiedenen Alben, jedes für sich: ${[lauter ? `${lauter} lauter` : '', n - lauter > 0 ? `${n - lauter} leiser` : ''].filter(Boolean).join(', ')}.${fest > 0 ? ` ${fest} ${fest === 1 ? 'bleibt, wie er ist' : 'bleiben, wie sie sind'}.` : ''}${rest}`;
+          klein = [um ? `${plural(um, 'Titel wird', 'Titel werden')} neu umgewandelt, die lautesten Stellen etwas gedämpft.` : 'Ohne Qualitätsverlust.', kept].filter(Boolean).join(' ');
+        } else {
+          const gn = plan.gain!, louder = gn.convertDb > 0;
           satz = `${offset ? `Ziel: etwa ${db(offset)} ${offset < 0 ? 'leiser' : 'lauter'} als die anderen Titel. ` : `Ordner ist ${louder ? 'leiser' : 'lauter'} als die anderen Titel. `}${n === 1 ? 'Der Titel wird' : `Alle ${n} Titel werden`} um ${db(gn.convertDb)} ${louder ? 'lauter' : 'leiser'}.${rest}`;
           klein = [gn.boosted ? 'Die Titel werden neu umgewandelt, die lautesten Stellen etwas gedämpft.' : 'Ohne Qualitätsverlust.', gn.quietDb && gn.quietDb >= 1 ? `Bleibt etwa ${db(gn.quietDb)} leiser, sonst würde es übersteuern.` : '', kept].filter(Boolean).join(' ');
         }
@@ -931,6 +1140,7 @@ export function ansageDialog(nr: number, mode: 'add' | 'remove', rows: TrackRow[
 
 function AnsageDialog({ nr, mode, rows, zu }: { nr: number; mode: 'add' | 'remove'; rows: TrackRow[]; zu: () => void }) {
   const karte = useKarte();
+  const key = useKey();
   const name = folderName(nr);
   const speech = platform.value?.speech;
   const [withNumber, setWithNumber] = useState(false);
@@ -981,8 +1191,8 @@ function AnsageDialog({ nr, mode, rows, zu }: { nr: number; mode: 'add' | 'remov
     const sag = (i: number) => setLauf({ text: `${mode === 'add' ? 'Ansagen werden eingesprochen' : 'Ansagen werden entfernt'} … ${i} von ${files.length}. ${bleibDran()}`, wert: i / Math.max(1, files.length) });
     sag(0);
     try {
-      const dir = await s.volume.root.dir(name);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+        const dir = await root.dir(name);
         for (let i = 0; i < files.length && !c.signal.aborted; i++) {
           const f = files[i];
           try {
@@ -999,13 +1209,13 @@ function AnsageDialog({ nr, mode, rows, zu }: { nr: number; mode: 'add' | 'remov
             }
           } catch (e) {
             if (isAbortError(e)) break;
-            if (stimmeWeg || isWriteDenied(e) || isAccessLost(e)) { failure = e; break; }
+            if (stimmeWeg || isWriteDenied(e) || isAccessLost(e) || isCardGone(e)) { failure = e; break; }
             skipped.push(f);
           }
           sag(i + 1);
         }
-        await afterRewrite(dir, nr, before, written);
-      });
+        if (!isCardGone(failure)) await afterRewrite(dir, nr, before, written, key);
+      }));
     } catch (e) { failure ??= e; }
     setLauf(null);
     if (failure && !isAbortError(failure)) { setProblem(`${messageOf(failure)}${written.length ? ` ${plural(written.length, 'Titel ist', 'Titel sind')} schon fertig.` : ' Es wurde nichts geändert.'}`); return; }
@@ -1057,11 +1267,14 @@ function AnsageDialog({ nr, mode, rows, zu }: { nr: number; mode: 'add' | 'remov
 
 export function infoDialog(nr: number, focus: string | undefined, rows: TrackRow[]) {
   if (!card.value || !darfAendern()) return;
-  void dialog((zu) => <InfoDialog nr={nr} focus={focus} rows={rows} zu={zu} />, { karte: true });
+  void dialog((zu) => <InfoDialog nr={nr} focus={focus} rows={rows} zu={zu} />);
 }
 
 function InfoDialog({ nr, focus, rows, zu }: { nr: number; focus?: string; rows: TrackRow[]; zu: () => void }) {
-  const s = useKarte();
+  // Bleibt bei einem Kartenwechsel offen, damit nichts Getipptes verloren geht; nur „Speichern“ ist dann zu.
+  const s = useRef(card.peek() as CardState).current;
+  const key = useKey();
+  const grund = useGrund();
   const name = folderName(nr);
   const entry = s.catalog?.folders[name];
   const title = entry?.title ?? `Ordner ${name}`;
@@ -1107,36 +1320,45 @@ function InfoDialog({ nr, focus, rows, zu }: { nr: number; focus?: string; rows:
     } catch (e) { if (!isAbortError(e)) setProblem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
     finally { setSucht(false); }
   };
+  /** Der Ordner ging inzwischen weg (in einem anderen Tab gelöscht): sagen und schließen, statt nichts zu tun. */
+  const ordnerWeg = () => {
+    const c = card.peek();
+    if (!c?.scan || !key || !isCard(c, key) || c.scan.folders.some((x) => x.number === nr)) return false;
+    meldeFehler(`Nicht gespeichert: Ordner ${name} gibt es auf der SD-Karte nicht mehr.`);
+    zu();
+    return true;
+  };
   const speichern = async () => {
     const changes = changedFiles(draft, current.current as any);
     const before = card.value?.scan?.folders.find((x) => x.number === nr);
-    if (!changes.length || !before) return;
+    if (!changes.length || ordnerWeg()) return;
+    if (!before) { setProblem('Ordner nicht mehr auf der SD-Karte.'); return; }
     stoppeWenn(imOrdner(nr));
     stop.current = false; setProblem(null);
     setLauf({ text: 'Infos werden gespeichert …', wert: 0 });
     let r: any;
     try {
-      const dir = await s.volume.root.dir(name);
-      r = await writeGuard.during('tags', async () => {
+      r = await writeGuard.during('tags', () => workOnCard(key, async (root) => {
+        const dir = await root.dir(name);
         const res = await writeTagChanges(dir, changes, { stop: () => stop.current, onProgress: (done: number, total: number) => setLauf({ text: `Infos werden gespeichert … ${done} von ${total}`, wert: done / Math.max(1, total) }) });
         if (res.written.length) {
           try {
             await removeTwins(dir, res.written.map((w: any) => w.file)).catch(() => undefined);
-            let scan = await rescan().catch(() => undefined);
-            if (!verpackt() && !isOutOfOrder(before.tracks)) { const now = scan?.folders.find((x) => x.number === nr); if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(s.volume.root, scan, [nr]).catch(() => undefined))?.scan ?? scan; }
+            let scan = await rescan(key).catch(() => undefined);
+            if (!verpackt() && !isOutOfOrder(before.tracks)) { const now = scan?.folders.find((x) => x.number === nr); if (now && isOutOfOrder(now.tracks)) scan = (await fixOrder(root, scan, [nr], key).catch(() => undefined))?.scan ?? scan; }
             const after = scan?.folders.find((x) => x.number === nr);
             const sizes = new Map(res.written.map((w: any) => [w.file.toLowerCase(), w.size]));
             const afterPrint = after ? folderFingerprint(after) : folderFingerprint({ ...before, tracks: before.tracks.map((t) => ({ ...t, size: (sizes.get(t.name.toLowerCase()) as number) ?? t.size })) });
             const known = !!card.value?.catalog?.folders[name];
             // Angehalten oder nicht überall geklappt: Name und Interpret des Ordners bleiben, bis alle Dateien sie haben (Audit 2, Nr. 7).
             const names = res.skipped.length || res.failed.length ? undefined : folderNamesAfter(card.value?.catalog?.folders[name]?.title, start.current, draft);
-            await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); noteRetagged(e, res.written, { fingerprint: { before: folderFingerprint(before), after: afterPrint }, names }); }, { touchFolders: known ? [] : [nr] });
+            await updateCatalog((c) => { const e = c.folders[name] ?? (c.folders[name] = emptyEntry(nr)); noteRetagged(e, res.written, { fingerprint: { before: folderFingerprint(before), after: afterPrint }, names }); }, { touchFolders: known ? [] : [nr], key });
             noteWrittenTags(s.volume.id, name, res.written.map((w: any) => ({ file: w.file, oldSize: w.oldSize, size: w.size, title: w.tags.title, artist: w.tags.artist, albumArtist: w.tags.albumArtist })));
           } catch (e) { meldeFehler(`Die Dateien haben die neuen Infos, die Übersicht ließ sich aber nicht speichern. ${messageOf(e)}`); }
         }
         return res;
-      });
-    } catch (e) { setLauf(null); setProblem(`Gespeichert wurde nichts. ${messageOf(e)}`); return; }
+      }));
+    } catch (e) { setLauf(null); if (!ordnerWeg()) setProblem(`Gespeichert wurde nichts. ${messageOf(e)}`); return; }
     setLauf(null);
     const total = r.written.length + r.failed.length + r.skipped.length;
     if (!r.failed.length) { meldung(!r.skipped.length ? `Titel-Infos gespeichert. ${plural(r.written.length, 'Datei hat', 'Dateien haben')} die neuen Infos.` : `Angehalten: ${r.written.length} von ${total} Dateien haben die neuen Infos.`); zu(); return; }
@@ -1145,15 +1367,19 @@ function InfoDialog({ nr, focus, rows, zu }: { nr: number; focus?: string; rows:
     const first = r.failed[0];
     setProblem([r.written.length ? `${r.written.length} von ${total} Dateien haben die neuen Infos.` : 'Keine Datei hat die neuen Infos bekommen.', `Nicht geklappt hat es bei ${namen(rows, r.failed.map((f: any) => f.file))}. ${failedFileLine(messageOf(first.error), r.written.length > 0, first.file)}`].join(' '));
   };
+  // Getipptes und Gefundenes; wieder zurückgetippt zählt nicht.
+  const inhalt = (d: any) => JSON.stringify([d.artist, d.album, d.albumArtist, d.year, d.genre].map((x) => x?.value ?? '').concat(d.tracks.flatMap((t: any) => [t.title, t.track, t.artist, t.album].map((x) => x?.value ?? ''))));
+  const ab = () => void verwerfenFrage(!!draft && inhalt(draft) !== inhalt(start.current), zu);
   const i = draft && focus ? draft.tracks.findIndex((t: any) => t.file === focus) : -1;
   return (
     <Dialog
       titel="Titel-Infos bearbeiten"
       groesse="lg"
-      zu={lauf ? () => (stop.current = true) : zu}
-      footer={lauf ? <AnhaltenKnopf onClick={() => { stop.current = true; }} /> : <><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!ch.length || !!dp} onClick={() => void speichern()}>Speichern</Knopf></>}
+      enter={!lauf && ch.length && !dp && !grund ? () => void speichern() : undefined}
+      zu={lauf ? () => (stop.current = true) : ab}
+      footer={lauf ? <AnhaltenKnopf onClick={() => { stop.current = true; }} /> : <><Knopf onClick={ab}>Abbrechen</Knopf><Knopf art="suggested" disabled={!ch.length || !!dp || !!grund} onClick={() => void speichern()}>Speichern</Knopf></>}
     >
-      <Problem text={problem ?? (dp ? (dp.field === 'year' ? 'Das Jahr ist keine Jahreszahl.' : 'Eine Nummer ist keine Zahl.') : null)} />
+      <Problem text={problem ?? grund ?? (dp ? (dp.field === 'year' ? 'Das Jahr ist keine Jahreszahl.' : 'Eine Nummer ist keine Zahl.') : null)} />
       {lesen !== null ? <Fortschritt text="Infos werden gelesen …" wert={lesen} /> : null}
       {draft ? (
         <>
@@ -1272,6 +1498,7 @@ export function SchnittEditor({ source, k, initial, cutFrom, onChange, disabled,
     g.clearRect(0, 0, W, H);
     const st = getComputedStyle(c);
     const ak = st.getPropertyValue('--adw-accent').trim() || '#7b3fa0';
+    const griffFarbe = st.getPropertyValue('--schnitt-griff').trim() || ak;
     const fg = st.color;
     const x = (t: number) => ((t - ansicht.fromSec) / (ansicht.toSec - ansicht.fromSec)) * W;
     const oben = LINEAL, hh = H - LINEAL, mitte = oben + hh / 2;
@@ -1303,7 +1530,7 @@ export function SchnittEditor({ source, k, initial, cutFrom, onChange, disabled,
     g.globalAlpha = 1;
     const griff = (s: number, rechts: boolean, aktiv: boolean) => {
       const gx = x(s); if (gx < -GRIFF_PX || gx > W + GRIFF_PX) return;
-      g.fillStyle = ak;
+      g.fillStyle = griffFarbe;
       g.fillRect(gx - (aktiv ? 2.5 : 1.5), oben, aktiv ? 5 : 3, hh);
       const bw = 12, bh = 34, bx = rechts ? gx - 1.5 : gx - bw + 1.5, y0 = mitte - bh / 2;
       g.beginPath(); (g as any).roundRect ? (g as any).roundRect(bx, y0, bw, bh, 4) : g.rect(bx, y0, bw, bh); g.fill();
@@ -1424,7 +1651,7 @@ export function SchnittEditor({ source, k, initial, cutFrom, onChange, disabled,
         {!ganzZu ? <input type="range" class="form-range schnitt-rollen" min={0} max={Math.max(0, lang - spanne)} step={spanne / 100} value={ansicht.fromSec} aria-label="Ausschnitt verschieben" onInput={(e) => setAnsicht(panView(ansicht, Number(e.currentTarget.value) - ansicht.fromSec, lang))} /> : null}
       </div>
       <div class="schnitt-leiste">
-        <Knopf art="suggested" circular icon={h?.laeuft ? 'pause-fill' : 'play-fill'} label={h?.laeuft ? 'Anhalten (Leertaste)' : 'Abspielen (Leertaste)'} class="schnitt-spiel" onClick={() => abspielen()} />
+        <Knopf art={__DESK__ === 'mac' ? 'default' : 'suggested'} circular icon={h?.laeuft ? 'pause-fill' : 'play-fill'} label={h?.laeuft ? 'Anhalten (Leertaste)' : 'Abspielen (Leertaste)'} class="schnitt-spiel" onClick={() => abspielen()} />
         <span class="schnitt-uhr numeric">{clockTime(zug ? gripTime(zug.edit, zug.griff) : kopf)}</span>
         <span class="btn-group">
           <Knopf disabled={disabled} onClick={() => neu(moveGrip(edit, { kind: 'start' }, kopf, lang))}>Anfang hier</Knopf>
@@ -1458,11 +1685,14 @@ export function SchnittEditor({ source, k, initial, cutFrom, onChange, disabled,
 export function schnittDialog(nr: number, file: string, rows: TrackRow[], ab?: number) {
   if (!darfAendern()) return;
   stoppeWenn(imOrdner(nr));
-  void dialog((zu) => <SchnittDialog nr={nr} file={file} rows={rows} cutFrom={ab} zu={zu} />, { karte: true });
+  void dialog((zu) => <SchnittDialog nr={nr} file={file} rows={rows} cutFrom={ab} zu={zu} />);
 }
 
 function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: string; rows: TrackRow[]; cutFrom?: number; zu: () => void }) {
-  const karte = useKarte();
+  // Bleibt bei einem Kartenwechsel offen, damit der Schnitt nicht verloren geht; nur „Speichern“ ist dann zu.
+  const karte = useRef(card.peek() as CardState).current;
+  const key = useKey();
+  const grund = useGrund();
   const row = rows.find((r) => r.file === file);
   const title = row?.title || file;
   const name = folderName(nr);
@@ -1492,11 +1722,11 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
     const s = card.value;
     const before = s?.scan?.folders.find((x) => x.number === nr);
     if (!s || !before) throw new Error('Ordner nicht mehr auf der SD-Karte.');
-    const dir = await s.volume.root.dir(name);
     const { scanMp3 } = await import('../core/audio/mp3frames');
     const { fileSource } = await import('../core/audio/source');
     const written: Rewritten[] = [];
-    await writeGuard.during('tracks', async () => {
+    await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+      const dir = await root.dir(name);
       for (const e of eintraege) {
         const blob = await vorherLesen(e);
         if (!blob) continue;
@@ -1506,8 +1736,8 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
         written.push({ file: e.name, oldSize: alt?.size ?? 0, size: blob.size, durationSec });
         await vorherWeg(e);
       }
-      await afterRewrite(dir, nr, before, written);
-    });
+      await afterRewrite(dir, nr, before, written, key);
+    }));
     return written.length;
   };
   const los = async () => {
@@ -1524,9 +1754,9 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
     setProblem(null);
     setLauf({ text: `Zuschneiden … 0 von ${targets.length}. ${bleibDran()}`, wert: 0 });
     try {
-      const dir = await s.volume.root.dir(name);
       const [{ scanMp3 }, { sameEndsFor, writeTrimEdit, planTrimEdit }, { fileSource }] = await Promise.all([import('../core/audio/mp3frames'), import('../core/audio/trimedit'), import('../core/audio/source')]);
-      await writeGuard.during('tracks', async () => {
+      await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+        const dir = await root.dir(name);
         for (let i = 0; i < targets.length && !stop.current; i++) {
           const f = targets[i];
           try {
@@ -1545,11 +1775,11 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
               await dir.write(f, blob);
               written.push({ file: f, oldSize: src.size, size: blob.size, durationSec });
             }
-          } catch (err) { if (isWriteDenied(err) || isAccessLost(err)) { failure = err; break; } skipped.push(f); }
+          } catch (err) { if (isWriteDenied(err) || isAccessLost(err) || isCardGone(err)) { failure = err; break; } skipped.push(f); }
           setLauf({ text: `Zuschneiden … ${i + 1} von ${targets.length}. ${bleibDran()}`, wert: (i + 1) / targets.length });
         }
-        await afterRewrite(dir, nr, before, written);
-      });
+        if (!isCardGone(failure)) await afterRewrite(dir, nr, before, written, key);
+      }));
     } catch (er) { failure ??= er; }
     setLauf(null);
     if (failure && !isAbortError(failure)) { setProblem(`${messageOf(failure)}${written.length ? ` ${plural(written.length, 'Titel ist', 'Titel sind')} schon geschnitten.` : ' Es wurde nichts geändert.'}`); return; }
@@ -1565,13 +1795,13 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
       titel={<ZweiTitel t="Zuschneiden" u={`„${title}“`} />}
       groesse="xl"
       zu={lauf ? () => (stop.current = true) : () => { stoppe(); zu(); }}
-      footer={lauf ? <AnhaltenKnopf onClick={() => { stop.current = true; }} /> : <><Knopf onClick={() => { stoppe(); zu(); }}>Abbrechen</Knopf><Knopf art="suggested" disabled={!fertig} onClick={() => void los()}>{fertig ? `Speichern (${formatDuration(info!.plan.durationSec)})` : 'Speichern'}</Knopf></>}
+      footer={lauf ? <AnhaltenKnopf onClick={() => { stop.current = true; }} /> : <><Knopf onClick={() => { stoppe(); zu(); }}>Abbrechen</Knopf><Knopf art="suggested" disabled={!fertig || !!grund} onClick={() => void los()}>{fertig ? `Speichern (${formatDuration(info!.plan.durationSec)})` : 'Speichern'}</Knopf></>}
     >
-      <Problem text={problem ?? (info && !info.plan ? 'Vom Titel bliebe fast nichts übrig.' : null)} />
+      <Problem text={problem ?? grund ?? (info && !info.plan ? 'Vom Titel bliebe fast nichts übrig.' : null)} />
       {frueher ? (
         <Group>
           <Row title="Vor dem Schnitt" subtitle={`Original vom ${new Date(frueher.zeit).toLocaleDateString('de-DE')}, ${formatBytes(frueher.vorher)}`} suffix={
-            <Knopf disabled={!!lauf} onClick={() => void zurueckholen([frueher]).then(() => { meldung(`„${title}“ ist wieder wie vor dem Schnitt.`); zu(); }).catch((e) => setProblem(`Zurückholen ging nicht: ${messageOf(e)}`))}>Original zurückholen</Knopf>
+            <Knopf disabled={!!lauf || !!grund} onClick={() => void zurueckholen([frueher]).then(() => { meldung(`„${title}“ ist wieder wie vor dem Schnitt.`); zu(); }).catch((e) => setProblem(`Zurückholen ging nicht: ${messageOf(e)}`))}>Original zurückholen</Knopf>
           } />
         </Group>
       ) : null}
@@ -1590,8 +1820,6 @@ function SchnittDialog({ nr, file, rows, cutFrom, zu }: { nr: number; file: stri
 /** Kann dieser Browser aufnehmen? */
 export const kannAufnehmen = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
 
-const TAP = `class T extends AudioWorkletProcessor{constructor(){super();this.p=[];this.n=0}process(i){const x=i[0];if(x&&x.length&&x[0].length){this.p.push(x.map(c=>c.slice()));this.n+=x[0].length;if(this.n>=2048){const k=this.p[0].length,o=[];for(let c=0;c<k;c++){const h=new Float32Array(this.n);let q=0;for(const p of this.p){h.set(p[c]||p[0],q);q+=p[0].length}o.push(h)}this.port.postMessage(o,o.map(c=>c.buffer));this.p=[];this.n=0}}return true}}registerProcessor('tonuino-tap',T);`;
-
 /** Öffnet das Mikrofon und gibt PCM-Blöcke weiter, bis stop() (wie startCapture in RecordDialog.tsx). */
 async function mikrofon(block: (ch: Float32Array[], rate: number) => void): Promise<{ stop(): void }> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
@@ -1604,8 +1832,7 @@ async function mikrofon(block: (ch: Float32Array[], rate: number) => void): Prom
     still.gain.value = 0;
     still.connect(ctx.destination);
     if (ctx.audioWorklet) {
-      const u = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }));
-      try { await ctx.audioWorklet.addModule(u); } finally { URL.revokeObjectURL(u); }
+      await ctx.audioWorklet.addModule(new URL(tapAdresse, document.baseURI).href);
       const node = new AudioWorkletNode(ctx, 'tonuino-tap', { numberOfOutputs: 1, outputChannelCount: [1] });
       node.port.onmessage = (e: MessageEvent<Float32Array[]>) => block(e.data, ctx.sampleRate);
       src.connect(node); node.connect(still);
@@ -1619,7 +1846,7 @@ async function mikrofon(block: (ch: Float32Array[], rate: number) => void): Prom
 }
 function mikroProblem(e: unknown): string {
   const n = e instanceof DOMException ? e.name : '';
-  if (n === 'NotAllowedError' || n === 'SecurityError') return 'Der Browser darf das Mikrofon nicht benutzen.';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return platform.peek()?.kind === 'desktop' ? 'Dudelino darf das Mikrofon nicht benutzen. Einstellungen des Computers, Datenschutz, Mikrofon: dort erlauben.' : 'Der Browser darf das Mikrofon nicht benutzen.';
   if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Kein Mikrofon gefunden.';
   if (n === 'NotReadableError') return 'Das Mikrofon wird gerade von einem anderen Programm benutzt.';
   return `Das Mikrofon ließ sich nicht öffnen. ${messageOf(e)}`;
@@ -1636,6 +1863,7 @@ function AufnahmeDialog({ nr, zu }: { nr?: number; zu: () => void }) {
   const [stufe, setStufe] = useState<Stufe>({ k: 'bereit' });
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [nimmtAn, setNimmtAn] = useState(false);
   const cap = useRef<{ stop(): void } | null>(null);
   const rec = useRef<PcmRecording | null>(null);
   const spitzen = useRef<{ db: number; at: number }[]>([]);
@@ -1649,6 +1877,9 @@ function AufnahmeDialog({ nr, zu }: { nr?: number; zu: () => void }) {
   };
   useEffect(() => () => { cap.current?.stop(); cancelAnimationFrame(frame.current); if (hoeren.value?.key === 'aufnahme') stoppe(); }, []);
   const start = async () => {
+    if (!(await darfWeg())) return;
+    // Geht das Mikrofon nicht auf, bleibt die vorige Aufnahme.
+    const vorher = stufe;
     stoppe(); setProblem(null); setStufe({ k: 'fragt' });
     spitzen.current = []; rec.current = null;
     try {
@@ -1657,7 +1888,7 @@ function AufnahmeDialog({ nr, zu }: { nr?: number; zu: () => void }) {
         spitzen.current.push({ db: peakDb(ch), at: rec.current.durationSec });
         if (!rec.current.push(ch)) queueMicrotask(ende);
       });
-    } catch (e) { setStufe({ k: 'bereit' }); setProblem(mikroProblem(e)); return; }
+    } catch (e) { setStufe(vorher); setProblem(mikroProblem(e)); return; }
     const zeichne = () => {
       const sek = rec.current?.durationSec ?? 0;
       const neu = spitzen.current.filter((p) => p.at >= sek - 3);
@@ -1669,34 +1900,44 @@ function AufnahmeDialog({ nr, zu }: { nr?: number; zu: () => void }) {
     frame.current = requestAnimationFrame(zeichne);
   };
   const nimmt = stufe.k === 'nimmt' || stufe.k === 'fragt';
-  const blockiert = stufe.k === 'fertig' ? recordingBlocked(session().value, nr) : null;
+  // Was der Aufnahme im Weg steht, steht vor dem Sprechen da (M2). Ein laufendes Übertragen ist bis dahin meist fertig.
+  const anders = useGrund();
+  const sess = session().value;
+  const gesperrt = recordingBlocked(sess, nr);
+  const blockiert = (nr ? anders : null) ?? (stufe.k === 'fertig' || sess.phase !== 'writing' ? gesperrt : null);
+  /** Eine fertige Aufnahme geht nie ohne Rückfrage weg. */
+  const darfWeg = async () => stufe.k !== 'fertig' || frage({ titel: 'Aufnahme verwerfen?', text: 'Sie liegt noch in keinem Ordner.', ja: 'Verwerfen', nein: 'Behalten', art: 'destructive' });
+  const schliessen = async () => { if (await darfWeg()) zu(); };
+  useNeuladenFrage(() => nimmt || stufe.k === 'fertig');
   const uebernehmen = async () => {
-    if (stufe.k !== 'fertig') return;
-    stoppe();
+    if (stufe.k !== 'fertig' || nimmtAn) return;
+    stoppe(); setProblem(null); setNimmtAn(true);
     const hash = location.hash;
     try {
       await takeRecording(stufe.wav, recordingFileName(name.trim() || 'Aufnahme'), nr);
       if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
       zu();
       hinzufuegen(nr);
-    } catch (e) { setProblem(messageOf(e)); }
+    } catch (e) { setNimmtAn(false); setProblem(`Die Aufnahme ließ sich nicht übernehmen: ${messageOf(e)}`); }
   };
   return (
     <Dialog
       titel="Aufnehmen"
-      zu={nimmt ? ende : zu}
-      footer={stufe.k === 'fertig' ? <><Knopf onClick={zu}>Verwerfen</Knopf><Knopf art="suggested" disabled={!!blockiert} onClick={() => void uebernehmen()}>{nr ? 'In den Ordner legen' : 'Übernehmen'}</Knopf></> : null}
+      zu={nimmt ? ende : () => void schliessen()}
+      fest={nimmtAn}
+      enter={stufe.k === 'fertig' && !blockiert && !nimmtAn ? () => void uebernehmen() : undefined}
+      footer={stufe.k === 'fertig' ? <><Knopf disabled={nimmtAn} onClick={() => void schliessen()}>Verwerfen</Knopf><Knopf art="suggested" disabled={!!blockiert || nimmtAn} onClick={() => void uebernehmen()}>{nr ? 'In den Ordner legen' : 'Übernehmen'}</Knopf></> : null}
     >
       <Problem text={problem ?? blockiert} />
-      {!kannAufnehmen() ? <Callout tone="warning">Dieser Browser kann nicht aufnehmen.</Callout> : (
+      {!kannAufnehmen() ? <Callout tone="warning">{platform.value?.kind === 'desktop' ? 'Aufnehmen geht auf diesem Computer nicht.' : 'Dieser Browser kann nicht aufnehmen.'}</Callout> : (
         <>
           <div class="list-group boxed mb-2"><EntryRow title="Name der Aufnahme" value={name} placeholder="Zum Beispiel: Oma liest Frau Holle" onInput={setName} /></div>
           <div class="aufnahme-uhr numeric">{formatDuration(stufe.k === 'nimmt' ? stufe.sek : stufe.k === 'fertig' ? (hoeren.value?.key === 'aufnahme' ? hoeren.value.at : stufe.sek) : 0) || '0:00'}</div>
           {stufe.k === 'nimmt' ? <div class="mx-auto mb-2" style={{ maxWidth: 260 }}><Progress wert={stufe.pegel} label="Lautstärke am Mikrofon" /></div> : null}
           <div class="aufnahme-knoepfe">
-            <Knopf art={nimmt ? 'default' : 'destructive'} circular icon={nimmt ? 'stop-fill' : 'record-fill'} label={nimmt ? 'Stopp' : 'Aufnehmen'} onClick={nimmt ? ende : () => void start()} />
+            <Knopf art={nimmt ? 'default' : 'destructive'} circular icon={nimmt ? 'stop-fill' : 'record-fill'} label={nimmt ? 'Stopp' : 'Aufnehmen'} disabled={!nimmt && (!!blockiert || nimmtAn)} onClick={nimmt ? ende : () => void start()} />
             <Knopf circular icon={spieltGerade('aufnahme') ? 'pause-fill' : 'play-fill'} label="Anhören" disabled={stufe.k !== 'fertig'} onClick={() => stufe.k === 'fertig' && void spiele('aufnahme', async () => stufe.wav, { name: 'aufnahme.wav' })} />
-            <Knopf circular icon="arrow-counterclockwise" label="Noch einmal aufnehmen" disabled={stufe.k !== 'fertig'} onClick={() => { stoppe(); setStufe({ k: 'bereit' }); }} />
+            <Knopf circular icon="arrow-counterclockwise" label="Noch einmal aufnehmen" disabled={stufe.k !== 'fertig' || nimmtAn} onClick={async () => { if (!(await darfWeg())) return; stoppe(); setStufe({ k: 'bereit' }); }} />
           </div>
           <p class="text-center dim-label mb-0">
             {stufe.k === 'nimmt' ? (stufe.rat === 'loud' ? 'Etwas zu laut.' : stufe.rat === 'quiet' ? 'Sehr leise.' : 'Aufnahme läuft …') : stufe.k === 'fertig' ? `Aufnahme fertig, ${formatDuration(stufe.sek)} lang.` : stufe.k === 'fragt' ? 'Mikrofon wird geöffnet …' : `Höchstens ${MAX_RECORDING_SEC / 60} Minuten.`}
@@ -1718,6 +1959,7 @@ export function zusammenfuegenDialog(nr: number, rows: TrackRow[], plan: JoinPla
 }
 
 function JoinDialog({ nr, rows, plan, folderTitle, artist, numberedCards, zu }: { nr: number; rows: TrackRow[]; plan: JoinPlan; folderTitle: string; artist?: string; numberedCards: boolean; zu: (lossless?: boolean) => void }) {
+  const key = useKey();
   const byFile = new Map(rows.map((r) => [r.file, r]));
   const picked = plan.files.map((f) => byFile.get(f)).filter((r): r is TrackRow => !!r);
   const first = picked[0];
@@ -1751,10 +1993,11 @@ function JoinDialog({ nr, rows, plan, folderTitle, artist, numberedCards, zu }: 
       if (room) throw new Error(room);
       stoppe();
       setLauf({ text: 'Der neue Titel wird auf die SD-Karte geschrieben …' });
-      await writeGuard.during('tracks', async () => {
-        await dir.write(plan.first, merged.blob);
-        await afterRewrite(dir, nr, before, [{ file: plan.first, oldSize: sources[0].size, size: merged.blob.size, durationSec, title: tags.title }]);
-      });
+      await writeGuard.during('tracks', () => workOnCard(key, async (root) => {
+        const ziel = await root.dir(folderName(nr));
+        await ziel.write(plan.first, merged.blob);
+        await afterRewrite(ziel, nr, before, [{ file: plan.first, oldSize: sources[0].size, size: merged.blob.size, durationSec, title: tags.title }], key);
+      }));
       zu(merged.lossless);
     } catch (e) {
       setLauf(null);
@@ -1768,6 +2011,7 @@ function JoinDialog({ nr, rows, plan, folderTitle, artist, numberedCards, zu }: 
       titel={`${plural(picked.length, 'Titel', 'Titel')} zusammenfügen?`}
       zu={lauf ? () => { if (!schreibt) { ctrl.current?.abort(); setLauf(null); } } : () => zu()}
       fest={schreibt}
+      enter={!lauf && !plan.problem ? () => void los() : undefined}
       footer={lauf ? <Knopf disabled={schreibt} onClick={() => { ctrl.current?.abort(); setLauf(null); }}>Abbrechen</Knopf> : <><Knopf onClick={() => zu()}>Abbrechen</Knopf><Knopf art="suggested" disabled={!!plan.problem} onClick={() => void los()}>Zusammenfügen</Knopf></>}
     >
       <Problem text={problem} />
@@ -1791,12 +2035,13 @@ export function lueckenDialog(nr: number, rows: TrackRow[], issue: Issue, replac
 
 function LueckenDialog({ nr, rows, issue, replaced, zu }: { nr: number; rows: TrackRow[]; issue: Issue; replaced?: readonly string[]; zu: () => void }) {
   const s = useKarte();
+  const key = useKey();
   const [lauf, setLauf] = useState<number | null>(null);
   const plan = useMemo(() => planFix(s.scan!, { kind: 'close-gaps', folder: nr } as any, { pureNumbers: settings.value.pureNumbers, catalog: s.catalog } as any), []);
   const los = async () => {
     setLauf(0);
     try {
-      const { result, scan } = await runRepair(plan, { kind: 'repair', onProgress: (p) => setLauf(p.total ? p.done / p.total : 0), prepare: (c) => applyShownRows(c, nr, rows, { replaced, fill: true }), folders: () => [nr] });
+      const { result, scan } = await runRepair(plan, { kind: 'repair', key, onProgress: (p) => setLauf(p.total ? p.done / p.total : 0), prepare: (c) => applyShownRows(c, nr, rows, { replaced, fill: true }), folders: () => [nr] });
       if (result.error) meldung(`Die Lücken sind noch nicht geschlossen: ${result.error.message}${scan?.tempDirs.some((t: any) => t.folder === nr) ? ' Ein Teil der Dateien liegt im Hilfsordner.' : ''}`);
       else meldung('Lücken geschlossen');
       zu();
@@ -1826,6 +2071,7 @@ const nummernListe = (ns: readonly number[]) => { const n = ns.map(folderName); 
 
 function PackDialog({ items, found, nr, onPacked, zu }: { items: ShelfItem[]; found: FoundSeries[]; nr?: number; onPacked?: () => void; zu: () => void }) {
   const s = useKarte();
+  const key = useKey();
   // Aus einem Fach heraus: dessen Reihe, oder ohne erkannte Reihe das Fach selbst schon angekreuzt (Audit 1, Nr. 45).
   const ohneReihe = nr !== undefined && !found[0]?.folders.includes(nr);
   const [which, setWhich] = useState(found.length && !ohneReihe ? 0 : -1);
@@ -1888,13 +2134,13 @@ function PackDialog({ items, found, nr, onPacked, zu }: { items: ShelfItem[]; fo
     stoppe();
     setStufe({ k: 'lauf', plan: pl });
     try {
-      const o = await packOnCard(pl, { signal: c.signal, onProgress: (p) => setStufe((x) => (x.k === 'lauf' ? { ...x, p } : x)), onOrder: () => setStufe((x) => (x.k === 'lauf' ? { ...x, ordnet: true } : x)) });
+      const o = await packOnCard(pl, { key, signal: c.signal, onProgress: (p) => setStufe((x) => (x.k === 'lauf' ? { ...x, p } : x)), onOrder: () => setStufe((x) => (x.k === 'lauf' ? { ...x, ordnet: true } : x)) });
       setStufe({ k: 'fertig', plan: pl, o });
       if (o.packed.length) onPacked?.();
     } catch (e) { setStufe({ k: 'fertig', plan: pl, o: { packed: [], stuck: [], cards: [], error: messageOf(e) } as any }); }
   };
   return (
-    <Dialog titel={series ? <ZweiTitel t="In einen Ordner packen" u={`„${series.name}“`} /> : 'Reihe in einen Ordner packen'} groesse="lg" zu={zu} footer={<><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!ready} onClick={() => void los(plan)}>{plan.groups.length > 1 ? `In ${plan.groups.length} Ordner packen` : 'In einen Ordner packen'}</Knopf></>}>
+    <Dialog titel={series ? <ZweiTitel t="In einen Ordner packen" u={`„${series.name}“`} /> : 'Reihe in einen Ordner packen'} groesse="lg" zu={zu} enter={ready ? () => void los(plan) : undefined} footer={<><Knopf onClick={zu}>Abbrechen</Knopf><Knopf art="suggested" disabled={!ready} onClick={() => void los(plan)}>{plan.groups.length > 1 ? `In ${plan.groups.length} Ordner packen` : 'In einen Ordner packen'}</Knopf></>}>
       {found.length ? (
         <div class="list-group boxed mb-3">
           <ComboRow title="Welche Reihe?" value={which} options={[...found.map((f, i) => ({ value: i, label: `${f.name} (${plural(f.folders.length, 'Ordner', 'Ordner')})` })), { value: -1, label: 'Ordner selbst ankreuzen' }]} onChange={(w) => { setWhich(w); setTyped(null); setChosen(new Set(w >= 0 ? found[w].folders : [])); setMoved(null); }} />

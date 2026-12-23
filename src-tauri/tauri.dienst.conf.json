@@ -4,7 +4,10 @@
   "version": "../package.json",
   "identifier": "app.tonuinostudio.desktop",
   "build": {
-    "frontendDist": "./dienst-dist"
+    "frontendDist": "./dienst-dist",
+    "devUrl": null,
+    "beforeDevCommand": null,
+    "beforeBuildCommand": null
   },
   "app": {
     "windows": [

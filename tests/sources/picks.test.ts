@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { buildIndex, publishGates } from '../../src/core/sources/build';
 import type { CatalogEntry, SourceCatalog } from '../../src/core/sources/types';
 import { MAX_PICKS, MAX_WHY_CHARS, moreThanOneSentence, parseIndex, pickProblems, validateCatalog, validateIndex, validateReleased } from '../../src/core/sources/validate';
-import { ADDED_04, buildSample, LINKS_02, NOW, realCatalog, sampleCatalog, sampleInputs } from './sample';
+import { buildSample, NOW, OWNER_PICKS, realCatalog, sampleCatalog, sampleInputs } from './sample';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const WHY = 'Ein warmherziges Märchen, ruhig und deutlich gelesen.';
 
 /**
  * The catalogue with Global Storybooks released (active), so it may carry a pick.
- * The picks of the ARD links of 0.2 and 0.4 (ranks 5, 6, 8 to 12) are taken off: the
- * owner's four stay (ranks 2, 3, 4 and 7), and the tests place picks of their own on the free ranks.
+ * All picks but the owner's four (ranks 2, 3, 4 and 7) are taken off: the tests place picks
+ * of their own on the free ranks.
  */
 function activeCatalog(): SourceCatalog & { entries: (CatalogEntry & Record<string, unknown>)[] } {
   const c = clone(realCatalog()) as SourceCatalog & { entries: (CatalogEntry & Record<string, unknown>)[] };
-  for (const x of c.entries) if (LINKS_02.includes(x.id) || ADDED_04.includes(x.id)) delete x.featured;
+  for (const x of c.entries) if (!OWNER_PICKS.includes(x.id)) delete x.featured;
   const e = c.entries.find((x) => x.id === 'global-storybooks-de')!;
   e.status = 'active';
   e.openChecks = [];

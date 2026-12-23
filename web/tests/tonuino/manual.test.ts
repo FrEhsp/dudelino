@@ -3,6 +3,7 @@ import { manualSections, shortcutKeys, type ManualBox } from '../../src/core/ton
 import { adminCard, modifierCard } from '../../src/core/tonuino/modes';
 import { manualAbout, manualFacts, manualTitle } from '../../src/features/manual/manualbox';
 import type { BoxInfo } from '../../src/core/firmware/bootlog';
+import { TNG_STANDS } from '../../src/core/firmware/tngstands';
 
 const rows = (box: ManualBox, title: string) => Object.fromEntries((manualSections(box).find((s) => s.title === title)?.rows ?? []).map((r) => [r.what, r.does]));
 
@@ -24,7 +25,7 @@ describe('Bedienkarte', () => {
   });
 
   it('has jumps of ten and volume keys with 5 keys', () => {
-    const keys = rows({ profile: 'tng', buttons: 5, shortPressVolume: true }, 'Tasten');
+    const keys = rows({ profile: 'tng', buttons: 5, shortPressVolume: false }, 'Tasten');
     expect(keys['Vor lang']).toBe('10 Titel weiter');
     expect(keys['Lauter / Leiser']).toBeDefined();
     // commands.cpp, FIVEBUTTONS: updownLong while playing is to_first, as with 3 keys.
@@ -33,6 +34,28 @@ describe('Bedienkarte', () => {
     expect(keys['Play/Pause + Vor + Zurück lang']).toBe('Admin-Menü für Erwachsene');
     expect(keys['Play/Pause + Lauter + Leiser lang']).toBe('Auch das öffnet das Admin-Menü');
     expect(Object.keys(keys).join(' ')).not.toMatch(/alle drei/i);
+  });
+
+  it('swaps the pairs with 5 keys when the box does (box simulator, TNG 3.4.0)', () => {
+    const keys = rows({ profile: 'tng', buttons: 5, shortPressVolume: true }, 'Tasten');
+    expect(keys['Vor kurz']).toBe('Beim Hören: lauter');
+    expect(keys['Zurück kurz']).toBe('Beim Hören: leiser');
+    expect(keys['Lauter kurz']).toBe('Beim Hören: nächster Titel');
+    expect(keys['Leiser lang']).toBe('Beim Hören: 10 Titel zurück');
+    expect(keys['Vor lang']).toBeUndefined();
+    expect(keys['Lauter / Leiser']).toBeUndefined();
+  });
+
+  it('has the Kurzwahlen of TonUINO 2.1 with 5 keys on Lauter and Leiser', () => {
+    const { box } = manualFacts({ profile: 'classic21', choice: { buttons: 5 } });
+    // Tonuino.ino: invertVolumeButtons is on from the factory, with 5 keys too.
+    expect(box.shortPressVolume).toBe(true);
+    const keys = rows(box, 'Tasten');
+    expect(keys['Vor kurz']).toBe('Lauter');
+    expect(keys['Lauter kurz']).toBe('Beim Hören: nächster Titel');
+    expect(keys['Lauter lang']).toBeUndefined();
+    expect(rows({ ...box, shortcuts: { 2: 'Schlaflieder' } }, 'Kurzwahlen')).toEqual({ 'Lauter kurz, wenn nichts läuft': 'Schlaflieder' });
+    expect(shortcutKeys('tng', 5)[2]).toBe('Vor lang');
   });
 
   it('knows TonUINO 2.1 has neither "zum ersten Titel" nor switching off by key', () => {
@@ -90,6 +113,19 @@ describe('what the Bedienkarte knows about the box', () => {
     const changed = manualFacts({ info, profile: 'tng', choice: { buttons: 3 } });
     expect(changed.box.buttons).toBe(3);
     expect(changed.detected.has('buttons')).toBe(false);
+  });
+
+  it('swaps 5 keys only where the firmware does', () => {
+    const tng = (version: string | undefined, versionDate: string | undefined, on: boolean, choice = {}) =>
+      manualFacts({ info: { ...info, version, versionDate, settings: { invertVolumeButtons: on } }, profile: 'tng', choice });
+    const [first, last] = [TNG_STANDS[0], TNG_STANDS[TNG_STANDS.length - 1]];
+    expect(tng(last.version, last.date, true)).toMatchObject({ box: { shortPressVolume: true }, invertWorks: true });
+    expect(tng(last.version, last.date, false)).toMatchObject({ box: { shortPressVolume: false }, invertWorks: true });
+    // Before 26.10.2026 the setting is stored but does nothing with 5 keys, also not by hand.
+    expect(tng(first.version, first.date, true, { shortPressVolume: true })).toMatchObject({ box: { shortPressVolume: false }, invertWorks: false });
+    // Unknown state: as labelled, and the choice counts.
+    expect(manualFacts({ profile: 'tng', choice: { buttons: 5 } })).toMatchObject({ box: { shortPressVolume: false }, invertWorks: true });
+    expect(manualFacts({ profile: 'tng', choice: { buttons: 5, shortPressVolume: true } }).box.shortPressVolume).toBe(true);
   });
 
   it('takes knob and light from a known Baukasten build of the same keys', () => {

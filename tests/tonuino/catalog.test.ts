@@ -72,12 +72,12 @@ describe('catalog', () => {
     const text = serializeCatalog(c);
     expect(JSON.parse(text).format).toBe(1);
     expect(parseCatalog(text)).toEqual(c);
-    // Only `true` counts, and only with a title; a field the version does not know is passed over (as 0.2 does with this one).
+    // Only `true` counts, and only with a title; a field the version does not know stays with its track (see W5 below).
     const odd = parseCatalog(JSON.stringify({ app: 'tonuino-studio', folders: { '01': { title: 'x', tracks: [{ file: '001.mp3', title: 'a', titleAuto: 'ja' }, { file: '002.mp3', titleAuto: true, durationExact: true }, { file: '003.mp3', title: 'c', future: 1 }] } } }))!;
     expect(odd.folders['01'].tracks).toEqual([
       { file: '001.mp3', title: 'a' },
       { file: '002.mp3' },
-      { file: '003.mp3', title: 'c' },
+      { file: '003.mp3', title: 'c', future: 1 },
     ]);
   });
 
@@ -369,5 +369,34 @@ describe('saveCatalog', () => {
     await saveCatalog(root, { ...structuredClone(c), name: 'Emmas Box' });
     expect(write).toHaveBeenCalledTimes(1);
     expect((await loadCatalog(root))!.name).toBe('Emmas Box');
+  });
+});
+
+describe('a catalog of a newer version (W5)', () => {
+  const newer = {
+    app: 'tonuino-studio', format: 8, id: 'k', name: 'Box', profile: 'tng', updatedAt: 1, themes: { night: ['01'] },
+    folders: {
+      '01': { title: 'Eins', addedAt: 1, updatedAt: 1, mood: 'ruhig', kind: 'musik', sticker: { title: 'E', frame: 3 }, tracks: [{ file: '001.mp3', title: 'A', chapter: 2 }] },
+      '02': { title: 'Zwei', addedAt: 1, updatedAt: 1, tracks: [] },
+    },
+    extraCards: [{ id: 'x', label: 'L', folder: 0, mode: 1, special: 0, special2: 0, shape: 'rund' }],
+  };
+
+  it('keeps what this version does not know, on the card and through a change', () => {
+    const c = parseCatalog(JSON.stringify(newer))!;
+    expect(JSON.parse(serializeCatalog(c))).toEqual(newer);
+    const changed = structuredClone(c);
+    changed.name = 'Neu';
+    changed.folders['01'].tracks[0].title = 'B';
+    const back = JSON.parse(serializeCatalog(changed));
+    expect(back).toMatchObject({ format: 8, name: 'Neu', themes: { night: ['01'] }, extraCards: [{ shape: 'rund' }] });
+    expect(back.folders['01']).toMatchObject({ mood: 'ruhig', sticker: { frame: 3 }, tracks: [{ file: '001.mp3', title: 'B', chapter: 2 }] });
+  });
+
+  it('still drops a known field with a wrong value', () => {
+    const c = parseCatalog(JSON.stringify({ ...newer, formatChecked: 'ja', swap: 'x' }))!;
+    const back = JSON.parse(serializeCatalog(c));
+    expect(back).not.toHaveProperty('formatChecked');
+    expect(back).not.toHaveProperty('swap');
   });
 });

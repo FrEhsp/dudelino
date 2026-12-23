@@ -105,7 +105,7 @@ export function RenumberDialog({ folder, title, onClose }: { folder: number; tit
           return;
         }
       }
-      await swapCover(folder, to).catch(() => undefined);
+      const covers = await swapCover(folder, to).then(() => undefined, (e: unknown) => e);
       if (s.catalog) renumbered.value = { cardId: s.catalog.id, from: folder, to, extras: ids, swap: true };
       selection.value = new Set([folder, to]);
       extraSelection.value = new Set(ids);
@@ -113,6 +113,7 @@ export function RenumberDialog({ folder, title, onClose }: { folder: number; tit
       const problem = scan ? checkSwapped(beforeA, beforeB, scan) : 'Ich konnte die Karte danach nicht neu einlesen.';
       if (problem) toast.error(`Schaue bitte in Ordner ${name} und ${target} nach`, problem);
       else toast.success(`„${title}“ ist jetzt Ordner ${target}, „${other}“ Ordner ${name}`, packaged ? 'Kommt mit dem nächsten Paket auf die Karte.' : undefined);
+      if (covers) toastError('Die Cover ließen sich nicht neu ablegen', covers);
     } catch (e) {
       setBusy(null);
       toastError('Das hat nicht geklappt', e);
@@ -143,7 +144,7 @@ export function RenumberDialog({ folder, title, onClose }: { folder: number; tit
         return;
       }
       // Before the new page shows it: otherwise the picture would load twice. Without it, it still shows, under the old name in the cover file.
-      await renumberCover(folder, to).catch(() => undefined);
+      const cover = await renumberCover(folder, to).then(() => undefined, (e: unknown) => e);
       if (s.catalog) renumbered.value = { cardId: s.catalog.id, from: folder, to, extras: moved };
       selection.value = new Set([to]);
       extraSelection.value = new Set(moved);
@@ -152,6 +153,7 @@ export function RenumberDialog({ folder, title, onClose }: { folder: number; tit
       const problem = scan ? checkRenumbered(before, scan, to) : 'Ich konnte die Karte danach nicht neu einlesen.';
       if (problem) toast.error(`Schaue bitte in Ordner ${folderName(to)} nach`, problem);
       else toast.success(`„${title}“ ist jetzt Ordner ${folderName(to)}`, packaged ? 'Kommt mit dem nächsten Paket auf die Karte.' : undefined);
+      if (cover) toastError('Das Cover ließ sich nicht neu ablegen', cover);
     } catch (e) {
       setBusy(null);
       toastError('Das hat nicht geklappt', e);

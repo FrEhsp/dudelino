@@ -35,7 +35,7 @@ for (const [quelle, groesse] of [['rbb-dr-brumm', [1366, 768]], ['ard-hoerspielk
   await knopf.click();
   await p.waitForTimeout(1200);
   ok((await p.evaluate(() => window.__geoeffnet.length)) === 1, `${was}: Webseite geöffnet`);
-  const waehlen = seite.getByRole('button', { name: 'Datei auswählen …' });
+  const waehlen = seite.locator('.quelle-ablage').getByRole('button', { name: 'Datei auswählen …' });
   const b = await waehlen.boundingBox();
   const unten = await p.evaluate(() => Math.min(innerHeight, ...[...document.querySelectorAll('.nav-page .quelle-leiste, .nav-page .page-bottom')].map((e) => e.getBoundingClientRect().top).filter((y) => y > 0)));
   ok(b && b.y >= 0 && b.y + b.height <= unten, `${was}: „Datei auswählen …“ im Bild (y=${Math.round(b?.y ?? -1)}, Fenster bis ${Math.round(unten)})`);

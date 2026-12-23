@@ -1,30 +1,33 @@
 import { effect, signal } from '@preact/signals';
 import { mapLimit } from '../../core/async';
 import { checkMp3, GAIN_STEP_DB, MAX_BOOST_DB, mp3DurationOf, mp3DurationSec, QUIET_SHORTFALL_DB, type Mp3Rebuild } from '../../core/audio';
-import { cutAtTracks, estimateTrackCount, groupIntoAlbums, hasAlbumCuts, isCuttable, isLongTrack, isPlayableAsIs, isSplit, type AlbumDraft, type DraftTrack, type InputFile, type SplitMode } from '../../core/library/grouping';
+import { albumsInside, cutAtTracks, estimateTrackCount, groupIntoAlbums, hasAlbumCuts, isCuttable, isLongTrack, isPlayableAsIs, isSplit, splitByAlbum, tellsStory, type AlbumDraft, type DraftTrack, type InputFile, type SplitMode } from '../../core/library/grouping';
 import { AUDIO_EXTENSIONS, extensionOf, isTagReaderLoadError, readTrackInfo, type TrackInfo } from '../../core/library/tags';
 import { unzipSource } from './unzip';
 import { listing, numberGaps, SHORT_SEC, tooShort } from '../../core/library/albumcheck';
-import { sameSoundGroups, soundFingerprint } from '../../core/library/sameaudio';
+import { doublesInside, findOnCard, JINGLE_SEC, namedOf, similarSong, type CardTitle, type OnCard } from '../../core/library/doubles';
+import { sameSound, soundFingerprint, type SoundPrint } from '../../core/library/sameaudio';
 import { applyHints } from '../../core/library/hints';
 import { albumFromSources, coverCredit, creditTagsFor, recordOrigins, seriesFor, UNCHANGED_NOT_MP3, type TrackOrigin, type WrittenTrack } from '../../core/sources/origin';
 import { CONTENT_KINDS, newId, type Catalog, type CatalogFolder, type CatalogTrack } from '../../core/tonuino/catalog';
 import { executePlan, planFix } from '../../core/tonuino/repair';
-import { folderName, helperFolders, importTrackName, isOutOfOrder, MAX_TRACKS, nextFolderNumber, parseNumberedAudio, type SdFolder, type SdScan, type SdTrack } from '../../core/tonuino/sd';
+import { folderName, helperFolders, importTrackName, isOutOfOrder, MAX_TRACKS, nextFolderNumber, parseNumberedAudio, transferMarker, type SdFolder, type SdScan, type SdTrack } from '../../core/tonuino/sd';
 import { seriesKey, seriesOfTitle } from '../../core/tonuino/series';
 import type { ByteSource, Dir } from '../../platform/types';
 import { normalizeCover } from '../../ui/image';
 import { pictureSizeFromHead } from '../../core/stickers/image';
-import { card, plat, rescan, recordingInImport, setCover, settings, transferredToCard, updateCatalog } from '../../app/state';
-import { formatBytes, plural } from '../../app/format';
+import { isCard, isCardGone } from '../../app/cardkey';
+import { card, cardError, openCardKey, plat, rescan, recordingInImport, setCover, settings, transferredToCard, updateCatalog, upToDate, watchCard } from '../../app/state';
+import { formatBytes, formatDuration, plural } from '../../app/format';
 import { holdWhile, writeGuard } from '../../app/writeguard';
 import type { CoverKind } from '../../core/stickers/coversearch';
 import { uprightFor } from '../box/CoverDialog';
 import { announcementText, announceTrack } from '../../core/audio/announce';
+import { cutOffOf } from '../../core/audio/cutoff';
 import { fileSource } from '../../core/audio/source';
 import type { TrimEdit } from '../../core/audio/trimedit';
 import { matchCues, measuredOf, readCue } from './wholeAlbum';
-import { estimateAlbumBytes, FileError, prepareAlbum, UNREADABLE, type AlbumGain, type PreparedAlbum, type TrackJob, type TrackWork } from './process';
+import { estimateAlbumBytes, FileError, prepareAlbum, UNREADABLE, type ImportGain, type PreparedAlbum, type TrackJob, type TrackWork } from './process';
 
 /** The album a cover of the online search belongs to (CoverCandidate's id, and its edition for a cassette). */
 export interface CoverHit {
@@ -53,6 +56,24 @@ export interface ImportAlbum extends AlbumDraft {
   planned?: { split: SplitMode; splitMinutes: number; tracks: number };
   /** The extra "Titelansagen": each title is spoken in front of its file (desktop app). */
   announce?: boolean;
+  /** Titles left out because they are there already; „Trotzdem dazu“ brings them back. */
+  leftOut?: LeftOut[];
+  /** „Trotzdem dazu“ was chosen for these: they stay in. */
+  keep?: DoubleKind[];
+}
+
+/** Where a title is already: in this album, in the folder it would go to, or (most of the album) in another folder of the SD card. */
+export type DoubleKind = 'album' | 'target' | 'card';
+
+export interface LeftOut {
+  track: DraftTrack;
+  /** Its place in the album. */
+  at: number;
+  kind: DoubleKind;
+  /** The title it is the same as ('album'). */
+  of?: string;
+  /** The folder it is in ('target', 'card'). */
+  folder?: number;
 }
 
 /** Where a transfer that stopped in an album goes on. */
@@ -63,9 +84,13 @@ export interface ResumeInfo {
    */
   parts: Map<ByteSource, { done: number; of: number; files: string[] }>;
   /** The album's loudness change, so the rest sounds the same. */
-  gain: AlbumGain;
+  gain: ImportGain;
   /** Number of the last file in the folder after the stop: when it differs, the folder or the card changed. */
   last: number;
+  /** The box the first part is on (ImportResult.box): the rest goes nowhere else. */
+  box?: string;
+  /** Titles that are on the card without their names, because the card went before the list could be written; `fresh`: so is the name of the new folder. */
+  unnoted?: { tracks: CatalogTrack[]; fresh: boolean };
 }
 
 export type Phase = 'pick' | 'reading' | 'review' | 'writing' | 'done';
@@ -146,6 +171,8 @@ export interface ImportResult {
    * where it stopped (also inside a cut file, with the same loudness).
    */
   rest: ImportAlbum[];
+  /** The box the transfer was for (its catalog id): another card's folder names say nothing about it. */
+  box?: string;
   /** The app fixed the order of the files on the card afterwards. */
   reordered: number[];
   /**
@@ -167,22 +194,27 @@ export interface ImportResult {
 export type ImportNote =
   /** An MP3 that was damaged or joined from several files, converted anew. `file` is its path as picked. */
   | { kind: 'rebuilt'; reason: Mp3Rebuild; file: string; folder: number }
+  /** `songs` (here and for 'boosted'): only these of an album whose songs come from many albums. */
   /** An MP3 album that stayed about `db` decibels under the others, because its MP3s would clip otherwise. */
   /** `boostLeft`: dB the album would still lack with „Leise MP3s lauter machen“, which boosts by MAX_BOOST_DB at most. */
-  | { kind: 'quiet'; title: string; folder: number; db: number; boostLeft?: number }
+  | { kind: 'quiet'; title: string; folder: number; db: number; boostLeft?: number; songs?: string[] }
   /** A quiet MP3 album whose MP3s were converted to make it louder (boostQuietMp3). */
   /** `db`: how much quieter than the others the album stayed, beyond the largest boost. */
-  | { kind: 'boosted'; title: string; folder: number; db?: number }
+  | { kind: 'boosted'; title: string; folder: number; db?: number; songs?: string[] }
   /** Titles that went to the card without their spoken title (the extra "Titelansagen"), with the first reason. */
   | { kind: 'unannounced'; folder: number; titles: string[]; reason: string }
-  /** The loudness change „Gleiche Lautstärke“ gave the album, in dB (negative: quieter). `added`: titles put at the end of a folder. */
-  | { kind: 'level'; title: string; folder: number; db: number; added?: boolean; count?: number }
+  /** The loudness change „Gleiche Lautstärke“ gave the album, in dB (negative: quieter). `added`: titles put at the end of a folder. `each`: every song its own. */
+  | { kind: 'level'; title: string; folder: number; db: number; added?: boolean; count?: number; each?: boolean }
   /** Files that were clipped before they came here (isClipped); `file` is the path as picked. */
   | { kind: 'clipped'; file: string; folder: number }
   /** The album's cover (found in its files or chosen in the review) could not be stored for its folder. */
   | { kind: 'cover'; folder: number; title: string; reason: string }
-  /** Name and artist of the album could not be noted on the card (tonuino-studio.json not writable or not readable). */
-  | { kind: 'names'; folder: number; title: string; reason: string };
+  /**
+   * Name and artist of the album could not be noted on the card (tonuino-studio.json not writable or not readable, or the card is gone).
+   * The files are on the card, their names are not: `files` as „003.mp3: Titel“; `added`: to a folder that was there.
+   * `reason` is empty when `error` of the result says it already.
+   */
+  | { kind: 'names'; folder: number; title: string; reason: string; files?: string[]; added?: boolean };
 
 /** Something that will not be transferred, with the reason in words for the user. */
 export interface RejectedEntry {
@@ -215,6 +247,8 @@ export interface ImportSession {
    * new folder the series' name.
    */
   packed?: { folder: number; title: string }[];
+  /** „Nach Album aufteilen“ was chosen: the album before, and those it became, to put them together again. */
+  taken?: { whole: ImportAlbum; parts: string[] };
 }
 
 export const session = signal<ImportSession>({ phase: 'pick', albums: [], rejected: [] });
@@ -259,7 +293,7 @@ function releaseUnused() {
   const { phase, albums, result } = session.value;
   if (phase === 'reading' || phase === 'writing') return;
   const kept = phase === 'review' ? albums : phase === 'done' ? (result?.rest ?? []) : [];
-  const used = new Set<ByteSource>(kept.flatMap((a) => a.tracks.map((t) => t.source)));
+  const used = new Set<ByteSource>([...kept, ...(phase === 'review' && session.value.taken ? [session.value.taken.whole] : [])].flatMap((a) => tracksAndLeftOut(a).map((t) => t.source)));
   for (const o of [...owned]) {
     if ([...o.sources].some((s) => used.has(s))) continue;
     owned.delete(o);
@@ -303,6 +337,8 @@ const QUIET_EXT = ['txt', 'nfo', 'm3u', 'm3u8', 'pls', 'cue', 'log', 'ini', 'db'
 
 /** Packed albums the app does not unpack (ZIP it does, see unzip.ts). */
 const PACKED_EXT = ['rar', '7z'];
+/** Sound neither the desktop app nor a browser decodes: told by its name, instead of offered and then refused. */
+const NO_DECODER = ['wma', 'amr', 'caf', 'ape', 'wv', 'mpc', 'ac3', 'dts'];
 
 function dirOf(s: ByteSource): string {
   const p = s.relativePath ?? '';
@@ -337,7 +373,7 @@ async function withMp3Check(source: ByteSource, info: TrackInfo, signal: AbortSi
     const { check, index } = await checkMp3(source, { signal });
     // A file in two formats has no frame index: its time comes from its header, as before.
     const durationSec = index ? mp3DurationOf(index, info.durationSec) : await withMp3Duration(source, info, signal).then((i) => i.durationSec);
-    return { ...info, durationSec, mp3Check: check };
+    return { ...info, durationSec, mp3Check: check, ...(check.announcedSec ? { cutOffOfSec: check.announcedSec } : {}) };
   } catch (e) {
     if (signal.aborted) throw e;
     return info; // not readable as MP3 here: it is copied as it is
@@ -350,7 +386,10 @@ function noMp3Audio(info: TrackInfo): boolean {
 }
 
 /** The sound of each file read, to find the same sound under two names (doubles). */
-const prints = new WeakMap<ByteSource, string>();
+const prints = new WeakMap<ByteSource, SoundPrint>();
+const printOf = (t: DraftTrack) => prints.get(t.source);
+/** Where each file read is on the SD card already. */
+const onCard = new WeakMap<ByteSource, OnCard[]>();
 
 interface ReadResult {
   inputs: InputFile[];
@@ -398,6 +437,8 @@ async function readSources(
       const dir = dirOf(s);
       if (COVER_FILE.test(s.name) || !images.has(dir)) images.set(dir, s);
       quiet.push({ name: s.relativePath ?? s.name, reason: 'Ein Bild, keine Audiodatei.' });
+    } else if (NO_DECODER.includes(ext)) {
+      rejected.push({ name: s.relativePath ?? s.name, reason: `${ext.toUpperCase()}-Datei. Dieses Format lässt sich nicht umwandeln.` });
     } else if (PACKED_EXT.includes(ext)) {
       rejected.push({ name: s.relativePath ?? s.name, reason: `${ext.toUpperCase()}-Datei. Nur ZIP-Archive gehen.` });
     } else if (!hidden) {
@@ -413,7 +454,7 @@ async function readSources(
     if (signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     const hint = hints?.get(source);
     const origin = origins?.get(source);
-    const file = (f: InputFile): InputFile => (origin ? { ...f, origin } : f);
+    const file = (f: InputFile): InputFile => ({ ...f, ...(origin ? { origin } : {}), ...(hint?.album ? { albumGiven: true } : {}) });
     const print = await soundFingerprint(source);
     if (print) prints.set(source, print);
     try {
@@ -444,6 +485,8 @@ async function readSources(
           // first stream of a chained Ogg file (`cat a.ogg b.ogg`); the decoder knows all of it.
           if (probe?.durationSec) info = { ...info, durationSec: probe.durationSec };
           if (!info.channels && probe?.channels) info = { ...info, channels: probe.channels };
+          const cut = await cutOffOf(source, info.durationSec);
+          if (cut) info = { ...info, durationSec: cut.sec, cutOffOfSec: cut.ofSec };
         } catch (e) {
           if (signal.aborted) throw e;
           return file({ source, info, error: e instanceof Error ? e.message : String(e) });
@@ -532,12 +575,14 @@ function helperWaiting(folder: number, button: 'below' | 'box'): string {
 }
 
 /** Folder numbers for new albums: the first free ones, in the order of the list. */
-function assignTargets(albums: ImportAlbum[], scan: SdScan): ImportAlbum[] {
+function assignTargets(list: ImportAlbum[], scan: SdScan): ImportAlbum[] {
+  // An album of which nothing is left to add takes no number from the others.
+  const albums = list.map((a) => (a.tracks.length || a.append || !a.target ? a : { ...a, target: 0 }));
   // A number whose files wait in the helper folder is not free.
   const reserved = waitingFolders(scan);
   for (const a of albums) if (a.target) reserved.add(a.target);
   return albums.map((a) => {
-    if (a.target) return a;
+    if (a.target || !a.tracks.length) return a;
     const n = nextFolderNumber(scan, reserved) ?? 0;
     if (n) reserved.add(n);
     return { ...a, target: n };
@@ -619,7 +664,7 @@ async function readAndGroup(sources: ByteSource[], opts: AddOptions, gen: number
   }
   if (opts.release) owned.add({ sources: new Set(sources), release: opts.release });
   // The same file picked or dropped again: it is in the selection already.
-  const chosen = new Set(session.value.albums.flatMap((a) => a.tracks.map((t) => sameFileKey(t.source))));
+  const chosen = new Set(session.value.albums.flatMap((a) => tracksAndLeftOut(a).map((t) => sameFileKey(t.source))));
   const fresh = sources.filter((src) => !chosen.has(sameFileKey(src)));
   const doubled = sources.length - fresh.length;
   if (!fresh.length) {
@@ -636,6 +681,8 @@ async function readAndGroup(sources: ByteSource[], opts: AddOptions, gen: number
     if (ctrl.signal.aborted) return { accepted: 0, rejected: [], cancelled: true };
     read.rejected.push(...(opts.rejected ?? []));
     let drafts = groupIntoAlbums(read.inputs, { splitMinutes: settings.value.splitMinutes });
+    await lookOnCard(drafts.flatMap((d) => d.tracks), s).catch(() => undefined);
+    if (ctrl.signal.aborted) return { accepted: 0, rejected: [], cancelled: true };
     const entry = forFolder ? s.catalog?.folders[folderName(forFolder)] : undefined;
     const albumsIn = albumsPerFolder(drafts);
     const covers = forFolder
@@ -648,7 +695,8 @@ async function readAndGroup(sources: ByteSource[], opts: AddOptions, gen: number
     if (forFolder) {
       // Everything goes into one folder: keep the order of the albums, one after the other.
       const existing = now.albums[0];
-      const tracks: DraftTrack[] = [...(existing?.tracks ?? []), ...drafts.flatMap((d) => d.tracks)];
+      const before = existing ? withLeftOut(existing) : undefined;
+      const tracks: DraftTrack[] = [...(before?.tracks ?? []), ...drafts.flatMap((d) => d.tracks)];
       const cover = existing?.cover ?? (existing?.noCover ? undefined : covers[0]);
       const album: ImportAlbum = {
         id: existing?.id ?? drafts[0]?.id ?? 'append',
@@ -665,13 +713,14 @@ async function readAndGroup(sources: ByteSource[], opts: AddOptions, gen: number
         resume: existing?.resume,
         coverFrom: existing?.coverFrom,
         noCover: existing?.noCover,
+        keep: existing?.keep,
       };
       if (existing?.coverUrl) URL.revokeObjectURL(existing.coverUrl);
       // No album without files: when none of them can go there, the reasons are what there is to see.
-      albums = tracks.length ? [withCoverUrl(withOrigins({ ...album, cover, unchanged: existing?.unchanged }))] : [];
+      albums = tracks.length ? [withoutDoubles(withCoverUrl(withOrigins({ ...album, cover, unchanged: existing?.unchanged })))] : [];
       drafts = [];
     } else {
-      albums = drafts.map((d, i) => withCoverUrl(withOrigins({ ...d, cover: covers[i], target: 0, append: false })));
+      albums = drafts.map((d, i) => withoutDoubles(withCoverUrl(withOrigins({ ...d, cover: covers[i], target: 0, append: false }))));
       albums = assignTargets([...now.albums, ...albums], s.scan);
     }
     const seen = new Set(now.rejected.map((r) => r.name));
@@ -745,7 +794,124 @@ export function markRecording() {
 }
 
 export function updateAlbum(id: string, patch: Partial<ImportAlbum>) {
-  update({ albums: session.value.albums.map((a) => (a.id === id ? { ...a, ...patch } : a)), edited: true });
+  // Another folder: other titles are there already.
+  const moved = 'target' in patch || 'append' in patch;
+  const albums = session.value.albums.map((a) => (a.id === id ? (moved ? withoutDoubles({ ...a, ...patch }) : { ...a, ...patch }) : a));
+  const scan = card.value?.scan;
+  update({ albums: moved && scan ? assignTargets(albums, scan) : albums, edited: true });
+}
+
+/* ------------------------------------------------------------------ titles that are there already */
+
+/** All titles of the album as they were picked, those left out too. */
+function tracksAndLeftOut(a: Pick<ImportAlbum, 'tracks' | 'leftOut'>): DraftTrack[] {
+  const tracks = [...a.tracks];
+  for (const l of a.leftOut ?? []) tracks.splice(Math.min(l.at, tracks.length), 0, l.track);
+  return tracks;
+}
+
+/** The album with its left out titles back in their places. */
+function withLeftOut(a: ImportAlbum): ImportAlbum {
+  return a.leftOut?.length ? { ...withTracks(a, tracksAndLeftOut(a)), leftOut: undefined } : a;
+}
+
+/** Looks where the picked titles are on the SD card already (doubles.ts). */
+async function lookOnCard(tracks: DraftTrack[], s: NonNullable<typeof card.value>): Promise<void> {
+  const titles: CardTitle[] = (s.scan?.folders ?? []).flatMap((f) => {
+    const entry = s.catalog?.folders[f.name];
+    const named = new Map(entry?.tracks.map((t) => [t.file, t]));
+    return f.tracks.map((t) => {
+      const n = named.get(t.name);
+      return { folder: f.number, file: t.name, size: t.size, title: n?.title, artist: entry?.artist, durationSec: n?.durationSec, exact: n?.durationExact };
+    });
+  });
+  if (!titles.length) return;
+  const found = await findOnCard(tracks, titles, printOf, async (t) => {
+    try {
+      return await soundFingerprint(await (await s.volume.root.dir(folderName(t.folder))).source(t.file));
+    } catch {
+      return undefined;
+    }
+  });
+  for (const [source, where] of found) onCard.set(source, where);
+}
+
+/**
+ * Leaves out what is there already, sound for sound: a file that is in the
+ * album twice, titles that are in the folder the album goes to, and, when
+ * most of a new album is in one folder of the card (a download folder that
+ * grew, picked again), those as well. Single titles that are also in another
+ * folder stay: two cards may share a song, and every episode has the same
+ * opening. „Trotzdem dazu“ (keepDoubles) turns it off.
+ */
+export function withoutDoubles(album: ImportAlbum): ImportAlbum {
+  if (album.resume) return album;
+  const a = withLeftOut(album);
+  const out = new Map<DraftTrack, Omit<LeftOut, 'track' | 'at'>>();
+  if (!a.keep?.includes('album')) for (const d of doublesInside(a.tracks, printOf).sure) out.set(d.track, { kind: 'album', of: d.of.title });
+  const inFolder = (t: DraftTrack, folder: number) => !!onCard.get(t.source)?.some((x) => x.sure && x.folder === folder);
+  const left = a.tracks.filter((t) => !out.has(t));
+  if (a.append) {
+    if (!a.keep?.includes('target')) for (const t of left) if (inFolder(t, a.target)) out.set(t, { kind: 'target', folder: a.target });
+  } else if (!a.keep?.includes('card')) {
+    const count = new Map<number, number>();
+    for (const t of left) for (const f of new Set(onCard.get(t.source)?.filter((x) => x.sure).map((x) => x.folder))) count.set(f, (count.get(f) ?? 0) + 1);
+    const [folder, n] = [...count].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0] ?? [0, 0];
+    if (n && (n === left.length || (n > 1 && n * 2 > left.length))) for (const t of left) if (inFolder(t, folder)) out.set(t, { kind: 'card', folder });
+  }
+  if (!out.size) return a;
+  const leftOut: LeftOut[] = [];
+  a.tracks.forEach((track, at) => {
+    const why = out.get(track);
+    if (why) leftOut.push({ track, at, ...why });
+  });
+  return { ...withTracks(a, a.tracks.filter((t) => !out.has(t))), planned: undefined, leftOut };
+}
+
+/** „Trotzdem dazu“: the titles left out for this reason come back to their places and stay. */
+export function keepDoubles(id: string, kind: DoubleKind) {
+  const scan = card.value?.scan;
+  const albums = session.value.albums.map((a) => (a.id === id ? withoutDoubles({ ...a, keep: [...(a.keep ?? []), kind] }) : a));
+  update({ albums: scan ? assignTargets(albums, scan) : albums, edited: true });
+}
+
+/* ------------------------------------------------------------------ whole albums in one folder */
+
+/** „Nach Album aufteilen“: how many albums the folder would become, 0 when it is one. */
+export function albumsToSplit(a: ImportAlbum): number {
+  return a.append || a.resume ? 0 : albumsInside(a);
+}
+
+/** Every album of the folder gets a folder of its own on the card. */
+export async function splitIntoAlbums(id: string): Promise<void> {
+  const whole = session.value.albums.find((a) => a.id === id);
+  if (!whole || !albumsToSplit(whole)) return;
+  const drafts = splitByAlbum(withLeftOut(whole));
+  const covers = await mapLimit(drafts, 2, (d) => findCover(d, new Map(), new Map()).catch(() => undefined));
+  const scan = card.value?.scan;
+  const s = session.value;
+  if (!scan || s.phase !== 'review' || !s.albums.includes(whole)) return;
+  const parts = drafts.map((d, i) => withoutDoubles(withCoverUrl(withOrigins({ ...d, cover: covers[i], target: 0, append: false, keep: whole.keep }))));
+  // The first one takes the number the folder had.
+  if (parts[0]?.tracks.length) parts[0].target = whole.target;
+  const albums = assignTargets(s.albums.flatMap((a) => (a.id === id ? parts : [a])), scan);
+  update({ albums, taken: { whole, parts: parts.map((p) => p.id) }, edited: true });
+}
+
+/** „Wieder zusammenlegen“: possible while all of them are there. */
+export function joinAgain() {
+  const s = session.value;
+  const scan = card.value?.scan;
+  if (!scan || !s.taken || !canJoinAgain(s)) return;
+  const { whole, parts } = s.taken;
+  revokeCovers(s.albums.filter((a) => parts.includes(a.id)));
+  const first = s.albums.findIndex((a) => parts.includes(a.id));
+  const albums = s.albums.flatMap((a, i) => (i === first ? [withCoverUrl({ ...whole, coverUrl: undefined, target: 0 })] : parts.includes(a.id) ? [] : [a]));
+  update({ albums: assignTargets(albums, scan), taken: undefined, edited: true });
+}
+
+export function canJoinAgain(s: Pick<ImportSession, 'albums' | 'taken'>): boolean {
+  return !!s.taken?.parts.every((id) => s.albums.some((a) => a.id === id));
 }
 
 export function removeAlbum(id: string) {
@@ -754,6 +920,17 @@ export function removeAlbum(id: string) {
   if (gone?.coverUrl) URL.revokeObjectURL(gone.coverUrl);
   const albums = s.albums.filter((a) => a.id !== id);
   update({ albums, phase: phaseAfterEdit(albums), edited: true });
+}
+
+/** An album that lost its last title comes back where it was („Rückgängig“); a number given away meanwhile is chosen anew. */
+export function restoreAlbum(album: ImportAlbum, at: number) {
+  const s = session.value;
+  const scan = card.value?.scan;
+  if ((s.phase !== 'review' && s.phase !== 'pick') || s.albums.some((a) => a.id === album.id)) return;
+  const taken = !album.append && s.albums.some((a) => !a.append && a.target === album.target);
+  const albums = [...s.albums];
+  albums.splice(Math.min(at, albums.length), 0, taken ? { ...album, target: 0 } : album);
+  update({ albums: scan ? assignTargets(albums, scan) : albums, phase: 'review', edited: true });
 }
 
 /** The album with other files: its playing time and cutting follow them. */
@@ -770,7 +947,7 @@ export function updateTracks(id: string, mutate: (tracks: DraftTrack[]) => Draft
       if (a.id !== id) return a;
       return { ...withTracks(a, mutate([...a.tracks])), planned: undefined };
     })
-    .filter((a) => a.tracks.length);
+    .filter((a) => a.id !== id || a.tracks.length);
   update({ albums, phase: phaseAfterEdit(albums), edited: true });
 }
 
@@ -862,6 +1039,16 @@ export interface Problem {
   helper?: boolean;
   /** About single titles of the album: leaving the whole album out is not the answer. */
   inside?: boolean;
+  /** A second line: which titles it is about. */
+  detail?: string;
+  /** Titles that can be taken out („Weglassen“, dropTracks). */
+  leave?: ByteSource[];
+  /** Nothing is wrong, it is only good to know. */
+  note?: boolean;
+  /** Titles left out already: „Trotzdem dazu“ brings them back (keepDoubles). */
+  back?: DoubleKind;
+  /** The folder on the SD card that has them, or the whole album: the album could go to its end. */
+  folder?: number;
 }
 
 /** Everything that would stop the import, in plain words. */
@@ -872,6 +1059,7 @@ export function problems(sess: ImportSession, scan: SdScan): Problem[] {
   const planned = new Map<number, number>();
   const waiting = waitingFolders(scan);
   for (const a of sess.albums) {
+    if (!a.tracks.length) continue;
     if (!a.target) {
       out.push({ album: a.id, text: `Für „${a.title}“ ist kein Ordner mehr frei. Eine Box kann höchstens 99 Ordner abspielen.` });
       continue;
@@ -886,6 +1074,10 @@ export function problems(sess: ImportSession, scan: SdScan): Problem[] {
     const existing = scan.folders.find((f) => f.number === a.target);
     if (existing && !a.append) out.push({ album: a.id, text: `Ordner ${folderName(a.target)} gibt es schon.` });
     const base = a.append && existing ? lastTrackFor(a, existing) : 0;
+    if (a.resume?.box && a.resume.box !== card.value?.catalog?.id) {
+      out.push({ album: a.id, text: OTHER_BOX });
+      continue;
+    }
     if (a.resume && base !== a.resume.last) out.push({ album: a.id, text: changedSinceStop(a.target) });
     // What albums before this one put into the same folder counts too.
     const have = base + (planned.get(a.target) ?? 0);
@@ -907,7 +1099,7 @@ export function plannedRanges(sess: Pick<ImportSession, 'albums'>, scan: SdScan)
   const out = new Map<string, { first: number; last: number; exact: boolean }>();
   const next = new Map<number, number>();
   for (const a of sess.albums) {
-    if (!a.target) continue;
+    if (!a.target || !a.tracks.length) continue;
     const existing = scan.folders.find((f) => f.number === a.target);
     const base = a.append && existing ? Math.max(0, ...existing.tracks.map((t) => t.number)) : 0;
     const first = next.get(a.target) ?? base + 1;
@@ -931,12 +1123,12 @@ export function gatherInto(folder: number) {
   const exists = scan.folders.some((f) => f.number === folder);
   let first = !exists;
   const albums = session.value.albums.map((a) => {
-    if (a.append && a.target !== folder) return a;
+    if ((a.append && a.target !== folder) || !a.tracks.length) return a;
     // A transfer that stopped goes on where it was.
     if (a.resume) return a;
     const append = !first;
     first = false;
-    return { ...a, target: folder, append };
+    return withoutDoubles({ ...a, target: folder, append });
   });
   update({ albums, edited: true });
 }
@@ -945,7 +1137,7 @@ export function gatherInto(folder: number) {
 export function spreadOut(folder: number) {
   const scan = card.value?.scan;
   if (!scan) return;
-  const albums = session.value.albums.map((a) => (a.target === folder && !a.resume ? { ...a, target: 0, append: false } : a));
+  const albums = session.value.albums.map((a) => (a.target === folder && !a.resume ? withoutDoubles({ ...a, target: 0, append: false }) : a));
   update({ albums: assignTargets(albums, scan), edited: true });
 }
 
@@ -965,7 +1157,7 @@ export function packOffer(sess: Pick<ImportSession, 'albums' | 'forFolder' | 'pa
   if (sess.forFolder) return null;
   const done = sess.packed?.find((p) => sess.albums.some((a) => a.target === p.folder));
   if (done) return { kind: 'packed', series: done.title, albums: sess.albums.filter((a) => a.target === done.folder).map((a) => a.id), target: done.folder };
-  const loose = sess.albums.filter((a) => !a.append && !a.resume);
+  const loose = sess.albums.filter((a) => !a.append && !a.resume && a.tracks.length);
   const groups = new Map<string, { name: string; albums: ImportAlbum[] }>();
   for (const a of loose) {
     const name = seriesOfTitle(a.title);
@@ -1004,7 +1196,7 @@ export function packAlbums(offer: Extract<PackOffer, { kind: 'gather' }>) {
     if (!ids.has(a.id)) return a;
     const append = !first;
     first = false;
-    return { ...a, target: offer.target, append };
+    return withoutDoubles({ ...a, target: offer.target, append });
   });
   update({ albums: assignTargets(albums, scan), packed: [...(session.value.packed ?? []).filter((p) => p.folder !== offer.target), { folder: offer.target, title: offer.series }], edited: true });
 }
@@ -1027,29 +1219,73 @@ function albumKey(title: string, artist: string | undefined): string {
   return `${norm(title)}|${norm(artist ?? '')}`;
 }
 
+/** Takes titles out of the album („Weglassen“ of a hint). */
+export function dropTracks(id: string, sources: readonly ByteSource[]) {
+  const gone = new Set(sources);
+  updateTracks(id, (tracks) => tracks.filter((t) => !gone.has(t.source)));
+}
+
+const quoted = (titles: readonly string[], max = 3) => listing([...new Set(titles)].map((t) => `„${t}“`), max);
+
+/** What was left out of an album, one line for each reason. */
+function leftOutNotes(a: ImportAlbum): Problem[] {
+  const out: Problem[] = [];
+  for (const kind of ['album', 'target', 'card'] as const) {
+    const gone = (a.leftOut ?? []).filter((l) => l.kind === kind);
+    // Nothing left of the album: that all of it is there already says it all.
+    if (!gone.length || (kind === 'album' && !a.tracks.length && a.leftOut!.length > gone.length)) continue;
+    const titles = gone.map((l) => l.track.title);
+    const one = gone.length === 1;
+    const all = kind !== 'album' && !a.tracks.length;
+    const which = one ? `„${titles[0]}“ ist` : `${all ? 'Alle ' : ''}${gone.length} Titel sind`;
+    const other = gone.filter((l) => l.of && normalizeTitle(l.of) !== normalizeTitle(l.track.title));
+    out.push({
+      album: a.id,
+      inside: true,
+      back: kind,
+      folder: kind === 'card' ? gone[0].folder : undefined,
+      text: kind === 'album' ? `${which} doppelt` : kind === 'target' ? `${which} schon im Ordner` : `${which} schon in Ordner ${folderName(gone[0].folder!)} auf der SD-Karte`,
+      // The same sound under two names: which one it is the same as (a broken download).
+      detail: other.length ? `Weggelassen: ${listing(other.map((l) => `„${l.track.title}“ (gleich wie „${l.of}“)`), 3)}` : one || all ? 'Weggelassen' : `Weggelassen: ${quoted(titles)}`,
+    });
+  }
+  return out;
+}
+
+const normalizeTitle = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 /**
- * Albums that look like one picked twice, or like one on the card already.
- * Only a hint: two albums may have the same name and still differ.
+ * What about the albums is worth a word: titles left out because they are
+ * there already, titles that may be there twice, gaps, and albums that look
+ * like one picked twice or like one on the card already. Only hints: two
+ * albums may have the same name and still differ.
  */
 export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOnCard: ReadonlySet<number> = new Set()): Problem[] {
   const out: Problem[] = [];
-  const onCard = new Map<string, string>();
-  for (const [name, f] of Object.entries(catalog?.folders ?? {})) onCard.set(albumKey(f.title, f.artist), name);
+  const cardAlbums = new Map<string, string>();
+  for (const [name, f] of Object.entries(catalog?.folders ?? {})) cardAlbums.set(albumKey(f.title, f.artist), name);
   const seen = new Set<string>();
-  for (const a of sess.albums) {
-    for (const same of sameSoundGroups(a.tracks, (t) => prints.get(t.source))) {
-      const names = same.map((t) => `„${t.title}“`);
-      out.push({
-        album: a.id,
-        inside: true,
-        text: `In „${a.title}“ ist ${names.length === 2 ? 'zweimal' : `${names.length}-mal`} derselbe Ton unter anderem Namen: ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}. Vermutlich ist der Download fehlerhaft.`,
-      });
-    }
+  sess.albums.forEach((a, index) => {
+    out.push(...leftOutNotes(a));
+    if (a.tracks.length) out.push(...maybeDouble(a, sess.albums.slice(0, index)));
     // The rest of an album lacks its start on purpose: that start is on the SD card already (audit 1b M5).
-    for (const gap of a.resume ? [] : numberGaps(a.tracks)) {
+    // A title left out is not missing, but a second copy with the same number hides the gaps.
+    const gaps = a.resume ? [] : numberGaps(tracksAndLeftOut(a));
+    for (const gap of gaps.length || a.resume || a.leftOut?.some((l) => l.kind !== 'album') ? gaps : numberGaps(a.tracks)) {
       const where = gap.disc ? ` auf CD ${gap.disc}` : '';
       const which = gap.missing.length === 1 ? `fehlt Titel ${gap.missing[0]}` : `fehlen die Titel ${listing(gap.missing.map(String))}`;
       out.push({ album: a.id, inside: true, text: `In „${a.title}“${where} ${which}.` });
+    }
+    const cut = a.tracks.filter((t) => t.info?.cutOffOfSec);
+    if (cut.length) {
+      const times = (t: DraftTrack) => [formatDuration(t.info!.durationSec), formatDuration(t.info!.cutOffOfSec)];
+      out.push({
+        album: a.id,
+        inside: true,
+        text: cut.length === 1 ? `„${cut[0].title}“ bricht nach ${times(cut[0])[0]} ab, angegeben sind ${times(cut[0])[1]}. Vermutlich ein abgebrochener Download.` : `${cut.length} Titel brechen vor dem Ende ab. Vermutlich abgebrochene Downloads.`,
+        detail: cut.length > 1 ? listing(cut.map((t) => `„${t.title}“ nach ${times(t)[0]}, angegeben sind ${times(t)[1]}`)) : undefined,
+        leave: cut.map((t) => t.source),
+      });
     }
     const short = tooShort(a.tracks);
     if (short.length) {
@@ -1058,24 +1294,110 @@ export function doubles(sess: ImportSession, catalog: Catalog | undefined, notOn
         album: a.id,
         inside: true,
         text: `In „${a.title}“ ${short.length === 1 ? 'ist' : 'sind'} ${names} kürzer als ${SHORT_SEC} Sekunden. Vermutlich ${short.length === 1 ? 'ist die Datei' : 'sind die Dateien'} kaputt.`,
+        leave: short.map((t) => t.source),
       });
     }
-    if (a.append || !a.title.trim()) continue;
+    if (a.append || !a.title.trim() || !a.tracks.length) return;
     const key = albumKey(a.title, a.artist);
+    const name = cardAlbums.get(key);
     if (seen.has(key)) out.push({ album: a.id, text: `„${a.title}“ ist zweimal ausgewählt.` });
-    else if (onCard.has(key)) {
-      const name = onCard.get(key)!;
+    else if (name && !a.leftOut?.some((l) => l.folder === Number(name))) {
       // A folder that comes with the next Paket is not on the card yet.
+      const waiting = notOnCard.has(Number(name));
       out.push({
         album: a.id,
-        text: notOnCard.has(Number(name))
-          ? `„${a.title}“ wartet schon als Ordner ${name} im Paket.`
-          : `„${a.title}“ ist schon in Ordner ${name} auf der SD-Karte.`,
+        folder: waiting ? undefined : Number(name),
+        text: waiting ? `„${a.title}“ wartet schon als Ordner ${name} im Paket.` : `„${a.title}“ ist schon in Ordner ${name} auf der SD-Karte.`,
       });
     }
     seen.add(key);
-  }
+  });
   return out;
+}
+
+/** Stories: what an episode shares with another (its opening) belongs into both. */
+const isStory = (a: Pick<ImportAlbum, 'kind'>) => a.kind === 'hoerspiel' || a.kind === 'hoerbuch';
+
+/** An opening or closing of a series is shorter than this. */
+const OPENING_SEC = 180;
+
+/** What the episodes of a series share: a jingle, a title in several folders of the card, a short first or last title. */
+function isOpening(t: DraftTrack, a: ImportAlbum, there: readonly OnCard[]): boolean {
+  const sec = t.info?.durationSec ?? 0;
+  if (sec < JINGLE_SEC || new Set(there.map((x) => x.folder)).size > 1) return true;
+  return sec < OPENING_SEC && a.tracks.length > 1 && (t === a.tracks[0] || t === a.tracks[a.tracks.length - 1]);
+}
+
+/** Titles that may be there twice: the app asks, and leaves nothing out on its own. */
+function maybeDouble(a: ImportAlbum, before: readonly ImportAlbum[]): Problem[] {
+  const out: Problem[] = [];
+  const told = new Set<DraftTrack>();
+  if (!a.resume && !a.keep?.includes('album')) {
+    const { ask } = doublesInside(a.tracks, printOf);
+    for (const d of ask) told.add(d.track);
+    if (ask.length) {
+      const same = ask.every((d) => normalizeTitle(d.track.title) === normalizeTitle(d.of.title));
+      out.push({
+        album: a.id,
+        inside: true,
+        leave: ask.map((d) => d.track.source),
+        text: ask.length === 1 ? (same ? `„${ask[0].track.title}“ ist wohl doppelt` : `„${ask[0].track.title}“ ist wohl das Gleiche wie „${ask[0].of.title}“`) : `${ask.length} Titel sind wohl doppelt`,
+        detail: ask.length > 1 ? quoted(ask.map((d) => d.track.title)) : same ? lengths(ask[0].of, ask[0].track) : undefined,
+      });
+    }
+  }
+  const rest = a.tracks.filter((t) => !told.has(t));
+  const target = a.append && !a.resume ? rest.filter((t) => onCard.get(t.source)?.some((x) => x.folder === a.target && !x.sure)) : [];
+  if (target.length && !a.keep?.includes('target')) {
+    for (const t of target) told.add(t);
+    out.push({
+      album: a.id,
+      inside: true,
+      leave: target.map((t) => t.source),
+      text: target.length === 1 ? `„${target[0].title}“ ist wohl schon im Ordner` : `${target.length} Titel sind wohl schon im Ordner`,
+      detail: target.length > 1 ? quoted(target.map((t) => t.title)) : undefined,
+    });
+  }
+  if (a.resume || a.keep?.includes('card')) return out;
+  // Titles that are also elsewhere: in another folder of the card, or (songs) in an album picked before.
+  // Of a story only the very same sound counts, and not what its episodes share on purpose.
+  const story = isStory(a);
+  const known = story && tellsStory(a.tracks, a.title);
+  const where = new Map<DraftTrack, string>();
+  const folders = new Set<number>();
+  for (const t of rest) {
+    if (told.has(t)) continue;
+    const there = (onCard.get(t.source) ?? []).filter((x) => !(a.append && x.folder === a.target) && (x.sure || !story));
+    if (there.length) {
+      if (known && isOpening(t, a, there)) continue;
+      where.set(t, `in Ordner ${folderName(there[0].folder)}`);
+      folders.add(there[0].folder);
+      continue;
+    }
+    if (story) continue;
+    const other = before.find((b) => !isStory(b) && b.tracks.some((x) => sameSound(printOf(x), printOf(t)) || similarSong(namedOf(x), namedOf(t))));
+    if (other) where.set(t, `in „${other.title}“`);
+  }
+  const elsewhere = [...where];
+  // All of them in one folder of the card.
+  const onlyCard = folders.size === 1 && elsewhere.every(([, w]) => w === `in Ordner ${folderName([...folders][0])}`);
+  const which = elsewhere.length === 1 ? `„${elsewhere[0][0].title}“ ist` : `${elsewhere.length} Titel sind`;
+  if (elsewhere.length)
+    out.push({
+      album: a.id,
+      inside: true,
+      leave: elsewhere.map(([t]) => t.source),
+      note: true,
+      text: onlyCard ? `${which} schon auf der SD-Karte, Ordner ${folderName([...folders][0])}` : elsewhere.length === 1 ? `${which} auch ${elsewhere[0][1]}` : `${which} auch in anderen Ordnern`,
+      detail: elsewhere.length < 2 ? undefined : onlyCard ? quoted(elsewhere.map(([t]) => t.title)) : listing(elsewhere.map(([t, w]) => `„${t.title}“ ${w}`), 3),
+    });
+  return out;
+}
+
+/** "3:02 und 3:05", when they differ. */
+function lengths(a: DraftTrack, b: DraftTrack): string | undefined {
+  const [x, y] = [formatDuration(a.info?.durationSec), formatDuration(b.info?.durationSec)];
+  return x === y ? undefined : `${x} und ${y}`;
 }
 
 /**
@@ -1186,6 +1508,14 @@ function changedSinceStop(folder: number): string {
   return `In Ordner ${folderName(folder)} hat sich seit dem Abbruch etwas geändert, oder es steckt eine andere SD-Karte im Computer.`;
 }
 
+/** The first part of the album is on another card. */
+const OTHER_BOX = 'Der Rest gehört zu einer anderen SD-Karte.';
+
+/** Whether the card that is open now is the one the last transfer stopped on (true as well when that one had no list yet to tell it by). */
+export function restFits(r: Pick<ImportResult, 'box'>): boolean {
+  return !r.box || card.value?.catalog?.id === r.box;
+}
+
 /** A cut file goes on where it stopped only when it is cut into the same parts as before. Files left out are not checked. */
 function checkResume(a: ImportAlbum, jobs: TrackJob[], skipped: Set<DraftTrack>) {
   for (const t of a.tracks) {
@@ -1245,11 +1575,12 @@ function restOf(
   return {
     ...a,
     tracks,
+    leftOut: undefined,
     append: true,
     planned: undefined,
     durationSec: durations.every((d) => d !== undefined) ? (durations as number[]).reduce((x, y) => x + y, 0) : undefined,
     split: splitAfter(tracks, a.split),
-    resume: { parts, gain, last },
+    resume: { parts, gain, last, ...(resume?.box ? { box: resume.box } : {}) },
   };
 }
 
@@ -1259,23 +1590,32 @@ function restOf(
  * it would leave only part of an album on the card.
  */
 export async function runImport(): Promise<void> {
-  if (!card.value?.scan || session.value.phase !== 'review') return;
+  if (!card.value?.scan || session.value.phase !== 'review' || !session.value.albums.some((a) => a.tracks.length)) return;
   await writeGuard.during('tracks', writeAlbums);
 }
 
 async function writeAlbums(): Promise<void> {
   const s = card.value;
+  const key = openCardKey();
   if (!s?.scan || session.value.phase !== 'review') return;
-  const albums = [...session.value.albums].sort((a, b) => a.target - b.target);
+  // Everything below is for this card. Pulled or changed meanwhile, the transfer stops and nothing goes onto the other one.
+  const watch = watchCard(key);
+  /** The card as it is now, as long as it is this one. */
+  const open = () => (!key || isCard(card.value, key) ? (card.value ?? undefined) : undefined);
+  const albums = session.value.albums.filter((a) => a.tracks.length).sort((a, b) => a.target - b.target);
   // Titles added from a folder's page are no episode of their own.
   const forFolder = session.value.forFolder;
   const ctrl = new AbortController();
   controller = ctrl;
+  if (watch.signal.aborted) ctrl.abort();
+  watch.signal.addEventListener('abort', () => ctrl.abort(), { once: true });
   const opts = settings.value;
   const bytesTotal = albums.reduce((sum, a) => sum + albumBytesOf(a, opts.bitrateKbps), 0);
   let bytesDone = 0;
   const done: number[] = [];
-  const result: ImportResult = { folders: done, refused: [], skipped: [], rest: [], reordered: [], notes: [...(session.value.notes ?? [])], junk: [] };
+  const result: ImportResult = { folders: done, refused: [], skipped: [], rest: [], reordered: [], notes: [...(session.value.notes ?? [])], junk: [], ...(key ? { box: key.catalogId } : {}) };
+  /** The card has a list that says which box it is. */
+  let listed = s.catalogOnCard;
   const state = (patch: Partial<WriteState>) => {
     const prev = session.value.write;
     update({ write: { ...(prev as WriteState), ...patch } });
@@ -1301,13 +1641,14 @@ async function writeAlbums(): Promise<void> {
     let dir: Dir | undefined;
     /** The folder is new: it goes again when nothing got into it. */
     let created = false;
+    let marked = false;
     /** Number of the next file in the folder. */
     let next = 1;
     /** The file being written, and where its titles start in `written`. */
     let active: DraftTrack | undefined;
     let activeStart = 0;
     /** Where the album goes on from: parts of a cut file that a run before put on the card. */
-    const resume: ResumeInfo | undefined = a.resume && { ...a.resume, parts: new Map(a.resume.parts) };
+    const resume: ResumeInfo | undefined = a.resume && { ...a.resume, parts: new Map(a.resume.parts), ...(a.resume.unnoted ? { unnoted: { ...a.resume.unnoted, tracks: a.resume.unnoted.tracks.map((t) => ({ ...t })) } } : {}) };
     /** Extra "Mehr als 99 Hörspiele": the album is an episode of its folder, noted on each of its tracks. */
     const pack = session.value.packed?.find((p) => p.folder === a.target);
     const episode = (opts.episodePlanner || pack) && !forFolder ? a.title.trim().replace(/\s+/g, ' ') || undefined : undefined;
@@ -1342,6 +1683,8 @@ async function writeAlbums(): Promise<void> {
       if (!resume || !p || !dir) return;
       for (const file of p.files) await dir.remove(file).catch(() => undefined);
       resume.parts.delete(t.source);
+      // Names still to come for the parts that went: another file may get their number (K7).
+      if (resume.unnoted) resume.unnoted.tracks = resume.unnoted.tracks.filter((l) => !p.files.includes(l.file));
       dropped = true;
       const gone = p.files.flatMap((f) => parseNumberedAudio(f)?.number ?? []).sort((x, y) => x - y);
       if (!gone.length) return;
@@ -1363,7 +1706,7 @@ async function writeAlbums(): Promise<void> {
           // Left where it is: the next file still gets a free number (below), the health check shows the gap.
           break;
         }
-        for (const w of written) if (w.file === f.name) w.file = toName;
+        for (const w of [...written, ...(resume.unnoted?.tracks ?? [])]) if (w.file === f.name) w.file = toName;
         for (const q of resume.parts.values()) q.files = q.files.map((x) => (x === f.name ? toName : x));
         const before = [...renamed].find(([, now]) => now === f.name)?.[0] ?? f.name;
         renamed.set(before, toName);
@@ -1376,8 +1719,11 @@ async function writeAlbums(): Promise<void> {
       resume.last = last;
     };
     try {
+      if (a.resume?.box && a.resume.box !== key?.catalogId) throw new Error(OTHER_BOX);
+      // The card that is on the reader, not the one the app saw last; and no other tab writes on it.
+      await upToDate(key);
       // Checked again on the card as it is now: a change may have stopped since the review.
-      if (waitingFolders(card.value?.scan ?? s.scan).has(a.target)) throw new AlbumError(helperWaiting(a.target, 'box'));
+      if (waitingFolders(open()?.scan ?? s.scan).has(a.target)) throw new AlbumError(helperWaiting(a.target, 'box'));
       prepared = await prepareAlbum(a, {
         audio: plat().audio,
         normalizeLoudness: opts.normalizeLoudness,
@@ -1401,7 +1747,8 @@ async function writeAlbums(): Promise<void> {
       prepared.skipped.forEach(skip);
       const { jobs } = prepared;
       checkResume(a, jobs, skipped);
-      const scan = card.value?.scan ?? s.scan;
+      ctrl.signal.throwIfAborted();
+      const scan = open()?.scan ?? s.scan;
       const existing = scan.folders.find((f) => f.number === a.target);
       if (existing && !a.append) throw new AlbumError(`Ordner ${name} gibt es inzwischen schon. Nichts wurde überschrieben.`);
       next = a.append && existing ? lastTrackFor(a, existing) + 1 : 1;
@@ -1409,10 +1756,13 @@ async function writeAlbums(): Promise<void> {
       const stray = a.append ? strayAfterStop(a, existing) : [];
       if (next - 1 + jobs.length > MAX_TRACKS) throw new AlbumError(tooManyTitles(a, next - 1 + jobs.length, true), jobs.length);
       // Measured again now that the work is known: converted files (a quiet album made louder) can be bigger than the review thought.
-      const free = card.value?.info.freeBytes;
+      const free = open()?.info.freeBytes;
       const need = jobs.reduce((sum, j) => (skipped.has(j.track) ? sum : sum + j.estimateBytes), 0);
       if (free !== undefined && need > free) throw new AlbumError(noSpace(need, free, !!prepared.gain.boosted));
       created = !existing;
+      // A marker in the root until the catalog knows the new titles: after a crash the next start says „Übertragung abgebrochen“ (sd.ts TRANSFER_PREFIX).
+      // Not in a Paket (snapshot): it would end up in the ZIP.
+      if (s.volume.access !== 'snapshot') marked = await s.volume.root.write(transferMarker(a.target), new Uint8Array(0)).then(() => true, () => false);
       dir = await s.volume.root.dir(name, { create: true });
       // The empty file the stopped run left goes first; if it stays, the folder had two files with one number.
       for (const t of stray) await dir.remove(t.name);
@@ -1452,6 +1802,7 @@ async function writeAlbums(): Promise<void> {
           await dropEarlier(job.track);
           continue;
         }
+        ctrl.signal.throwIfAborted();
         state({ step: 'copy', fraction: 0, bytesDone: progress(ti, 0) });
         try {
           await dir.write(file, data, {
@@ -1462,8 +1813,8 @@ async function writeAlbums(): Promise<void> {
             },
           });
         } catch (e) {
-          // Never leave half a file behind: the box would play it.
-          await dir.remove(file).catch(() => undefined);
+          // Never leave half a file behind: the box would play it. (Not once the card is out: another one may lie under the same path.)
+          if (!watch.lost()) await Promise.race([dir.remove(file).catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
           throw e;
         }
         const track: CatalogTrack = { file, title: job.title, durationSec: job.durationSec };
@@ -1485,9 +1836,14 @@ async function writeAlbums(): Promise<void> {
         if (episode && !result.episodes?.includes(a.target)) (result.episodes ??= []).push(a.target);
       }
     } catch (e) {
-      if (isAbort(e)) result.cancelled = true;
+      const lost = watch.lost();
+      if (lost) result.error = lost.message;
+      else if (isAbort(e)) result.cancelled = true;
       else if (e instanceof AlbumError) result.refused.push({ title: shownTitle(a), reason: e.message });
-      else result.error = e instanceof Error ? e.message : String(e);
+      else {
+        const why = await cardError(s.volume.root, watch, e);
+        result.error = why instanceof Error ? why.message : String(why);
+      }
       if (written.length) result.partial = { folder: a.target, written: written.length };
       // What did not get there stays, ready to go on with: also inside a cut file, whose parts on the card stay.
       const left = restOf(a, prepared, arrived, written, skipped, resume, next - 1);
@@ -1500,17 +1856,18 @@ async function writeAlbums(): Promise<void> {
     bytesDone = bar.end;
     if (prepared) addNotes(result, a, prepared, arrived);
     // A Mac may write a hidden twin ("._001.mp3") next to every file: the box would count it as a title.
-    if (dir && written.length) await removeTwins(dir, written.map((w) => w.file));
+    if (dir && written.length && !watch.lost()) await removeTwins(dir, written.map((w) => w.file));
     // A new folder that got nothing goes again: an empty folder trips up the box (and blocks the number).
     // So does a folder that only held the parts of a file that is left out now.
     let emptied = false;
     if (!written.length && dropped && dir) emptied = (await dir.list().catch(() => [undefined])).length === 0;
-    if ((created || emptied) && !written.length) await s.volume.root.remove(name).catch(() => undefined);
+    if ((created || emptied) && !written.length && !watch.lost()) await s.volume.root.remove(name).catch(() => undefined);
 
     // Record what is on the card now, also after an error, so titles are not lost.
     if (written.length || dropped) {
-      await rescan().catch(() => undefined);
+      await rescan(key).catch(() => undefined);
       const now = Date.now();
+      const late = resume?.unnoted;
       await updateCatalog(
         (c) => {
           if (emptied) {
@@ -1534,8 +1891,8 @@ async function writeAlbums(): Promise<void> {
           // Only parts went: noting the folder below drops them from its entry.
           if (!written.length) return;
           const entry = c.folders[name] ?? (c.folders[name] = defaultEntry(a, now));
-          if (!a.append) {
-            const fresh = defaultEntry(a, now);
+          if (!a.append || (late?.fresh && (!known || known.title === `Ordner ${name}`))) {
+            const fresh = defaultEntry({ ...a, append: false }, now);
             Object.assign(entry, { title: fresh.title, artist: a.artist?.trim() || undefined, kind: a.kind });
             // A new album has the level of the others, whatever a folder of that number had before.
             delete entry.levelOffsetDb;
@@ -1544,22 +1901,35 @@ async function writeAlbums(): Promise<void> {
             if (pack) Object.assign(entry, { title: pack.title, series: pack.title });
           }
           recordOrigins(entry, credits, newId);
+          // What a stopped run brought without its names gets them now, unless they were given by hand meanwhile.
+          for (const l of late?.tracks ?? []) {
+            const k = entry.tracks.findIndex((t) => t.file.toLowerCase() === l.file.toLowerCase());
+            if (k < 0) entry.tracks.push(l);
+            else if (!entry.tracks[k].title) entry.tracks[k] = { ...entry.tracks[k], ...l };
+          }
           entry.tracks = [...entry.tracks.filter((t) => !written.some((w) => w.file.toLowerCase() === t.file.toLowerCase())), ...written];
           entry.updatedAt = now;
         },
-        { touchFolders: [a.target] },
-      ).catch((e: unknown) => {
+        { touchFolders: [a.target], key },
+      ).then(() => {
+        listed = true;
+        // Told before the rest went over; it is right now.
+        if (late) result.notes = result.notes?.filter((n) => !(n.kind === 'names' && n.folder === a.target));
+      }, (e: unknown) => {
+        // With a rest to go on with, that brings the names along (X4).
+        const left = result.rest.find((x) => x.id === a.id);
+        if (left?.resume && written.length) left.resume = { ...left.resume, unnoted: { tracks: [...(late?.tracks ?? []), ...written], fresh: !a.append || !!late?.fresh } };
         // The files are there, but without their names: the done screen says so (audit R2, Titel 2).
-        if (written.length && !a.append) (result.notes ??= []).push({ kind: 'names', folder: a.target, title: shownTitle(a), reason: e instanceof Error ? e.message : String(e) });
+        if (written.length) (result.notes ??= []).push({ kind: 'names', folder: a.target, title: shownTitle(a), reason: isCardGone(e) && result.error ? '' : e instanceof Error ? e.message : String(e), files: written.map((w) => `${w.file}: ${w.title ?? ''}`), ...(a.append ? { added: true } : {}) });
       });
-      if (written.length && a.cover && !hasCover(a.target)) {
+      if (written.length && a.cover && !watch.lost() && !hasCover(a.target)) {
         // A picture that cannot be stored is no reason to stop, but the done screen says so (TODO #84: it went missing without a word).
         let failed: string | null = null;
         try {
           const img = await normalizeCover(a.cover.data, a.cover.mimeType);
           // A cassette cover from the search turns its sticker upright, as on the folder page.
           const kind = a.coverFrom?.kind;
-          if (!(await setCover(a.target, img.data, img.mimeType, a.coverFrom?.source ?? coverCredit(a.tracks), kind ? uprightFor(kind, img) : undefined))) {
+          if (!(await setCover(a.target, img.data, img.mimeType, a.coverFrom?.source ?? coverCredit(a.tracks), kind ? uprightFor(kind, img) : undefined, key))) {
             failed = 'Der Ordner fehlt im Inhaltsverzeichnis der SD-Karte.';
           }
         } catch (e) {
@@ -1571,6 +1941,12 @@ async function writeAlbums(): Promise<void> {
         }
       }
     }
+    // Handled here (also a stop or an error): the catalog is up to date, the marker goes.
+    if (marked && !watch.lost()) {
+      await s.volume.root.remove(transferMarker(a.target)).catch(() => undefined);
+      // A Mac writes a hidden twin next to it.
+      if (await s.volume.root.exists(`._${transferMarker(a.target)}`).catch(() => false)) await s.volume.root.remove(`._${transferMarker(a.target)}`).catch(() => undefined);
+    }
     if (result.cancelled || result.error) {
       result.rest.push(...albums.slice(ai + 1));
       break;
@@ -1581,14 +1957,18 @@ async function writeAlbums(): Promise<void> {
   // Not on a snapshot (Firefox, Safari): the Paket brings every folder in the order of the numbers.
   state({ step: 'check', detail: undefined, fraction: undefined });
   const touched = [...done, ...(result.partial && !done.includes(result.partial.folder) ? [result.partial.folder] : [])];
-  const order = await fixOrder(s.volume.root, await rescan().catch(() => undefined), s.volume.access === 'snapshot' ? [] : touched);
+  const order = await fixOrder(s.volume.root, await rescan(key).catch(() => undefined), s.volume.access === 'snapshot' ? [] : touched, key);
   const scan = order.scan;
   result.reordered = order.reordered;
   if (order.unordered.length) result.unordered = order.unordered;
-  if (touched.length) await updateCatalog(() => undefined, { touchFolders: touched }).catch(() => undefined);
+  if (touched.length) await updateCatalog(() => undefined, { touchFolders: touched, key }).catch(() => undefined);
+  watch.stop();
   // Hidden files that are still in these folders (from before, or written by the computer meanwhile): the done screen offers to remove them.
   result.junk = junkIn(scan, touched);
 
+  // Without a list on the card nothing says later which one it was.
+  if (!listed) delete result.box;
+  for (const a of result.rest) if (a.resume) a.resume = { ...a.resume, box: result.box };
   controller = null;
   // After the first transfer "Meine Box" may ask once whether to remember the box (remembered.ts).
   if (done.length) transferredToCard.value = true;
@@ -1652,8 +2032,9 @@ function addNotes(result: ImportResult, a: ImportAlbum, prepared: PreparedAlbum,
     const file = t.source.relativePath ?? t.source.name;
     if (!notes.some((n) => n.kind === 'clipped' && n.folder === a.target && n.file === file)) notes.push({ kind: 'clipped', file, folder: a.target });
   }
-  if (prepared.levelDb !== undefined && arrived.length && !notes.some((n) => n.kind === 'level' && n.folder === a.target && n.title === title)) {
-    notes.push({ kind: 'level', title, folder: a.target, db: prepared.levelDb, ...(a.append ? { added: true, count: arrived.length } : {}) });
+  const level = prepared.levelEach ? 0 : prepared.levelDb;
+  if (level !== undefined && arrived.length && !notes.some((n) => n.kind === 'level' && n.folder === a.target && n.title === title)) {
+    notes.push({ kind: 'level', title, folder: a.target, db: level, ...(a.append ? { added: true, count: arrived.length } : {}), ...(prepared.levelEach ? { each: true } : {}) });
   }
   const { gain } = prepared;
   // Only MP3s that went to the card as they are stay quiet; converted files got the whole change.
@@ -1666,6 +2047,15 @@ function addNotes(result: ImportResult, a: ImportAlbum, prepared: PreparedAlbum,
   }
   // MP3s converted only to make the album louder: said, because they lose a little quality.
   const made = new Set(prepared.rebuilt.map((r) => r.track));
+  if (gain.each) {
+    // Songs from many albums: only the ones that could not get there.
+    const songs = (which: (j: TrackJob, g: ImportGain) => boolean) => [...new Set(arrived.filter((j) => which(j, gain.each!.get(j.source) ?? gain)).map((j) => j.track.title))];
+    const quiet = songs((j, g) => j.work !== 'convert' && (g.shortfallDb ?? 0) > QUIET_SHORTFALL_DB);
+    if (quiet.length && !has('quiet')) notes.push({ kind: 'quiet', title, folder: a.target, db: 0, songs: quiet });
+    const boosted = songs((j, g) => !!g.boosted && isPlayableAsIs(j.track) && !made.has(j.track));
+    if (boosted.length && !has('boosted')) notes.push({ kind: 'boosted', title, folder: a.target, songs: boosted });
+    return;
+  }
   if (gain.boosted && arrived.some((j) => isPlayableAsIs(j.track) && !made.has(j.track)) && !has('boosted')) {
     const left = Math.round(gain.quietDb ?? 0);
     notes.push({ kind: 'boosted', title, folder: a.target, ...(left >= 1 ? { db: left } : {}) });
@@ -1695,9 +2085,10 @@ export async function removeTwins(dir: Dir, files: string[]): Promise<void> {
  * only the titles, and the folder could not go away with the hidden files
  * in it, which would leave the titles in the helper folder.
  */
-export async function fixOrder(root: Dir, scan: SdScan | undefined, folders: number[]): Promise<{ reordered: number[]; unordered: number[]; scan: SdScan | undefined }> {
+export async function fixOrder(root: Dir, scan: SdScan | undefined, folders: number[], key = openCardKey()): Promise<{ reordered: number[]; unordered: number[]; scan: SdScan | undefined }> {
   const reordered: number[] = [];
   const unordered: number[] = [];
+  const watch = watchCard(key);
   for (const n of folders) {
     const f = scan?.folders.find((x) => x.number === n);
     if (!scan || !f || !isOutOfOrder(f.tracks)) continue;
@@ -1706,11 +2097,12 @@ export async function fixOrder(root: Dir, scan: SdScan | undefined, folders: num
       unordered.push(n);
       continue;
     }
-    const r = await executePlan(root, plan).catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) }));
+    const r = await executePlan(root, plan, { check: watch.check }).catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) }));
     if ('error' in r && r.error) unordered.push(n);
     else reordered.push(n);
-    scan = await rescan().catch(() => undefined);
+    scan = await rescan(key).catch(() => undefined);
   }
+  watch.stop();
   return { reordered, unordered, scan };
 }
 
@@ -1744,20 +2136,23 @@ function junkIn(scan: SdScan | undefined, folders: number[]): string[] {
  */
 export async function cleanImportJunk(): Promise<void> {
   const s = card.value;
+  const key = openCardKey();
   const r = session.value.result;
   if (!s?.scan || !r?.junk?.length) return;
   const listed = new Set(r.junk.map((p) => p.toLowerCase()));
   const all = planFix(s.scan, { kind: 'clean-junk', keepRoot: true });
   const plan = { ...all, steps: all.steps.filter((st) => st.op === 'delete' && listed.has(st.path.join('/').toLowerCase())) };
   const folders = [...new Set(r.junk.map((p) => Number(p.split('/')[0])))];
+  const watch = watchCard(key);
   const done = await writeGuard.during('repair', async () => {
-    const cleaned = await executePlan(s.volume.root, plan).catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) }));
+    const cleaned = await executePlan(s.volume.root, plan, { check: watch.check }).catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) }));
     // Folders the import could not put in order because of these files: now it can.
     const waiting = r.unordered ?? [];
-    const order = waiting.length ? await fixOrder(s.volume.root, await rescan().catch(() => undefined), waiting) : undefined;
+    const order = waiting.length ? await fixOrder(s.volume.root, await rescan(key).catch(() => undefined), waiting, key) : undefined;
     return { cleaned, order };
   });
-  const scan = await rescan().catch(() => undefined);
+  watch.stop();
+  const scan = await rescan(key).catch(() => undefined);
   const now = session.value.result;
   if (now) {
     const next: ImportResult = { ...now, junk: scan ? junkIn(scan, folders).filter((p) => listed.has(p.toLowerCase())) : now.junk };
@@ -1842,8 +2237,9 @@ export function doneNotes(r: ImportResult): DoneNote[] {
         folder: n.folder,
       });
     } else if (n.kind === 'names') {
-      const reason = /[.!?]$/.test(n.reason.trim()) ? n.reason.trim() : `${n.reason.trim()}.`;
-      out.push({ text: `Ordner ${folderName(n.folder)} ist ohne den Namen „${n.title}“ auf der SD-Karte. ${reason}`, folder: n.folder });
+      const reason = !n.reason || /[.!?]$/.test(n.reason.trim()) ? n.reason.trim() : `${n.reason.trim()}.`;
+      const text = n.added ? `Die neuen Titel in Ordner ${folderName(n.folder)} sind ohne ihre Namen auf der SD-Karte.` : `Ordner ${folderName(n.folder)} ist ohne den Namen „${n.title}“ auf der SD-Karte.`;
+      out.push({ text: `${text} ${reason}`.trim(), files: n.files, folder: n.folder });
     } else if (n.kind === 'unannounced') {
       const names = n.titles.slice(0, 3).map((t) => `„${t}“`);
       const list = n.titles.length > 3 ? `${names.join(', ')} und ${n.titles.length - 3} weitere` : names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
@@ -1852,11 +2248,12 @@ export function doneNotes(r: ImportResult): DoneNote[] {
     } else if (n.kind === 'boosted') {
       // No decibels: a word says enough (audit R1 Eltern 8).
       const still = n.db ? ' Es ist trotzdem leiser als die anderen Alben.' : '';
-      out.push({ text: `„${n.title}“ war sehr leise und ist lauter umgewandelt.${still}`, help: 'lautstaerke' });
+      const who = n.songs ? listing(n.songs.map((t) => `„${t}“`), 3) : `„${n.title}“`;
+      out.push({ text: `${who} ${(n.songs?.length ?? 1) > 1 ? 'waren sehr leise und sind' : 'war sehr leise und ist'} lauter umgewandelt.${still}`, help: 'lautstaerke' });
     } else if (n.kind === 'quiet') {
       out.push({
         text:
-          `„${n.title}“ ist leiser geblieben als die anderen Alben, sonst würden einzelne Stellen übersteuern. ` +
+          `${n.songs ? `${listing(n.songs.map((t) => `„${t}“`), 3)} ${n.songs.length > 1 ? 'sind' : 'ist'} leiser geblieben als die anderen Titel` : `„${n.title}“ ist leiser geblieben als die anderen Alben`}, sonst würden einzelne Stellen übersteuern. ` +
           (n.boostLeft ? 'Mit „Leise MP3s lauter machen“ ginge es lauter, aber nicht ganz so laut.' : 'Mit „Leise MP3s lauter machen“ ginge es lauter.'),
         help: 'lautstaerke',
         settings: true,
@@ -1870,24 +2267,26 @@ export function doneNotes(r: ImportResult): DoneNote[] {
 }
 
 /** What „Gleiche Lautstärke“ did to each album, in one sentence: „A“ etwas leiser gemacht, „B“ passte schon. */
-export function levelNote(levels: readonly { title: string; db: number; added?: boolean; count?: number }[]): string | undefined {
+export function levelNote(levels: readonly { title: string; db: number; added?: boolean; count?: number; each?: boolean }[]): string | undefined {
   if (!levels.length) return undefined;
   // Half decibels at most: finer is not heard, and the MP3 steps are 1.5 dB anyway.
-  const rounded = levels.map((l) => ({ title: l.title, added: l.added, count: l.count, db: Math.round(l.db * 2) / 2 }));
+  const rounded = levels.map((l) => ({ title: l.title, added: l.added, count: l.count, each: l.each, db: Math.round(l.db * 2) / 2 }));
   // In words, not in decibels (audit R1 Eltern 8): from 6 dB on it is a clear step.
   const how = (db: number) => `${Math.abs(db) >= 6 ? 'deutlich' : 'etwas'} ${db < 0 ? 'leiser' : 'lauter'} gemacht`;
   if (rounded.length <= 6) {
     // Titles added to a folder: only they were changed, not the folder (audit 1b, M6).
     // One title added: „der neue Titel in …“ (audit 1, EG5).
-    const parts = rounded.map((l) => `${l.added ? (l.count === 1 ? 'der neue Titel in ' : 'neue Titel in ') : ''}„${l.title}“ ${l.db ? how(l.db) : 'passte schon'}`);
+    const parts = rounded.map((l) => `${l.added ? (l.count === 1 ? 'der neue Titel in ' : 'neue Titel in ') : ''}„${l.title}“ ${l.each ? 'Titel für Titel angeglichen' : l.db ? how(l.db) : 'passte schon'}`);
     return `Gleiche Lautstärke: ${parts.join(', ')}.`;
   }
   const quieter = rounded.filter((l) => l.db < 0).length;
   const louder = rounded.filter((l) => l.db > 0).length;
-  const fine = rounded.length - quieter - louder;
+  const each = rounded.filter((l) => l.each).length;
+  const fine = rounded.length - quieter - louder - each;
   const parts = [
     quieter ? `${plural(quieter, 'Album', 'Alben')} leiser gemacht` : '',
     louder ? `${quieter ? louder : plural(louder, 'Album', 'Alben')} lauter` : '',
+    each ? `${quieter || louder ? each : plural(each, 'Album', 'Alben')} Titel für Titel angeglichen` : '',
     fine ? `${fine} ${fine === 1 ? 'passte' : 'passten'} schon` : '',
   ].filter(Boolean);
   return `Gleiche Lautstärke: ${parts.join(', ')}.`;
@@ -1908,7 +2307,7 @@ export function resultNotes(r: ImportResult, opts: { packaged?: boolean } = {}):
   if (r.partial) arrived += ` In Ordner ${folderName(r.partial.folder)} ${r.partial.written === 1 ? 'ist' : 'sind'} ${plural(r.partial.written, 'Titel', 'Titel')} ${p ? 'fertig' : 'angekommen'}.`;
   notes.push(arrived);
   if (r.rest.length) {
-    const names = r.rest.map((a) => (a.target === r.partial?.folder ? `${plural(a.tracks.length, 'Datei', 'Dateien')} für Ordner ${folderName(a.target)}` : `„${shownTitle(a)}“`));
+    const names = r.rest.map((a) => (a.target === r.partial?.folder ? `${plural(a.tracks.length, 'Datei', 'Dateien')} für Ordner ${folderName(a.target)}` : a.append && r.box && card.value?.catalog?.id !== r.box ? `die Titel für Ordner ${folderName(a.target)}` : `„${shownTitle(a)}“`));
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
     notes.push(p ? `Noch nicht im Paket: ${list}.` : `Noch nicht auf der SD-Karte: ${list}.`);
   }

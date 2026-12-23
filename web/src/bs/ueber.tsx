@@ -1,19 +1,19 @@
 // „Über TonUINO Studio“ wie Adw.AboutDialog der GTK-App (main.ts ueber()): Logo, Name, wer es macht, Version,
 // Webseite und die Lizenz. Unter „Lizenz“ die Lizenzen aller Teile aus lizenzen.json, wie LicenseDialog.tsx in 0.7.4.
 import { useEffect, useState } from 'preact/hooks';
-import { plat, platform } from '../app/state';
+import { platform } from '../app/state';
 import { APP_VERSION, runsAs } from '../app/version';
 import { filterNotices, LICENSE_FILE_NAME, loadLicenseFile, type LicenseFileResult, type NoticeEntry } from '../features/help/licensefile';
 import { licenseLabel, licenseUrl, licenseWords } from '../features/help/notices';
 import { Logo } from './app';
-import { dialog, zeigeHilfe } from './fenster';
+import { dialog, zeigeHilfe, linkOeffnen } from './fenster';
 import { fotoModus } from './foto';
 import { Callout, Dialog, Group, Icon, Knopf, Row, Spinner } from './ui';
 import './entdecken.css';
 
 const WEBSITE = 'https://www.voss.earth/tonuino/';
 const GPL = 'https://www.gnu.org/licenses/gpl-3.0.html';
-const oeffne = (url: string) => void plat().openExternal(url);
+const oeffne = (url: string) => linkOeffnen(url);
 
 /** Ein Paket: aufgeklappt seine Lizenztexte (erst dann auf der Seite, zusammen sind es Megabytes). */
 function Paket({ e, texte }: { e: NoticeEntry; texte: string[] }) {
@@ -66,7 +66,7 @@ function Lizenzen() {
         <input class="form-control" type="search" value={suche} placeholder="Paket suchen, zum Beispiel preact" aria-label="Paket suchen" autocomplete="off" onInput={(e) => setSuche(e.currentTarget.value)} />
       </div>
       {npm.length ? <Group title={`Programmteile und Schriften (${npm.length === r.file.npm.length ? npm.length : `${npm.length} von ${r.file.npm.length}`})`}>{npm.map((e) => <Paket key={`${e.name}@${e.version}`} e={e} texte={r.file.texts} />)}</Group> : null}
-      {rust.length ? <Group title={`Rust-Pakete der Desktop-App (${rust.length})`}>{rust.map((e) => <Paket key={`${e.name}@${e.version}`} e={e} texte={r.file.texts} />)}</Group> : null}
+      {rust.length ? <Group title={`Rust-Pakete (${rust.length})`}>{rust.map((e) => <Paket key={`${e.name}@${e.version}`} e={e} texte={r.file.texts} />)}</Group> : null}
       {!npm.length && !rust.length ? <p class="dim-label">Kein Paket passt zu „{suche.trim()}“.</p> : null}
     </>
   );
@@ -91,7 +91,7 @@ function UeberDialog({ zu }: { zu: () => void }) {
         <Logo hoehe={48} />
         <h1 class="title-1 mt-3 mb-1">Dudelino</h1>
         <div>Frank und Claude</div>
-        <span class="badge rounded-pill text-bg-primary bg-opacity-10 text-accent mt-2 px-3 py-2 fs-6 numeric">{APP_VERSION}</span>
+        <div class="dim-label numeric mt-1">Version {APP_VERSION}</div>
         <p class="dim-label mt-3 mb-0">Titel, Karten und Sticker für die TonUINO-Box.</p>
         <p class="dim-label caption mb-0">{runsAs(platform.value)} · Ein unabhängiges Projekt, nicht das offizielle TonUINO-Projekt.</p>
       </div>

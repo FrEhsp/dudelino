@@ -492,6 +492,8 @@ export interface PackRunOptions {
   arrived: (group: PackGroup, member: PackMember, first: boolean) => Promise<void>;
   /** The old folder is gone from the card. */
   removed: (group: PackGroup, member: PackMember) => Promise<void>;
+  /** False once another card is open: under the same path nothing may be cleaned up then. */
+  stillHere?: () => boolean;
 }
 
 export interface PackRunResult {
@@ -513,8 +515,8 @@ const nativeCopy = (d: Dir): d is NativeCopyDir => typeof (d as Partial<NativeCo
 const isAbort = (e: unknown) => (e instanceof DOMException || e instanceof Error) && e.name === 'AbortError';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Copies a file and checks the copy against the original by size and CRC; a second try when the check fails. */
-async function copyChecked(src: Dir, from: string, dst: Dir, to: string, signal: AbortSignal | undefined, onBytes: (n: number) => void): Promise<void> {
+/** Copies a file and checks the copy against the original by size and CRC; a second try when the check fails. Resolves with the CRC. */
+export async function copyChecked(src: Dir, from: string, dst: Dir, to: string, signal: AbortSignal | undefined, onBytes: (n: number) => void): Promise<number> {
   const source = await src.source(from);
   let want: number | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -523,7 +525,7 @@ async function copyChecked(src: Dir, from: string, dst: Dir, to: string, signal:
     const copy = await dst.source(to);
     if (copy.size === source.size) {
       want ??= await crcOfSource(source, { signal });
-      if ((await crcOfSource(copy, { signal, onProgress: (n) => onBytes(source.size / 2 + n / 2) })) === want) return;
+      if ((await crcOfSource(copy, { signal, onProgress: (n) => onBytes(source.size / 2 + n / 2) })) === want) return want;
     }
   }
   throw new Error(`„${from}“ kam nicht heil an: Die Kopie weicht vom Original ab.`);
@@ -573,6 +575,7 @@ export async function runPack(root: Dir, plan: PackPlan, opts: PackRunOptions): 
             }
           } catch (e) {
             // Nothing of this folder stays behind half-done: the copies go, the original is untouched.
+            if (opts.stillHere && !opts.stillHere()) throw e;
             for (const name of staged) await target.remove(name).catch(() => undefined);
             throw e;
           }
@@ -591,6 +594,7 @@ export async function runPack(root: Dir, plan: PackPlan, opts: PackRunOptions): 
           await opts.arrived(group, member, first);
         } catch (e) {
           // Without the note in the catalog the copies would be strangers in the target: they go, the old folder stays.
+          if (opts.stillHere && !opts.stillHere()) throw e;
           if (opts.how === 'copy') for (const t of member.tracks) await target.remove(t.to).catch(() => undefined);
           else for (const t of member.tracks) await target.move(t.to, dir, t.from).catch(() => undefined);
           throw e;
@@ -601,7 +605,11 @@ export async function runPack(root: Dir, plan: PackPlan, opts: PackRunOptions): 
         // The old folder goes only now. What is left in it besides junk stays, and so does the folder then.
         let gone = true;
         try {
-          if (opts.how === 'copy') for (const t of member.tracks) await dir.remove(t.from);
+          if (opts.how === 'copy')
+            for (const t of member.tracks) {
+              if (opts.stillHere && !opts.stillHere()) throw new Error('other card');
+              await dir.remove(t.from);
+            }
           const rest = await dir.list();
           if (rest.every((e) => isJunk(e.name))) {
             for (const e of rest) await dir.remove(e.name, { recursive: true });

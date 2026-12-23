@@ -35,6 +35,13 @@ pub const EVENT_AUDIO_PROGRESS: &str = "audio-progress";
 
 /* ------------------------------------------------------------- source */
 
+/// Runs a step of a decoder. symphonia panics over some damaged files (an
+/// index past the end in its AAC decoder); that is an error of this file, not
+/// the end of the thread or the program.
+fn guarded<T>(path: &Path, step: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)).unwrap_or_else(|_| Err(CmdError::new("decode-failed", format!("{}: the decoder failed", path.display()))))
+}
+
 /// A file that reports how far the demuxer has read (for progress).
 struct ProgressFile {
     file: File,
@@ -79,12 +86,10 @@ fn map_sym(e: SymError, path: &Path) -> CmdError {
 }
 
 /// Containers symphonia has no reader for. Its probe would search them for
-/// MPEG sync words and may take random bytes for an MP3 (a long WebM came
+/// MPEG sync words and may take random bytes for an MP3 (a long file came
 /// out as two seconds of silence), or run to their end.
 fn foreign_container(head: &[u8]) -> Option<&'static str> {
-    if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        Some("WebM/Matroska")
-    } else if head.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11]) {
+    if head.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11]) {
         Some("WMA/ASF")
     } else if head.starts_with(b"caff") {
         Some("CAF")
@@ -270,7 +275,8 @@ impl Source {
         use symphonia::core::units::Time;
         let sec = sec.max(0.0);
         let to = SeekTo::Time { time: Time::new(sec.trunc() as u64, sec.fract()), track_id: Some(self.track_id) };
-        match self.format.seek(SeekMode::Accurate, to) {
+        let path = self.path.clone();
+        match guarded(&path, || Ok(self.format.seek(SeekMode::Accurate, to)))? {
             Ok(_) => {}
             // Past the end: nothing more to play.
             Err(SymError::SeekError(_)) | Err(SymError::IoError(_)) => {
@@ -316,10 +322,21 @@ impl Source {
     /// `head` is the first bytes, `on_disk` says whether `name` is a file
     /// that may be read again (for Ogg chains and copy protection).
     pub fn open_media(media: Box<dyn MediaSource>, name: &Path, on_disk: bool, head: &[u8], position: Arc<AtomicU64>, opts: OpenOptions) -> CmdResult<Source> {
+        guarded(name, || Self::open_unguarded(media, name, on_disk, head, position, opts))
+    }
+
+    fn open_unguarded(mut media: Box<dyn MediaSource>, name: &Path, on_disk: bool, head: &[u8], position: Arc<AtomicU64>, opts: OpenOptions) -> CmdResult<Source> {
         let path = name;
         let byte_len = media.byte_len().unwrap_or(0);
         if let Some(kind) = foreign_container(head) {
             return Err(CmdError::new("unsupported-format", format!("{}: {kind}", path.display())));
+        }
+        // symphonia takes the numbers in an MP4's tables at their word and asks for that much
+        // memory; when there is none, the whole program ends. So they are checked first.
+        let checked = chapters::mp4_tables_fit(&mut media, head, byte_len);
+        media.seek(SeekFrom::Start(0)).map_err(|e| CmdError::io(&e, path.display()))?;
+        if let Err(what) = checked {
+            return Err(CmdError::new("decode-failed", format!("{}: {what}", path.display())));
         }
         let mss = MediaSourceStream::new(media, Default::default());
         let mut hint = Hint::new();
@@ -343,11 +360,12 @@ impl Source {
             .ok_or_else(|| CmdError::new("unsupported-format", format!("{}: no audio track", path.display())))?;
         let params = track.codec_params.clone();
         let track_id = track.id;
-        let codec = symphonia::default::get_codecs()
+        let opus_lead = crate::opus::pre_skip(&params);
+        let codec = crate::opus::codecs()
             .get_codec(params.codec)
             .map(|d| d.short_name.to_string())
             .unwrap_or_else(|| "unknown".to_string());
-        let decoder = symphonia::default::get_codecs()
+        let decoder = crate::opus::codecs()
             .make(&params, &DecoderOptions::default())
             .map_err(|e| map_sym(e, path))?;
         let mut src = Source {
@@ -374,7 +392,7 @@ impl Source {
             rate_fix: None,
             pending: Vec::new(),
             ended: false,
-            ts_shift: opts.ts_shift,
+            ts_shift: opts.ts_shift - opus_lead,
             skip_until: opts.skip_until,
         };
         // Decode the first block to learn rate and channels for sure.
@@ -430,7 +448,8 @@ impl Source {
             if self.ended {
                 return Ok(false);
             }
-            let mut packet = match self.format.next_packet() {
+            let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.format.next_packet()));
+            let mut packet = match next.unwrap_or(Err(SymError::DecodeError("the reader failed"))) {
                 Ok(p) => p,
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(self.finish(out)),
                 // The next stream of a chained Ogg file (`cat a.ogg b.ogg`).
@@ -451,7 +470,13 @@ impl Source {
                 packet.dur = u64::from(packet.trim_end);
                 packet.trim_end = 0;
             }
-            let result = self.decoder.decode(&packet).map(|_| ());
+            let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decoder.decode(&packet).map(|_| ())));
+            let Ok(result) = decoded else {
+                // A damaged frame the decoder panics over: skipped like the others, with a new
+                // decoder, because the old one stopped in the middle of its work.
+                self.decoder = crate::opus::codecs().make(&self.params, &DecoderOptions::default()).map_err(|e| map_sym(e, &self.path))?;
+                continue;
+            };
             match result {
                 Ok(()) => {}
                 // The MP3 decoder keeps the format of the first frame. A part joined on in
@@ -460,6 +485,8 @@ impl Source {
                 // A damaged frame: skip it like players do.
                 Err(SymError::DecodeError(_)) => continue,
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(self.finish(out)),
+                // The decoder reads only the packet, not the disk: also a damaged frame ("unexpected end of bitstream").
+                Err(SymError::IoError(_)) => continue,
                 Err(e) => return Err(map_sym(e, &self.path)),
             }
             let decoded = self.decoder.last_decoded();
@@ -477,7 +504,9 @@ impl Source {
             // After a jump: frames before the place asked for are dropped.
             let mut skip = 0usize;
             if let Some(until) = self.skip_until {
+                // The Opus decoder leaves out what lies before the first sample.
                 let start = self.packet_frame(packet.ts);
+                let start = if self.codec == "opus" { start.max(0) } else { start };
                 let behind = until - start;
                 if behind >= frames as i64 {
                     continue;
@@ -517,8 +546,8 @@ impl Source {
 
     /// A decoder of its own for a packet the current one refused; kept when it decodes it.
     fn restart_decoder(&mut self, packet: &Packet) -> bool {
-        let Ok(mut fresh) = symphonia::default::get_codecs().make(&self.params, &DecoderOptions::default()) else { return false };
-        if fresh.decode(packet).is_err() {
+        let Ok(mut fresh) = crate::opus::codecs().make(&self.params, &DecoderOptions::default()) else { return false };
+        if !matches!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fresh.decode(packet).is_ok())), Ok(true)) {
             return false;
         }
         self.decoder = fresh;
@@ -531,7 +560,7 @@ impl Source {
             return Err(CmdError::new("unsupported-format", format!("{}: no audio track in the next stream", self.path.display())));
         };
         let (id, params) = (track.id, track.codec_params.clone());
-        self.decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|e| map_sym(e, &self.path))?;
+        self.decoder = crate::opus::codecs().make(&params, &DecoderOptions::default()).map_err(|e| map_sym(e, &self.path))?;
         self.track_id = id;
         self.params = params;
         Ok(())
@@ -696,6 +725,19 @@ impl PcmStream {
         }
     }
 
+    /// Drops the next `frames` frames: an app whose service was started again goes on where it was.
+    pub fn skip(&mut self, frames: u64) -> CmdResult<()> {
+        let mut left = frames;
+        while left > 0 {
+            let got = self.read(left.min(1 << 16) as usize)?.len() / self.src.channels.max(1);
+            if got == 0 {
+                break;
+            }
+            left -= got as u64;
+        }
+        Ok(())
+    }
+
     /// Up to `max_frames` interleaved frames; empty at the end.
     pub fn read(&mut self, max_frames: usize) -> CmdResult<Vec<f32>> {
         let ch = self.src.channels;
@@ -727,11 +769,16 @@ pub struct PcmOpened {
     pub duration_sec: f64,
 }
 
-#[derive(Default)]
 pub struct AudioState {
     jobs: CancelFlags,
     next: AtomicU32,
     pcm: Mutex<HashMap<u32, Arc<Mutex<PcmStream>>>>,
+}
+
+impl Default for AudioState {
+    fn default() -> Self {
+        AudioState { jobs: CancelFlags::default(), next: AtomicU32::new(crate::util::first_handle()), pcm: Mutex::default() }
+    }
 }
 
 impl AudioState {
@@ -785,13 +832,14 @@ pub fn audio_cancel(state: State<'_, SharedState>, job_id: String) {
 }
 
 #[tauri::command]
-pub async fn audio_pcm_open(state: State<'_, SharedState>, path: String, target_sample_rate: Option<u32>) -> CmdResult<PcmOpened> {
+pub async fn audio_pcm_open(state: State<'_, SharedState>, path: String, target_sample_rate: Option<u32>, skip_frames: Option<u64>) -> CmdResult<PcmOpened> {
     let st = state.inner().clone();
     blocking(move || {
         let p = st.access.check(&path, Access::Read)?;
-        let stream = PcmStream::open(&p, target_sample_rate)?;
+        let mut stream = PcmStream::open(&p, target_sample_rate)?;
+        stream.skip(skip_frames.unwrap_or(0))?;
         let opened = PcmOpened {
-            handle: st.audio.next.fetch_add(1, Ordering::Relaxed) + 1,
+            handle: st.audio.next.fetch_add(1, Ordering::Relaxed),
             sample_rate: stream.out_rate(target_sample_rate),
             channels: stream.src.channels,
             duration_sec: stream.src.duration_estimate(),
@@ -939,6 +987,56 @@ mod tests {
             w.extend_from_slice(body);
         }
         w
+    }
+
+    /// Damaged M4A/M4B files that ended the program: a panic in the AAC decoder, or 16 GB
+    /// asked for because of a wrong number in a table (which no error handling can catch).
+    #[test]
+    fn damaged_mp4_files_are_an_error_or_play_as_far_as_they_go() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/defekte-m4");
+        let mut refused = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let p = entry.unwrap().path();
+            let analysed = analyze_file(&p, &AtomicBool::new(false), |_| {}).map(|_| ());
+            let opened = PcmStream::open(&p, Some(44100)).and_then(|mut s| {
+                while !s.read(1 << 16)?.is_empty() {}
+                Ok(())
+            });
+            let played = crate::player::opens(&p);
+            eprintln!("{}: {analysed:?} / {opened:?} / {played:?}", p.file_name().unwrap().to_string_lossy());
+            for r in [analysed, opened, played] {
+                if let Err(e) = r {
+                    assert_eq!(e.code, "decode-failed", "{}: {}", p.display(), e.detail);
+                    refused += 1;
+                }
+            }
+        }
+        assert!(refused >= 9, "the three files with wrong tables are refused each time");
+    }
+
+    #[test]
+    fn goes_on_after_the_frames_the_app_already_has() {
+        let path = tmp("weiter.wav");
+        let samples: Vec<f32> = (0..44100 * 2 * 3).map(|i| (i % 1000) as f32 / 1000.0).collect();
+        write_wav(&path, 44100, 2, &samples);
+        for rate in [None, Some(48000)] {
+            let mut whole = PcmStream::open(&path, rate).unwrap();
+            whole.read(70_001).unwrap();
+            let rest = whole.read(5000).unwrap();
+            let mut again = PcmStream::open(&path, rate).unwrap();
+            again.skip(70_001).unwrap();
+            assert_eq!(again.read(5000).unwrap(), rest);
+            again.skip(1 << 40).unwrap();
+            assert!(again.read(10).unwrap().is_empty(), "past the end there is nothing");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_panic_in_a_decoder_is_an_error_of_the_file() {
+        let e = guarded::<()>(Path::new("/k/kaputt.m4b"), || panic!("index out of bounds")).unwrap_err();
+        assert_eq!(e.code, "decode-failed");
+        assert!(e.detail.contains("kaputt.m4b"));
     }
 
     #[test]
@@ -1139,8 +1237,8 @@ mod tests {
         });
     }
 
-    /// AIFF and MP2 open. WebM, WMA and CAF are refused at once (symphonia's
-    /// probe took a WebM with MPEG-like bytes for an MP3), and data the probe
+    /// AIFF and MP2 open. WMA and CAF are refused at once, a WebM without
+    /// tracks is not taken for the MP3 its bytes look like, and data the probe
     /// reads to its end is an unknown format, not a read error. A cut-off M4A
     /// is damaged, a copy protected one says so.
     #[test]
@@ -1151,6 +1249,11 @@ mod tests {
             let a = analyze_file(path, &AtomicBool::new(false), |_| {}).unwrap();
             assert_eq!((a.header.sample_rate, a.header.channels), (44100, 2));
             assert!((a.header.duration_sec - 1.0).abs() < 1e-9);
+        });
+        // The content counts, not the name.
+        with_file("falsch.mp3", &aiff(2, &sine), |path| {
+            let a = analyze_file(path, &AtomicBool::new(false), |_| {}).unwrap();
+            assert_eq!((a.header.sample_rate, a.header.channels, a.header.duration_sec), (44100, 2, 1.0));
         });
         // MPEG-1 Layer II, 192 kbit/s, 44.1 kHz mono.
         let mp2 = mpeg_frames(100, [0xFF, 0xFD, 0xA0, 0xC0], 626);
@@ -1189,6 +1292,54 @@ mod tests {
             assert!((a.header.duration_sec - expected).abs() < 0.01, "{} vs {expected}", a.header.duration_sec);
             assert_eq!(pcm_frames(path, None) as f64 / 44100.0, a.header.duration_sec);
         });
+    }
+
+    /// Voice messages from the phone (Opus in Ogg) and WebM: their tone, their
+    /// channels and, for Ogg, the length to the sample. A jump lands at its place.
+    #[test]
+    fn decodes_opus_voice_messages_and_webm() {
+        let Some(dir) = fixtures() else { return };
+        // Strength of `freq` in one channel, 0.3 for the sine in the files.
+        let tone = |s: &[f32], channels: usize, c: usize, freq: f64| {
+            let (mut re, mut im, mut n) = (0.0f64, 0.0f64, 0usize);
+            for (i, f) in s.chunks_exact(channels).enumerate().skip(4800) {
+                let w = 2.0 * std::f64::consts::PI * freq * i as f64 / 48000.0;
+                re += f64::from(f[c]) * w.cos();
+                im += f64::from(f[c]) * w.sin();
+                n += 1;
+            }
+            2.0 * re.hypot(im) / n as f64
+        };
+        let read = |s: &mut Source| {
+            let mut out = Vec::new();
+            while s.next_block(&mut out).unwrap() {}
+            out
+        };
+        let path = dir.join("voice.opus");
+        let a = analyze_file(&path, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!((a.header.codec.as_str(), a.header.sample_rate, a.header.channels, a.header.duration_sec), ("opus", 48000, 1, 2.0));
+        let mut s = Source::open(&path).unwrap();
+        let all = read(&mut s);
+        assert!((tone(&all, 1, 0, 440.0) - 0.3).abs() < 0.03, "{}", tone(&all, 1, 0, 440.0));
+        s.seek(0.5).unwrap();
+        let rest = read(&mut s);
+        assert_eq!(rest.len(), all.len() - 24000);
+        // From the start again nothing is missing.
+        s.seek(0.0).unwrap();
+        assert_eq!(read(&mut s).len(), all.len());
+
+        let path = dir.join("clip.webm");
+        let a = analyze_file(&path, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!((a.header.codec.as_str(), a.header.sample_rate, a.header.channels), ("opus", 48000, 2));
+        assert!((a.header.duration_sec - 1.0).abs() < 0.03, "{}", a.header.duration_sec);
+        let all = read(&mut Source::open(&path).unwrap());
+        assert!((tone(&all, 2, 0, 440.0) - 0.3).abs() < 0.03 && (tone(&all, 2, 1, 1000.0) - 0.3).abs() < 0.03);
+        assert!(tone(&all, 2, 0, 1000.0) < 0.01, "left and right stay apart");
+        // Damaged packets are left out, the rest plays.
+        let mut torn = std::fs::read(&path).unwrap();
+        let mid = torn.len() / 2;
+        torn[mid..mid + 30].fill(0xA5);
+        with_file("torn.webm", &torn, |p| assert!(pcm_frames(p, None) > 40_000));
     }
 
     /// Ogg files whose streams follow each other (`cat a.ogg b.ogg`) play to the

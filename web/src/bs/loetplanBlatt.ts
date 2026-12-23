@@ -7,16 +7,14 @@
 // - Print, PDF and picture are drawn from the vector file at about 300 dpi (Audit L5); the PNG is the fallback when the
 //   browser cannot unpack .svgz (no DecompressionStream) or the file does not load.
 import { useEffect, useState } from 'preact/hooks';
+import { entpackt } from './entpacken';
 import { ohneTeile } from './ui';
 
 /** The text of an .svgz (or plain .svg): unpacked here, since servers send it without "Content-Encoding: gzip". */
 export async function vektorText(url: string): Promise<string> {
-  if (typeof DecompressionStream === 'undefined') throw new Error('Der Browser kann das Vektorbild nicht entpacken.');
   const r = await fetch(url);
   if (!r.ok) throw new Error(r.status === 404 ? 'Bild nicht gefunden' : `Bild nicht geladen (${r.status})`);
-  const roh = new Uint8Array(await r.arrayBuffer());
-  if (roh[0] === 0x1f && roh[1] === 0x8b) return new Response(new Blob([roh as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  return new TextDecoder().decode(roh);
+  return new TextDecoder().decode(await entpackt(new Uint8Array(await r.arrayBuffer())));
 }
 
 /** The direct speaker wires of each plan picture (bs-loetplan/lautsprecher.json, built from the .fzz; see vite.bs.config.ts). */
@@ -105,6 +103,78 @@ export function useSchichtBild(url: string | undefined, k: number | null, ohne?:
     return () => { an = false; if (src) setTimeout(() => URL.revokeObjectURL(src!), 2000); };
   }, [key]);
   return bild && bild.key === key ? { src: bild.src, fehler: bild.fehler } : {};
+}
+
+/* ------------------------------------------------------------------ steps cut to their parts, plans on their side */
+
+/** A plan at least this much wider than high stands on its side on a phone held upright: about half as big again, and
+ *  the names of the pins on the boards mostly read upright that way. */
+const LIEGT = 1.3;
+/** Room around the parts of a step, in parts of the plan's width. */
+const LUFT = 0.03;
+
+/**
+ * The picture on screen: a step cut to what it shows (`nurInhalt`), so it fills the sheet instead of standing small in
+ * it; on the narrow upright screen (`drehbar`) a wide plan is turned by 90°. The plan itself, print and PDF stay as they
+ * are. `drehbar` is also false where the text says „oben rechts“ of a board: it stays upright.
+ */
+function hochkantSvg(text: string, nurInhalt: boolean, drehbar: boolean): string {
+  const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement as unknown as SVGSVGElement;
+  const [vx, vy, vw, vh] = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+  if (svg.nodeName !== 'svg' || !(vw > 0 && vh > 0)) return text;
+  let [x, y, w, h] = [vx, vy, vw, vh];
+  if (nurInhalt) {
+    // Measured where it is drawn: only what the step shows has a size.
+    const platz = document.createElement('div');
+    platz.style.cssText = 'position:fixed;left:-3000px;top:0;visibility:hidden;pointer-events:none';
+    const probe = document.importNode(svg, true);
+    probe.setAttribute('width', '1000');
+    probe.setAttribute('height', String((1000 * vh) / vw));
+    platz.append(probe);
+    document.body.append(platz);
+    const r0 = probe.getBoundingClientRect(), f = vw / (r0.width || 1);
+    const teile = [...probe.querySelectorAll('[data-schritt]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width || r.height);
+    const zeichen = probe.querySelector('#watermark')?.getBoundingClientRect();
+    platz.remove();
+    if (teile.length) {
+      const rand = (LUFT * vw) / f;
+      let x0 = Math.min(...teile.map((r) => r.left)) - rand, y0 = Math.min(...teile.map((r) => r.top)) - rand;
+      let x1 = Math.max(...teile.map((r) => r.right)) + rand, y1 = Math.max(...teile.map((r) => r.bottom)) + rand;
+      // The „fritzing“ mark in the corner: whole or not at all.
+      if (zeichen && zeichen.width && zeichen.left < x1 && zeichen.right > x0 && zeichen.top < y1 && zeichen.bottom > y0) {
+        x0 = Math.min(x0, zeichen.left); y0 = Math.min(y0, zeichen.top); x1 = Math.max(x1, zeichen.right); y1 = Math.max(y1, zeichen.bottom);
+      }
+      x0 = Math.max(vx, vx + (x0 - r0.left) * f); y0 = Math.max(vy, vy + (y0 - r0.top) * f);
+      x1 = Math.min(vx + vw, vx + (x1 - r0.left) * f); y1 = Math.min(vy + vh, vy + (y1 - r0.top) * f);
+      if (x1 > x0 && y1 > y0) [x, y, w, h] = [x0, y0, x1 - x0, y1 - y0];
+    }
+  }
+  svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+  svg.setAttribute('x', '0'); svg.setAttribute('y', '0');
+  svg.setAttribute('width', String(w)); svg.setAttribute('height', String(h));
+  const innen = new XMLSerializer().serializeToString(svg);
+  const quer = drehbar && vw / vh >= LIEGT;
+  const [b, t] = quer ? [h, w] : [w, h];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${b / 10}" height="${t / 10}" viewBox="0 0 ${b} ${t}">${quer ? `<g transform="translate(${h} 0) rotate(90)">${innen}</g>` : innen}</svg>`;
+}
+
+/** hochkantSvg() of a picture as an object URL; the last one stays until the next is there. `fehler`: show the usual picture. */
+export function useHochkantBild(q: BildQuelle | null, nurInhalt: boolean, drehbar: boolean): { src?: string; fehler?: boolean } {
+  const [bild, setBild] = useState<{ src?: string; fehler?: boolean }>({});
+  const key = q ? JSON.stringify([q, nurInhalt, drehbar]) : '';
+  useEffect(() => {
+    if (!q) { setBild({}); return; }
+    let an = true;
+    let src: string | undefined;
+    svgText(q).then((t) => {
+      if (!an) return;
+      if (!t) { setBild({ fehler: true }); return; }
+      src = URL.createObjectURL(new Blob([hochkantSvg(t, nurInhalt, drehbar)], { type: 'image/svg+xml' }));
+      setBild({ src });
+    }).catch(() => { if (an) setBild({ fehler: true }); });
+    return () => { an = false; if (src) setTimeout(() => URL.revokeObjectURL(src!), 2000); };
+  }, [key]);
+  return bild;
 }
 
 /* ------------------------------------------------------------------ sheets for print, PDF and picture */

@@ -20,7 +20,8 @@ async function neu(hash = '', groesse = [1366, 768], o = {}) {
   const ctx = await browser.newContext({ viewport: { width: groesse[0], height: groesse[1] }, deviceScaleFactor: 1, serviceWorkers: o.sw ? 'allow' : 'block', hasTouch: !!o.touch, isMobile: !!o.touch });
   if (!o.ohneKarte) await ctx.addInitScript(PROBE);
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => { fehler++; console.log(`SEITENFEHLER ${e.message}`); });
+  // Playwright selbst greift im abgeschotteten Rahmen der Cover-Suche nach dem Service Worker, wenn der gesperrt ist.
+  p.on('pageerror', (e) => { if (/context is sandboxed/.test(e.message)) return; fehler++; console.log(`SEITENFEHLER ${e.message}`); });
   if (!o.ohneKarte) {
     await p.goto(`${server.url}__bench/blank.html`);
     await p.evaluate(() => window.__bench.setupInto());
@@ -169,8 +170,9 @@ await teil('tasten', async () => {
 await teil('handy', async () => {
   const { p, ctx } = await neu('', [390, 844]);
   await p.getByRole('button', { name: /^Sticker/ }).first().click();
-  await p.waitForSelector('[aria-label="Mehr zum Drucken"]', { timeout: 20000 }); await warte(p, 800);
-  await p.locator('[aria-label="Mehr zum Drucken"]').click(); await warte(p, 400);
+  const hinzu = p.locator('.sticker-kopf').getByRole('button', { name: 'Hinzufügen' });
+  await hinzu.waitFor({ timeout: 20000 }); await warte(p, 800);
+  await hinzu.click(); await warte(p, 400);
   const m = await p.evaluate(() => {
     const menu = document.querySelector('.dropdown-menu.show').getBoundingClientRect();
     const fuss = document.querySelector('.sticker-fuss')?.getBoundingClientRect();
@@ -318,7 +320,7 @@ await teil('ohne-netz', async () => {
   const { p, ctx } = await neu('', [1366, 768], { sw: true });
   await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 }).catch(() => undefined);
   for (let i = 0; i < 60; i++) {
-    const da = await p.evaluate(async () => (await (await caches.open('tonuino-bs-assets')).keys()).some((r) => /Nunito_900Black.*\.ttf$/.test(r.url)));
+    const da = await p.evaluate(async () => (await (await caches.open('tonuino-bs-assets')).keys()).some((r) => /Nunito_900Black.*\.woff2$/.test(r.url)));
     if (da) break;
     await warte(p, 500);
   }

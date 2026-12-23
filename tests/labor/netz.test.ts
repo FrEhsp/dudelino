@@ -179,10 +179,10 @@ describe.skipIf(!laborOn)('Testlabor: schlechtes Internet', () => {
   });
 
   describe('ARASAAC-Piktogramme', () => {
-    it('offline: „Bist du online?“', async () => {
+    it('offline: „Keine Verbindung zum Internet?“', async () => {
       net.set('offline');
       const r = await within(T, searchPictograms('Katze', { fetchFn: net.fetch, timeoutMs: T }));
-      expect(r.error?.message).toMatch(/Bist du online/);
+      expect(r.error?.message).toMatch(/Keine Verbindung zum Internet/);
       expect(r.error?.offline).toBe(true);
     });
 
@@ -198,10 +198,10 @@ describe.skipIf(!laborOn)('Testlabor: schlechtes Internet', () => {
       expect(r.error?.message).toMatch(new RegExp(`Fehler ${weather}`));
     });
 
-    it('Anmeldeseite statt Daten: „nicht lesen“', async () => {
+    it('Anmeldeseite statt Daten: „etwas Unlesbares“', async () => {
       net.set('garbage');
       const r = await within(T, searchPictograms('Katze', { fetchFn: net.fetch, timeoutMs: T }));
-      expect(r.error?.message).toMatch(/nicht lesen/);
+      expect(r.error?.message).toMatch(/etwas Unlesbares/);
     });
 
     it.each(['hang', 'stall', 'garbage', 'offline'] as const)('Bild laden %s: endet in der Zeit mit Meldung', async (weather) => {
