@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BEISPIEL, NAME } from './beispiel/liste.mjs';
 
 const VERSION = 4;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -31,6 +32,8 @@ export const IMPORT_TRACKS = 24;
  * to put the app beside the prototype page by page: the same 15 things, the same covers, folder 07 one title short.
  */
 export const MIA = process.env.BENCH_CARD === 'mia';
+/** BENCH_CARD=beispiel: the card for the pictures on the GitHub page (beispiel/liste.mjs). */
+const SCHAU = process.env.BENCH_CARD === 'beispiel';
 const PROTO_BILDER = process.env.PROTO_BILDER ?? 'design/prototyp/bilder';
 const MIA_FOLDERS = [
   [1, 'Konzert am Herd', 'Rolf Zuckowski', 'lieder', 16, 'konzert'],
@@ -158,15 +161,15 @@ async function buildCard(dir) {
     app: 'tonuino-studio',
     format: 1,
     id: '6f0e2c1a-bench-4c1d-9d4e-tonuinobench',
-    name: MIA ? 'Mias Box' : 'Messkarte',
+    name: SCHAU ? NAME : MIA ? 'Mias Box' : 'Messkarte',
     profile: 'tng',
     folders: {},
     extraCards: [],
     updatedAt: FAT_TIME.getTime(),
   };
   const covers = new Map();
-  const list = MIA ? MIA_FOLDERS.map(([n, title, artist, kind, count, bild]) => [title, artist, kind, count, n, bild]) : FOLDERS.map((f, i) => [...f, i + 1, undefined]);
-  for (const [title, artist, kind, count, n, bild] of list) {
+  const list = SCHAU ? BEISPIEL.map(([n, title, artist, kind, bild, titel]) => [title, artist, kind, titel.length, n, bild, titel]) : MIA ? MIA_FOLDERS.map(([n, title, artist, kind, count, bild]) => [title, artist, kind, count, n, bild]) : FOLDERS.map((f, i) => [...f, i + 1, undefined]);
+  for (const [title, artist, kind, count, n, bild, titel] of list) {
     const name = String(n).padStart(2, '0');
     mkdirSync(join(tmp, name));
     const tracks = [];
@@ -175,18 +178,19 @@ async function buildCard(dir) {
       // Mias Box: title 4 of the Hobbit is missing on the card (the prototype's „Titel 4 fehlt“).
       if (MIA && n === 7 && t === 4) continue;
       const file = `${String(t).padStart(3, '0')}.mp3`;
-      const data = n === LONG_FOLDER && t === 1 ? long : shorts[(n + t) % shorts.length];
+      const data = !SCHAU && n === LONG_FOLDER && t === 1 ? long : shorts[(n + t) % shorts.length];
       writeFileSync(join(tmp, name, file), data);
       bytes += data.length;
-      const chapter = kind === 'hoerbuch' || kind === 'hoerspiel' ? `Kapitel ${t}` : `Lied Nummer ${t} aus ${title}`;
-      tracks.push({ file, title: chapter, durationSec: n === LONG_FOLDER && t === 1 ? 600 : 140 + ((t * 37 + n) % 160), size: data.length });
+      const chapter = titel ? titel[t - 1] : kind === 'hoerbuch' || kind === 'hoerspiel' ? `Kapitel ${t}` : `Lied Nummer ${t} aus ${title}`;
+      tracks.push({ file, title: chapter, durationSec: !SCHAU && n === LONG_FOLDER && t === 1 ? 600 : (SCHAU && kind !== 'lieder' ? 380 : 140) + ((t * 37 + n) % 160), size: data.length });
     }
     if (MIA && n === 7) tracks.splice(3, 0, { file: '004.mp3', title: 'Kapitel 4', durationSec: 700, size: shorts[0].length });
     const entry = { title, artist, kind, card: { mode: kind === 'hoerbuch' ? 5 : 2 }, tracks, fingerprint: `${count}:${bytes}`, addedAt: FAT_TIME.getTime(), updatedAt: FAT_TIME.getTime() };
     // Folder 09 has no cover, as happens on real cards (Mias Box: only the prototype's pictures).
-    if (MIA ? !!bild : n !== 9) {
+    if (SCHAU || MIA ? !!bild : n !== 9) {
       const cover = join(base, `${name}.jpg`);
-      if (MIA) ffmpeg(['-i', join(PROTO_BILDER, `${bild}.png`), '-vf', 'scale=600:-2', '-q:v', '3', cover]);
+      if (SCHAU) writeFileSync(cover, readFileSync(join(ROOT, 'scripts', 'bench', 'beispiel', `${bild}.jpg`)));
+      else if (MIA) ffmpeg(['-i', join(PROTO_BILDER, `${bild}.png`), '-vf', 'scale=600:-2', '-q:v', '3', cover]);
       else jpeg(cover, n);
       covers.set(`${name}.jpg`, readFileSync(cover));
       entry.cover = `${name}.jpg`;
@@ -197,8 +201,8 @@ async function buildCard(dir) {
   // System announcements as the TNG set brings them.
   mkdirSync(join(tmp, 'mp3'));
   mkdirSync(join(tmp, 'advert'));
-  for (let k = 1; k <= 320; k++) writeFileSync(join(tmp, 'mp3', `${String(k).padStart(4, '0')}.mp3`), announceBytes);
-  for (let k = 1; k <= 262; k++) writeFileSync(join(tmp, 'advert', `${String(k).padStart(4, '0')}.mp3`), announceBytes);
+  for (let k = 1; k <= (SCHAU ? 999 : 320); k++) writeFileSync(join(tmp, 'mp3', `${String(k).padStart(4, '0')}.mp3`), announceBytes);
+  for (let k = 1; k <= (SCHAU ? 326 : 262); k++) writeFileSync(join(tmp, 'advert', `${String(k).padStart(4, '0')}.mp3`), announceBytes);
   writeFileSync(join(tmp, 'tonuino-studio.json'), JSON.stringify(catalog, null, 1) + '\n');
   writeFileSync(join(tmp, 'tonuino-studio-covers.zip'), await coverZip(covers));
   rmSync(base, { recursive: true, force: true });
@@ -241,14 +245,14 @@ export function indexOf(dir) {
 /** Builds what is missing and returns where card and import files are. */
 export async function ensureCard() {
   mkdirSync(BENCH_TMP, { recursive: true });
-  const card = join(BENCH_TMP, `card-${VERSION}${MIA ? '-mia' : ''}`);
+  const card = join(BENCH_TMP, `card-${VERSION}${SCHAU ? '-beispiel' : MIA ? '-mia' : ''}`);
   const imp = join(BENCH_TMP, `import-${VERSION}`);
   if (!existsSync(join(card, 'tonuino-studio.json'))) await buildCard(card);
   if (!existsSync(imp)) buildImport(imp);
   const files = indexOf(card);
   const bytes = files.reduce((a, f) => a + (f.size ?? 0), 0);
   const tag = createHash('sha1').update(JSON.stringify(files)).digest('hex').slice(0, 8);
-  return { card, imp, folders: MIA ? MIA_FOLDERS.length : FOLDERS.length, files: files.filter((f) => !f.dir).length, bytes, tag };
+  return { card, imp, folders: SCHAU ? BEISPIEL.length : MIA ? MIA_FOLDERS.length : FOLDERS.length, files: files.filter((f) => !f.dir).length, bytes, tag };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

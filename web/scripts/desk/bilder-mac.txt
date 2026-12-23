@@ -1,0 +1,21 @@
+wait 9000
+js window.punkt = (t) => { const e = [...document.querySelectorAll('.mac-seitenleiste button, .mac-seitenleiste a')].find((x) => x.textContent.trim() === t); if (!e) throw new Error('kein Punkt ' + t); e.click(); return t; }; window.ordner = (t) => { const e = [...document.querySelectorAll('.shelf-card')].find((x) => x.textContent.includes(t)); e.click(); return t; }; window.k = (t) => { const e = [...document.querySelectorAll('button, a, label, [role=button], .list-group-item')].filter((x) => x.offsetParent && x.textContent.trim().includes(t)); e.at(-1).click(); return t; }; return innerWidth
+size 1280 800
+wait 1000
+js if (!document.querySelector('.shelf-card')) k('TONUINO')
+wait 2500
+js const b = [...document.querySelectorAll('.modal-footer .btn-primary, .modal-footer .btn-danger')].at(-1); if (b) b.click(); return !!b
+wait 8000
+js document.activeElement?.blur(); return document.querySelectorAll('.shelf-card').length
+osa do shell script "@F@ mac-regal"
+shot @B@/mac-regal-ganz.png
+js return ordner('Aschenputtel')
+wait 2000
+js document.activeElement?.blur()
+osa do shell script "@F@ mac-ordner"
+shot @B@/mac-ordner-ganz.png
+js return punkt('Sticker drucken')
+wait 8000
+js document.activeElement?.blur()
+osa do shell script "@F@ mac-sticker"
+shot @B@/mac-sticker-ganz.png

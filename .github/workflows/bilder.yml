@@ -1,0 +1,74 @@
+# Bilder für die Startseite (README.md, docs/bilder): startet das veröffentlichte Dudelino auf echten Rechnern von GitHub mit
+# der Märchenkarte (web/scripts/bench/beispiel) und fotografiert das Fenster. Die Bilder hängen am Lauf (Artifacts).
+name: Bilder für die Startseite
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/bilder.yml', 'web/scripts/desk/bilder-*']
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: web
+
+jobs:
+  karte:
+    name: Märchenkarte
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: |
+          npm i --no-save --no-package-lock --prefix "$RUNNER_TEMP/zip" jszip
+          mkdir -p node_modules && cp -r "$RUNNER_TEMP"/zip/node_modules/* node_modules/
+          BENCH_CARD=beispiel BENCH_TMP="$RUNNER_TEMP/bench" node scripts/bench/card.mjs
+          mkdir -p "$RUNNER_TEMP/karte"
+          tar -C "$RUNNER_TEMP"/bench/card-*-beispiel -cf "$RUNNER_TEMP/karte/karte.tar" .
+      - uses: actions/upload-artifact@v4
+        with: { name: maerchenkarte, path: '${{ runner.temp }}/karte/karte.tar', retention-days: 3 }
+
+  windows:
+    needs: karte
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: maerchenkarte, path: web/out }
+      - run: |
+          curl -sSfL -o out/Dudelino_klein.exe "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Dudelino-Windows.exe"
+          npm i --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core
+      - shell: pwsh
+        run: ./scripts/desk/bilder-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: startseite-windows, path: web/bilder/ }
+
+  mac:
+    needs: karte
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: maerchenkarte, path: web/out }
+      # Das Programm mit den Test-Schritten (windows-mac.yml, mac-proben), sonst gleich mit dem veröffentlichten.
+      - run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mac-proben&per_page=20" -q '[.artifacts[]|select(.expired|not)][0].id')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > out/p.zip
+          unzip -q out/p.zip -d out
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: bash scripts/desk/bilder-mac.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: startseite-mac, path: web/bilder/ }
