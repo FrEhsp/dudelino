@@ -3,6 +3,8 @@
 Dudelino ist ein Programm für die [TonUINO](https://www.voss.earth/tonuino/)-Box.
 Es läuft unter Linux, unter Windows und auf dem Mac. Dazu gibt es eine Web-Version für den Browser.
 
+![Dudelino unter Linux: links die Ordner der SD-Karte mit ihren Covern, rechts der offene Ordner mit seinen Titeln](docs/bilder/linux-meine-box.webp)
+
 ## Herunterladen
 
 | Rechner | Datei | Größe |
@@ -35,6 +37,23 @@ Der Ordner läuft auch auf einem eigenen Webserver mit https, dann mit Chrome od
 Windows und Mac sind neu dabei. Beide wurden auf echten Systemen installiert und durchgeklickt, aber noch nicht mit Kartenleser,
 NFC-Leser, Drucker und einer Box am USB-Kabel. Vor dem ersten Schreiben bitte die SD-Karte sichern. Fehler gern als
 [Issue](../../issues) melden.
+
+## Bilder
+
+| Windows 11 | Mac |
+|---|---|
+| ![Dudelino unter Windows 11 mit allen Ordnern der SD-Karte](docs/bilder/windows-meine-box.webp) | ![Dudelino auf dem Mac mit einem offenen Ordner](docs/bilder/mac-meine-box.webp) |
+
+**Sticker drucken**
+
+![Ein Blatt mit Stickern im Aussehen von Kassetten, links die Einstellungen dazu](docs/bilder/linux-sticker.webp)
+
+**Lötplan**
+
+![Lötplan für die Classic-Platine mit drei Tasten, NFC-Leser und Lautsprecher](docs/bilder/linux-loetplan.webp)
+
+Die SD-Karte auf den Bildern ist ein Beispiel. Die Cover stammen aus alten Bilderbüchern und sind
+[gemeinfrei](web/scripts/bench/beispiel/QUELLEN.md).
 
 ## Was Dudelino kann
 
