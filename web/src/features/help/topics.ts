@@ -356,7 +356,7 @@ const INSTALL_WEB: Pick<HelpSection, 'summary' | 'keywords' | 'blocks'> = {
         '**Mac** (Apple-Chip und Intel): Dudelino-Mac.dmg öffnen und Dudelino in den Ordner „Programme“ ziehen. Meldet macOS beim ersten Start, dass es das Programm nicht prüfen konnte: in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ganz unten „Dennoch öffnen“ wählen.',
       ],
     },
-    { kind: 'p', text: 'Eine neue Version genauso über die alte installieren.' },
+    { kind: 'p', text: 'Ist eine neue Version da, steht das oben in der Desktop-App. „Jetzt aktualisieren“ lädt und installiert sie. Unter Linux ist dafür das Passwort des Computers nötig. Fehlt der Knopf: die neue Version genauso über die alte installieren.' },
     { kind: 'note', tone: 'info', text: 'Windows und Mac sind neu und noch nicht mit Kartenleser, NFC-Leser, Drucker und Box am USB-Kabel erprobt. Vor dem ersten Schreiben die SD-Karte sichern.' },
     { kind: 'command', text: 'Unter Linux im Terminal, im Download-Ordner:', command: 'sudo apt install ./Dudelino-Linux.deb' },
   ],
@@ -1309,7 +1309,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: 'Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Suchen“ über der Liste holt sie bei iTunes und MusicBrainz. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.',
+            text: 'Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Suchen“ über der Liste holt sie bei iTunes und MusicBrainz und erkennt die Titel am Klang, wenn dort kein passendes Album steht. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.',
           },
           {
             kind: 'p',
@@ -2825,6 +2825,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
                 : ['**Cover beim Start:** Logo und Startseite zeigen das Cover einer Hörspiel-Sendung, jedes Mal ein zufälliges. Die App lädt das Bild gleich beim Öffnen vom Server der ARD (api.ardmediathek.de) und behält es im Browser. Der Server sieht dabei die IP-Adresse. Hat eine gemerkte Box ein Cover oder ist im Browser „Daten sparen“ an, lädt sie keins.']),
               '**Cover-Suche:** Beim Öffnen von „Cover auswählen“ sucht die App gleich bei iTunes (Apple), Deezer und MusicBrainz, mit dem Namen des Hörspiels und, wenn bekannt, dem Interpreten. Die Bilder kommen von dort und vom Cover Art Archive. Diese Dienste sehen dabei den Suchbegriff und die IP-Adresse. Die Desktop-App nennt ihnen ihren Namen und ihre Versionsnummer, wie MusicBrainz es verlangt.',
               '**Titelnamen:** Erst bei „Suchen“ oder „Im Internet suchen“ in einem Ordner schickt die App den Namen des Ordners und, wenn bekannt, den Interpreten an iTunes (Apple) und MusicBrainz und lädt von dort die Titelliste des Albums. Diese Dienste sehen dabei den Namen und die IP-Adresse.',
+              '**Titel am Klang erkennen:** Steht dort kein passendes Album oder ist „Am Klang erkennen“ gewählt, schickt die App von jedem Titel einen Fingerabdruck des Klangs und seine Länge an AcoustID. Zurückrechnen lässt sich der Klang daraus nicht. Der Dienst sieht dabei auch die IP-Adresse und ab 2027 das Konto der Anmeldung.',
               `**Fehlende Cover:** Fehlt einem Ordner das Cover, schaut die App zuerst in seine Dateien. Steckt dort kein Bild und nennt sein Name ein Hörspiel oder Album genau, sucht sie nach dem Einlesen und nach dem Hinzufügen von selbst danach, bei iTunes (Apple) und Deezer, wenn nötig auch bei MusicBrainz. Das Bild lädt sie von dort oder vom Cover Art Archive. Ist sie sich sicher, legt sie es gleich auf die SD-Karte. Diese Dienste sehen dabei den Namen und die IP-Adresse. Ganz aus: unter ${SETTINGS} „Fehlende Cover selbst suchen“.`,
               '**Cover für viele Ordner:** Erst bei „Suche starten“ unter „Cover suchen“ schickt die App die Namen der Ordner in der Liste an iTunes (Apple) und Deezer, wenn nötig auch an MusicBrainz, mehrere zugleich. Die Vorschaubilder und die gewählten Bilder lädt sie von dort und vom Cover Art Archive. Diese Dienste sehen dabei die Namen und die IP-Adresse.',
               '**Piktogramme:** Erst bei „Suchen“ unter „Piktogramm suchen“ beim Aussehen „Bildkarte“ schickt die App das Suchwort an ARASAAC (api.arasaac.org, Regierung von Aragón, Spanien) und zeigt die Vorschaubilder von dort. Ein gewähltes Bild lädt sie einmal und behält es auf diesem Gerät; zum Drucken geht sie nicht wieder ins Internet. ARASAAC sieht dabei das Suchwort und die IP-Adresse.',
@@ -2833,7 +2834,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
               ...(__SOURCES_ENABLED__ ? [(__DESKTOP_BUILD__ && __LOCAL_SOURCES__ ? PRIVACY_ONLINE_LOCAL : BUNDLED_ONLY ? PRIVACY_ONLINE_BUNDLED : PRIVACY_ONLINE) + (CAN_REPORT ? PRIVACY_REPORT : '')] : []),
               ...(UPDATE_CHECK
                 ? [
-                    `**Neue Versionen:** Nur mit „Auf neue Versionen hinweisen“ unter ${SETTINGS} fragt die App höchstens einmal am Tag bei ${releasesHost(RELEASES_URL)} nach, ob es eine neue Version gibt. Der Server sieht dabei die IP-Adresse. Ab Werk ist das aus.${__SELF_UPDATE__ ? ' Bei „Jetzt aktualisieren“ lädt die App die neue Version von github.com.' : ''}`,
+                    `**Neue Versionen:** Ist „Auf neue Versionen hinweisen“ unter ${SETTINGS} an, fragt die App höchstens einmal am Tag bei ${releasesHost(RELEASES_URL)} nach, ob es eine neue Version gibt. Erst bei „Jetzt aktualisieren“ lädt sie die neue Version von GitHub (github.com). GitHub sieht dabei die IP-Adresse.`,
                   ]
                 : []),
               '**Links** zu Apps, Downloads, zum Forum oder zu Lizenzen öffnen sich im Browser.',
@@ -2846,7 +2847,7 @@ export const ALL_TOPICS: readonly HelpTopic[] = [
           { kind: 'h3', text: 'Was die App nicht verschickt' },
           {
             kind: 'p',
-            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Titel, keine Liste der Ordner, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name eines Ordners oder ein Wort.',
+            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Titel, keine Liste der Ordner, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name eines Ordners oder ein Wort. Beim Erkennen am Klang ist es ein Fingerabdruck des Titels.',
           },
           {
             kind: 'p',

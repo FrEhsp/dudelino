@@ -1,4 +1,4 @@
-0.6.3 schützt SD-Karten besser, die gewechselt werden, während Dudelino offen ist. Wer 0.6.1 oder 0.6.2 benutzt, sollte wechseln.
+0.6.4 erkennt Titel am Klang und aktualisiert sich ab jetzt auf Klick.
 
 > [!WARNING]
 > **Windows und Mac sind noch nicht richtig getestet.** Dort liefen bisher nur automatische Prüfungen, noch nie mit einer echten
@@ -9,34 +9,27 @@
 
 | Rechner | Datei |
 |---|---|
-| Linux (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [Dudelino-Linux.deb](https://github.com/FrEhsp/dudelino/releases/download/v0.6.3/Dudelino-Linux.deb) |
-| Windows 10 und 11 (64 Bit) | [Dudelino-Windows.exe](https://github.com/FrEhsp/dudelino/releases/download/v0.6.3/Dudelino-Windows.exe) |
-| Mac (Apple-Chip und Intel) | [Dudelino-Mac.dmg](https://github.com/FrEhsp/dudelino/releases/download/v0.6.3/Dudelino-Mac.dmg) |
-| Web-Version für den Browser oder den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/dudelino/releases/download/v0.6.3/Dudelino-Web.zip) |
+| Linux (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [Dudelino-Linux.deb](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Linux.deb) |
+| Windows 10 und 11 (64 Bit) | [Dudelino-Windows.exe](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Windows.exe) |
+| Mac (Apple-Chip und Intel) | [Dudelino-Mac.dmg](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Mac.dmg) |
+| Web-Version für den Browser oder den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Web.zip) |
 
 Wie man die Dateien installiert und was Windows und macOS beim ersten Start fragen, steht in der
 [Anleitung](https://github.com/FrEhsp/dudelino#herunterladen).
 
+## Neu in allen Fassungen
+
+- Titel lassen sich am Klang erkennen: Fehlt einem Album der Name oder kennt ihn das Internet nicht, vergleicht „Am Klang erkennen“ die Musik mit der Sammlung von [AcoustID](https://acoustid.org) und schlägt Titel und Interpret vor. Verschickt werden nur ein Fingerabdruck des Klangs und die Länge, nie die Musik. Bei Hörspielen klappt es seltener als bei Liedern. Ab 2027 verlangt AcoustID dafür eine kostenlose Anmeldung.
+
+## Neu unter Linux, Windows und Mac
+
+- Ist eine neue Version da, steht das oben im Fenster. „Jetzt aktualisieren“ lädt sie von GitHub, vergleicht ihre Prüfsumme, installiert sie und startet Dudelino neu. Unter Linux fragt der Computer nach dem Passwort. Solange Dudelino auf die SD-Karte schreibt, wartet das Update. Abschalten: „Auf neue Versionen hinweisen“ in den Einstellungen.
+- Auf 0.6.4 selbst geht es noch von Hand: Datei laden und wie beim ersten Mal installieren.
+
 ## Behoben
 
-Alle Fassungen:
-
-- Wird eine SD-Karte, die noch keine Namensliste hat, unbemerkt gegen eine andere getauscht, landen Namen und Cover nicht mehr auf der falschen.
-- Zwei CDs eines Albums bekommen einen sauberen Namen für den gemeinsamen Ordner.
-
-Linux (in Windows, Mac und Web schon seit 0.6.2):
-
-- Löschen, Umsortieren, Übertragen und Kopieren lassen eine getauschte SD-Karte unberührt.
-- Werden Titel gelöscht, spielt die Karte des Ordners („Titel 3 bis 5“) weiter dieselben Titel. „Rückgängig“ stellt beides wieder her.
-- Dateien ohne Nummer bekommen erst Nummern, dann schließen sich Lücken.
-- Die Suche im Regal findet auch „Preussler“ und „Raeuber“.
-
-## Neu unter Linux
-
-- „Noch zu tun“: „Alle benennen“ gibt Ordnern ohne Namen Name, Interpret und Titel aus den Titel-Infos.
-- Zwei CDs eines Albums lassen sich beim Hinzufügen zu einem Ordner zusammenlegen.
-- Schnittmarken und Kreise zum Ausschneiden stehen schon in der Vorschau auf dem Blatt.
-- Aufnahmen in Mono werden halb so groß, Sticker-Blätter sind schneller berechnet.
+- Mac: Auf kleinen Bildschirmen ragt das Fenster nicht mehr links hinaus, und die Kopfzeile läuft nicht unter die Knöpfe.
+- Eine Länge wie 3:60 heißt jetzt 4:00 (Linux).
 
 `firmware-quellen-tng-….tar.gz` ist nur für Entwickler: der Quellcode der Firmware, die in Dudelino steckt (TonUINO TNG und die
 verwendeten Bibliotheken, genau die Stände aus `manifest.json`).

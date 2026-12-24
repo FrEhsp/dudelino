@@ -16,8 +16,6 @@ cd "$wurzel"
 npm ci --no-audit --no-fund
 
 echo "== GJS-Oberfläche =="
-# Hier fragt die App nach neuen Versionen (leer: gar nicht).
-export VITE_RELEASES_URL="${VITE_RELEASES_URL-https://praktisch-digital.de/dudelino/version.json}"
 cd "$gtk"
 npm ci --no-audit --no-fund
 node baue.mjs
@@ -45,6 +43,7 @@ echo "== Paket zusammenstellen =="
 baum=$(mktemp -d)
 trap 'rm -rf "$baum"' EXIT
 cp -a "$gtk/paket/." "$baum/"
+cp -a "$gtk/paket-update/." "$baum/"
 ziel="$baum/usr/lib/dudelino"
 cp "$gtk/out/tonuino-studio.js" "$gtk/out/encoder-arbeiter.js" "$gtk/out/lp-zeichnen.js" "$ziel/"
 cp -r "$gtk/out/firmware" "$ziel/"

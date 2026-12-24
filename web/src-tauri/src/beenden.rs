@@ -27,6 +27,11 @@ pub fn beenden_halten(window: WebviewWindow, an: bool) {
     let _ = window;
 }
 
+/// Something is being written right now.
+pub fn haelt_auf() -> bool {
+    HALTEN.load(Ordering::SeqCst)
+}
+
 /// While something is written, the window closes only on the page's word (it then destroys the window itself), even
 /// when the page does not listen to the close button yet.
 pub fn fenster(event: &WindowEvent) {
@@ -66,10 +71,18 @@ fn einpassen(window: &WebviewWindow) -> tauri::Result<()> {
     if window.is_maximized()? {
         return Ok(());
     }
-    let (platz, aussen, innen) = (monitor.work_area().size, window.outer_size()?, window.inner_size()?);
+    let (ecke, platz) = (monitor.work_area().position, monitor.work_area().size);
+    let (aussen, innen) = (window.outer_size()?, window.inner_size()?);
     let Some((w, h)) = passend((platz.width, platz.height), (aussen.width, aussen.height), (innen.width, innen.height)) else { return Ok(()) };
     window.set_size(tauri::PhysicalSize::new(w, h))?;
-    window.center()
+    // Not `center()`: macOS resizes a moment later, and center() would still go by the old width.
+    let (x, y) = mitte((platz.width, platz.height), (w + aussen.width.saturating_sub(innen.width), h + aussen.height.saturating_sub(innen.height)));
+    window.set_position(tauri::PhysicalPosition::new(ecke.x + x, ecke.y + y))
+}
+
+/// Where the window's corner goes inside `platz`, never outside of it.
+fn mitte(platz: (u32, u32), aussen: (u32, u32)) -> (i32, i32) {
+    ((platz.0.saturating_sub(aussen.0) / 2) as i32, (platz.1.saturating_sub(aussen.1) / 2) as i32)
 }
 
 /// The inner size with which the whole window fits into `platz`; `None` when it does already.
@@ -157,7 +170,7 @@ mod mac {
 
 #[cfg(test)]
 mod tests {
-    use super::passend;
+    use super::{mitte, passend};
 
     #[test]
     fn the_window_fits_the_screen() {
@@ -165,5 +178,12 @@ mod tests {
         // 1366x768 at 125 %, in pixels: the window would be 1600x1025.
         assert_eq!(passend((1366, 720), (1616, 1064), (1600, 1025)), Some((1350, 681)));
         assert_eq!(passend((1920, 800), (1296, 859), (1280, 820)), Some((1280, 761)));
+    }
+
+    #[test]
+    fn the_window_stays_on_the_screen() {
+        assert_eq!(mitte((1024, 658), (1024, 658)), (0, 0));
+        assert_eq!(mitte((1920, 800), (1296, 800)), (312, 0));
+        assert_eq!(mitte((800, 600), (900, 640)), (0, 0));
     }
 }

@@ -35,6 +35,7 @@ import { StartKarte } from './startcover';
 
 const startkarteOeffnen = (id: string, folge?: string) => void import('./entdecken').then((m) => m.folgeOeffnen(id, folge));
 import { beispielOffen, beispielZu, flach, dialog, dialoge, fehlerText, frage, meldung, minuten, nachladen, neuLaden, nr2, oeffnen, schmal, seiten, stickerFuer, tab, useAuswahlSchritt, zeigeHilfe, zeigeKarteEinrichten, zeigeWerkzeug, meldeFehler, linkOeffnen, schliesseVonHand } from './fenster';
+import { aktualisieren, fragKannSelbst, kannSelbst } from './update';
 import { fotoModus } from './foto';
 import { kopieZeile } from './kopiezustand';
 import { Banner, Dialog, EntryRow, Group, Icon, Knopf, Menu, Progress, Row, StatusPage } from './ui';
@@ -704,6 +705,7 @@ export function NeueVersion() {
   const an = updateCheck.value.on;
   useEffect(() => {
     if (!angeboten || !an || !p) return;
+    fragKannSelbst();
     const fragen = () => void checkForUpdate({ fetch: (u, i) => p.fetch(u, i) });
     fragen();
     const t = setInterval(fragen, 60 * 60 * 1000);
@@ -715,7 +717,7 @@ export function NeueVersion() {
   const next = pendingUpdate(updateCheck.value, APP_VERSION);
   if (!next) return null;
   return (
-    <Banner knopf={<><Knopf onClick={() => linkOeffnen(next.url)}>Ansehen</Knopf><Knopf art="flat" circular icon="x-lg" label="Hinweis schließen" onClick={() => dismissUpdate(next.version)} /></>}>
+    <Banner knopf={<>{kannSelbst.value ? <Knopf onClick={() => aktualisieren(next)}>Jetzt aktualisieren</Knopf> : <Knopf onClick={() => linkOeffnen(next.url)}>Ansehen</Knopf>}<Knopf art="flat" circular icon="x-lg" label="Hinweis schließen" onClick={() => dismissUpdate(next.version)} /></>}>
       <span>Dudelino {next.version} ist da.</span>
     </Banner>
   );
@@ -750,6 +752,9 @@ fotoModus('coversuche', async () => {
   autoCovers.value = { ...autoCovers.value, phase: 'running', done: 3, total: 12 };
 });
 fotoModus('neueversion', () => (updateCheck.value = { on: true, latest: { version: '0.8.0', url: 'https://example.org/' } }));
+/** Es wird geschrieben („schreibt“), bis „schreibt:fertig“: für den Klick-Test des Updates. */
+let probeSchreibt: (() => void) | null = null;
+fotoModus('schreibt', (a) => { probeSchreibt?.(); probeSchreibt = a === 'fertig' ? null : writeGuard.hold('tracks'); });
 /** Der Service Worker hat eine neue Version bereit (Klick-Test für Nr. 27: „Neu laden“ speichert erst das Fach). */
 fotoModus('swneu', () => (newVersionWaiting.value = true));
 fotoModus('merken', () => {

@@ -1,6 +1,6 @@
 [package]
 name = "tonuino-studio"
-version = "0.6.3"
+version = "0.6.4"
 description = "TonUINO Studio"
 authors = ["TonUINO Studio"]
 license = "GPL-3.0-or-later"
@@ -61,6 +61,8 @@ cpal = "0.17"
 # Mozilla root certificates, no aws-lc build.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
+# The checksum of a loaded update (src/update.rs); rustls uses the same crate.
+ring = "0.17"
 
 # One window at a time (two would write to the same SD card), and the window
 # opens where it was. Only in the Windows and the Mac app.

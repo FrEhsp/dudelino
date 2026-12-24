@@ -1,5 +1,5 @@
 // „Lautstärke anpassen“ für mehrere gewählte Ordner: ein Lauf im Hintergrund, Ordner für Ordner gemessen, angepasst und
-// geprüft wie im Dialog eines einzelnen Ordners (../src/features/box/levelMany.ts). Oben in der Kopfleiste steht der Stand.
+// geprüft wie im Dialog eines einzelnen Ordners (src/features/box/levelMany.ts). Oben in der Kopfleiste steht der Stand.
 import type { Fenster } from './main';
 import Adw from 'gi://Adw?version=1';
 import GLib from 'gi://GLib';

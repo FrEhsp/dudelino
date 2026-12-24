@@ -31,6 +31,7 @@ import { blobOfRange, frameAtTime, scanMp3, type Mp3Index } from '../core/audio'
 import type { ByteSource } from '../platform/types';
 import { captureDrop, sourcesFromCapture } from '../platform/web/drop';
 import { fsStateText } from '../platform/web/fsa';
+import { klangDa, klangDialog } from './klang';
 import { coverFetch } from '../features/box/CoverSearch';
 import { lookForVoice, voice, WEB_VOICE_TEXT } from '../features/box/voice';
 import {
@@ -969,6 +970,25 @@ function NamenSuchen({ a }: { a: ImportAlbum }) {
   const ctrl = useRef<AbortController | null>(null);
   useEffect(() => () => ctrl.current?.abort(), []);
   const ohne = a.tracks.filter((t) => isNamelessTitle(t.title)).length;
+  /** Passt kein Album: die Titel ohne Namen (sonst alle) am Klang erkennen. */
+  const amKlang = (hinweis: string) => {
+    const dran = a.tracks.filter((t) => !hasAlbumCuts(t) && (!ohne || isNamelessTitle(t.title)));
+    if (!klangDa() || !dran.length) return false;
+    klangDialog({
+      hinweis,
+      titel: dran.map((t) => ({ file: keyOf(t), durationSec: t.info?.durationSec, quelle: () => t.source })),
+      entwurf: { artist: { value: a.artist ?? '' }, tracks: a.tracks.map((t, i) => ({ file: keyOf(t), number: i + 1, writable: true, guessed: !!t.titleAuto, title: { value: isNamelessTitle(t.title) ? '' : t.title }, track: { value: '' }, artist: null, album: null })) },
+      uebernehmen: (l) => {
+        const neu = new Map(l.map((v) => [v.file, v.title]));
+        updateTracks(a.id, (list) => list.map((t) => (neu.has(keyOf(t)) ? { ...t, title: neu.get(keyOf(t))!, titleAuto: false } : t)));
+        // Derselbe Interpret bei allen: er fehlt dem Album noch.
+        const wer = l[0].artist;
+        if (!a.artist && wer && l.length === a.tracks.length && l.every((v) => v.artist === wer)) updateAlbum(a.id, { artist: wer });
+        meldung(`${plural(l.length, 'Titelname', 'Titelnamen')} am Klang erkannt`);
+      },
+    });
+    return true;
+  };
   const los = async () => {
     if (navigator.onLine === false) { meldung(OFFLINE_MESSAGE); return; }
     ctrl.current?.abort();
@@ -977,6 +997,7 @@ function NamenSuchen({ a }: { a: ImportAlbum }) {
     try {
       const found = await lookupAlbumTracks({ album: a.title, artist: a.artist, durations: a.tracks.map((t) => t.info?.durationSec) }, { fetchFn: coverFetch, signal: c.signal });
       if (c.signal.aborted) return;
+      if (!found && amKlang(`iTunes und MusicBrainz kennen kein passendes Album „${tidyName(a.title) ?? a.title}“.`)) return;
       if (!found) { meldung(`Kein Album „${tidyName(a.title) ?? a.title}“ mit ${a.tracks.length} Titeln in passender Länge gefunden.`); return; }
       const rows = a.tracks.map((t) => ({ file: keyOf(t), title: t.title, untitled: isNamelessTitle(t.title), titleAuto: t.titleAuto }));
       const namen = new Map(titlesFromMatch(rows, found).map((n) => [n.file, n.title]));
@@ -985,7 +1006,7 @@ function NamenSuchen({ a }: { a: ImportAlbum }) {
       if (titel !== a.title || (!a.artist && found.artist)) updateAlbum(a.id, { title: titel, artist: a.artist ?? tidyName(found.artist) });
       meldung(namen.size ? `${namen.size === 1 ? 'Ein Titelname' : `${namen.size} Titelnamen`} von ${found.source} übernommen` : titel !== a.title ? `Das Album heißt jetzt „${titel}“` : 'Die Namen passen schon');
     } catch (e) {
-      if (c.signal.aborted || isAbortError(e)) return;
+      if (c.signal.aborted || isAbortError(e) || amKlang('iTunes und MusicBrainz antworten nicht.')) return;
       meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`);
     } finally { if (ctrl.current === c) setBusy(false); }
   };

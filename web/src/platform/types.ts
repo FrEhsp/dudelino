@@ -365,6 +365,18 @@ export interface DownloadsAccess {
   recent(sinceMs: number, extensions: readonly string[]): Promise<{ folder?: string; files: RecentDownload[] }>;
 }
 
+/** The app replaces itself with the newest release. Errors have the codes of src-tauri/src/update.rs. */
+export interface SelfUpdate {
+  /** False when it was not installed, or lies where the user may not write. */
+  possible(): Promise<boolean>;
+  /** Loads and checks the package, resolves with its version. */
+  load(onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<string>;
+  /** Forgets what was loaded. */
+  discard(): Promise<void>;
+  /** Installs what was loaded; the app ends and the new one starts. */
+  install(): Promise<void>;
+}
+
 export interface Platform {
   /**
    * web: the app in a browser. desktop: the Tauri app, also on Android
@@ -481,6 +493,8 @@ export interface Platform {
    * like its close button.
    */
   holdQuit?(on: boolean): void;
+  /** Windows and Mac app only: loads the newest version and replaces this one. */
+  readonly selfUpdate?: SelfUpdate;
   /** Desktop only: closes the window right away, without asking. */
   closeWindow?(): Promise<void>;
   /**

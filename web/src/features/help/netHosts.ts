@@ -5,6 +5,7 @@
  *
  *   cover search and track names  SERVICE_HOSTS (src/core/covers/net.ts),
  *                                 the desktop app asks through its backend (src-tauri/src/cover_net.rs)
+ *   titles by their sound         ACOUSTID_HOSTS (src/core/library/soundlookup.ts)
  *   pictograms                    ARASAAC_API, ARASAAC_STATIC (src/core/stickers/arasaac.ts)
  *   firmware AiO+ and sounds      FIRMWARE_BASE_URL (src/core/firmware/variants.ts), TNG_SOUNDS_URL (soundsinstall.ts)
  *   „Entdecken“                   PROVIDERS' file hosts (src/core/sources/providers.ts), archive.org and gitlab.com
@@ -16,6 +17,7 @@
  * A test (tests/help/netHosts.test.ts) checks this against the backend's lists.
  */
 import { SERVICE_HOSTS, SERVICE_NAME, type Service } from '../../core/covers/net';
+import { ACOUSTID_HOSTS } from '../../core/library/soundlookup';
 import { ARASAAC_API, ARASAAC_STATIC } from '../../core/stickers/arasaac';
 import { FIRMWARE_BASE_URL } from '../../core/firmware/variants';
 import { TNG_SOUNDS_URL } from '../../core/tonuino/soundsinstall';
@@ -44,6 +46,7 @@ export function filterHostGroups(o: { sources: boolean; updates?: string }): Hos
   const services = Object.keys(SERVICE_HOSTS) as Service[];
   const groups: HostGroup[] = [
     { what: `Cover-Suche und Titelnamen (${services.map((s) => SERVICE_NAME[s]).join(', ')})`, hosts: services.flatMap((s) => SERVICE_HOSTS[s]) },
+    { what: 'Titel am Klang erkennen (AcoustID)', hosts: [...ACOUSTID_HOSTS] },
     { what: 'Piktogramme (ARASAAC)', hosts: unique([hostOf(ARASAAC_API), hostOf(ARASAAC_STATIC)]) },
     { what: 'Firmware für die AiO+ und Systemansagen (TonUINO TNG)', hosts: unique([hostOf(FIRMWARE_BASE_URL), hostOf(TNG_SOUNDS_URL)]) },
   ];

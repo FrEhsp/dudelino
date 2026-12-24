@@ -187,6 +187,17 @@ export const PACKAGE_NOTICES: readonly PackageNotice[] = [
     note: 'Einige Symbole stammen aus dem Projekt Feather: MIT-Lizenz, Copyright (c) 2013-present Cole Bemis.',
   },
   {
+    name: '@unimusic/chromaprint',
+    version: '0.1.4',
+    license: 'MIT',
+    copyright: 'Copyright © 2025 Im-Beast',
+    holders: ['Im-Beast'],
+    use: 'Berechnet den Fingerabdruck eines Titels für „Am Klang erkennen“.',
+    url: 'https://github.com/unimusic-app/unimusic-chromaprint',
+    kind: 'code',
+    note: 'Enthält Chromaprint von Lukáš Lalinský (MIT-Lizenz) mit Teilen aus FFmpeg, die unter der LGPL-2.1 stehen.',
+  },
+  {
     name: 'mpg123-decoder',
     version: '1.0.3',
     license: 'MIT',
@@ -581,6 +592,14 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
     copyright: 'Copyright (c) Microsoft Corporation.',
     use: 'Zugriff auf Windows, zum Beispiel für Laufwerke.',
     url: 'https://github.com/microsoft/windows-rs',
+  },
+  {
+    name: 'ring',
+    version: '0.17.14',
+    license: 'Apache-2.0 AND ISC',
+    copyright: 'Brian Smith and the ring contributors, the BoringSSL and OpenSSL authors',
+    use: 'Prüfsumme der neuen Version beim Aktualisieren.',
+    url: 'https://github.com/briansmith/ring',
   },
   // The desktop app builds the list of "Entdecken" itself (cargo feature "quellen", on by default).
   ...(LOCAL_LIST_DESKTOP

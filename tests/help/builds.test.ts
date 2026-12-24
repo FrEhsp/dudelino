@@ -92,7 +92,7 @@ describe('the check for new versions in the privacy text', () => {
     vi.stubEnv('VITE_RELEASES_URL', 'https://api.github.com/repos/beispiel/tonuino-studio/releases/latest');
     const desktop = (await helpOf({ __DESKTOP_BUILD__: true })).topics;
     expect(privacy(desktop)).toContain('fragt die App höchstens einmal am Tag bei api.github.com nach');
-    expect(privacy(desktop)).toContain('Ab Werk ist das aus.');
+    expect(privacy(desktop)).toContain('Erst bei „Jetzt aktualisieren“ lädt sie die neue Version von GitHub');
     expect(privacy(desktop)).toContain('Die App sucht nur dann nach neuen Versionen, wenn es eingeschaltet ist.');
     expect(privacy(desktop)).not.toContain('sucht auch nicht von selbst');
 

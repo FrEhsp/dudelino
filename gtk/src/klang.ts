@@ -1,5 +1,5 @@
 // Titel am Klang erkennen (Frank 20.12.2026): `fpcalc` (Paket libchromaprint-tools) rechnet aus den ersten zwei Minuten
-// einer Datei einen Fingerabdruck, AcoustID nennt dazu Titel und Interpret (../src/core/library/soundlookup.ts).
+// einer Datei einen Fingerabdruck, AcoustID nennt dazu Titel und Interpret (src/core/library/soundlookup.ts).
 // Verschickt werden nur Fingerabdruck und Länge. Ohne App-Schlüssel oder ohne fpcalc gibt es die Knöpfe nicht.
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
@@ -117,7 +117,11 @@ export function klangDialog(fe, o: { titel: { file: string; durationSec?: number
       let treffer;
       for (;;) {
         try { treffer = await lookupSound({ fingerprint: f.fingerprint, durationSec: laenge }, opts()); break; }
-        catch (e) { if (!(e instanceof SoundLinkNeededError)) throw e; person.schluessel = undefined; await anmelden(); }
+        catch (e) {
+          if (!(e instanceof SoundLinkNeededError)) throw e;
+          // Ein Schlüssel, der nicht (mehr) gilt: erst ohne ihn fragen, bis Ende 2026 geht das noch.
+          if (person.schluessel) person.schluessel = undefined; else await anmelden();
+        }
       }
       const beste = rankSound(treffer, { title: zeile(t.file)?.title.value, durationSec: laenge });
       if (!beste.length) { ohne.push(t.file); continue; }

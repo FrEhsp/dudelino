@@ -1,0 +1,44 @@
+#!/bin/sh
+# Installiert eine geladene neue Fassung von Dudelino. Läuft als root, gestartet über pkexec von „Jetzt aktualisieren“
+# (src/update.ts); die Frage nach dem Passwort steht in de.tonuino.dudelino.policy.
+#
+#   update-einspielen <paket.deb>
+#
+# Dem, was das Fenster geladen hat, wird hier nicht geglaubt: Die Prüfsumme holt sich dieses Skript selbst von GitHub,
+# von der festen Adresse des Projekts, und nur genau diese Datei wird installiert.
+# Ende: 0 installiert, 3 stimmt nicht mit der veröffentlichten überein, 4 nichts Neueres, 5 GitHub nicht erreichbar,
+# 6 apt konnte es nicht installieren.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+umask 022
+
+ADRESSE=https://api.github.com/repos/FrEhsp/dudelino/releases/latest
+DATEI=Dudelino-Linux.deb
+
+[ $# -eq 1 ] || exit 2
+ordner=$(mktemp -d /var/tmp/dudelino-update.XXXXXXXX)
+trap 'rm -rf "$ordner"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# Eine eigene Kopie, an die nur root kommt: geprüft und installiert wird dieselbe Datei.
+[ -f "$1" ] || exit 3
+head -c 629145600 -- "$1" > "$ordner/$DATEI"
+
+/usr/lib/apt/apt-helper -q -o Acquire::Retries=2 -o Acquire::https::Timeout=30 -o Acquire::http::User-Agent=Dudelino \
+  download-file "$ADRESSE" "$ordner/release.json" >&2 || exit 5
+soll=$(/usr/bin/gjs -c '
+  const [, roh] = imports.gi.GLib.file_get_contents(ARGV[0]);
+  const r = JSON.parse(new TextDecoder().decode(roh));
+  const a = r.assets.find((x) => x.name === ARGV[1]);
+  print(/^sha256:([0-9a-f]{64})$/.exec(a.digest)[1]);
+' "$ordner/release.json" "$DATEI") || exit 5
+ist=$(sha256sum "$ordner/$DATEI" | cut -d' ' -f1)
+[ ${#soll} -eq 64 ] && [ "$soll" = "$ist" ] || exit 3
+
+[ "$(dpkg-deb -f "$ordner/$DATEI" Package)" = dudelino ] || exit 3
+neu=$(dpkg-deb -f "$ordner/$DATEI" Version)
+alt=$(dpkg-query -W -f '${Version}' dudelino)
+dpkg --compare-versions "$neu" gt "$alt" || exit 4
+
+# Läuft gerade die Aktualisierungsverwaltung, wartet apt bis zu zwei Minuten.
+apt-get install -y -q --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold "$ordner/$DATEI" >&2 || exit 6

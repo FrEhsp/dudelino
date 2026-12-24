@@ -1,5 +1,6 @@
 wait 9000
 js window.onerror = (m) => { !/ResizeObserver loop/.test(m) && (window.__f ??= []).push(String(m)); }; window.addEventListener('unhandledrejection', (e) => (window.__f ??= []).push(String(e.reason))); window.k = (t, wo = 'button, a, label, [role=button], .list-group-item') => { const e = [...document.querySelectorAll(wo)].filter((x) => x.offsetParent && x.textContent.trim().includes(t)); if (!e.length) throw new Error('nicht da: ' + t); e.at(-1).click(); return t; }; window.punkt = (t) => { const e = [...document.querySelectorAll('.mac-seitenleiste button, .mac-seitenleiste a')].find((x) => x.textContent.trim() === t); if (!e) throw new Error('kein Punkt ' + t); e.click(); return t; }; window.s = () => document.body.innerText.replace(/\n+/g, ' | ').slice(0, 300); return JSON.stringify([navigator.userAgent, innerWidth, innerHeight, devicePixelRatio, window.__DUDELINO_MAC__, getComputedStyle(document.body).fontFamily])
+js if (screenX < 0 || screenX + outerWidth > screen.width) throw new Error("Fenster ragt aus dem Bildschirm: " + [screenX, outerWidth, screen.width]); return [screenX, outerWidth, screen.width].join()
 size 1280 820
 wait 800
 shot @B@/01-start.png

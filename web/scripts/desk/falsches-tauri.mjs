@@ -20,7 +20,7 @@ const UA = {
   windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
   macos: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
 };
-const fehler = (code, detail = code) => Object.assign(new Error(detail), { tauri: { code, detail } });
+export const fehler = (code, detail = code) => Object.assign(new Error(detail), { tauri: { code, detail } });
 
 /** TSB1-Rahmen: JSON-Kopf und Nutzdaten (src-tauri/src/framing.rs). */
 function rahmen(kopf, daten = Buffer.alloc(0)) {
@@ -100,6 +100,7 @@ export async function falschesTauri({ os = 'windows', dist = process.env.DIST ??
     antwort: { dateien: null, ordner: null, speichern: null },
     /** Wartezeit je Schreibbefehl, für „während der Übertragung“. */
     schreibPause: 0,
+    update: { geht: false, laden: async () => { throw fehler('unreachable'); } },
     log: [],
     zu: false,
     unbekannt: new Set(),
@@ -231,6 +232,15 @@ export async function falschesTauri({ os = 'windows', dist = process.env.DIST ??
     speech_voice: () => ({ engine: win ? 'sapi' : 'say', voice: win ? 'Microsoft Hedda' : 'Anna', german: true }),
     speech_say: () => { const n = 22050, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin(i / 8)), 44 + i * 2); return b; },
     beenden_halten: ({ an }) => { f.haelt = an; return null; },
+    // „Jetzt aktualisieren“ (klick-update.mjs): f.update.laden(stand) liefert die Fassung oder wirft.
+    update_moeglich: () => f.update.geht,
+    update_laden: ({ onProgress }) => {
+      const id = Number(String(onProgress).split(':')[1]);
+      let index = 0;
+      return f.update.laden((done, total) => dieSeite.evaluate(([i, m]) => window[`_${i}`]?.(m), [id, { index: index++, message: { done, total } }]));
+    },
+    update_abbrechen: () => { f.update.abgebrochen?.(); return null; },
+    update_einspielen: () => { if (f.haelt) throw fehler('busy'); f.eingespielt = true; return f.update.einspielen?.() ?? null; },
     print_printers: () => f.drucker,
     print_paper: () => ({ size: 'A4', kinds: ['plain', 'photo'] }),
     print_pdf: ({ path, open }) => { f.letztesPdf = readFileSync(muss(path)); return { way: open || win ? 'opened' : 'sent' }; },

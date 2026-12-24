@@ -1,9 +1,9 @@
 /**
  * "Neue Version von TonUINO Studio da": a one-line notice in the desktop app
- * and the Android app. Off until the user switches it on in the settings,
- * and only in builds that name a public list of releases (VITE_RELEASES_URL
+ * and the Android app. The Linux, Windows and Mac app switch it on at their
+ * first start, the settings switch it off. Only in builds that name a public list of releases (VITE_RELEASES_URL
  * at build time); without it the switch is not shown and the app asks
- * nobody. Then the app asks that address at most once a day. The answer may
+ * nobody. The app asks that address at most once a day. The answer may
  * be a GitHub release ({tag_name, html_url, assets}), a list of them, or
  * {version, url}. What to do with a new version on this system says
  * updatesteps.ts; the web app learns of new versions from its service
@@ -128,6 +128,15 @@ function save(s: Stored): void {
 }
 
 export const updateCheck = signal<Stored>(load());
+
+/** Someone or the first start has decided about the switch already. */
+export function updateCheckKnown(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return true;
+  }
+}
 
 /** A newer version than this one that the user has not closed, else null. */
 export function pendingUpdate(s: Stored, current: string): Release | null {

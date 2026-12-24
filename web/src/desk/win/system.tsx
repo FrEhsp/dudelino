@@ -13,7 +13,6 @@ import {
 import type { Platform } from '../../platform/types';
 import { rahmen, TABS, tastenkuerzel } from '../../bs/app';
 import { dialoge, menueOffen, obersteZu, seiten, setzeDarueberBis, tab, toastWeg, zeigeEinstellungen, zeigeHilfe, type Tab, type Toast } from '../../bs/fenster';
-import { NeueVersion } from '../../bs/regalextras';
 import { DUNKEL, HELL, themaAnWurzel } from './thema';
 import { starteRoh } from './roh';
 import { Knopf, seitenBefehle } from './ui';
@@ -117,7 +116,6 @@ function Leiste() {
         </NavDrawerFooter>
       </NavDrawer>
       {auf ? <div class="leiste-weg" onClick={() => { darueber.value = false; }} /> : null}
-      <div class="desk-hinweis" inert={dialoge.value.length > 0}><NeueVersion /></div>
     </>
   );
 }

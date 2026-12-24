@@ -36,6 +36,20 @@ if (SYSTEME.includes('macos')) {
       ok(await p.locator('[data-mac-meldung]').count() === 0, `${w}x${h} ${seite}: der Platz ist wieder weg`);
     }
   }
+  // Im kleinsten Fenster mit offenem Ordner endet die Zeile unter dem Namen der Box vor den Knöpfen.
+  await p.setViewportSize({ width: 900, height: 560 });
+  await p.locator('.mac-punkt').first().click(); await zeige('fach', '3');
+  await p.locator('.regal-kopf .dim-label > span').first().waitFor({ timeout: 20000 }).catch(() => {}); // solange Cover gesucht werden, steht nur das da
+  for (const v of ['macos-15', 'macos-26']) {
+    const l = await p.evaluate((v) => {
+      const h = document.documentElement, alt = h.className;
+      h.classList.remove('macos-15', 'macos-26'); h.classList.add(v);
+      const z = document.querySelector('.regal-kopf .flex-grow-1 > .dim-label > span').getBoundingClientRect(), k = document.querySelector('.regal-kopf .title-1 + .dropdown').getBoundingClientRect();
+      h.className = alt;
+      return [Math.round(z.width), Math.round(z.right), Math.round(k.left)];
+    }, v);
+    ok(l[0] > 20 && l[1] <= l[2], `900x560 ${v}: „47 Ordner …“ läuft nicht unter die Knöpfe`, l);
+  }
   await p.locator('.mac-punkt').first().click(); await p.waitForTimeout(400);
   await p.locator('[aria-label="Mehr zur Box"]').click();
   const e = await p.locator('.dropdown-item').allInnerTexts();

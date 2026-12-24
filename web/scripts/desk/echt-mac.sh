@@ -45,6 +45,30 @@ if [ "$ende" != 0 ]; then echo "Das Programm endete mit $ende"; sleep 5; for f i
 grep -q 'PROBE done' "$B/proben.log"; ok $? "alle Schritte"
 ! grep -E 'FEHLER|KEINE ANTWORT|panicked' "$B/proben.log"; ok $? "ohne Fehler der Seite"
 grep -q 'Testname ä' /Volumes/TONUINO/tonuino-studio.json; ok $? "der neue Name steht auf der Karte"
+
+# „Jetzt aktualisieren“: das Test-Programm liegt in „Programme“, das dmg dieser Fassung gilt als „neueste“. Gestartet wie
+# mit dem Finder (open), damit macOS es als eigenes Programm sieht und nicht als Teil dieses Skripts.
+P=/Applications/Dudelino.app/Contents/MacOS/Dudelino
+richtig=$(shasum -a 256 "$P" | cut -d' ' -f1)
+rm -rf /Applications/Dudelino.app; ditto "$RUNNER_TEMP/proben/Dudelino.app" /Applications/Dudelino.app
+node scripts/desk/update-server.mjs "$(ls out/Dudelino_*_Mac.dmg)" "$(node -p 'require("./package.json").version')" > "$B/update-server.txt" & server=$!
+sed "s#@B@#$B#" scripts/desk/echt-mac-update.txt > "$RUNNER_TEMP/update.txt"
+open /Applications/Dudelino.app --env DUDELINO_PROBE="$RUNNER_TEMP/update.txt" --env DUDELINO_UPDATE=http://127.0.0.1:8123 --env DUDELINO_UPDATE_VON=0.6.0 --stderr "$B/update.log"
+sleep 5; alt=$(pgrep -f "^$P" | head -1); neu=
+for i in $(seq 1 150); do
+  neu=$(pgrep -f "^$P" | head -1)
+  [ "$(shasum -a 256 "$P" 2>/dev/null | cut -d' ' -f1)" = "$richtig" ] && [ -n "$neu" ] && [ "$neu" != "$alt" ] && break
+  sleep 1
+done
+sleep 8; screencapture -x "$B/61-nach-update.png"
+grep PROBE "$B/update.log" | cut -c1-400; cat "$B/update-server.txt"
+! grep -E 'FEHLER|KEINE ANTWORT|panicked' "$B/update.log"; ok $? "Update: Schritte ohne Fehler"
+[ "$(shasum -a 256 "$P" | cut -d' ' -f1)" = "$richtig" ]; ok $? "Update: das Programm ist jetzt das aus dem dmg"
+[ -n "$neu" ] && [ "$neu" != "$alt" ]; ok $? "Update: Dudelino startet von selbst neu ($alt, $neu)"
+codesign --verify --deep --strict /Applications/Dudelino.app; ok $? "Update: das Programm ist heil"
+[ -z "$(ls -A /Applications | grep '^\.Dudelino')" ]; ok $? "Update: nichts Altes bleibt liegen"
+kill $server; osascript -e 'tell application "Dudelino" to quit' 2>/dev/null
+
 hdiutil detach /Volumes/TONUINO -force >/dev/null 2>&1
 echo "$fehl Fehler"
 [ "$fehl" = 0 ]

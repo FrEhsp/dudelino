@@ -77,6 +77,10 @@ export function tracksFit(ours: readonly (number | undefined)[], theirs: readonl
   return median <= 3 && close * 5 >= diffs.length * 4;
 }
 
+/** Few tracks, no artist and a list without lengths: then only a name agrees, and there are many albums called "Import". */
+const onlyByChance = (q: LookupQuery, theirs: readonly LookupTrack[]) =>
+  theirs.length < 4 && !q.artist?.trim() && !theirs.some((t, i) => t.durationSec !== undefined && q.durations[i] !== undefined);
+
 /**
  * True when a shop's album name is the folder's, apart from spelling,
  * edition notes and download leftovers, also with series, episode number and
@@ -295,7 +299,7 @@ interface Wanted {
 }
 
 function wantedFor(q: LookupQuery): Wanted {
-  return { album: q.album, artist: q.artist, count: q.durations.length, misfit: (tracks) => (tracksFit(q.durations, tracks) ? 0 : undefined) };
+  return { album: q.album, artist: q.artist, count: q.durations.length, misfit: (tracks) => (tracksFit(q.durations, tracks) && !onlyByChance(q, tracks) ? 0 : undefined) };
 }
 
 /** Albums of the same name looked at per service: one request at iTunes, one a second at MusicBrainz. */

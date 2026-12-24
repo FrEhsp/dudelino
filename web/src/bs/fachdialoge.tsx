@@ -45,6 +45,7 @@ import { cardItems, extraSelection } from '../features/cards/items';
 import { noteWrittenTags, type TrackRow } from '../features/cards/trackTitles';
 import { changedFiles, draftProblem, folderNamesAfter, noteRetagged, setFolderField, setTrackField, settled, suggestTags, withLookup } from '../core/library/tagedit';
 import { lookupAlbumTracks } from '../core/library/tracklookup';
+import { withSound } from '../core/library/soundlookup';
 import { isPlaceholderTitle, isUnreachable, lookupFailureMessage } from '../core/stickers/bulkcover';
 import { resetServiceHealth } from '../core/covers/net';
 import { ARASAAC_LICENSE_URL, PICTOGRAM_CREDIT, PictogramError, type PictogramHit } from '../core/stickers/arasaac';
@@ -64,6 +65,7 @@ import { alleDialogeZu, beispielOffen, brauchtKarte, flach, dialog, fehlerText, 
 import type { CardState } from '../app/state';
 import { Callout, ComboRow, Dialog, EntryRow, ExpanderRow, Group, Icon, Knopf, Progress, Row, SpinRow, Spinner, SwitchRow, CheckRow } from './ui';
 import { hinzufuegen } from './hinzufuegen';
+import { klangDa, klangDialog } from './klang';
 import { useGrund, useKey } from './kartenwechsel';
 import tapAdresse from './aufnahmetap.js?url&no-inline';
 
@@ -1350,17 +1352,30 @@ function InfoDialog({ nr, focus, rows, zu }: { nr: number; focus?: string; rows:
   const dp = draft ? draftProblem(draft) : null;
   const feld = (t: string, f: any, setze: (v: string) => void, disabled?: boolean) => <EntryRow title={titelZu(t, f)} value={f?.value ?? ''} disabled={disabled || !!lauf} onInput={setze} />;
 
+  /** Titel am Klang erkennen; was dort angehakt ist, steht danach in den Feldern. Geschrieben wird erst mit „Speichern“. */
+  const amKlang = (dateien: string[], hinweis?: string) => {
+    if (!klangDa() || !dateien.length) return false;
+    klangDialog({
+      titel: dateien.map((file) => ({ file, durationSec: rows.find((r) => r.file === file)?.durationSec, quelle: async () => (await s.volume.root.dir(name)).source(file) })),
+      entwurf: draft, hinweis,
+      uebernehmen: (l) => { setDraft((d: any) => withSound(d, l)); meldung(`${plural(l.length, 'Titel', 'Titel')} übernommen. Noch nicht gespeichert.`); },
+    });
+    return true;
+  };
+  // „Im Internet suchen“ geht zwei Wege: erst das ganze Album nach Namen, Titelzahl und Längen, sonst jeder Titel am Klang.
+  const klangStatt = (hinweis: string) => amKlang(draft.tracks.filter((t: any) => t.writable).map((t: any) => t.file), hinweis);
   const suchen = async () => {
     setSucht(true);
     const album = draft.album.value.trim() || title;
     try {
       const found = await lookupAlbumTracks({ album, artist: draft.artist.value.trim() || artist, durations: rows.map((r) => r.durationSec) }, { fetchFn: coverFetch });
+      if (!found && klangStatt(`iTunes und MusicBrainz kennen kein passendes Album „${tidyName(album) ?? album}“.`)) return;
       if (!found) { meldung(`Kein Album „${tidyName(album) ?? album}“ mit ${rows.length} Titeln in passender Länge gefunden`); return; }
       const r = withLookup(draft, found);
       setDraft(r.draft);
       const any = r.titles || r.album || r.artist;
       meldung(`${r.titles ? `${r.titles === 1 ? 'Ein Titelname' : `${r.titles} Titelnamen`} gefunden` : any ? 'Album gefunden' : 'Album gefunden, die Infos passen schon'}. Von ${found.source}.${any ? ' Noch nicht gespeichert.' : ''}`);
-    } catch (e) { if (!isAbortError(e)) setProblem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
+    } catch (e) { if (!isAbortError(e) && !klangStatt('iTunes und MusicBrainz antworten nicht.')) setProblem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
     finally { setSucht(false); }
   };
   /** Der Ordner ging inzwischen weg (in einem anderen Tab gelöscht): sagen und schließen, statt nichts zu tun. */
@@ -1436,7 +1451,7 @@ function InfoDialog({ nr, focus, rows, zu }: { nr: number; focus?: string; rows:
             </ExpanderRow>
           </Group>
           {i >= 0 ? (
-            <Group title="Dieser Titel">
+            <Group title="Dieser Titel" suffix={klangDa() && draft.tracks[i].writable ? <Knopf art="flat" disabled={!!lauf} onClick={() => void amKlang([focus!])}>Am Klang erkennen</Knopf> : undefined}>
               {feld('Titel', draft.tracks[i].title, (v) => setDraft(setTrackField(draft, i, 'title', v)))}
               {feld('Nummer', draft.tracks[i].track, (v) => setDraft(setTrackField(draft, i, 'track', v)))}
               {feld('Eigener Interpret', draft.tracks[i].artist ?? { value: '' }, (v) => setDraft(setTrackField(draft, i, 'artist', v)))}

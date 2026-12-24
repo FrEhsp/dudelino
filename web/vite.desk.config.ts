@@ -17,6 +17,8 @@ import { defineConfig, type Plugin, type UserConfig } from 'vite';
 const DESK = (process.env.DESK ?? (process.platform === 'darwin' ? 'mac' : 'win')) === 'mac' ? 'mac' : 'win';
 // Vor dem Laden der anderen Configs: vite.config.ts liest daraus, dass es die Desktop-App ist.
 process.env.TAURI_ENV_PLATFORM ||= DESK === 'mac' ? 'darwin' : 'windows';
+// Hier fragt die App nach neuen Fassungen; laden darf sie nur von dort (src-tauri/src/update.rs).
+process.env.VITE_RELEASES_URL ??= 'https://api.github.com/repos/FrEhsp/dudelino/releases/latest';
 
 const src = (p: string) => new URL(`./src/${p}`, import.meta.url).pathname;
 const TAUSCH: Record<string, string> = {

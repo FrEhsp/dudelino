@@ -6,6 +6,7 @@ import '../ui/style-units';
 import { effect } from '@preact/signals';
 import './stile';
 import { boot, card, catalog, settings } from '../app/state';
+import { setUpdateCheck, updateCheckKnown, updateCheckOffered } from '../app/updatecheck';
 import type { Platform } from '../platform/types';
 import { isTauri } from '../platform/tauri/detect';
 import { App } from '../bs/app';
@@ -45,6 +46,8 @@ void plattform().then((p) => {
   fensterFarbe = (t) => void p.setWindowTheme?.(t)?.catch(() => undefined);
   const t = settings.peek().theme;
   fensterFarbe(t === 'auto' ? null : t);
+  // Ab Werk an, wie in der Linux-App (Frank 01.12.2026); aus in den Einstellungen.
+  if (updateCheckOffered(p.kind) && !updateCheckKnown()) setUpdateCheck(true);
   if (p.kind === 'desktop') starteDesktop(p);
   void import('../bs/papierkorb').then((m) => m.papierkorbStarten(p));
   starteRahmen(p);

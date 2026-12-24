@@ -64,6 +64,21 @@ $code = $LASTEXITCODE
 
 Get-Process Dudelino -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
+
+# „Jetzt aktualisieren“: das Test-Programm an Stelle des installierten, der Installer dieser Fassung als „neueste“.
+if (Test-Path out/Dudelino-proben.exe) {
+  $env:RICHTIG = (Get-FileHash $exe -Algorithm SHA256).Hash
+  Copy-Item out/Dudelino-proben.exe $exe -Force
+  $server = Start-Process node -ArgumentList 'scripts/desk/update-server.mjs', "`"$setup`"", (node -p 'require("./package.json").version') -PassThru -NoNewWindow -RedirectStandardOutput bilder/update-server.txt
+  $env:DUDELINO_UPDATE = 'http://127.0.0.1:8123'; $env:DUDELINO_UPDATE_VON = '0.6.0'
+  Start-Process $exe
+  Start-Sleep 12
+  node scripts/desk/echt-windows-update.mjs
+  if ($LASTEXITCODE) { $code = 1 }
+  Stop-Process $server -Force -ErrorAction SilentlyContinue
+  Get-Process Dudelino -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep 2
+}
 Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait
 Start-Sleep 4
 if (Test-Path $exe) { 'Nach dem Entfernen liegt das Programm noch da.'; exit 1 }

@@ -67,6 +67,7 @@ import { installAutoCovers, autoCovers } from '../../src/features/covers/autoCov
 import { spezialkarten, spezialkarteDialog } from './spezialkarten';
 import { hilfeSeite } from './hilfe';
 import { linkOeffnen } from './links';
+import { aktualisieren, kannSelbst } from './update';
 import { gesundheit } from './gesundheit';
 import { karteAufbauen, sichernStand } from './aufbauen';
 import { inhaltsliste } from './inhaltsliste';
@@ -104,7 +105,7 @@ import { karteTon } from './hinzuteile';
   });
 }
 
-export const VERSION = '0.6.3';
+export const VERSION = '0.6.4';
 (globalThis as any).__VERSION = VERSION;
 
 /** Diese Befehle arbeiten auf der ganzen SD-Karte: nicht, solange ein Ordner neu nummeriert wird (wartet). */
@@ -176,7 +177,7 @@ export const festesBild = (params: any, breite: number, hoehe: number) => new Bi
 
 export const nr2 = (n: number) => String(n).padStart(2, '0');
 const minuten = dauer;
-const zeit = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
+const zeit = (s?: number) => { const g = Math.round(s ?? 0); return g ? `${Math.floor(g / 60)}:${String(g % 60).padStart(2, '0')}` : ''; };
 export const FARBEN = ['#c0392b', '#2e86c1', '#d68910', '#239b56', '#7d3c98', '#ca6f1e', '#17a589', '#a93226'];
 // Englische Fehler aus GLib, GStreamer und dem Dienst auf Deutsch (Kern: fehlertext.ts).
 export const fehlerText = (e: any) => sdWords(fehlerMeldung(e));
@@ -337,11 +338,13 @@ export class Fenster {
     const schreib = new Adw.Banner({ revealed: false, use_markup: false });
     schreib.connect('button-clicked', () => void runFix());
     tv.add_top_bar(schreib);
-    // Neue Version (Frank 01.12.2026: „Ja, Hinweis ab Werk an“): eine Zeile oben, „Ansehen“ öffnet die Seite und schließt die Zeile.
-    const neuBanner = new Adw.Banner({ revealed: false, button_label: 'Ansehen' });
+    // Neue Version (Frank 01.12.2026: „Ja, Hinweis ab Werk an“): eine Zeile oben, der Knopf installiert sie (update.ts) oder öffnet die Seite.
+    const neuBanner = new Adw.Banner({ revealed: false, button_label: kannSelbst() ? 'Jetzt aktualisieren' : 'Ansehen' });
     neuBanner.connect('button-clicked', () => {
       const r = pendingUpdate(updateCheck.peek(), VERSION);
       if (!r) return;
+      // Das Paket ersetzt sich selbst (Frank 24.12.2026); eine ungespeicherte Reihenfolge im offenen Ordner erst erfragen.
+      if (kannSelbst()) { const los = () => aktualisieren(this, r); if (!this.offenesFach || !this.seitenleiste.get_child_by_name('fach')?._verlassen?.(los)) los(); return; }
       linkOeffnen(this, r.url);
       dismissUpdate(r.version);
     });

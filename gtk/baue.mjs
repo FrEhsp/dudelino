@@ -21,7 +21,7 @@ const ohnePlugin = { name: 'ohne', setup(b) {
   b.onLoad({ filter: /.*/, namespace: 'ohne' }, (a) => ({ contents: `throw new Error(${JSON.stringify(`${a.path} ist nicht eingebaut`)});`, loader: 'js' }));
 } };
 const app = fileURLToPath(new URL('../', import.meta.url));
-const env = { DEV: false, PROD: true, MODE: 'production', BASE_URL: './', VITE_SOURCES_CONTACT: process.env.VITE_SOURCES_CONTACT ?? '', VITE_WEB_ORIGIN: '', VITE_SOURCES_INDEX_URL: '', VITE_RELEASES_URL: process.env.VITE_RELEASES_URL ?? '', VITE_DESKTOP_DOWNLOAD_URL: '', VITE_BENCH_HANDY: '', VITE_ANDROID_DOWNLOAD_URL: '' };
+const env = { DEV: false, PROD: true, MODE: 'production', BASE_URL: './', VITE_SOURCES_CONTACT: process.env.VITE_SOURCES_CONTACT ?? '', VITE_WEB_ORIGIN: '', VITE_SOURCES_INDEX_URL: '', VITE_RELEASES_URL: process.env.VITE_RELEASES_URL ?? 'https://api.github.com/repos/FrEhsp/dudelino/releases/latest', VITE_DESKTOP_DOWNLOAD_URL: '', VITE_BENCH_HANDY: '', VITE_ANDROID_DOWNLOAD_URL: '' };
 const define = { __DESKTOP_BUILD__: 'true', __LOCAL_SOURCES__: 'true', __SOURCES_ENABLED__: 'true', __SOURCES_BUNDLED__: 'false', __SELF_UPDATE__: 'false', 'import.meta.env': JSON.stringify(env) };
 for (const [k, v] of Object.entries(env)) define[`import.meta.env.${k}`] = JSON.stringify(v);
 const bauen = (entry, outfile) => build({

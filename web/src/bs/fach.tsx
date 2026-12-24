@@ -31,6 +31,7 @@ import { applyShownRows, emptyEntry } from '../features/box/shownRows';
 import { isMp3, readFolderTags } from '../features/box/tagWrite';
 import { levelNote, levelOffsetOf, formatOffset } from '../features/box/levelOffset';
 import { planJoin } from '../features/box/trackEdit';
+import { klangDa, klangDialog } from './klang';
 import { coverFetch } from '../features/box/CoverSearch';
 import { abStartSpielen, angabenAuf, gesundheit, titelAuf } from './kartenteil';
 import { ausListe, dialog, fachFertig, fachZu, fest, flach, frage, KARTE_WEG, meldeFehler, meldung, meldungZuruecknehmen, minuten, nachladen, nr2, offenesFach, zeigeZuTun, schmal, schreibe, seiten, stickerFuer, tab, zeigeFach, zeigeKarteEinrichten, zeit, fehlerText, popZu, setzeFachTasten, setzeFachWaechter, setzeVorNeuladen, useAuswahlSchritt, useNeuladenFrage } from './fenster';
@@ -239,6 +240,30 @@ function Nachschlagen({ name, title, artist, rows }: { name: string; title: stri
   const ctrl = useRef<AbortController | null>(null);
   useEffect(() => () => ctrl.current?.abort(), []);
   const ohne = rows.filter((r) => r.untitled).length;
+  /** Passt kein Album: die Titel ohne Namen (sonst alle) am Klang erkennen. Die Namen kommen wie die gefundenen in die Übersicht. */
+  const amKlang = (hinweis: string) => {
+    const s = card.peek();
+    const dran = ohne ? rows.filter((r) => r.untitled) : rows;
+    if (!klangDa() || !s || !dran.length) return false;
+    klangDialog({
+      hinweis,
+      titel: dran.map((r) => ({ file: r.file, durationSec: r.durationSec, quelle: async () => (await s.volume.root.dir(name)).source(r.file) })),
+      entwurf: { artist: { value: artist ?? '' }, tracks: rows.map((r) => ({ file: r.file, number: r.number, writable: true, guessed: !!r.titleAuto, title: { value: r.untitled ? '' : r.title }, track: { value: '' }, artist: null, album: null })) },
+      uebernehmen: (l) => void updateCatalog((cat) => {
+        const e = cat.folders[name];
+        if (!e) return;
+        for (const v of l) {
+          const t = e.tracks.find((x) => x.file.toLowerCase() === v.file.toLowerCase());
+          if (t) { t.title = v.title; delete t.titleAuto; } else e.tracks.push({ file: v.file, title: v.title, durationSec: rows.find((r) => r.file === v.file)?.durationSec });
+        }
+        // Derselbe Interpret bei allen: er fehlt dem Ordner noch.
+        const wer = l[0].artist;
+        if (!e.artist && wer && l.length === rows.length && l.every((v) => v.artist === wer)) e.artist = wer;
+        e.updatedAt = Date.now();
+      }, { key: karte }).then(() => meldung(`${plural(l.length, 'Titelname', 'Titelnamen')} am Klang erkannt`), (e) => meldeFehler(`Die Namen ließen sich nicht speichern: ${fehlerText(e)}`)),
+    });
+    return true;
+  };
   const los = async () => {
     if (navigator.onLine === false) { meldung(OFFLINE_MESSAGE); return; }
     ctrl.current?.abort();
@@ -247,6 +272,7 @@ function Nachschlagen({ name, title, artist, rows }: { name: string; title: stri
     try {
       const found = await lookupAlbumTracks({ album: title, artist, durations: rows.map((r) => r.durationSec) }, { fetchFn: coverFetch, signal: c.signal });
       if (c.signal.aborted) return;
+      if (!found && amKlang(`iTunes und MusicBrainz kennen kein passendes Album „${tidyName(title) ?? title}“.`)) return;
       if (!found) { meldung(`Kein Album „${tidyName(title) ?? title}“ mit ${rows.length} Titeln in passender Länge gefunden`); return; }
       const namen = titlesFromMatch(rows, found);
       const album = recase(tidyName(title) ?? title, found.album);
@@ -264,7 +290,7 @@ function Nachschlagen({ name, title, artist, rows }: { name: string; title: stri
       }, { key: karte });
       meldung(namen.length ? `${namen.length === 1 ? 'Ein Titelname' : `${namen.length} Titelnamen`} von ${found.source} übernommen` : album !== title ? `Der Ordner heißt jetzt „${album}“` : 'Die Namen passen schon');
     } catch (e) {
-      if (c.signal.aborted || isAbortError(e)) return;
+      if (c.signal.aborted || isAbortError(e) || amKlang('iTunes und MusicBrainz antworten nicht.')) return;
       meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`);
     } finally { if (ctrl.current === c) setBusy(false); }
   };

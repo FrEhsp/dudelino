@@ -21,11 +21,11 @@ import { isNamelessTitle, stripDownloaderNoise } from './tidy';
 import { withoutVideoId } from './releasename';
 
 /**
- * The application's key at AcoustID. EMPTY: nobody registered Dudelino yet,
- * so nothing of this shows. Register at https://acoustid.org/new-application
- * and put the key here; it is no secret, every copy of the app carries it.
+ * Dudelino's key at AcoustID (registered by Frank, 24.12.2026). No secret: the
+ * service asks to ship it with the application. The one that must never stand
+ * in the code is a person's own key. Empty: nothing of this shows.
  */
-export const ACOUSTID_APP_KEY: string = '';
+export const ACOUSTID_APP_KEY: string = 'M1or8owQKT';
 
 export const ACOUSTID_API = 'https://api.acoustid.org/v2';
 /** What a web filter must let through: the questions, and the page to sign in on. */
@@ -193,7 +193,10 @@ export function parseSoundAnswer(json: unknown): SoundHit[] {
     const hits: SoundHit[] = [];
     for (const rec of r.recordings) {
       // "Stille Nacht: Stille Nacht" is one name twice (work and part).
-      const title = withoutVideoId(stripDownloaderNoise(typeof rec?.title === 'string' ? rec.title : '')).replace(/^(.{3,}?)\s*:\s*\1$/i, '$1');
+      const curated = typeof rec?.id === 'string';
+      let title = withoutVideoId(stripDownloaderNoise(typeof rec?.title === 'string' ? rec.title : '')).replace(/^(.{3,}?)\s*:\s*\1$/i, '$1');
+      // Names from files often begin with the track number: "01. Wiegenlied".
+      if (!curated) title = title.replace(/^\d{1,2}\s*[.)_-]\s+(?=\S)/, '');
       if (isNamelessTitle(title) || /^(?:unknown title|unbekannt(?:er titel)?)$/i.test(title)) continue;
       hits.push({
         title,
@@ -201,7 +204,7 @@ export function parseSoundAnswer(json: unknown): SoundHit[] {
         score: typeof r.score === 'number' ? r.score : 0,
         durationSec: typeof rec.duration === 'number' ? rec.duration : undefined,
         german: (rec.releases ?? []).some((x) => [x.country, ...(x.releaseevents ?? []).map((e) => e?.country)].some((c) => !!c && GERMAN.has(c))),
-        curated: typeof rec.id === 'string',
+        curated,
         sources: typeof rec.sources === 'number' ? rec.sources : 1,
       });
     }

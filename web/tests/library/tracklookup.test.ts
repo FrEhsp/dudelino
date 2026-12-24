@@ -104,6 +104,22 @@ describe('track lists from shops', () => {
     expect(decodeURIComponent(seen.find((u) => /musicbrainz.*query/.test(u))!)).toContain('tracks:4');
   });
 
+  it('are not taken by the name alone when two tracks, no artist and no lengths are known', async () => {
+    const list = (length?: number) => ({ title: 'Import', 'artist-credit': [{ name: 'Jemand' }], media: [{ position: 1, tracks: [1, 2].map((n) => ({ position: n, title: `Import (Mix ${n})`, length: length ?? null })) }] });
+    const ask = (artist?: string, length?: number) => {
+      resetNet();
+      const { fetchFn } = fakeFetch([
+        [/itunes/, { results: [] }],
+        [/release\/\?query/, { releases: [{ id: 'abc', title: 'Import', 'track-count': 2, 'artist-credit': [{ name: 'Jemand' }] }] }],
+        [/release\/abc/, list(length)],
+      ]);
+      return lookupAlbumTracks({ album: 'Import', artist, durations: [158, 158] }, { fetchFn, rateLimiter: noWait });
+    };
+    expect(await ask()).toBeNull();
+    expect((await ask('Jemand'))?.tracks).toHaveLength(2);
+    expect((await ask(undefined, 158_000))?.tracks).toHaveLength(2);
+  });
+
   it('give nothing when no album fits, and an error only when no service answered', async () => {
     const none = fakeFetch([
       [/itunes/, { results: [] }],

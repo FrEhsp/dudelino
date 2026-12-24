@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Dudelino</vendor>
+  <icon_name>de.tonuino.StudioGtk</icon_name>
+  <action id="de.tonuino.dudelino.update">
+    <description>Install a new version of Dudelino</description>
+    <description xml:lang="de">Neue Version von Dudelino installieren</description>
+    <message>Installing the new version of Dudelino needs the password.</message>
+    <message xml:lang="de">Für die neue Version von Dudelino ist das Passwort nötig.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/dudelino/update-einspielen</annotate>
+  </action>
+</policyconfig>

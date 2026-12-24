@@ -62,6 +62,11 @@ describe('asking AcoustID', () => {
     expect(parseSoundAnswer({ status: 'ok', results: [{ id: 'x', score: 1 }] })).toEqual([]);
   });
 
+  it('drops the track number in front of a name from a file, not one MusicBrainz has', () => {
+    const titles = (...recordings: unknown[]) => parseSoundAnswer({ status: 'ok', results: [{ score: 1, recordings }] }).map((h) => h.title);
+    expect(titles({ title: '01. Wiegenlied' }, { title: '02 - Anninnia' }, { title: '99 Luftballons' }, { title: '1. FC Lied', id: 'x' })).toEqual(['Wiegenlied', 'Anninnia', '99 Luftballons', '1. FC Lied']);
+  });
+
   it('waits after 429 and asks again, then gives up', async () => {
     const busy: [number, unknown, Record<string, string>] = [429, refused(14, 'too_many_requests'), { 'retry-after': '0' }];
     const once = service(busy, [200, stored('acoustid-abc-lied')]);

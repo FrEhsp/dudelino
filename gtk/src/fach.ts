@@ -48,7 +48,7 @@ import type { Fenster } from './main';
 import type { CatalogTrack } from '../../src/core/tonuino/catalog';
 
 const fehlerText = (e: any) => (e?.message ?? (typeof e === 'object' ? JSON.stringify(e) : String(e)));
-const zeit = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
+const zeit = (s?: number) => { const g = Math.round(s ?? 0); return g ? `${Math.floor(g / 60)}:${String(g % 60).padStart(2, '0')}` : ''; };
 /** Dieselben Farben wie die Kanten im Regal (main.ts FARBEN). */
 const FARBEN = ['#c0392b', '#2e86c1', '#d68910', '#239b56', '#7d3c98', '#ca6f1e', '#17a589', '#a93226'];
 const COVER = 88;

@@ -34,6 +34,7 @@ import { TauriCoverNet } from './coverNet';
 import { TauriSpeech } from './speech';
 import { TauriPlayer } from './player';
 import { TauriPrinter } from './printer';
+import { TauriSelfUpdate } from './selbstupdate';
 
 export { isTauri } from './detect';
 export { TauriPlatformError, type HintInfo } from './errors';
@@ -145,6 +146,7 @@ export function createTauriPlatform(options: TauriPlatformOptions = {}): TauriPl
       };
     },
     ...(os === 'windows' || os === 'macos' ? { holdQuit: (an: boolean) => void ipc.invoke('beenden_halten', { an }).catch((e) => console.error('Quitting cannot be held up', e)) } : {}),
+    ...(os === 'windows' || os === 'macos' ? { selfUpdate: new TauriSelfUpdate(bridge) } : {}),
     closeWindow,
     fetch: createFetch(bridge, options.nativeFetch),
     capabilities: {

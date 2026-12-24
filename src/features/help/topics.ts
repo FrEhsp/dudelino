@@ -2606,7 +2606,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
               ...(__SOURCES_ENABLED__ ? [(__DESKTOP_BUILD__ && __LOCAL_SOURCES__ ? PRIVACY_ONLINE_LOCAL : BUNDLED_ONLY ? PRIVACY_ONLINE_BUNDLED : PRIVACY_ONLINE) + (CAN_REPORT ? PRIVACY_REPORT : '')] : []),
               ...(UPDATE_CHECK
                 ? [
-                    `**Neue Versionen:** Nur mit „Auf neue Versionen hinweisen“ unter ${SETTINGS} fragt die App höchstens einmal am Tag bei ${releasesHost(RELEASES_URL)} nach, ob es eine neue Version gibt. Der Server sieht dabei die IP-Adresse. Ab Werk ist das aus.${__SELF_UPDATE__ ? ' „Jetzt aktualisieren“ lädt die neue Version von github.com.' : ''}`,
+                    `**Neue Versionen:** Ist „Auf neue Versionen hinweisen“ unter ${SETTINGS} an, fragt die App höchstens einmal am Tag bei ${releasesHost(RELEASES_URL)} nach, ob es eine neue Version gibt. Erst bei „Jetzt aktualisieren“ lädt sie die neue Version von GitHub (github.com). GitHub sieht dabei die IP-Adresse.`,
                   ]
                 : []),
               '**Links** zum Forum, zu Apps oder zu Lizenzen öffnen sich im Browser.',

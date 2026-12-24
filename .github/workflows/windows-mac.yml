@@ -117,10 +117,34 @@ jobs:
       - run: cargo test --lib
         working-directory: web/src-tauri
 
+  # Für den Test von „Jetzt aktualisieren“: dasselbe Programm, aber mit einer Adresse, die der Test nennt
+  # (src-tauri/src/update.rs). Nicht zum Weitergeben.
+  windows-proben:
+    name: Windows-Programm für den Update-Test bauen
+    if: ${{ !inputs.nur_bauen }}
+    needs: oberflaeche
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: web/src-tauri -> target }
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: oberflaeche, path: web/dist-desk }
+      - run: |
+          npx tauri build --debug --no-bundle --features proben --config '{"build":{"beforeBuildCommand":null}}'
+          mkdir -p out && mv src-tauri/target/debug/Dudelino.exe out/Dudelino-proben.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-proben, path: web/out/Dudelino-proben.exe, compression-level: 0, retention-days: 3 }
+
   windows-start:
     name: Windows starten und durchklicken
     if: ${{ !inputs.nur_bauen }}
-    needs: [windows, karte]
+    needs: [windows, windows-proben, karte]
     strategy:
       fail-fast: false
       matrix:
@@ -134,6 +158,8 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { name: Dudelino-Windows-klein, path: web/out }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-proben, path: web/out }
       - uses: actions/download-artifact@v4
         with: { name: karte, path: web/out }
       - run: npm i --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright-core

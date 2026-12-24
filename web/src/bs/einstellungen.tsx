@@ -18,6 +18,7 @@ import {
   cardMethodsFor, changedSettings, checkBoxAddress, formatSettingValue, type SettingKey,
 } from '../features/settings/options';
 import { dialog, fehlerText, frage, meldeFehler, meldung, popZu, push, seiten, zeigeHilfe, linkOeffnen } from './fenster';
+import { aktualisieren, kannSelbst } from './update';
 import { ueber } from './app';
 import { fotoModus } from './foto';
 import { arbeitskopie } from './kopiezustand';
@@ -258,7 +259,8 @@ function Neues() {
   return (
     <Group title="Neue Versionen">
       <SwitchRow title="Auf neue Versionen hinweisen" subtitle={`Höchstens einmal am Tag bei ${releasesHost()}. Der Server sieht dabei nur die IP-Adresse.`} checked={s.on} onChange={setUpdateCheck} />
-      {s.on && naechste ? <Row icon="arrow-up-circle" iconTone="accent" title={`Version ${naechste.version} ist da`} extern onClick={() => linkOeffnen(naechste.url)} /> : null}
+      {s.on && naechste ? <Row icon="arrow-up-circle" iconTone="accent" title={`Version ${naechste.version} ist da`} subtitle="Was ist neu?" extern onClick={() => linkOeffnen(naechste.url)} /> : null}
+      {s.on && naechste && kannSelbst.value ? <Row icon="download" title="Jetzt aktualisieren" chevron onClick={() => aktualisieren(naechste)} /> : null}
     </Group>
   );
 }

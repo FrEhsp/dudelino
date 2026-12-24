@@ -72,6 +72,10 @@ mod sources_net;
 mod cover_net;
 #[cfg_attr(mobile, allow(dead_code))]
 mod util;
+// "Jetzt aktualisieren"; its checks are tested on Linux too.
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+mod update;
 #[cfg(desktop)]
 mod volumes;
 
@@ -330,6 +334,14 @@ macro_rules! app_handlers {
             print::print_paper,
             #[cfg(any(windows, target_os = "macos"))]
             beenden::beenden_halten,
+            #[cfg(any(windows, target_os = "macos"))]
+            update::update_moeglich,
+            #[cfg(any(windows, target_os = "macos"))]
+            update::update_laden,
+            #[cfg(any(windows, target_os = "macos"))]
+            update::update_abbrechen,
+            #[cfg(any(windows, target_os = "macos"))]
+            update::update_einspielen,
             #[cfg(target_os = "macos")]
             mac_menue::mac_menue_stand,
             #[cfg(target_os = "macos")]
@@ -409,7 +421,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder.plugin(win_fenster::init());
     #[cfg(any(windows, target_os = "macos"))]
-    let builder = builder.register_uri_scheme_protocol("loetplan", loetplan::serve);
+    let builder = builder.register_uri_scheme_protocol("loetplan", loetplan::serve).manage(update::UpdateState::default());
     builder
         .setup(|app| {
             #[cfg(desktop)]
