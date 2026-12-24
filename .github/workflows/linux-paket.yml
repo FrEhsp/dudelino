@@ -45,6 +45,15 @@ jobs:
           cat lauf.txt
           [ "$st" = 124 ]
 
+      # „Jetzt aktualisieren“: der Teil, der als root läuft, fragt GitHub selbst nach der Prüfsumme. Das Paket des neuesten
+      # Release erkennt er als echt (Ende 4: nur nicht neuer als das hier gebaute), ein verändertes lehnt er ab (Ende 3).
+      - name: Prüfung beim Aktualisieren
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/neuestes.deb" https://github.com/FrEhsp/dudelino/releases/latest/download/Dudelino-Linux.deb
+          st=0; sudo /usr/lib/dudelino/update-einspielen "$RUNNER_TEMP/neuestes.deb" || st=$?; [ "$st" = 4 ]
+          printf x >> "$RUNNER_TEMP/neuestes.deb"
+          st=0; sudo /usr/lib/dudelino/update-einspielen "$RUNNER_TEMP/neuestes.deb" || st=$?; [ "$st" = 3 ]
+
       - name: Quellcode der Firmware packen
         run: |
           fw=$(node -p "require('./public/firmware/baukasten/manifest.json').tng.version ?? 'tng'")
