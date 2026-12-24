@@ -1,6 +1,7 @@
 # Alle Pakete an einer Stelle: Linux, Windows, Mac und die Web-Version. Von Hand in zwei Schritten.
 #   1. „entwurf“ baut alles und legt ein Release an, das nur sieht, wer hier schreiben darf.
-#   2. „veroeffentlichen“ macht genau diesen Entwurf für alle sichtbar. Gebaut wird dabei nichts mehr.
+#   2. „veroeffentlichen“ macht genau diesen Entwurf für alle sichtbar und stellt die Web-Version auf GitHub Pages
+#      (webseite.yml). Gebaut wird dabei nichts mehr.
 # Die Dateien heißen immer gleich, ohne Fassung im Namen: So zeigen die Links in der README immer auf die neueste.
 name: Release mit allen Paketen
 
@@ -110,3 +111,13 @@ jobs:
           git fetch -q --depth 1 origin "$bau"
           git diff --stat --exit-code "$bau" HEAD -- . ':!*.md' ':!.github' ':!web/scripts/desk'
           gh release edit "v$v" --draft=false --latest --target "$GITHUB_SHA" --notes-file NEU.md
+
+  # Klappt das nicht, bleibt das Release trotzdem veröffentlicht. Dann webseite.yml auf dem Hauptzweig noch einmal starten.
+  webseite:
+    name: Web-Version auf GitHub Pages
+    needs: veroeffentlichen
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/webseite.yml

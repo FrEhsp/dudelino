@@ -12,7 +12,8 @@
 | Linux (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [Dudelino-Linux.deb](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Linux.deb) |
 | Windows 10 und 11 (64 Bit) | [Dudelino-Windows.exe](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Windows.exe) |
 | Mac (Apple-Chip und Intel) | [Dudelino-Mac.dmg](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Mac.dmg) |
-| Web-Version für den Browser oder den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Web.zip) |
+| Browser (Chrome oder Edge am Computer) | [frehsp.github.io/dudelino](https://frehsp.github.io/dudelino/) |
+| Web-Version für den eigenen Webserver | [Dudelino-Web.zip](https://github.com/FrEhsp/dudelino/releases/download/v0.6.4/Dudelino-Web.zip) |
 
 Wie man die Dateien installiert und was Windows und macOS beim ersten Start fragen, steht in der
 [Anleitung](https://github.com/FrEhsp/dudelino#herunterladen).
@@ -20,6 +21,10 @@ Wie man die Dateien installiert und was Windows und macOS beim ersten Start frag
 ## Neu in allen Fassungen
 
 - Titel lassen sich am Klang erkennen: Fehlt einem Album der Name oder kennt ihn das Internet nicht, vergleicht „Am Klang erkennen“ die Musik mit der Sammlung von [AcoustID](https://acoustid.org) und schlägt Titel und Interpret vor. Verschickt werden nur ein Fingerabdruck des Klangs und die Länge, nie die Musik. Bei Hörspielen klappt es seltener als bei Liedern. Ab 2027 verlangt AcoustID dafür eine kostenlose Anmeldung.
+
+## Neu im Browser
+
+- Die Web-Version läuft jetzt ohne Herunterladen unter [frehsp.github.io/dudelino](https://frehsp.github.io/dudelino/) und ist dort immer auf dem neuesten Stand.
 
 ## Neu unter Linux, Windows und Mac
 

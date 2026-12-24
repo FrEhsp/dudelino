@@ -1,0 +1,45 @@
+# Stellt die Web-Version auf GitHub Pages: https://frehsp.github.io/dudelino/
+# Gebaut wird hier nichts. Auf die Seite kommt genau das Dudelino-Web.zip aus dem veröffentlichten Release dieser Fassung.
+# Läuft von selbst nach jedem Veröffentlichen (release.yml), von Hand nur, wenn das einmal nicht geklappt hat.
+# Einmal nötig: Settings → Pages → Source „GitHub Actions“.
+name: Web-Version auf GitHub Pages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  seite:
+    name: Seite aktualisieren
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.stellen.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./web/package.json').version")
+          # Einen Entwurf nie zeigen.
+          [ "$(gh release view "v$v" --json isDraft -q .isDraft)" = false ] || { echo "$v ist nicht veröffentlicht"; exit 1; }
+          cd "$RUNNER_TEMP"
+          gh release download "v$v" --repo "$GITHUB_REPOSITORY" --pattern Dudelino-Web.zip
+          unzip -q Dudelino-Web.zip
+          # Nur für den eigenen Rechner oder den eigenen Server.
+          rm Dudelino-Web/karte.py Dudelino-Web/starten.sh Dudelino-Web/LIESMICH.txt Dudelino-Web/.htaccess
+          [ -s Dudelino-Web/index.html ] && [ -s Dudelino-Web/bootstrap.html ] && [ -s Dudelino-Web/sw.js ]
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: '${{ runner.temp }}/Dudelino-Web' }
+      - id: stellen
+        uses: actions/deploy-pages@v4

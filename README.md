@@ -17,7 +17,7 @@ Es läuft unter Linux, unter Windows und auf dem Mac. Dazu gibt es eine Web-Vers
 | **Linux** (Mint 22, Ubuntu 24.04, Debian 13 oder neuer, 64 Bit) | [**Dudelino-Linux.deb**](../../releases/latest/download/Dudelino-Linux.deb) | 21 MB |
 | **Windows** 10 und 11 (64 Bit), noch nicht getestet | [**Dudelino-Windows.exe**](../../releases/latest/download/Dudelino-Windows.exe) | 26 MB |
 | **Mac** (Apple-Chip und Intel), noch nicht getestet | [**Dudelino-Mac.dmg**](../../releases/latest/download/Dudelino-Mac.dmg) | 77 MB |
-| Web-Version für den Browser | [Dudelino-Web.zip](../../releases/latest/download/Dudelino-Web.zip) | 68 MB |
+| **Browser** (Chrome oder Edge am Computer) | [**frehsp.github.io/dudelino**](https://frehsp.github.io/dudelino/) | ohne Installation |
 
 Die Links führen immer zur neuesten Fassung. Was darin neu ist, steht beim [Release](../../releases/latest).
 
@@ -36,8 +36,12 @@ gekaufte Signatur hat. Dort „Weitere Informationen“ und dann „Trotzdem aus
 nicht prüfen konnte. Dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ganz unten
 „Dennoch öffnen“ wählen. Das ist nur einmal nötig.
 
-**Web-Version:** Entpacken und unter Linux `starten.sh` ausführen (braucht Python 3). Dudelino öffnet sich dann im Browser.
-Der Ordner läuft auch auf einem eigenen Webserver mit https, dann mit Chrome oder Edge.
+**Browser:** Die [Web-Version](https://frehsp.github.io/dudelino/) ist immer die neueste Fassung. Direkt auf die SD-Karte
+schreiben nur Chrome und Edge am Computer. In Firefox und Safari kommen Änderungen als Paket, das man selbst auf die SD-Karte entpackt.
+
+Zum Mitnehmen gibt es sie auch als [Dudelino-Web.zip](../../releases/latest/download/Dudelino-Web.zip) (68 MB). Unter Linux den Ordner
+entpacken und `starten.sh` ausführen (braucht Python 3), dann schreibt auch Firefox direkt auf die SD-Karte. Der Ordner läuft auch auf einem eigenen
+Webserver mit https.
 
 ## Bilder
 
