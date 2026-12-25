@@ -411,14 +411,17 @@ mod commands {
             return Err(e);
         }
         // Waits for this program to end: a second one would only bring this window forward (one window at a time).
+        // `open` right after that can fail, or do nothing, while macOS still counts the old one as running (seen on
+        // macOS 15 and 26): so again until the new one runs.
         let start = Command::new("/bin/sh")
-            .args(["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \"$2\"; rm -rf \"$3\" \"$4\"", "sh"])
+            .args(["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done; n=0; while [ $n -lt 20 ]; do /usr/bin/open \"$2\"; sleep 1; ps -axo comm= | grep -qF \"$2/Contents/MacOS/\" && break; n=$((n+1)); done; rm -rf \"$3\" \"$4\"", "sh"])
             .arg(pid.to_string())
             .args([&app, &old, &dir])
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            // The test program shows what `open` says.
+            .stderr(if cfg!(feature = "proben") { Stdio::inherit() } else { Stdio::null() })
             .spawn();
         start.map(drop).map_err(|e| {
             // Back to the old one: without the restart nothing has changed.

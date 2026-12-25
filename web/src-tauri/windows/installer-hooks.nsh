@@ -17,9 +17,10 @@
 ; file and gives up ("Failed to kill Dudelino") when that one cannot be closed:
 ; the old program while it is ending, or a service of Windows itself (seen on
 ; ARM, which translates the program and keeps its file open; a virus scanner
-; may do the same). So wait here until the file is free (at most 10 seconds),
-; and then move it aside: Windows allows that for a file in use, and nobody
-; uses the new one. The old one goes at the end, or with the next update.
+; may do the same). So wait here until the file is free. After 5 seconds also
+; try to move it aside: Windows allows that for a program in use, unless the
+; other one forbids it, and nobody uses the new file. The old one goes at the
+; end, or with the next update. At most 2 minutes.
 
 !define DUDELINO_ALT "$INSTDIR\Dudelino-alt.exe"
 
@@ -83,10 +84,16 @@
         ${ExitDo}
       ${EndIf}
       IntOp $1 $1 + 1
+      ${If} $1 > 25
+        Delete "${DUDELINO_ALT}"
+        ClearErrors
+        Rename "$INSTDIR\${MAINBINARYNAME}.exe" "${DUDELINO_ALT}"
+        ${IfNot} ${Errors}
+          ${ExitDo}
+        ${EndIf}
+      ${EndIf}
       Sleep 200
-    ${LoopUntil} $1 >= 50
-    Delete "${DUDELINO_ALT}"
-    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "${DUDELINO_ALT}"
+    ${LoopUntil} $1 >= 600
     ClearErrors
   ${EndIf}
 

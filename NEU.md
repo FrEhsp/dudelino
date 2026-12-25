@@ -25,6 +25,7 @@ Wie man die Dateien installiert und was Windows und macOS beim ersten Start frag
 ## Behoben
 
 - Windows: „Jetzt aktualisieren“ konnte mit „Failed to kill Dudelino“ stehen bleiben, vor allem auf Rechnern mit ARM-Prozessor.
+- Mac: Nach „Jetzt aktualisieren“ ging Dudelino manchmal nicht von selbst wieder auf.
 
 ## Von 0.6.4 auf 0.6.5
 

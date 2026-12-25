@@ -14,6 +14,9 @@ const ok = (w, was, mehr = '') => { if (!w) fehl++; console.log(`${w ? 'ok  ' : 
 const summe = () => { try { return createHash('sha256').update(readFileSync(process.env.EXE)).digest('hex').toUpperCase(); } catch { return ''; } };
 const pids = () => execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process Dudelino -ErrorAction SilentlyContinue).Id -join ","']).toString().trim();
 
+// Wer die Programmdatei gerade benutzt, nach derselben Auskunft, die der Installer fragt.
+const wer = () => { try { console.log(execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desk/wer-benutzt.ps1', process.env.EXE]).toString()); } catch (e) { console.log(String(e.stdout ?? e)); } };
+
 const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
 const p = b.contexts()[0].pages()[0];
 await p.evaluate(() => localStorage.setItem('tonuino-studio:update-check', JSON.stringify({ on: true, lastCheck: Date.now(), latest: { version: '9.9.9', url: 'https://github.com/FrEhsp/dudelino/releases' } })));
@@ -35,10 +38,16 @@ if (RUNDE === 1) {
   await p.getByRole('button', { name: 'Erneut versuchen' }).click();
 } else await p.getByRole('button', { name: 'Jetzt aktualisieren' }).click();
 let neu = '';
-for (let i = 0; i < 90 && !(summe() === process.env.RICHTIG && (neu = pids()) && neu !== alt); i++) await warte(1000);
+const start = Date.now();
+for (let i = 0; i < 170 && !(summe() === process.env.RICHTIG && (neu = pids()) && neu !== alt); i++) {
+  if (i === 6 || i === 45) wer();
+  await warte(1000);
+}
+console.log(`Runde ${RUNDE}: ${Math.round((Date.now() - start) / 1000)} s`);
 ok(summe() === process.env.RICHTIG, `Runde ${RUNDE}: das Programm ist jetzt das aus dem Installer`);
 ok(neu && neu !== alt, `Runde ${RUNDE}: Dudelino startet von selbst neu`, `${alt} → ${neu}`);
 if (fehl) {
+  wer();
   // Was im Fenster des Installers steht.
   console.log(execFileSync('powershell', ['-NoProfile', '-Command', "Get-Process wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force; Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Get-Process Dudelino-Windows* | ForEach-Object { if ($_.MainWindowHandle -ne 0) { [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Subtree, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } } }"]).toString());
 }
