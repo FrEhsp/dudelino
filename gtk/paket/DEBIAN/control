@@ -4,7 +4,7 @@ Conflicts: dudelo, tonuino-studio-gtk
 Replaces: dudelo, tonuino-studio-gtk
 Architecture: amd64
 Maintainer: Dudelino
-Depends: gjs (>= 1.76), gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), gir1.2-soup-3.0, libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libpcsclite1, pcscd, libccid, libasound2t64 | libasound2, libudev1, libgudev-1.0-0, pulseaudio-utils | alsa-utils, libgtk-4-media-gstreamer, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, librsvg2-common, libchromaprint-tools, pkexec | policykit-1
+Depends: gjs (>= 1.76), gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), gir1.2-soup-3.0, libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libpcsclite1, pcscd, libccid, libasound2t64 | libasound2, libudev1, libgudev-1.0-0, pulseaudio-utils | alsa-utils, libgtk-4-media-gstreamer, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, librsvg2-common, pkexec | policykit-1
 Recommends: gstreamer1.0-libav, webp-pixbuf-loader
 Installed-Size: 88020
 Section: sound

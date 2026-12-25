@@ -57,9 +57,7 @@ import { recordingBlocked, takeRecording } from '../../src/features/add/recordin
 import { MAX_RECORDING_SEC, recordingFileName } from '../../src/core/audio/recording';
 import { hinzufuegen } from './hinzufuegen';
 import { enterDrueckt, schliessFrage, VERWERFEN } from './weg';
-import { klangDa, klangDialog } from './klang';
 import { grundFuer, HERAUSGEZOGEN, kartePruefen, zurKarte } from './kartenwechsel';
-import { withSound } from '../../src/core/library/soundlookup';
 import type { CoverKind, CoverSearchOptions } from '../../src/core/stickers/coversearch';
 
 const AUTO = 'automatisch erkannt';
@@ -1321,11 +1319,6 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
   if (focus && idx(focus) >= 0) {
     const fg = k.gruppe({ title: 'Dieser Titel' });
     const i = idx(focus);
-    if (klangDa() && draft.tracks[i].writable) {
-      const hoeren = new Gtk.Button({ label: 'Am Klang erkennen', css_classes: ['flat'] });
-      hoeren.connect('clicked', () => amKlang([focus]));
-      fg.set_header_suffix(hoeren);
-    }
     feld(fg, 'Titel', () => draft.tracks[i].title, (v) => (draft = setTrackField(draft, i, 'title', v)), 'ft');
     feld(fg, 'Nummer', () => draft.tracks[i].track, (v) => (draft = setTrackField(draft, i, 'track', v)), 'fn');
     feld(fg, 'Eigener Interpret', () => draft.tracks[i].artist ?? { value: '' }, (v) => (draft = setTrackField(draft, i, 'artist', v)), 'fa');
@@ -1358,28 +1351,12 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
     if (gesucht || ordner || !getippt.size) return alle;
     return alle.filter((ch) => getippt.has(ch.file));
   };
-  // Getipptes, Gefundenes und am Klang Erkanntes; wieder zurückgetippt zählt nicht.
+  // Getipptes und Gefundenes; wieder zurückgetippt zählt nicht.
   const stand = (d) => JSON.stringify([ORDNERFELDER.map((x) => d[x]?.value ?? ''), d.tracks.map((t) => TITELFELDER.map((x) => t[x]?.value ?? ''))]);
   const anfang = stand(start);
   k.frageErst(() => stand(draft) !== anfang);
   const pruefe = () => { const ch = aenderungen(); ok.sensitive = !!ch.length && !draftProblem(draft); const p = draftProblem(draft); k.problem(p ? (p.field === 'year' ? 'Das Jahr ist keine Jahreszahl.' : 'Eine Nummer ist keine Zahl.') : null); };
   pruefe();
-  /** Titel am Klang erkennen; was dort angehakt ist, steht danach in den Feldern. Geschrieben wird erst mit „Speichern“. */
-  const amKlang = (dateien: string[], hinweis?: string) => {
-    const ordnerPfad = GLib.build_filenamev([s.volume.root.path, card.value?.scan?.folders.find((x) => x.number === nr)?.name ?? name]);
-    klangDialog(fe, {
-      titel: dateien.map((file) => { const r = rows.find((x) => x.file === file); return { file, durationSec: r?.durationSec, pfad: GLib.build_filenamev([ordnerPfad, file]) }; }),
-      entwurf: () => draft, hinweis,
-      uebernehmen: (l) => { draft = withSound(draft, l); neuZeigen(); pruefe(); k.meldung(`${plural(l.length, 'Titel', 'Titel')} übernommen. „Speichern“ schreibt ${l.length === 1 ? 'ihn' : 'sie'} in die MP3-Dateien.`); },
-    });
-  };
-  // „Im Internet suchen“ geht zwei Wege: erst das ganze Album nach Namen, Titelzahl und Längen, sonst jeder Titel am Klang.
-  const klangStatt = (hinweis: string) => {
-    const dateien = draft.tracks.filter((t) => t.writable).map((t) => t.file);
-    if (!klangDa() || !dateien.length) return false;
-    amKlang(dateien, hinweis);
-    return true;
-  };
   let suche = null;
   suchen.connect('clicked', async () => {
     suche?.abort(); const c = (suche = new AbortController());
@@ -1391,13 +1368,12 @@ export async function infoDialog(fe, nr: number, focus: string | undefined, rows
     try {
       const found = await lookupAlbumTracks({ album, artist: draft.artist.value.trim() || artist, durations: rows.map((r) => r.durationSec) }, { fetchFn: coverFetch, signal: c.signal });
       if (c.signal.aborted) return;
-      if (!found && klangStatt(`iTunes und MusicBrainz kennen kein passendes Album „${tidyName(album) ?? album}“.`)) return;
       if (!found) { k.problem(`Nichts Passendes gefunden: Bei iTunes und MusicBrainz gibt es kein Album „${tidyName(album) ?? album}“ mit ${rows.length} Titeln in passender Länge.`); return; }
       const r = withLookup(draft, found);
       draft = r.draft; gesucht = true; neuZeigen(); pruefe();
       const any = r.titles || r.album || r.artist;
       k.meldung(`${r.titles ? `${r.titles === 1 ? 'Ein Titelname' : `${r.titles} Titelnamen`} gefunden` : any ? 'Album gefunden' : 'Album gefunden, die Infos passen schon'}. Von ${found.source}.${any ? ' Vorschläge prüfen.' : ''}`);
-    } catch (e) { if (!c.signal.aborted && !isAbortError(e) && !klangStatt('iTunes und MusicBrainz antworten nicht.')) k.problem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
+    } catch (e) { if (!c.signal.aborted && !isAbortError(e)) k.problem(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`); }
     finally { suchen.sensitive = true; suchen.label = 'Im Internet suchen'; if (fokusHier && !c.signal.aborted) suchen.grab_focus(); }
   });
   let stop = false;

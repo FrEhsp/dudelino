@@ -75,14 +75,14 @@ export function loetplanBasis(ordner = new URL('../../public-bs/bs-loetplan/', i
 /**
  * Was die Seite laden darf (Content-Security-Policy), gleich hinter dem Zeichensatz: Skripte nur aus dem eigenen Ordner
  * und die zwei kleinen der Seite selbst (über ihre Prüfsumme). Eingeschleuster Text wird so nie zum Programm, das an die
- * offene SD-Karte kommt (messung-web.md, M8). wasm-unsafe-eval erlaubt nur WebAssembly (Chromaprint, core/audio/fingerprint.ts). Als meta in der Seite, damit es auf jedem Server gilt, auch mit karte.py.
+ * offene SD-Karte kommt (messung-web.md, M8). Als meta in der Seite, damit es auf jedem Server gilt, auch mit karte.py.
  * Bilder, Töne und Anfragen dürfen überallhin: Cover, Entdecken, eine Box im Heimnetz (http://192.168…).
  */
 export function mitRegeln(html: string): string {
   const kleine = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
   const regeln = [
     "default-src 'self'",
-    `script-src 'self' 'wasm-unsafe-eval' ${kleine.join(' ')}`,
+    `script-src 'self' ${kleine.join(' ')}`,
     "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",

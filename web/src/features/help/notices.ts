@@ -187,17 +187,6 @@ export const PACKAGE_NOTICES: readonly PackageNotice[] = [
     note: 'Einige Symbole stammen aus dem Projekt Feather: MIT-Lizenz, Copyright (c) 2013-present Cole Bemis.',
   },
   {
-    name: '@unimusic/chromaprint',
-    version: '0.1.4',
-    license: 'MIT',
-    copyright: 'Copyright © 2025 Im-Beast',
-    holders: ['Im-Beast'],
-    use: 'Berechnet den Fingerabdruck eines Titels für „Am Klang erkennen“.',
-    url: 'https://github.com/unimusic-app/unimusic-chromaprint',
-    kind: 'code',
-    note: 'Enthält Chromaprint von Lukáš Lalinský (MIT-Lizenz) mit Teilen aus FFmpeg, die unter der LGPL-2.1 stehen.',
-  },
-  {
     name: 'mpg123-decoder',
     version: '1.0.3',
     license: 'MIT',

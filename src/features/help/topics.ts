@@ -25,7 +25,6 @@ import { CLASSIC21_SOUNDS_URL } from '../../core/tonuino/systemsounds';
 import { isContactAddress } from '../sources/release';
 import { forumLink } from './forum';
 import { filterHostLines } from './netHosts';
-import { ACOUSTID_APP_KEY } from '../../core/library/soundlookup';
 import { glossaryEntry, type GlossaryEntry } from './glossary';
 import type { HelpArtId } from './HelpArt';
 
@@ -174,9 +173,6 @@ export type InlinePart =
   | { kind: 'term'; text: string; entry: GlossaryEntry }
   /** Kept on one line: an address such as is1-ssl.mzstatic.com, which must not break at its hyphen. Written `so`. */
   | { kind: 'nowrap'; text: string };
-
-/** Titles by their sound: only in the program for the computer, and only with a key (soundlookup.ts). */
-const SOUND_LOOKUP = __DESKTOP_BUILD__ && ACOUSTID_APP_KEY !== '';
 
 const INLINE = /\*\*(.+?)\*\*|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`/g;
 
@@ -1259,7 +1255,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           },
           {
             kind: 'p',
-            text: `Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Im Internet suchen“ unter „Titel-Infos bearbeiten …“ holt sie bei iTunes und MusicBrainz${SOUND_LOOKUP ? ' und erkennt die Titel am Klang, wenn dort kein passendes Album steht' : ''}. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.`,
+            text: `Steht nur „Titel 1, Titel 2 …“ da, fehlen die Namen in den Dateien. „Im Internet suchen“ unter „Titel-Infos bearbeiten …“ holt sie bei iTunes und MusicBrainz. Solche und erratene Namen stehen als „automatisch erkannt“ da, ein Klick ändert sie. Fremde Zusätze im Namen fallen von selbst weg.`,
           },
           {
             kind: 'p',
@@ -2595,9 +2591,6 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             items: [
               '**Cover-Suche:** Beim Öffnen von „Cover ändern …“ sucht die App gleich bei iTunes (Apple), Deezer und MusicBrainz, mit dem Namen des Hörspiels und, wenn bekannt, dem Interpreten. Die Bilder kommen von dort und vom Cover Art Archive. Diese Dienste sehen dabei den Suchbegriff und die IP-Adresse. Die App nennt ihnen ihren Namen und ihre Versionsnummer, wie MusicBrainz es verlangt.',
               '**Titelnamen:** Erst mit „Im Internet suchen“ bei „Titel-Infos bearbeiten …“ schickt die App den Namen des Ordners und, wenn bekannt, den Interpreten an iTunes (Apple) und MusicBrainz und lädt von dort die Titelliste des Albums. Diese Dienste sehen dabei den Namen und die IP-Adresse.',
-              ...(SOUND_LOOKUP
-                ? ['**Titel am Klang erkennen:** Findet „Im Internet suchen“ kein Album oder ist „Am Klang erkennen“ gewählt, schickt die App von jedem Titel einen Fingerabdruck des Klangs und seine Länge an AcoustID. Zurückrechnen lässt sich der Klang daraus nicht. Der Dienst sieht dabei auch die IP-Adresse und ab 2027 das Konto der Anmeldung.']
-                : []),
               `**Fehlende Cover:** Fehlt einem Ordner das Cover, schaut die App zuerst in seine Dateien. Steckt dort kein Bild und nennt sein Name ein Hörspiel oder Album genau, sucht sie nach dem Einlesen und nach dem Hinzufügen von selbst danach, bei iTunes (Apple) und Deezer, wenn nötig auch bei MusicBrainz. Das Bild lädt sie von dort oder vom Cover Art Archive. Ist sie sich sicher, legt sie es gleich auf die SD-Karte. Diese Dienste sehen dabei den Namen und die IP-Adresse. Ganz aus geht das unter ${SETTINGS} mit „Fehlende Cover selbst suchen“.`,
               '**Cover für viele Ordner:** Erst mit „Fehlende Cover suchen“ schickt die App die Namen der Ordner in der Liste an iTunes (Apple) und Deezer, wenn nötig auch an MusicBrainz, mehrere zugleich. Die Vorschaubilder und die gewählten Bilder lädt sie von dort und vom Cover Art Archive. Diese Dienste sehen dabei die Namen und die IP-Adresse.',
               '**Piktogramme:** Erst mit „Suchen“ unter „Wort + Piktogramm …“ schickt die App das Suchwort an ARASAAC (api.arasaac.org, Regierung von Aragón, Spanien) und zeigt die Vorschaubilder von dort. Ein gewähltes Bild lädt sie einmal und behält es auf diesem Gerät; zum Drucken geht sie nicht wieder ins Internet. ARASAAC sieht dabei das Suchwort und die IP-Adresse.',
@@ -2619,7 +2612,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
           { kind: 'h3', text: 'Was die App nicht verschickt' },
           {
             kind: 'p',
-            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Hörspiele, keine Lieder, keine Liste der Ordner und Titel, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name des Hörspiels oder ein Wort.' + (SOUND_LOOKUP ? ' Beim Erkennen am Klang ist es ein Fingerabdruck des Titels.' : ''),
+            text: 'Was auf der SD-Karte ist, schickt die App nirgendwohin: keine Hörspiele, keine Lieder, keine Liste der Ordner und Titel, keine Cover, Fotos oder Sticker und nichts über die Karten. Nur bei der Suche nach Covern, Titelnamen und Piktogrammen geht ein Suchbegriff hinaus, meist der Name des Hörspiels oder ein Wort.',
           },
           {
             kind: 'p',
@@ -2640,7 +2633,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
             kind: 'p',
             text: 'Bei einem Filter, zum Beispiel einem Jugendschutzfilter, einem Pi-hole oder der Firewall in Schule oder Büro, müssen diese Adressen frei sein. Sonst findet die App keine Cover und keine Piktogramme. Alles andere geht auch ohne Internet.',
           },
-          { kind: 'list', items: filterHostLines({ sources: __SOURCES_ENABLED__, sound: SOUND_LOOKUP, updates: UPDATE_CHECK ? releasesHost(RELEASES_URL) : undefined }) },
+          { kind: 'list', items: filterHostLines({ sources: __SOURCES_ENABLED__, updates: UPDATE_CHECK ? releasesHost(RELEASES_URL) : undefined }) },
           ...(__SOURCES_ENABLED__ ? [{ kind: 'p' as const, text: 'Bei Entdecken kommen die Server der Radiosender dazu, von denen eine Folge ist. Welche das sind, steht bei jeder Reihe unter „Herkunft und Lizenz“.' }] : []),
           {
             kind: 'p',

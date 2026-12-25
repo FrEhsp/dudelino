@@ -1,6 +1,6 @@
 {
   "name": "tonuino-studio",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "TonUINO Studio: SD-Karte, Karten, Sticker und Firmware für TonUINO-Boxen",
   "scripts": {
     "dev": "vite",
@@ -34,7 +34,6 @@
     "@fontsource-variable/figtree": "^5.3.0",
     "@preact/signals": "^2.11.3",
     "@tauri-apps/api": "^2.12.1",
-    "@unimusic/chromaprint": "^0.1.4",
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.1",
     "browser-id3-writer": "^6.4.0",

@@ -341,8 +341,6 @@ describe('was die Seite laden darf (Content-Security-Policy)', () => {
     expect(neu.indexOf('Content-Security-Policy')).toBeLessThan(neu.indexOf('<script>'));
     const script = /script-src ([^;]*)/.exec(neu)![1];
     expect(script.match(/'sha256-[^']+'/g)).toHaveLength(2);
-    // WebAssembly for the sound fingerprint, but no eval of text.
-    expect(script).toContain("'wasm-unsafe-eval'");
-    expect(script.replace("'wasm-unsafe-eval'", '')).not.toMatch(/unsafe|https:|\*/);
+    expect(script).not.toMatch(/unsafe|https:|\*/);
   });
 });

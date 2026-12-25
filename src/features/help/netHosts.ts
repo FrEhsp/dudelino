@@ -5,7 +5,6 @@
  *
  *   cover search and track names  SERVICE_HOSTS (src/core/covers/net.ts),
  *                                 the desktop app asks through its backend (src-tauri/src/cover_net.rs)
- *   titles by their sound         ACOUSTID_HOSTS (src/core/library/soundlookup.ts), only in an app that can do it
  *   pictograms                    ARASAAC_API, ARASAAC_STATIC (src/core/stickers/arasaac.ts)
  *   firmware AiO+ and sounds      FIRMWARE_BASE_URL (src/core/firmware/variants.ts), TNG_SOUNDS_URL (soundsinstall.ts)
  *   „Entdecken“                   PROVIDERS' file hosts (src/core/sources/providers.ts), archive.org and gitlab.com
@@ -16,7 +15,6 @@
  * A test (tests/help/netHosts.test.ts) checks this against the backend's lists.
  */
 import { SERVICE_HOSTS, SERVICE_NAME, type Service } from '../../core/covers/net';
-import { ACOUSTID_HOSTS } from '../../core/library/soundlookup';
 import { ARASAAC_API, ARASAAC_STATIC } from '../../core/stickers/arasaac';
 import { FIRMWARE_BASE_URL } from '../../core/firmware/variants';
 import { TNG_SOUNDS_URL } from '../../core/tonuino/soundsinstall';
@@ -40,11 +38,10 @@ export const FREE_ALBUM_HOSTS = ['archive.org', '*.archive.org', 'gitlab.com'];
 /** GitHub's servers for a release's files: github.com sends the download on to them. */
 export const GITHUB_DOWNLOAD_HOSTS = ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
 
-export function filterHostGroups(o: { sources: boolean; sound?: boolean; updates?: string }): HostGroup[] {
+export function filterHostGroups(o: { sources: boolean; updates?: string }): HostGroup[] {
   const services = Object.keys(SERVICE_HOSTS) as Service[];
   const groups: HostGroup[] = [
     { what: `Cover-Suche und Titelnamen (${services.map((s) => SERVICE_NAME[s]).join(', ')})`, hosts: services.flatMap((s) => SERVICE_HOSTS[s]) },
-    ...(o.sound ? [{ what: 'Titel am Klang erkennen (AcoustID)', hosts: [...ACOUSTID_HOSTS] }] : []),
     { what: 'Piktogramme (ARASAAC)', hosts: unique([hostOf(ARASAAC_API), hostOf(ARASAAC_STATIC)]) },
     { what: 'Firmware für die AiO+ und Systemansagen (TonUINO TNG)', hosts: unique([hostOf(FIRMWARE_BASE_URL), hostOf(TNG_SOUNDS_URL)]) },
   ];
@@ -59,6 +56,6 @@ export function filterHostGroups(o: { sources: boolean; sound?: boolean; updates
 }
 
 /** The groups as lines of the help: „**Cover-Suche …:** `itunes.apple.com`, …“, each address on one line. */
-export function filterHostLines(o: { sources: boolean; sound?: boolean; updates?: string }): string[] {
+export function filterHostLines(o: { sources: boolean; updates?: string }): string[] {
   return filterHostGroups(o).map((g) => `**${g.what}:** ${g.hosts.map((h) => `\`${h}\``).join(', ')}`);
 }

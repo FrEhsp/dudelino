@@ -28,7 +28,6 @@ import { bildEndungen, textur } from './bilder';
 import { coverFetch } from './fachdialoge';
 import type { CardKey } from '../../src/app/cardkey';
 import { grundFuer, zurKarte } from './kartenwechsel';
-import { klangDa, klangDialog } from './klang';
 import { enterDrueckt, schliessFrage, VERWERFEN } from './weg';
 import { schnittFlaeche, wellenDaten } from './wellenschnitt';
 import type { CoverKind } from '../../src/core/stickers/coversearch';
@@ -547,32 +546,6 @@ export function willNamen(a: ImportAlbum): boolean {
   return a.tracks.some((t) => isNamelessTitle(t.title)) || looksBrokenTitleCase(a.title);
 }
 
-/** Titel am Klang erkennen, wenn die Suche nach dem Album nichts findet (wie bei „Titel-Infos bearbeiten“); false, wenn das hier nicht geht. */
-function namenAmKlang(f: Fenster, id: string, hinweis: string): boolean {
-  const a = session.peek().albums.find((x) => x.id === id);
-  if (!a || !klangDa()) return false;
-  const datei = (t) => t.source.relativePath ?? t.source.name;
-  // Ein geschnittener Titel liegt nur im Speicher: seine Datei von vorher klingt genauso.
-  const pfad = (t) => t.source.path ?? t.trimmed?.source.path;
-  const namenlos = a.tracks.some((t) => isNamelessTitle(t.title));
-  const dran = a.tracks.filter((t) => pfad(t) && !hasAlbumCuts(t) && (!namenlos || isNamelessTitle(t.title)));
-  if (!dran.length) return false;
-  klangDialog(f, {
-    ohneKarte: true,
-    titel: dran.map((t) => ({ file: datei(t), durationSec: (t.source.path ? t.info : t.trimmed.info)?.durationSec, pfad: pfad(t) })), hinweis,
-    entwurf: () => ({ artist: { value: a.artist ?? '' }, tracks: a.tracks.map((t, i) => ({ file: datei(t), number: i + 1, writable: true, guessed: !!t.titleAuto, title: { value: isNamelessTitle(t.title) ? '' : t.title } })) }),
-    uebernehmen: (l) => {
-      const neu = new Map(l.map((v) => [v.file, v.title]));
-      updateTracks(id, (list) => list.map((t) => (neu.has(datei(t)) ? { ...t, title: neu.get(datei(t)), titleAuto: false } : t)));
-      // Derselbe Interpret bei allen: er fehlt dem Album noch.
-      const wer = l[0].artist;
-      if (!a.artist && wer && l.length === a.tracks.length && l.every((v) => v.artist === wer)) updateAlbum(id, { artist: wer });
-      f.meldung(`${plural(l.length, 'Titelname', 'Titelnamen')} am Klang erkannt`);
-    },
-  });
-  return true;
-}
-
 export function namenZeile(f: Fenster, a: ImportAlbum) {
   const ohne = a.tracks.filter((t) => isNamelessTitle(t.title)).length;
   const r = new Adw.ActionRow({ title: ohne ? (ohne === a.tracks.length ? 'Titel ohne Namen' : `${ohne} Titel ohne Namen`) : 'Titelnamen prüfen', use_markup: false });
@@ -583,7 +556,6 @@ export function namenZeile(f: Fenster, a: ImportAlbum) {
     resetServiceHealth();
     try {
       const found = await lookupAlbumTracks({ album: a.title, artist: a.artist, durations: a.tracks.map((t) => t.info?.durationSec) }, { fetchFn: coverFetch });
-      if (!found && namenAmKlang(f, a.id, `iTunes und MusicBrainz kennen kein passendes Album „${tidyName(a.title) ?? a.title}“.`)) return;
       if (!found) { f.meldung(`Nichts Passendes gefunden: kein Album „${tidyName(a.title) ?? a.title}“ mit ${a.tracks.length} Titeln in passender Länge`); return; }
       const rows = a.tracks.map((t) => ({ file: t.source.relativePath ?? t.source.name, title: t.title, untitled: isNamelessTitle(t.title), titleAuto: t.titleAuto }));
       const names = new Map(titlesFromMatch(rows, found).map((n) => [n.file, n.title]));
@@ -591,7 +563,7 @@ export function namenZeile(f: Fenster, a: ImportAlbum) {
       const title = recase(a.title, found.album);
       if (title !== a.title || (!a.artist && found.artist)) updateAlbum(a.id, { title, artist: a.artist ?? tidyName(found.artist) });
       f.meldung(names.size ? `${plural(names.size, 'Titelname', 'Titelnamen')} von ${found.source}` : `Name von ${found.source}`);
-    } catch (e) { if (!isAbortError(e) && !namenAmKlang(f, a.id, 'iTunes und MusicBrainz antworten nicht.')) f.meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`, { fehler: true }); }
+    } catch (e) { if (!isAbortError(e)) f.meldung(`Suche hat nicht geklappt: ${lookupFailureMessage(e)}`, { fehler: true }); }
     finally { b.sensitive = true; b.label = 'Im Internet suchen'; }
   });
   r.add_suffix(b);
