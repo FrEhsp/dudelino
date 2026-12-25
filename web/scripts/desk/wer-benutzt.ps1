@@ -1,4 +1,4 @@
-﻿# Welche Programme eine Datei benutzen (Restart Manager, wie der Installer), und ob sie sich zum Schreiben öffnen lässt.
+﻿# Welche Programme eine Datei benutzen (Restart Manager), und ob sie sich zum Schreiben öffnen lässt.
 param([string]$datei)
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;

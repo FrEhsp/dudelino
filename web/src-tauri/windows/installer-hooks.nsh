@@ -12,17 +12,18 @@
 ; WebView2 step. It only uses $0 and $1 and restores both.
 ;
 ; Update from inside the app (/UPDATE, src-tauri/src/update.rs): the old program
-; starts this setup and ends right after. The template's check for a running
-; program comes after this hook. It asks Windows who still uses the program
-; file and gives up ("Failed to kill Dudelino") when that one cannot be closed:
-; the old program while it is ending, or a service of Windows itself (seen on
-; ARM, which translates the program and keeps its file open; a virus scanner
-; may do the same). So wait here until the file is free. After 5 seconds also
-; try to move it aside: Windows allows that for a program in use, unless the
-; other one forbids it, and nobody uses the new file. The old one goes at the
-; end, or with the next update. At most 2 minutes.
+; starts this setup and ends right after. The template then asks Windows who
+; still uses the program file, and gives up ("Failed to kill Dudelino") when
+; that one cannot be closed. This happened every time on Windows on ARM,
+; although nobody used the file any more a few seconds later. So an update goes
+; another way: it waits until the file is free (at most 2 minutes), moves it
+; aside, and skips the template's check. Windows allows moving a file in use,
+; unless the other one forbids it. The old file is deleted at the end; if the
+; setup fails in between, it comes back.
 
 !define DUDELINO_ALT "$INSTDIR\Dudelino-alt.exe"
+; 1: this setup has moved the old program aside.
+Var DudelinoZurSeite
 
 !define TONUINO_WEBVIEW2_CLIENT "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define TONUINO_WEBVIEW2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
@@ -72,26 +73,32 @@
     Abort
   ${EndIf}
 
+  StrCpy $DudelinoZurSeite 0
   ${If} $UpdateMode = 1
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     StrCpy $1 0
     ${Do}
-      ; Windows does not open the file of a running program for writing.
+      ; Windows does not open the file of a running program for writing. After
+      ; 5 seconds the rest is tried anyway.
       ClearErrors
       FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
-      ${IfNot} ${Errors}
+      ${If} ${Errors}
+        StrCpy $0 ""
+      ${Else}
         FileClose $0
-        ${ExitDo}
+        StrCpy $0 "frei"
       ${EndIf}
-      IntOp $1 $1 + 1
-      ${If} $1 > 25
+      ${If} $0 == "frei"
+      ${OrIf} $1 > 25
         Delete "${DUDELINO_ALT}"
         ClearErrors
         Rename "$INSTDIR\${MAINBINARYNAME}.exe" "${DUDELINO_ALT}"
         ${IfNot} ${Errors}
+          StrCpy $DudelinoZurSeite 1
           ${ExitDo}
         ${EndIf}
       ${EndIf}
+      IntOp $1 $1 + 1
       Sleep 200
     ${LoopUntil} $1 >= 600
     ClearErrors
@@ -101,8 +108,57 @@
   Pop $0
 !macroend
 
+; The template's check, only left out once the old program lies aside.
+!macroundef CheckIfAppIsRunning
+!macro CheckIfAppIsRunning executablePath productName
+  !define DUDELINO_ID ${__LINE__}
+  ${If} $DudelinoZurSeite != 1
+    nsis_tauri_utils::StrReplace "$(appRunning)" "{{product_name}}" "${productName}"
+    Pop $R1
+    nsis_tauri_utils::StrReplace "$(appRunningOkKill)" "{{product_name}}" "${productName}"
+    Pop $R2
+    nsis_tauri_utils::StrReplace "$(failedToKillApp)" "{{product_name}}" "${productName}"
+    Pop $R3
+    !insertmacro RestartManager_StartSession $R0
+    ${If} $R0 != ""
+      !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
+      ${If} $0 = 0
+        System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
+        ; 234 (ERROR_MORE_DATA): there are some.
+        ${If} $0 = 234
+          IfSilent beenden_${DUDELINO_ID} 0
+          ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL $R2 IDOK beenden_${DUDELINO_ID} IDCANCEL abbrechen_${DUDELINO_ID} ${|}
+          beenden_${DUDELINO_ID}:
+          System::Call 'RSTRTMGR::RmShutdown(p R0, i ${RmForceShutdown}, p 0) i .r0'
+          ${If} $0 <> 0
+            !insertmacro RestartManager_EndSession $R0
+            Abort $R3
+          ${EndIf}
+          Goto weiter_${DUDELINO_ID}
+          abbrechen_${DUDELINO_ID}:
+          !insertmacro RestartManager_EndSession $R0
+          Abort $R1
+          weiter_${DUDELINO_ID}:
+        ${EndIf}
+      ${EndIf}
+      !insertmacro RestartManager_EndSession $R0
+    ${EndIf}
+  ${EndIf}
+  !undef DUDELINO_ID
+!macroend
+
+Function .onInstFailed
+  ${If} $DudelinoZurSeite = 1
+    ; The new program file may be there in part. MAINBINARYNAME is not known yet
+    ; where this file is read.
+    Delete "$INSTDIR\Dudelino.exe"
+    Rename "${DUDELINO_ALT}" "$INSTDIR\Dudelino.exe"
+  ${EndIf}
+FunctionEnd
+
 !macro NSIS_HOOK_POSTINSTALL
   Delete "${DUDELINO_ALT}"
+  StrCpy $DudelinoZurSeite 0
   ClearErrors
 !macroend
 

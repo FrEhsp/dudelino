@@ -14,7 +14,7 @@ const ok = (w, was, mehr = '') => { if (!w) fehl++; console.log(`${w ? 'ok  ' : 
 const summe = () => { try { return createHash('sha256').update(readFileSync(process.env.EXE)).digest('hex').toUpperCase(); } catch { return ''; } };
 const pids = () => execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process Dudelino -ErrorAction SilentlyContinue).Id -join ","']).toString().trim();
 
-// Wer die Programmdatei gerade benutzt, nach derselben Auskunft, die der Installer fragt.
+// Wer die Programmdatei gerade benutzt, nach der Auskunft von Windows.
 const wer = () => { try { console.log(execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desk/wer-benutzt.ps1', process.env.EXE]).toString()); } catch (e) { console.log(String(e.stdout ?? e)); } };
 
 const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
