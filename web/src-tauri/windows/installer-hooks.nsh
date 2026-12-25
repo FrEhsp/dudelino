@@ -10,6 +10,12 @@
 ;
 ; The hook runs at the start of Section Install, after the template's own
 ; WebView2 step. It only uses $0 and $1 and restores both.
+;
+; Update from inside the app (/UPDATE, src-tauri/src/update.rs): the old program
+; starts this setup and ends right after. The template's check for a running
+; program comes after this hook. If it meets the old one while it is closing,
+; shutting it down can fail, and the setup stops with nothing installed. So
+; wait here first, until the program file is free (at most 20 seconds).
 
 !define TONUINO_WEBVIEW2_CLIENT "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define TONUINO_WEBVIEW2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
@@ -57,6 +63,23 @@
     Pop $0
     ; Ends the installation; the installer exits with code 2.
     Abort
+  ${EndIf}
+
+  ${If} $UpdateMode = 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $1 0
+    ${Do}
+      ; Windows does not open the file of a running program for writing.
+      ClearErrors
+      FileOpen $0 "$INSTDIR\${MAINBINARYNAME}.exe" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      Sleep 200
+    ${LoopUntil} $1 >= 100
+    ClearErrors
   ${EndIf}
 
   Pop $1

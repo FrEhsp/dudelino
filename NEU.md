@@ -22,6 +22,10 @@ Wie man die Dateien installiert und was Windows und macOS beim ersten Start frag
 
 - „Am Klang erkennen“ ist wieder weg. Der Dienst dahinter (AcoustID) verlangt ab 1. Januar 2027 von jedem ein eigenes Konto. Titelnamen kommen weiter aus der Suche nach dem Album bei iTunes und MusicBrainz, ohne Konto.
 
+## Behoben
+
+- Windows: „Jetzt aktualisieren“ wartet, bis Dudelino ganz geschlossen ist. Vorher konnte die Installation stehen bleiben.
+
 ## Von 0.6.4 auf 0.6.5
 
 - Unter Linux, Windows und Mac steht der Hinweis oben im Fenster, „Jetzt aktualisieren“ erledigt den Rest. Die Web-Version ist von selbst auf dem neuen Stand.
