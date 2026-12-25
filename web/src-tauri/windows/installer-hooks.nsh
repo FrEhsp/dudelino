@@ -13,9 +13,15 @@
 ;
 ; Update from inside the app (/UPDATE, src-tauri/src/update.rs): the old program
 ; starts this setup and ends right after. The template's check for a running
-; program comes after this hook. If it meets the old one while it is closing,
-; shutting it down can fail, and the setup stops with nothing installed. So
-; wait here first, until the program file is free (at most 20 seconds).
+; program comes after this hook. It asks Windows who still uses the program
+; file and gives up ("Failed to kill Dudelino") when that one cannot be closed:
+; the old program while it is ending, or a service of Windows itself (seen on
+; ARM, which translates the program and keeps its file open; a virus scanner
+; may do the same). So wait here until the file is free (at most 10 seconds),
+; and then move it aside: Windows allows that for a file in use, and nobody
+; uses the new one. The old one goes at the end, or with the next update.
+
+!define DUDELINO_ALT "$INSTDIR\Dudelino-alt.exe"
 
 !define TONUINO_WEBVIEW2_CLIENT "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define TONUINO_WEBVIEW2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
@@ -78,10 +84,22 @@
       ${EndIf}
       IntOp $1 $1 + 1
       Sleep 200
-    ${LoopUntil} $1 >= 100
+    ${LoopUntil} $1 >= 50
+    Delete "${DUDELINO_ALT}"
+    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "${DUDELINO_ALT}"
     ClearErrors
   ${EndIf}
 
   Pop $1
   Pop $0
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  Delete "${DUDELINO_ALT}"
+  ClearErrors
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Delete "${DUDELINO_ALT}"
+  ClearErrors
 !macroend
