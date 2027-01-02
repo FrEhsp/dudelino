@@ -1,0 +1,88 @@
+# Baut die Linux-Pakete (deb, daraus Fedora und Arch) und das Archiv mit dem Quellcode der Firmware. Alles hängt am Lauf (Artifacts).
+# Ein Release mit allen Paketen legt release.yml an und benutzt dazu diesen Bau.
+name: Linux-Paket
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bauen:
+    name: Linux bauen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Pakete für den Dienst
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libudev-dev libssl-dev libasound2-dev libpcsclite-dev libdbus-1-dev libusb-1.0-0-dev
+
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: deb bauen
+        run: gtk/deb-bauen.sh
+
+      - name: Installieren und nachsehen, ob es startet
+        run: |
+          sudo apt-get install -y ./gtk/dudelino_*_amd64.deb xvfb
+          dpkg -s dudelino | grep '^Version'
+          # Zehn Sekunden laufen lassen: 124 heißt, dass erst die Uhr das Programm beendet hat.
+          st=0; timeout 10 xvfb-run -a dbus-run-session dudelino > lauf.txt 2>&1 || st=$?
+          cat lauf.txt
+          [ "$st" = 124 ]
+
+      - name: Pakete für Fedora und Arch
+        run: |
+          sudo apt-get install -y rpm libarchive-tools zstd
+          gtk/pakete-fedora-arch.sh gtk/dudelino_*_amd64.deb gtk
+
+      # Automatische Updates: der Teil, der als root läuft, nimmt nur ein richtig unterschriebenes, neueres Paket. Geprobt wird
+      # auf jedem System mit demselben Inhalt als Fassung 99.0.0 und einem eigenen Schlüssel.
+      - name: Probe der automatischen Updates
+        run: |
+          mkdir probe && dpkg-deb -R gtk/dudelino_*_amd64.deb "$RUNNER_TEMP/d"
+          sed -i 's/^Version: .*/Version: 99.0.0/' "$RUNNER_TEMP/d/DEBIAN/control"
+          dpkg-deb --root-owner-group -Zgzip -z1 --build "$RUNNER_TEMP/d" probe/Dudelino-Linux.deb
+          gtk/pakete-fedora-arch.sh probe/Dudelino-Linux.deb probe
+          sudo gtk/update-probe.sh probe/Dudelino-Linux.deb 99.0.0
+
+      - name: Beide installieren und nachsehen, ob es startet
+        run: |
+          cat > start.sh <<'EOF'
+          set -e
+          export LC_ALL=C.UTF-8
+          if ldd /usr/lib/dudelino/tonuino-dienst | grep 'not found'; then exit 1; fi
+          st=0; timeout 15 xvfb-run -a dbus-run-session dudelino > /tmp/lauf.txt 2>&1 || st=$?
+          cat /tmp/lauf.txt; echo "Ende: $st"; [ "$st" = 124 ]
+          EOF
+          docker run --rm -v "$PWD:/p:ro" registry.fedoraproject.org/fedora:43 sh -ec \
+            'dnf install -y -q /p/gtk/Dudelino-Fedora.rpm xorg-x11-server-Xvfb dbus-daemon; rpm -q dudelino; sh /p/start.sh; bash /p/gtk/update-probe.sh /p/probe/Dudelino-Fedora.rpm 99.0.0'
+          docker run --rm -v "$PWD:/p:ro" archlinux:latest sh -ec \
+            'pacman -Syu --noconfirm --needed xorg-server-xvfb >/dev/null; pacman -U --noconfirm /p/gtk/Dudelino-Arch.pkg.tar.zst; sh /p/start.sh; bash /p/gtk/update-probe.sh /p/probe/Dudelino-Arch.pkg.tar.zst 99.0.0'
+
+      - name: Quellcode der Firmware packen
+        run: |
+          fw=$(node -p "require('./public/firmware/baukasten/manifest.json').tng.version ?? 'tng'")
+          scripts/firmware/quellen-archiv.sh "firmware-quellen-tng-$fw.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dudelino-Linux
+          path: |
+            gtk/dudelino_*_amd64.deb
+            gtk/Dudelino-Fedora.rpm
+            gtk/Dudelino-Arch.pkg.tar.zst
+            firmware-quellen-*.tar.gz
+          compression-level: 0
+          if-no-files-found: error

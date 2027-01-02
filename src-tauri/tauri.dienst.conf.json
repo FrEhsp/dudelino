@@ -1,0 +1,38 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Dudelino Dienst",
+  "version": "../package.json",
+  "identifier": "app.tonuinostudio.desktop",
+  "build": {
+    "frontendDist": "./dienst-dist",
+    "devUrl": null,
+    "beforeDevCommand": null,
+    "beforeBuildCommand": null
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Dudelino Dienst",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#f6f1e8",
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {},
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/dudelino/icon.png"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Eben geschlossen und wieder geöffnet: Erst das Update zu Ende bringen (src/update.ts), das dauert ein paar Sekunden.
+sperre="${XDG_CACHE_HOME:-$HOME/.cache}/tonuino-studio-gtk/update/sperre"
+[ ! -e "$sperre" ] || flock -s -w 45 "$sperre" true
+# Bildpuffer nach dem PDF an das System zurückgeben.
+export MALLOC_MMAP_THRESHOLD_=131072 GLIBC_TUNABLES=glibc.malloc.arena_max=2
+exec gjs -m /usr/lib/dudelino/tonuino-studio.js "$@"

@@ -1,0 +1,76 @@
+# Stellt die Web-Version auf GitHub Pages: https://frehsp.github.io/dudelino/
+# Auf die Seite kommt das Dudelino-Web.zip aus dem veröffentlichten Release dieser Fassung, gebaut wird dabei nichts.
+# Ausnahme: von Hand mit „nachbessern“ baut der Ablauf die Web-Version aus dem Hauptzweig, für einen Fehler nur im Web,
+# der nicht auf die nächste Fassung warten soll.
+# Läuft von selbst nach jedem Veröffentlichen (release.yml), von Hand nur, wenn das einmal nicht geklappt hat.
+# Einmal nötig: Settings → Pages → Source „GitHub Actions“.
+name: Web-Version auf GitHub Pages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      nachbessern:
+        description: 'Web-Version aus dem Hauptzweig bauen statt das Zip des Release zu nehmen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  seite:
+    name: Seite aktualisieren
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.stellen.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: inputs.nachbessern
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # Wie in release.yml.
+      - if: inputs.nachbessern
+        env:
+          SOURCES_RELEASE_CHECK: 'off'
+          BS_PROBEN: 'off'
+          VITE_SOURCES_CONTACT: ${{ vars.SOURCES_CONTACT }}
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build web --config web/vite.bs.config.ts --outDir "$RUNNER_TEMP/Dudelino-Web"
+          cp "$RUNNER_TEMP/Dudelino-Web/bootstrap.html" "$RUNNER_TEMP/Dudelino-Web/index.html"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NACHBESSERN: ${{ inputs.nachbessern }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          # Einen Entwurf nie zeigen.
+          [ "$(gh release view "v$v" --json isDraft -q .isDraft)" = false ] || { echo "$v ist nicht veröffentlicht"; exit 1; }
+          cd "$RUNNER_TEMP"
+          if [ "$NACHBESSERN" != true ]; then
+            gh release download "v$v" --repo "$GITHUB_REPOSITORY" --pattern Dudelino-Web.zip
+            unzip -q Dudelino-Web.zip
+          fi
+          # Nur für den eigenen Rechner oder den eigenen Server.
+          rm -f Dudelino-Web/karte.py Dudelino-Web/starten.sh Dudelino-Web/LIESMICH.txt Dudelino-Web/.htaccess
+          [ -s Dudelino-Web/index.html ] && [ -s Dudelino-Web/bootstrap.html ] && [ -s Dudelino-Web/sw.js ]
+          # Die Klangliste liegt fertig im Zweig „klangliste“. Dudelino lädt daraus nur einzelne Stücke. Ohne sie geht „Am Klang erkennen“ nirgends.
+          # Ordner 1 ist für 0.6.18, Ordner 2 für alles danach.
+          git clone -q --depth 1 --branch klangliste "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" liste
+          mkdir -p Dudelino-Web/klang && cp -r liste/1 liste/2 liste/LIZENZ.txt Dudelino-Web/klang/
+          [ -s Dudelino-Web/klang/1/index.json ] && [ -s Dudelino-Web/klang/1/l/0.bin ] && [ -s Dudelino-Web/klang/1/t/0.bin ]
+          [ -s Dudelino-Web/klang/2/index.json ] && [ -s Dudelino-Web/klang/2/l/0.bin ] && [ -s Dudelino-Web/klang/2/t/0.bin ]
+          # Mehr als 1 GB nimmt GitHub Pages nicht.
+          [ "$(du -sb Dudelino-Web | cut -f1)" -lt 1000000000 ]
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: '${{ runner.temp }}/Dudelino-Web' }
+      - id: stellen
+        uses: actions/deploy-pages@v4

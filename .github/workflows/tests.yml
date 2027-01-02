@@ -1,0 +1,36 @@
+# Typprüfung und Tests bei jedem Push und Pull Request.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Typen und Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+  linux:
+    name: Linux-Oberfläche
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update -q && sudo apt-get install -yq gjs gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-soup-3.0 gir1.2-webkit-6.0 gir1.2-gudev-1.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --prefix gtk
+      - run: bash gtk/check.sh schnell

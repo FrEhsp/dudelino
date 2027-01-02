@@ -1,0 +1,52 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Dudelino",
+  "version": "../package.json",
+  "identifier": "de.tonuino.dudelino",
+  "build": {
+    "frontendDist": "../web/dist-bs"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Dudelino",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "dragDropEnabled": true,
+        "backgroundColor": "#f6f1e8"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "Dudelino",
+    "copyright": "GPL-3.0-or-later",
+    "category": "Utility",
+    "shortDescription": "SD-Karte, Karten und Sticker für TonUINO-Boxen",
+    "icon": [
+      "icons/dudelino/icon.png",
+      "icons/dudelino/icon.icns",
+      "icons/dudelino/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "mainBinaryName": "Dudelino"
+}

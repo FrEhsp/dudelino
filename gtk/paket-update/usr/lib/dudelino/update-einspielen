@@ -1,0 +1,72 @@
+#!/bin/sh
+# Installiert eine geladene neue Fassung von Dudelino. Läuft als root, gestartet über pkexec von src/update.ts; wer es
+# darf, steht in de.tonuino.dudelino.policy.
+#
+#   update-einspielen LISTE UNTERSCHRIFT < PAKET
+#
+# LISTE ist der Text von Dudelino-Pruefsummen.txt, UNTERSCHRIFT der von Dudelino-Pruefsummen.txt.sig (Base64).
+# Dem, was das Fenster geladen hat, wird hier nicht geglaubt, und GitHub auch nicht: Installiert wird nur ein Paket, dessen
+# Prüfsumme in einer Liste steht, die mit dem Schlüssel von Dudelino unterschrieben ist, und nur, wenn es neuer ist.
+# Darum braucht es kein Passwort. Hier wird kein Pfad geöffnet, den der Aufrufer nennt, und nichts aus dem Netz geholt.
+# Ende: 0 installiert, 3 Unterschrift oder Prüfsumme falsch, 4 nichts Neueres, 6 ließ sich nicht installieren,
+# 7 läuft schon.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+umask 022
+cd /
+
+# Alles in einer Klammer: Die Shell liest sie ganz, bevor sie anfängt. Das Paket ersetzt nachher auch dieses Skript.
+{
+[ $# -eq 2 ] || exit 2
+[ ${#1} -le 10000 ] && [ ${#2} -le 200 ] || exit 3
+art=$(cat /usr/lib/dudelino/paketart)
+case $art in
+  deb) datei=Dudelino-Linux.deb; alt=$(dpkg-query -W -f '${Version}' dudelino) ;;
+  rpm) datei=Dudelino-Fedora.rpm; alt=$(rpm -q --qf '%{VERSION}' dudelino) ;;
+  arch) datei=Dudelino-Arch.pkg.tar.zst; alt=$(pacman -Q dudelino); alt=${alt#dudelino }; alt=${alt%-*} ;;
+  *) exit 2 ;;
+esac
+
+exec 9> /run/dudelino-update.lock
+flock -n 9 || exit 7
+
+ordner=$(mktemp -d /var/tmp/dudelino-update.XXXXXXXX)
+trap 'rm -rf "$ordner"' EXIT
+trap 'exit 1' HUP INT QUIT TERM
+
+cat > "$ordner/schluessel.pem" <<'SCHLUESSEL'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAis3Ht2d+Thf8y1cvZvWr9iVirXWd3MD5XiMuQKtYj9M=
+-----END PUBLIC KEY-----
+SCHLUESSEL
+printf '%s' "$1" > "$ordner/liste"
+printf '%s' "$2" | base64 -d > "$ordner/unterschrift" 2>/dev/null || exit 3
+openssl pkeyutl -verify -pubin -inkey "$ordner/schluessel.pem" -rawin -in "$ordner/liste" -sigfile "$ordner/unterschrift" > /dev/null 2>&1 || exit 3
+
+# Erste Zeile „Dudelino 0.6.17“, danach „<sha256>  <Datei>“. Die Fassung in der Liste ist mit unterschrieben: Eine alte
+# Liste geht nicht als neue durch.
+neu=$(sed -n '1s/^Dudelino \([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)$/\1/p' "$ordner/liste")
+[ -n "$neu" ] || exit 3
+[ "$neu" != "$alt" ] && [ "$(printf '%s\n%s\n' "$alt" "$neu" | sort -V | tail -n 1)" = "$neu" ] || exit 4
+soll=$(awk -v d="$datei" 'NR > 1 && $2 == d { n++; s = $1 } END { if (n == 1) print s }' "$ordner/liste")
+[ ${#soll} -eq 64 ] || exit 3
+
+# Eine eigene Kopie, an die nur root kommt: geprüft und installiert wird dieselbe Datei.
+timeout --foreground 300 head -c 629145600 > "$ordner/$datei" || exit 3
+[ "$(sha256sum "$ordner/$datei" | cut -d' ' -f1)" = "$soll" ] || exit 3
+
+# Solange das läuft, wartet das Herunterfahren: Ein halb ausgepacktes Paket sperrt sonst die ganze Paketverwaltung.
+warten=
+if systemd-inhibit --what=shutdown:sleep --who=Dudelino --why=Update --mode=block true 2>/dev/null; then
+  warten='systemd-inhibit --what=shutdown:sleep --who=Dudelino --why=Dudelino-Update --mode=block'
+fi
+# Von hier an hält es niemand mehr aus einem Terminal an (Strg+C, Strg+Z): das gilt auch für die Paketverwaltung.
+trap '' HUP INT QUIT TSTP TTIN TTOU
+case $art in
+  # Läuft gerade die Aktualisierungsverwaltung, wartet apt kurz, dnf von selbst.
+  deb) $warten apt-get install -y -q --no-remove -o DPkg::Lock::Timeout=30 -o Dpkg::Options::=--force-confold "$ordner/$datei" ;;
+  rpm) $warten dnf install -y "$ordner/$datei" ;;
+  arch) $warten pacman -U --noconfirm "$ordner/$datei" ;;
+esac < /dev/null >&2 9>&- || exit 6
+exit 0
+}

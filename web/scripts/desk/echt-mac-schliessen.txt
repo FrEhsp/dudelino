@@ -1,0 +1,13 @@
+# Updates von selbst auf dem echten Mac (echt-mac.sh): leise laden, beim Beenden tauschen.
+wait 9000
+js localStorage.setItem('tonuino-studio:auto-update', 'on'); localStorage.removeItem('tonuino-studio:auto-update-told'); localStorage.setItem('tonuino-studio:update-check', JSON.stringify({ on: true, lastCheck: Date.now(), latest: { version: '9.9.9', url: 'https://github.com/FrEhsp/dudelino/releases' } })); location.reload()
+wait 3000
+js const echt = window.fetch; window.fetch = (u, i) => String(u).startsWith('https://api.github.com/') ? Promise.resolve(new Response(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://github.com/FrEhsp/dudelino/releases', assets: [] }))) : echt(u, i); window.k = (t) => { const e = [...document.querySelectorAll('button')].filter((x) => x.offsetParent && x.textContent.trim() === t); if (!e.length) throw new Error('nicht da: ' + t); e.at(-1).click(); return t; }; return k('Einstellungen')
+wait 2000
+js return k('Jetzt nachsehen')
+wait 15000
+shot @B@/62-von-selbst.png
+js const t = document.body.innerText; if (!/ist geladen und wird beim Schließen installiert/.test(t)) throw new Error('nicht geladen: ' + t.slice(-600)); return 'geladen'
+osa tell application "Dudelino" to quit
+wait 60000
+js throw new Error('Das Programm läuft noch')

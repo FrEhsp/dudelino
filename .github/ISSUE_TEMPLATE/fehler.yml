@@ -1,0 +1,27 @@
+name: Fehler melden
+description: Etwas geht nicht oder sieht falsch aus
+labels: [bug]
+body:
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Was wurde geklickt, was kam dann, was wäre richtig gewesen? Ein Bildschirmfoto hilft oft.
+    validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes:
+      label: Wo läuft Dudelino?
+      options: [Linux, Windows, Mac, Browser]
+    validations: { required: true }
+  - type: input
+    id: fassung
+    attributes:
+      label: Fassung
+      description: Steht unter „Über Dudelino“.
+      placeholder: 0.6.27
+  - type: input
+    id: box
+    attributes:
+      label: Box und Firmware, falls sie damit zu tun hat
+      placeholder: AiO+, TonUINO TNG 3.4.0

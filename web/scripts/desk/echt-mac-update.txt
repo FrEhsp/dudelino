@@ -1,0 +1,24 @@
+# „Jetzt aktualisieren“ auf dem echten Mac (echt-mac.sh): erst eine veränderte Datei, dann die richtige.
+wait 9000
+# Hier geht es um den Knopf. Von selbst: echt-mac-schliessen.txt.
+js localStorage.setItem('tonuino-studio:auto-update', 'off'); localStorage.setItem('tonuino-studio:update-check', JSON.stringify({ on: true, lastCheck: Date.now(), latest: { version: '9.9.9', url: 'https://github.com/FrEhsp/dudelino/releases' } })); location.reload()
+wait 7000
+js window.d = () => (document.querySelector('.modal-content, dialog, [role=dialog]')?.innerText ?? '').replace(/\n+/g, ' | '); window.k = (t) => { const e = [...document.querySelectorAll('button')].filter((x) => x.offsetParent && x.textContent.trim() === t); if (!e.length) throw new Error('nicht da: ' + t); e.at(-1).click(); return t; }; return document.body.innerText.slice(0, 200)
+# Beim Start hat Dudelino das echte GitHub gefragt. „Jetzt nachsehen“ bekommt eine Antwort mit der erfundenen Fassung.
+js const echt = window.fetch; window.fetch = (u, i) => String(u).startsWith('https://api.github.com/') ? Promise.resolve(new Response(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://github.com/FrEhsp/dudelino/releases', assets: [] }))) : echt(u, i); return k('Einstellungen')
+wait 2000
+js return k('Jetzt nachsehen')
+wait 2000
+shot @B@/60-hinweis.png
+osa do shell script "curl -s http://127.0.0.1:8123/modus/veraendert"
+js k('Jetzt aktualisieren')
+wait 8000
+shot @B@/60-veraendert.png
+js if (!d().includes('stimmt nicht mit der veröffentlichten überein')) throw new Error('nicht abgelehnt: ' + d()); return d()
+osa do shell script "curl -s http://127.0.0.1:8123/modus/gut"
+js k('Erneut versuchen')
+wait 3000
+shot @B@/60-einspielen.png
+js return d()
+wait 60000
+js throw new Error('Das Programm läuft noch: ' + d())

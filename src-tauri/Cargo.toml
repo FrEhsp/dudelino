@@ -1,0 +1,128 @@
+[package]
+name = "tonuino-studio"
+version = "0.6.27"
+description = "Dudelino: Zugriff auf SD-Karte, Box, Kartenleser und Drucker"
+authors = ["Dudelino"]
+license = "GPL-3.0-or-later"
+edition = "2021"
+rust-version = "1.88"
+default-run = "tonuino-studio"
+
+[lib]
+name = "tonuino_studio_lib"
+crate-type = ["rlib"]
+
+# The backend of the GTK version (gtk/deb-bauen.sh). Not in src/bin: Tauri would pack it into the Windows and
+# the Mac app, where nothing starts it.
+[[bin]]
+name = "tonuino-dienst"
+path = "src/dienst_main.rs"
+required-features = ["dienst"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# "macos-private-api" lets the Mac window be see-through for the sidebar's
+# material; it changes nothing on the other systems, but tauri-build wants it
+# whenever tauri.conf.json has macOSPrivateApi.
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+symphonia = { version = "0.5", default-features = false, features = ["mp1", "mp2", "mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "pcm", "alac", "adpcm", "mkv"] }
+# Opus (voice messages, WebM), which symphonia cannot decode: plain Rust, no C code (src/opus.rs).
+ropus = "0.14"
+thiserror = "2"
+base64 = "0.22"
+
+# SD cards (sysinfo), the box over USB (serialport, libudev), PC/SC card readers (pcsc).
+sysinfo = { version = "0.37", default-features = false, features = ["disk"] }
+serialport = { version = "4", default-features = false, features = ["libudev"] }
+pcsc = "2"
+# The sound output of "Anhören" (src/player): ALSA on Linux, WASAPI on
+# Windows. The decoding is symphonia's, as for the analysis.
+cpal = "0.17"
+# HTTPS for the list of "Entdecken" that the desktop app builds itself
+# (src/sources_net.rs, feature "quellen"): TLS with the ring provider and the
+# Mozilla root certificates, no aws-lc build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
+# The checksum of a loaded update (src/update.rs); rustls uses the same crate.
+ring = "0.17"
+# The checksum of copies (src/fsops.rs); the png and zip crates use the same one.
+crc32fast = "1"
+# LAME 4.0, the MP3 encoder (src/mp3.rs), compiled from C with the program. 4.0 makes the same files as the 3.100 in the
+# web version; 4.1 (mp3lame-sys) lets through about 1 dB more noise at the same bitrate.
+mp3lame-sys = "=0.2.0"
+
+# One window at a time (two would write to the same SD card), and the window
+# opens where it was. Only in the Windows and the Mac app.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Only asks whether the connection is a metered one (src/update.rs); the version is the one Tauri itself uses.
+windows = { version = "0.61", features = ["Networking_Connectivity"] }
+windows-sys = { version = "0.60", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Ioctl", "Win32_System_IO", "Win32_System_Diagnostics_Debug", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices"] }
+
+# The Mac app draws SF Symbols and asks for the macOS version (src/mac_*.rs);
+# the versions are the ones Tauri itself uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSProcessInfo", "NSString"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+# Not "abort": a decoder that panics over a damaged file must fail that one
+# command, not end the program with everything it is writing (src/audio.rs).
+panic = "unwind"
+strip = true
+
+# What people wait for is built for speed: decoding and measuring titles, the
+# checksums of copies. "s" took 1.7 times as long over an audio book.
+[profile.release.package.tonuino-studio]
+opt-level = 3
+[profile.release.package.symphonia-core]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.release.package.symphonia-codec-aac]
+opt-level = 3
+[profile.release.package.symphonia-codec-alac]
+opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.release.package.symphonia-codec-pcm]
+opt-level = 3
+[profile.release.package.symphonia-codec-adpcm]
+opt-level = 3
+[profile.release.package.ropus]
+opt-level = 3
+[profile.release.package.mp3lame-sys]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+
+[features]
+default = ["quellen"]
+# The list of "Entdecken" built on the user's computer, at most once a day:
+# HTTPS to a fixed list of hosts (the sources' feeds and pages). On in every
+# desktop build; no server of ours is needed for the list.
+quellen = ["dep:rustls", "dep:webpki-roots"]
+# Steps the window through a list of commands (src/proben.rs), only for the
+# tests on GitHub.
+proben = []
+# The backend of the GTK version (src/dienst.rs).
+dienst = []
