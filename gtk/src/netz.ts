@@ -3,7 +3,7 @@ import Soup from 'gi://Soup?version=3.0';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
-const sitzung = new Soup.Session({ user_agent: 'TonUINO-Studio-GTK', timeout: 60 });
+const sitzung = new Soup.Session({ user_agent: 'Dudelino', timeout: 60 });
 
 class Kopf {
   _m = new Map<string, string>();

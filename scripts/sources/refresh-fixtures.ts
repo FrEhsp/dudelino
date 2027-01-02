@@ -30,7 +30,7 @@ function scrubArchive(raw: unknown): unknown {
 
 async function main(): Promise<number> {
   const contact = process.env.SOURCES_CONTACT_URL?.trim();
-  const net = new Net({ fetch, userAgent: `TonUINO-Studio-Quellen/1.0${contact ? ` (+${contact})` : ''}`, log: (m) => console.log(m) });
+  const net = new Net({ fetch, userAgent: `Dudelino-Quellen/1.0${contact ? ` (+${contact})` : ''}`, log: (m) => console.log(m) });
   let failed = 0;
   const step = async (name: string, run: () => Promise<void>) => {
     try {

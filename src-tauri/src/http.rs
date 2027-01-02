@@ -281,7 +281,7 @@ pub fn build_request_for(method: &str, url: &Url, default_port: u16, headers: &[
         head.push_str(&format!("{k}: {v}\r\n"));
     }
     if !has_ua {
-        head.push_str("User-Agent: TonUINO-Studio\r\n");
+        head.push_str("User-Agent: Dudelino\r\n");
     }
     if !has_accept {
         head.push_str("Accept: */*\r\n");

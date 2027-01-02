@@ -7,7 +7,7 @@
  * of services that do not answer at all, e.g. because a web filter blocks
  * them: a search then goes on with the others without a word.
  *
- * The User-Agent that MusicBrainz asks for ("TonUINO-Studio/ ( … )")
+ * The User-Agent that MusicBrainz asks for ("Dudelino/ ( … )")
  * is set where the platform allows it: the desktop app sends these requests
  * through its backend (src-tauri/src/cover_net.rs). A browser does not let
  * a page set it.

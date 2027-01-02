@@ -21,7 +21,7 @@ export function erstellePlattform() {
       let u: URL | null = null;
       try { u = new URL(String(url)); } catch { /* geht an den Dienst, der lehnt ab */ }
       if (!u || u.protocol !== 'https:' || u.port || u.username || !NEU.has(u.hostname.toLowerCase())) return dienstHolen(url, init);
-      return holen(u.href, { ...init, headers: { ...(init.headers ?? {}), 'User-Agent': 'TonUINO-Studio-Quellen/1.0 (Desktop-App)' } });
+      return holen(u.href, { ...init, headers: { ...(init.headers ?? {}), 'User-Agent': 'Dudelino-Quellen/1.0 (Desktop-App)' } });
     };
   }
   return { p, ipc };

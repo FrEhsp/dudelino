@@ -2197,7 +2197,7 @@ export class Fenster {
   }
 
   ueber() {
-    const ab = new Adw.AboutDialog({ application_name: 'Dudelino', application_icon: 'de.tonuino.StudioGtk', version: VERSION, developer_name: 'Frank und Claude', website: 'https://www.voss.earth/tonuino/',
+    const ab = new Adw.AboutDialog({ application_name: 'Dudelino', application_icon: 'de.tonuino.StudioGtk', version: VERSION, developer_name: 'Frank Ehspanner', website: 'https://github.com/FrEhsp/dudelino',
       license_type: Gtk.License.GPL_3_0, comments: 'Hörspiele, Karten und Sticker für die TonUINO-Box.' });
     // Die Lizenzen der Programmteile und Schriften (wie „Alle Lizenztexte“).
     const lt = (id: string) => ({ 'MIT': Gtk.License.MIT_X11, 'Apache-2.0': Gtk.License.APACHE_2_0, 'BSD-3-Clause': Gtk.License.BSD_3, 'GPL-3.0': Gtk.License.GPL_3_0, 'GPL-3.0-only': Gtk.License.GPL_3_0, 'LGPL-2.1': Gtk.License.LGPL_2_1, 'MPL-2.0': Gtk.License.MPL_2_0, 'Zlib': Gtk.License.CUSTOM })[id] ?? Gtk.License.CUSTOM;

@@ -41,7 +41,7 @@ pub const COVER_HOSTS: &[(&str, bool)] = &[
 
 /// Who asks, with a way to reach the maker, as MusicBrainz asks for.
 pub fn user_agent() -> String {
-    format!("TonUINO-Studio/{} ( https://github.com/FrEhsp/dudelino )", env!("CARGO_PKG_VERSION"))
+    format!("Dudelino/{} ( https://github.com/FrEhsp/dudelino )", env!("CARGO_PKG_VERSION"))
 }
 
 /// Per request, connection and TLS handshake included (the caller has its own, shorter limit).
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn names_the_app_and_where_to_reach_its_maker() {
         let ua = user_agent();
-        assert!(ua.starts_with("TonUINO-Studio/"), "{ua}");
+        assert!(ua.starts_with("Dudelino/"), "{ua}");
         assert!(ua.contains(env!("CARGO_PKG_VERSION")), "{ua}");
         assert!(ua.ends_with("( https://github.com/FrEhsp/dudelino )"), "{ua}");
         // No address of a person in it.

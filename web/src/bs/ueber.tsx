@@ -11,7 +11,7 @@ import { fotoModus } from './foto';
 import { Callout, Dialog, Group, Icon, Knopf, Row, Spinner } from './ui';
 import './entdecken.css';
 
-const WEBSITE = 'https://www.voss.earth/tonuino/';
+const WEBSITE = 'https://github.com/FrEhsp/dudelino';
 const GPL = 'https://www.gnu.org/licenses/gpl-3.0.html';
 const oeffne = (url: string) => linkOeffnen(url);
 
@@ -90,7 +90,7 @@ function UeberDialog({ zu }: { zu: () => void }) {
       <div class="text-center pt-1 pb-3">
         <Logo hoehe={48} />
         <h1 class="title-1 mt-3 mb-1">Dudelino</h1>
-        <div>Frank und Claude</div>
+        <div>Frank Ehspanner</div>
         <div class="dim-label numeric mt-1">Version {APP_VERSION}</div>
         <p class="dim-label mt-3 mb-0">Titel, Karten und Sticker für die TonUINO-Box.</p>
         <p class="dim-label caption mb-0">{runsAs(platform.value)} · Ein unabhängiges Projekt, nicht das offizielle TonUINO-Projekt.</p>

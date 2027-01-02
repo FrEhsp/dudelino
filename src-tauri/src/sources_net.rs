@@ -72,7 +72,7 @@ pub const SOUNDS_21: &[(&str, &str)] = &[
 pub const SOUNDS_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Polite and recognisable, like the daily job (scripts/sources/build-index.ts).
-pub const USER_AGENT: &str = "TonUINO-Studio-Quellen/1.0 (Desktop-App)";
+pub const USER_AGENT: &str = "Dudelino-Quellen/1.0 (Desktop-App)";
 /// Per request, connection and TLS handshake included.
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 /// Largest answer: a feed or one page of a series.

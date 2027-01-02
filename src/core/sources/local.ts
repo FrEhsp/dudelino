@@ -36,7 +36,7 @@ export const LOCAL_MAX_RETRY_SEC = 10;
 /** Longest wait for a build before the page shows the last list (the build goes on). */
 export const LOCAL_BUILD_MS = 10 * 60 * 1000;
 /** The backend sets its own User-Agent (sources_net.rs); this one names the same caller for the record. */
-export const LOCAL_USER_AGENT = 'TonUINO-Studio-Quellen/1.0 (Desktop-App)';
+export const LOCAL_USER_AGENT = 'Dudelino-Quellen/1.0 (Desktop-App)';
 
 /** What the app keeps in its data folder between starts. */
 export interface LocalCache {

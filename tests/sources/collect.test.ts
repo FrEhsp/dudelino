@@ -26,7 +26,7 @@ function fakeNet(handler: Handler, opts: { cache?: NetCache; maxBytes?: number }
   }) as typeof fetch;
   const net = new Net({
     fetch: fetchFn,
-    userAgent: 'TonUINO-Studio-Quellen/1.0 (+https://studio.example.de/kontakt)',
+    userAgent: 'Dudelino-Quellen/1.0 (+https://studio.example.de/kontakt)',
     sleep: async (ms) => {
       sleeps.push(ms);
       clock += ms;
@@ -51,7 +51,7 @@ describe('Net', () => {
     const { net, calls } = fakeNet((_, h) => (h['if-none-match'] === '"v1"' ? text('', 304) : text('<rss>eins</rss>', 200, { etag: '"v1"' })), { cache });
     expect(await net.text('https://feed.example/a.xml')).toBe('<rss>eins</rss>');
     expect(await net.text('https://feed.example/a.xml')).toBe('<rss>eins</rss>');
-    expect(calls[0].headers['user-agent']).toBe('TonUINO-Studio-Quellen/1.0 (+https://studio.example.de/kontakt)');
+    expect(calls[0].headers['user-agent']).toBe('Dudelino-Quellen/1.0 (+https://studio.example.de/kontakt)');
     expect(calls[1].headers['if-none-match']).toBe('"v1"');
   });
 

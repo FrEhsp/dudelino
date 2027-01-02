@@ -49,7 +49,7 @@ async function main(): Promise<number> {
   const catalog: SourceCatalog = checked.catalog;
   const contact = process.env.SOURCES_CONTACT_URL?.trim();
   // Pages are read in full (HTML), so the cap is generous but still bounded; media files only by their first bytes.
-  const net = new Net({ fetch, userAgent: `TonUINO-Studio-Quellen/1.0${contact ? ` (+${contact})` : ''}` });
+  const net = new Net({ fetch, userAgent: `Dudelino-Quellen/1.0${contact ? ` (+${contact})` : ''}` });
   const lastGood = readJsonIfExists<unknown>(`${CACHE_DIR}/last-good.json`) ?? readJsonIfExists<unknown>('sources/snapshot/index-v1.json');
   const published = lastGood ? validateIndex(lastGood) : null;
   const index: SourceIndex | undefined = published && published !== 'needs-update' ? published : undefined;

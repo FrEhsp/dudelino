@@ -33,7 +33,7 @@ const STATE = `${CACHE_DIR}/state.json`;
 function userAgent(): string {
   const contact = process.env.SOURCES_CONTACT_URL?.trim();
   if (!contact) console.warn('Hinweis: SOURCES_CONTACT_URL ist nicht gesetzt. Der User-Agent nennt dann keine Kontaktadresse.');
-  return `TonUINO-Studio-Quellen/1.0${contact ? ` (+${contact})` : ''}`;
+  return `Dudelino-Quellen/1.0${contact ? ` (+${contact})` : ''}`;
 }
 
 function webOrigin(): string | undefined {
