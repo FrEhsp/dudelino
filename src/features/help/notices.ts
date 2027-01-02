@@ -600,7 +600,7 @@ export const CRATE_NOTICES: readonly CrateNotice[] = [
         },
         {
           name: 'webpki-roots',
-          version: '1.0.9',
+          version: '1.0.12',
           license: 'CDLA-Permissive-2.0',
           copyright: 'The rustls contributors; die Zertifikate aus dem Programm der Mozilla Foundation',
           use: 'Stammzertifikate zum Prüfen der Server der Quellen.',
