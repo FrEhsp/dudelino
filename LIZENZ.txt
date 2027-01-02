@@ -1,0 +1,12 @@
+Klangliste von Dudelino
+
+Dudelino erkennt damit Lieder, Hörspiele und Hörbücher am Klang, ohne Anmeldung. In der Liste stehen kurze
+Klang-Abdrücke, Titellängen und Namen. Musik ist nicht darin, und aus den Abdrücken lässt sich keine machen.
+
+Quellen
+- Klang-Abdrücke, Längen und Namen: AcoustID (https://acoustid.org), CC BY-SA 3.0
+  https://creativecommons.org/licenses/by-sa/3.0/
+  Verändert: ausgewählt, auf 120 Werte je Titel gekürzt, Namen zusammengefasst und bereinigt.
+- Namen dazu: MusicBrainz (https://musicbrainz.org), CC0
+
+Die ganze Liste steht unter CC BY-SA 3.0.
