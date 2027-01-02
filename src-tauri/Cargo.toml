@@ -1,6 +1,6 @@
 [package]
 name = "tonuino-studio"
-version = "0.6.27"
+version = "0.6.28"
 description = "Dudelino: Zugriff auf SD-Karte, Box, Kartenleser und Drucker"
 authors = ["Dudelino"]
 license = "GPL-3.0-or-later"

@@ -894,7 +894,7 @@ function glockenDatei(): string {
   s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
-  tonDatei = GLib.build_filenamev([GLib.get_tmp_dir(), `tonuino-fertig-${GLib.get_user_name()}.wav`]);
+  tonDatei = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'dudelino-fertig.wav']);
   GLib.file_set_contents(tonDatei, daten);
   return tonDatei;
 }

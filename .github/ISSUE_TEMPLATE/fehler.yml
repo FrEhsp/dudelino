@@ -19,7 +19,7 @@ body:
     attributes:
       label: Fassung
       description: Steht unter „Über Dudelino“.
-      placeholder: 0.6.27
+      placeholder: 0.6.28
   - type: input
     id: box
     attributes:

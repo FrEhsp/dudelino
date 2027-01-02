@@ -128,7 +128,7 @@ import { karteTon } from './hinzuteile';
   });
 }
 
-export const VERSION = '0.6.27';
+export const VERSION = '0.6.28';
 (globalThis as any).__VERSION = VERSION;
 
 /** Diese Befehle arbeiten auf der ganzen SD-Karte: nicht, solange ein Ordner neu nummeriert wird (wartet). */

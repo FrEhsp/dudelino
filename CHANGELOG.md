@@ -1,5 +1,10 @@
 # Änderungsverlauf
 
+## 0.6.28
+
+- **Sicherheit:** Die Liste vertrauenswürdiger Zertifikate für „Entdecken“ und die Coversuche ist auf dem neuesten Stand.
+- **CDs einlesen (Linux):** Titel mit „&“ oder „<“ im Namen stehen jetzt richtig in der Liste.
+
 ## 0.6.27
 
 - **Aufgeräumt:** Der Quellcode ist aufgeräumt, und die Anleitung auf der Startseite ist kürzer.

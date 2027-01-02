@@ -150,7 +150,7 @@ export function cdDialog(f: Fenster, nr?: number, weiterMit?: (nr?: number) => v
     alle.connect('clicked', () => setAllRows(!cd.peek().disc?.rows.every((r) => r.on)));
     titel.set_header_suffix(alle);
     for (const r of d.rows) {
-      const z = new Adw.ActionRow({ title: r.title, subtitle: r.artist ?? '' });
+      const z = new Adw.ActionRow({ title: r.title, subtitle: r.artist ?? '', use_markup: false });
       const h = new Gtk.CheckButton({ active: r.on, valign: Gtk.Align.CENTER });
       h.connect('toggled', () => { if (!setzt) setRow(r.no, h.active); });
       z.add_prefix(h); z.activatable_widget = h;
