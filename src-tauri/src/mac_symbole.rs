@@ -92,7 +92,7 @@ mod tests {
     /// Every symbol the page asks for: read from its table, so a typing error shows here.
     #[test]
     fn macos_knows_every_symbol_of_the_table() {
-        let quelle = include_str!("../../src/desk/mac/symbole.ts");
+        let quelle = include_str!("../../web/src/desk/mac/symbole.ts");
         let tabelle = &quelle[quelle.find("const SF").expect("table")..];
         let tabelle = &tabelle[..tabelle.find("};").expect("end of the table")];
         let namen: Vec<&str> = tabelle.lines().skip(1).filter(|l| !l.trim_start().starts_with("//")).flat_map(|zeile| {
