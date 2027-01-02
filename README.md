@@ -54,7 +54,7 @@ Webserver mit https.
 
 ### Neue Fassungen
 
-Ab 0.6.18 lädt Dudelino neue Fassungen selbst und installiert sie, wenn das Programm geschlossen wird. Während auf die
+Ab 0.6.17 lädt Dudelino neue Fassungen selbst und installiert sie, wenn das Programm geschlossen wird. Während auf die
 SD-Karte geschrieben wird, passiert nichts. In den Einstellungen lässt sich das mit „Neue Versionen automatisch
 installieren“ ausschalten, dann steht nur oben im Fenster, dass es etwas Neues gibt.
 

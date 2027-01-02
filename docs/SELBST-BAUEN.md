@@ -1,5 +1,11 @@
 # Dudelino selbst bauen
 
+Den Quellcode holen. Ohne die beiden Zusätze lädt git auch die rund 900 MB große Liste für die Lied-Erkennung mit:
+
+```sh
+git clone --single-branch --depth 1 https://github.com/FrEhsp/dudelino.git
+```
+
 ## Linux-Paket
 
 Unter Ubuntu 24.04 oder Linux Mint 22 braucht es Node.js 22 mit npm, Rust (stable, über
